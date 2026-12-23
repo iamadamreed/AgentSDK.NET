@@ -4,7 +4,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
-    <ProjectReference Include="..\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
   </ItemGroup>
 </Project>

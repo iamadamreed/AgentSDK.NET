@@ -29,7 +29,8 @@ public sealed class ArchitectureBoundaryTests
             typeof(AgentSdk.Worker.AssemblyAnchor).Assembly,
             typeof(AgentSdk.Serialization.Protobuf.AssemblyAnchor).Assembly,
             typeof(AgentSdk.Extensions.AI.AssemblyAnchor).Assembly,
-            typeof(AgentSdk.Extensions.DependencyInjection.AssemblyAnchor).Assembly)
+            typeof(AgentSdk.Extensions.DependencyInjection.AssemblyAnchor).Assembly,
+            typeof(AgentSdk.Testing.AssemblyAnchor).Assembly)
         .Build();
 
     private static readonly string[] Ring0Namespaces =
@@ -59,6 +60,7 @@ public sealed class ArchitectureBoundaryTests
         "AgentSdk.Serialization.Protobuf",
         "AgentSdk.Extensions.AI",
         "AgentSdk.Extensions.DependencyInjection",
+        "AgentSdk.Testing",
     ];
 
     private static readonly string[] ConcreteHarnessNamespaces =

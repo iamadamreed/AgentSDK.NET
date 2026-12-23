@@ -3,8 +3,8 @@
 Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.NET`](https://github.com/iamadamreed/AgentSDK.NET).
 
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`342/342` passing** (`0` failed, `0` skipped) across 5 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform`
-- **Packaging Baseline:** **`17 .nupkg` + `17 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
+- **Test Baseline:** **`404/404` passing** (`0` failed, `0` skipped) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform`
+- **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
 - **Next Active Milestone:** **M4 · NATS Distributed Fabric & Worker Fleet** (plus remaining authenticated M0 probes)
 
@@ -23,7 +23,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 ---
 
-## Package Maturity Matrix (All 17 Libraries)
+## Package Maturity Matrix (All 18 Libraries)
 
 | Ring | Package | Status | Notes |
 |---|---|---|---|
@@ -41,20 +41,22 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | **Ring 1** | `AgentSdk.WorkQueue` | **Implemented & Tested** | `AgentGovernor`, `RunTreeCoordinator`, `InMemoryWorkQueue` (`p0/p1/p2` + `<5m` fork priority, `AckWait`/`AckProgress`, quota backoff, DLQ) |
 | **Ring 2** | `AgentSdk.Extensions.AI` | **Implemented & Tested** | Optional `IChatClient` adapter (`AsIChatClient`) |
 | **Ring 2** | `AgentSdk.Extensions.DependencyInjection` | **Implemented & Tested** | `AddAgentSdk()` & `AddHarnessDriver()` helpers |
+| **Ring 2** | `AgentSdk.Testing` | **Implemented & Tested** | `FakeAgentClient`, `InMemoryHarnessDriver`, `InMemoryHarnessConnection`, `FaultInjectingProcessHost`, `SessionTestFixtures` |
 | **Ring 2** | `AgentSdk.Nats` | **Scaffolded (M4)** | Next active milestone — JetStream/KV/ObjectStore fabric & `NatsAgentClient` |
 | **Ring 2** | `AgentSdk.Worker` | **Scaffolded (M4)** | Next active milestone — distributed worker daemon & on-demand bundle cache |
 | **Ring 2** | `AgentSdk.Serialization.Protobuf` | **Scaffolded (M5)** | Optional Protobuf v3 wire interop (`agentsdk.session.v1` / `agentsdk.effect.v1`) |
 
 ---
 
-## Verified Test Suite Breakdown (`342/342` Passing)
+## Verified Test Suite Breakdown (`404/404` Passing)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
 | `AgentSdk.Architecture.Tests` | `9/9` | `9/9` | `ArchUnitNET` + `.csproj` XML dependency-matrix & cycle guards |
-| `AgentSdk.Harness.Tests` | `92/92` | `92/92` | Identifiers, `FakeTimeProvider`, golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>` |
-| `AgentSdk.Session.Tests` | `33/33` | `33/33` | `bitwarden` import, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate |
-| `AgentSdk.Statechart.Tests` | `30/30` | `30/30` | Stage gates, statechart engine, BFS path checker, governor, work queue, anti-deadlock, full E2E in-memory factory |
+| `AgentSdk.Extensions.Tests` | `21/21` | `21/21` | `AgentClientChatClient` (`IChatClient`), `AddAgentSdk` DI, `ProcessHostCommandProbeRunner`, `AgentSdk.Testing` kit |
+| `AgentSdk.Harness.Tests` | `94/94` | `94/94` | Identifiers, `FakeTimeProvider`, golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, tool classification & ACP mapping |
+| `AgentSdk.Session.Tests` | `39/39` | `39/39` | `bitwarden` import, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, store/policy hotspots, seeded `SessionRuntime` MBT |
+| `AgentSdk.Statechart.Tests` | `32/32` | `32/32` | Stage gates, statechart engine, shallow/deep history, BFS path checker, governor, work queue chaos, anti-deadlock, full E2E in-memory factory |
 | `AgentSdk.LiveProbes.Tests` | `7/7` | `7/7` | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes |
 
 ---

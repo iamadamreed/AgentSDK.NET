@@ -128,7 +128,9 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         _humanGateHandler = humanGateHandler;
         _statechartHandler = statechartHandler;
         _ownsHttpClient = gatewayHttpClient is null;
-        _gatewayHttpClient = gatewayHttpClient ?? new HttpClient();
+        _gatewayHttpClient = gatewayHttpClient ?? new HttpClient(
+            new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) },
+            disposeHandler: true);
         _gateway = new McpGateway(_gatewayHttpClient, credentialResolver);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -165,8 +167,9 @@ public sealed class WorkerMcpServer : IAsyncDisposable
                 return;
             }
 
-            WebApplicationBuilder builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions());
-            builder.Logging.ClearProviders();
+            WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+            builder.Services.AddRoutingCore();
+            builder.WebHost.UseKestrelCore();
             builder.WebHost.ConfigureKestrel(static options => options.Listen(IPAddress.Loopback, 0));
 
             WebApplication app = builder.Build();

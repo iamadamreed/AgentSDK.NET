@@ -1,0 +1,84 @@
+#nullable enable
+AgentSdk.Testing.FakeAgentClient
+AgentSdk.Testing.FakeAgentClient.AttachSessionAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Sessions.SessionAttachOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Testing.FakeAgentClient.AttachSessionHandler.get -> System.Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.SessionAttachOptions?, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!>?
+AgentSdk.Testing.FakeAgentClient.AttachSessionHandler.set -> void
+AgentSdk.Testing.FakeAgentClient.CreateSessionAsync(AgentSdk.Abstractions.Sessions.AgentSessionOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Testing.FakeAgentClient.CreatedSessionOptions.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.AgentSessionOptions!>!
+AgentSdk.Testing.FakeAgentClient.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Testing.FakeAgentClient.EnqueueRunHandler(System.Func<AgentSdk.Abstractions.Sessions.AgentRunRequest!, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.AgentRunResult!>!>! handler) -> void
+AgentSdk.Testing.FakeAgentClient.EnqueueRunResult(AgentSdk.Abstractions.Sessions.AgentRunResult! result) -> void
+AgentSdk.Testing.FakeAgentClient.EnqueueStreamEvents(params AgentSdk.Abstractions.Events.AgentEvent![]! events) -> void
+AgentSdk.Testing.FakeAgentClient.FakeAgentClient() -> void
+AgentSdk.Testing.FakeAgentClient.ForkSessionAsync(AgentSdk.Abstractions.Identifiers.SessionId sourceSessionId, AgentSdk.Abstractions.Sessions.SessionForkOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Testing.FakeAgentClient.ForkSessionHandler.get -> System.Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.SessionForkOptions?, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!>?
+AgentSdk.Testing.FakeAgentClient.ForkSessionHandler.set -> void
+AgentSdk.Testing.FakeAgentClient.IsDisposed.get -> bool
+AgentSdk.Testing.FakeAgentClient.ListSessionsAsync(AgentSdk.Abstractions.Sessions.SessionFilter? filter = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!
+AgentSdk.Testing.FakeAgentClient.ListSessionsHandler.get -> System.Func<AgentSdk.Abstractions.Sessions.SessionFilter?, System.Threading.CancellationToken, System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!>?
+AgentSdk.Testing.FakeAgentClient.ListSessionsHandler.set -> void
+AgentSdk.Testing.FakeAgentClient.ListWorkersAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.WorkerNodeInfo!>!>!
+AgentSdk.Testing.FakeAgentClient.ListWorkersHandler.get -> System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.WorkerNodeInfo!>!>!>?
+AgentSdk.Testing.FakeAgentClient.ListWorkersHandler.set -> void
+AgentSdk.Testing.FakeAgentClient.OpenSessionHandler.get -> System.Func<AgentSdk.Abstractions.Sessions.AgentSessionOptions!, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!>?
+AgentSdk.Testing.FakeAgentClient.OpenSessionHandler.set -> void
+AgentSdk.Testing.FakeAgentClient.RunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.AgentRunResult!>!
+AgentSdk.Testing.FakeAgentClient.RunRequests.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.AgentRunRequest!>!
+AgentSdk.Testing.FakeAgentClient.StreamRequests.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.AgentRunRequest!>!
+AgentSdk.Testing.FakeAgentClient.StreamRunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Testing.FaultInjectingProcessHost
+AgentSdk.Testing.FaultInjectingProcessHost.FaultInjectingProcessHost(AgentSdk.Abstractions.Hosting.IProcessHost! inner, System.Func<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!, int, System.Exception?>? launchFaultFactory = null, System.TimeSpan? launchDelay = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchCount.get -> int
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchDelay.get -> System.TimeSpan?
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchDelay.set -> void
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchFaultFactory.get -> System.Func<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!, int, System.Exception?>?
+AgentSdk.Testing.FaultInjectingProcessHost.LaunchFaultFactory.set -> void
+AgentSdk.Testing.FaultInjectingProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Testing.InMemoryHarnessConnection
+AgentSdk.Testing.InMemoryHarnessConnection.CancelCount.get -> int
+AgentSdk.Testing.InMemoryHarnessConnection.CancelHandler.get -> System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>?
+AgentSdk.Testing.InMemoryHarnessConnection.CancelHandler.set -> void
+AgentSdk.Testing.InMemoryHarnessConnection.CancelTurnAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Testing.InMemoryHarnessConnection.CloseAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Testing.InMemoryHarnessConnection.CloseCount.get -> int
+AgentSdk.Testing.InMemoryHarnessConnection.CloseHandler.get -> System.Func<System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>?
+AgentSdk.Testing.InMemoryHarnessConnection.CloseHandler.set -> void
+AgentSdk.Testing.InMemoryHarnessConnection.InMemoryHarnessConnection(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Abstractions.Harness.AgentCapabilities! capabilities, string? vendorSessionId = null) -> void
+AgentSdk.Testing.InMemoryHarnessConnection.IsQuiet.get -> bool
+AgentSdk.Testing.InMemoryHarnessConnection.LineHandler.get -> System.Func<ulong, System.ReadOnlyMemory<byte>, System.DateTimeOffset, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>>?
+AgentSdk.Testing.InMemoryHarnessConnection.LineHandler.set -> void
+AgentSdk.Testing.InMemoryHarnessConnection.NegotiatedCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+AgentSdk.Testing.InMemoryHarnessConnection.OnLineAsync(ulong lineNumber, System.ReadOnlyMemory<byte> line, System.DateTimeOffset readAtUtc, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>
+AgentSdk.Testing.InMemoryHarnessConnection.OnProcessExit(AgentSdk.Abstractions.Hosting.ProcessExitInfo! exitInfo) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Testing.InMemoryHarnessConnection.ProcessExitHandler.get -> System.Func<AgentSdk.Abstractions.Hosting.ProcessExitInfo!, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>?
+AgentSdk.Testing.InMemoryHarnessConnection.ProcessExitHandler.set -> void
+AgentSdk.Testing.InMemoryHarnessConnection.SendPromptAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, string! sendKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Testing.InMemoryHarnessConnection.SendPromptHandler.get -> System.Func<AgentSdk.Abstractions.Prompts.PromptInput!, string!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>?
+AgentSdk.Testing.InMemoryHarnessConnection.SendPromptHandler.set -> void
+AgentSdk.Testing.InMemoryHarnessConnection.SentPrompts.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Prompts.PromptInput!>!
+AgentSdk.Testing.InMemoryHarnessConnection.SetQuiet(bool isQuiet) -> void
+AgentSdk.Testing.InMemoryHarnessConnection.Spec.get -> AgentSdk.Abstractions.Harness.HarnessStartSpec!
+AgentSdk.Testing.InMemoryHarnessConnection.VendorSessionId.get -> string!
+AgentSdk.Testing.InMemoryHarnessConnection.VendorSessionId.set -> void
+AgentSdk.Testing.InMemoryHarnessDriver
+AgentSdk.Testing.InMemoryHarnessDriver.ConnectionOpened.get -> System.Action<AgentSdk.Testing.InMemoryHarnessConnection!, AgentSdk.Abstractions.Hosting.ILineWriter!, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback!>?
+AgentSdk.Testing.InMemoryHarnessDriver.ConnectionOpened.set -> void
+AgentSdk.Testing.InMemoryHarnessDriver.Connections.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Testing.InMemoryHarnessConnection!>!
+AgentSdk.Testing.InMemoryHarnessDriver.ExecutablePath.get -> string!
+AgentSdk.Testing.InMemoryHarnessDriver.InMemoryHarnessDriver(AgentSdk.Abstractions.Identifiers.AgentProviderId providerId, AgentSdk.Abstractions.Harness.AgentCapabilities? capabilities = null, string! executablePath = "/usr/bin/env") -> void
+AgentSdk.Testing.InMemoryHarnessDriver.LaunchPlanFactory.get -> System.Func<AgentSdk.Abstractions.Harness.HarnessStartSpec!, AgentSdk.Abstractions.Hosting.AgentLaunchPlan!>?
+AgentSdk.Testing.InMemoryHarnessDriver.LaunchPlanFactory.set -> void
+AgentSdk.Testing.InMemoryHarnessDriver.OpenConnectionAsync(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Abstractions.Hosting.ILineWriter! stdin, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Harness.IHarnessConnection!>!
+AgentSdk.Testing.InMemoryHarnessDriver.PlanLaunch(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
+AgentSdk.Testing.InMemoryHarnessDriver.PlannedSpecs.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.HarnessStartSpec!>!
+AgentSdk.Testing.InMemoryHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Testing.InMemoryHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+AgentSdk.Testing.SessionTestFixtures
+static AgentSdk.Testing.SessionTestFixtures.CreateContentDelta(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! itemId, string! deltaText, ulong byteOffset = 0, string! eventId = "evt-delta-1", System.DateTimeOffset? timestampUtc = null) -> AgentSdk.Abstractions.Events.ContentDeltaEvent!
+static AgentSdk.Testing.SessionTestFixtures.CreateRunResult(AgentSdk.Abstractions.Identifiers.SessionId? sessionId = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null, string! responseText = "ok", AgentSdk.Abstractions.Events.TurnOutcome outcome = AgentSdk.Abstractions.Events.TurnOutcome.Success, string? structuredOutputJson = null, AgentSdk.Abstractions.Sessions.TurnUsage? usage = null, System.DateTimeOffset? updatedAtUtc = null) -> AgentSdk.Abstractions.Sessions.AgentRunResult!
+static AgentSdk.Testing.SessionTestFixtures.CreateSessionOptions(string! workingDirectory = "/tmp/agentsdk-test", AgentSdk.Abstractions.Identifiers.SessionId? sessionId = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null, string? agent = null, string? model = null) -> AgentSdk.Abstractions.Sessions.AgentSessionOptions!
+static AgentSdk.Testing.SessionTestFixtures.CreateSnapshot(AgentSdk.Abstractions.Identifiers.SessionId? sessionId = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null, AgentSdk.Abstractions.Events.SessionState state = AgentSdk.Abstractions.Events.SessionState.WarmIdle, System.DateTimeOffset? updatedAtUtc = null, ulong lastSequence = 1) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+static AgentSdk.Testing.SessionTestFixtures.CreateTurnCompleted(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! turnId = "turn-1", AgentSdk.Abstractions.Events.TurnOutcome outcome = AgentSdk.Abstractions.Events.TurnOutcome.Success, ulong sequence = 1, string? structuredOutputJson = null, string! eventId = "evt-turn-1", System.DateTimeOffset? timestampUtc = null) -> AgentSdk.Abstractions.Events.TurnEvent!
+static AgentSdk.Testing.SessionTestFixtures.CreateTurnResult(AgentSdk.Abstractions.Identifiers.SessionId? sessionId = null, string! turnId = "turn-1", string! sendKey = "send-1", AgentSdk.Abstractions.Events.TurnOutcome outcome = AgentSdk.Abstractions.Events.TurnOutcome.Success, string! responseText = "ok", string? structuredOutputJson = null, AgentSdk.Abstractions.Sessions.TurnUsage? usage = null) -> AgentSdk.Abstractions.Sessions.TurnResult!
+static AgentSdk.Testing.SessionTestFixtures.DefaultTimestampUtc.get -> System.DateTimeOffset

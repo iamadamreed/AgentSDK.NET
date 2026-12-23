@@ -19,8 +19,8 @@ expected_ids = sorted(
     p.name for p in (repo_root / "src").iterdir() if p.is_dir() and (p / f"{p.name}.csproj").is_file()
 )
 
-if len(expected_ids) != 17:
-    print(f"ERROR: Expected 17 library projects under src/, found {len(expected_ids)}.", file=sys.stderr)
+if len(expected_ids) != 18:
+    print(f"ERROR: Expected 18 library projects under src/, found {len(expected_ids)}.", file=sys.stderr)
     sys.exit(1)
 
 if not pkg_dir.is_dir():

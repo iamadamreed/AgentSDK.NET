@@ -4,6 +4,6 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
   </ItemGroup>
 </Project>

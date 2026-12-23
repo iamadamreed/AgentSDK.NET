@@ -46,7 +46,7 @@ jobs:
         run: dotnet build AgentSDK.slnx --configuration Release --no-restore
 
       - name: Run full test suite with Cobertura coverage
-        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura
+        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml --timeout 5m
 
       - name: Run Stryker mutation testing (AgentSdk.Statechart)
         run: |

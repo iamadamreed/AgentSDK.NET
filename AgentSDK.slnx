@@ -15,6 +15,7 @@
     <Project Path="src/AgentSdk.Session/AgentSdk.Session.csproj" />
     <Project Path="src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
     <Project Path="src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <Project Path="src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
     <Project Path="src/AgentSdk.Worker/AgentSdk.Worker.csproj" />
     <Project Path="src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
   </Folder>
@@ -24,6 +25,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AgentSdk.Architecture.Tests/AgentSdk.Architecture.Tests.csproj" />
+    <Project Path="tests/AgentSdk.Extensions.Tests/AgentSdk.Extensions.Tests.csproj" />
     <Project Path="tests/AgentSdk.Harness.Tests/AgentSdk.Harness.Tests.csproj" />
     <Project Path="tests/AgentSdk.LiveProbes.Tests/AgentSdk.LiveProbes.Tests.csproj" />
     <Project Path="tests/AgentSdk.Session.Tests/AgentSdk.Session.Tests.csproj" />

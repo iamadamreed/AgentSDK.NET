@@ -48,7 +48,8 @@ AgentSDK.NET/
 │   ├── AgentSdk.Worker/                     # Ring 2 [Feature]: Distributed host daemon, registrar, dispatcher, drain
 │   ├── AgentSdk.Serialization.Protobuf/     # Ring 2 [Feature]: Optional Protobuf v3 wire interop (agentsdk.*.v1)
 │   ├── AgentSdk.Extensions.AI/              # Ring 2 [Feature]: Optional IChatClient / AIFunction bridge
-│   └── AgentSdk.Extensions.DependencyInjection/ # Ring 2 [Feature]: AddAgentSdk(), AddAgentNats(), AddAgentWorker()
+│   ├── AgentSdk.Extensions.DependencyInjection/ # Ring 2 [Feature]: AddAgentSdk(), AddAgentNats(), AddAgentWorker()
+│   └── AgentSdk.Testing/                    # Ring 2 [Feature]: FakeAgentClient, InMemoryHarnessDriver, FaultInjectingProcessHost, fixtures
 ├── samples/
 │   ├── AgentSdk.Worker.Host/                # Standalone runnable distributed worker host
 │   └── AgentSdk.Sample.Cli/                 # Local & distributed smoke CLI across all 3 harnesses
@@ -118,6 +119,7 @@ flowchart BT
 | `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `StageGates`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
 | `AgentSdk.Serialization.Protobuf` | `Abstractions`, `Google.Protobuf` | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Extensions.AI` | `Abstractions`, `Microsoft.Extensions.AI.Abstractions` | `NATS.*`, concrete harnesses, `Worker` |
+| `AgentSdk.Testing` | `Abstractions`, `Hosting.Processes`, `Session` | `NATS.*`, concrete harnesses, test frameworks |
 
 ---
 

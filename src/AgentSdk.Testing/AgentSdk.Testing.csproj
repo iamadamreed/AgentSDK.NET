@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Deterministic test doubles, in-memory harness drivers, fault-injecting process hosts, and fixtures for testing AgentSDK.NET consumers and custom harnesses.</Description>
+    <PackageTags>agentsdk;testing;fakes;harness;deterministic</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../AgentSdk.Session/AgentSdk.Session.csproj" />
+  </ItemGroup>
+</Project>

@@ -4,11 +4,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
-    <ProjectReference Include="..\AgentSdk.Session\AgentSdk.Session.csproj" />
-    <ProjectReference Include="..\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
-    <ProjectReference Include="..\AgentSdk.WorkQueue\AgentSdk.WorkQueue.csproj" />
-    <ProjectReference Include="..\AgentSdk.Statechart\AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="../AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
+    <ProjectReference Include="../AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
   </ItemGroup>
 
   <ItemGroup>

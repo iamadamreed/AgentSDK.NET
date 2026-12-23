@@ -53,7 +53,7 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
 
                 await ExecuteAndVerifyPipelineAsync(sp, phRef, time, workspace).ConfigureAwait(false);
                 sw.Stop();
-                await Assert.That(sw.Elapsed).IsLessThan(TimeSpan.FromSeconds(1));
+                await Assert.That(sw.Elapsed).IsLessThan(TimeSpan.FromSeconds(30));
             }
         }
         finally

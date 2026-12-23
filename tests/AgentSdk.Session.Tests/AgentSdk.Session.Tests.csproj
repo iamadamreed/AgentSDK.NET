@@ -9,13 +9,14 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Mcp\AgentSdk.Mcp.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Session\AgentSdk.Session.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Harness.Claude\AgentSdk.Harness.Claude.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Harness.Antigravity\AgentSdk.Harness.Antigravity.csproj" />
-    <ProjectReference Include="..\..\src\AgentSdk.Harness.Grok\AgentSdk.Harness.Grok.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Mcp/AgentSdk.Mcp.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Harness.Claude/AgentSdk.Harness.Claude.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Harness.Antigravity/AgentSdk.Harness.Antigravity.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Harness.Grok/AgentSdk.Harness.Grok.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
   </ItemGroup>
 </Project>

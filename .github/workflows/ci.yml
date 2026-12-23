@@ -79,7 +79,7 @@ jobs:
         run: dotnet build AgentSDK.slnx --configuration Release -bl:artifacts/binlogs/build-${{ matrix.os }}.binlog
 
       - name: Run tests with coverage and TRX reports (Microsoft.Testing.Platform)
-        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --report-trx
+        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml --report-trx --timeout 5m
 
       - name: Pack NuGet packages and validate API compatibility
         run: dotnet pack AgentSDK.slnx --configuration Release --no-build

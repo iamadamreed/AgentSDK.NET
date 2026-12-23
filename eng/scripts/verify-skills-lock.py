@@ -56,7 +56,12 @@ def main() -> int:
             if not file_path.is_file():
                 errors.append(f"Missing pinned skill file: .agents/skills/{name}/{rel}")
                 continue
-            actual_sha = hashlib.sha256(file_path.read_bytes()).hexdigest()
+            raw_bytes = file_path.read_bytes()
+            try:
+                normalized_bytes = raw_bytes.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+            except UnicodeDecodeError:
+                normalized_bytes = raw_bytes
+            actual_sha = hashlib.sha256(normalized_bytes).hexdigest()
             if actual_sha != expected_files[rel]:
                 errors.append(
                     f"SHA-256 mismatch for .agents/skills/{name}/{rel}: "

@@ -26,6 +26,7 @@ public sealed class ProjectGraphTests
         ["AgentSdk.Serialization.Protobuf"] = ["AgentSdk.Abstractions"],
         ["AgentSdk.Extensions.AI"] = ["AgentSdk.Abstractions"],
         ["AgentSdk.Extensions.DependencyInjection"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Session", "AgentSdk.Mcp", "AgentSdk.Capabilities", "AgentSdk.StageGates", "AgentSdk.Statechart", "AgentSdk.WorkQueue"],
+        ["AgentSdk.Testing"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Session"],
     };
 
     private static readonly string[] CoreRingProjects =
@@ -57,6 +58,7 @@ public sealed class ProjectGraphTests
         "AgentSdk.Worker",
         "AgentSdk.Serialization.Protobuf",
         "AgentSdk.Extensions.AI",
+        "AgentSdk.Testing",
     ];
 
     [Test]

@@ -4,8 +4,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
-    <ProjectReference Include="..\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
-    <ProjectReference Include="..\AgentSdk.Harness.Acp\AgentSdk.Harness.Acp.csproj" />
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../AgentSdk.Harness.Acp/AgentSdk.Harness.Acp.csproj" />
   </ItemGroup>
 </Project>

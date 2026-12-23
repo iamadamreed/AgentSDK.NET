@@ -4,8 +4,8 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
-    <ProjectReference Include="..\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
-    <ProjectReference Include="..\AgentSdk.Session\AgentSdk.Session.csproj" />
+    <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="../AgentSdk.Session/AgentSdk.Session.csproj" />
   </ItemGroup>
 </Project>
