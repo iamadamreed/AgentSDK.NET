@@ -18,7 +18,7 @@ namespace AgentSdk.Harness.Grok;
 /// <para>
 /// CLI flag ordering follows the <c>grok agent stdio</c> grammar: top-level flags (<c>--no-memory</c>,
 /// optional <c>--disable-web-search</c>) precede <c>agent</c>; agent flags (<c>--no-leader</c>, optional
-/// <c>--model</c>, optional <c>--plugin-dir</c>) sit between <c>agent</c> and <c>stdio</c>.
+/// <c>--model</c>, optional <c>--reasoning-effort</c>, optional <c>--plugin-dir</c>) sit between <c>agent</c> and <c>stdio</c>.
 /// </para>
 /// </remarks>
 public sealed class GrokHarnessDriver : AcpHarnessDriverBase
@@ -168,6 +168,12 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
         {
             args.Add("--model");
             args.Add(spec.Model);
+        }
+
+        if (spec.Effort is { } effort)
+        {
+            args.Add("--reasoning-effort");
+            args.Add(GrokHarnessConnection.MapReasoningEffort(effort));
         }
 
         if (!string.IsNullOrWhiteSpace(spec.Bundle?.PluginDirectory))

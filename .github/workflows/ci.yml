@@ -55,7 +55,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15, windows-latest]
 
     steps:
       - name: Checkout repository
@@ -85,6 +85,7 @@ jobs:
         run: dotnet pack AgentSDK.slnx --configuration Release --no-build
 
       - name: Verify package contents and portable symbols
+        shell: bash
         run: ./scripts/verify-packages.sh artifacts/package/release
 
       - name: Run Sample CLI smoke test
@@ -115,3 +116,29 @@ jobs:
           name: binlogs-${{ matrix.os }}
           path: artifacts/binlogs/*.binlog
           if-no-files-found: ignore
+
+  native-aot-smoke:
+    name: NativeAOT Smoke (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 11 SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Install NativeAOT build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y clang zlib1g-dev
+
+      - name: Publish NativeAOT smoke test
+        run: dotnet publish samples/AgentSdk.AotSmoke/AgentSdk.AotSmoke.csproj -c Release -f net11.0 -r linux-x64 -p:PublishAot=true -p:TreatWarningsAsErrors=true -o artifacts/aot-smoke
+
+      - name: Run NativeAOT smoke test
+        run: ./artifacts/aot-smoke/AgentSdk.AotSmoke

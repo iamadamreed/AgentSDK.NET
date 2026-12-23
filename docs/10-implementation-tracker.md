@@ -4,11 +4,12 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 - **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`416/416` passing** (`0` failed, `8` opt-in live auth probe tests skipped unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.7%` line / `84.3%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
-- **CI Status:** **Green** — Run [`51359687321`](https://github.com/iamadamreed/AgentSDK.NET/actions/runs/51359687321) (`a558904`): `Hygiene, Secrets & Formatting` (48s), `ubuntu-24.04` (3m13s), and `macos-15` (2m53s) all **success**
+- **Test Baseline:** **`566/566` passing** (`0` failed, `14` opt-in live probe/smoke tests skipped unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`90.1%` line / `92.0%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
+- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`); prior baseline run [`51359687321`](https://github.com/iamadamreed/AgentSDK.NET/actions/runs/51359687321) (`a558904`)
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
+- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M4 · Verification, Live Harness Parity & Benchmarks** → **M5 · NATS Distributed Fabric & Worker Fleet**
+- **Next Active Milestone:** **M5 · NATS Distributed Fabric & Worker Fleet** → **M6 · Official OSS SDK Adoption**
 
 ---
 
@@ -20,8 +21,8 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M1 · Core Foundations, Capabilities, MCP & Session](https://github.com/iamadamreed/AgentSDK.NET/milestone/2) | [#26](https://github.com/iamadamreed/AgentSDK.NET/issues/26) | 6 / 6 | **Closed** |
 | [M2 · Lean Harnesses & Cross-Provider Parity](https://github.com/iamadamreed/AgentSDK.NET/milestone/3) | [#27](https://github.com/iamadamreed/AgentSDK.NET/issues/27) | 3 / 3 | **Closed** |
 | [M3 · Stage Gates, Statechart, WorkQueue & In-Memory Factory](https://github.com/iamadamreed/AgentSDK.NET/milestone/4) | [#28](https://github.com/iamadamreed/AgentSDK.NET/issues/28) | 4 / 4 | **Closed** |
-| [M4 · Verification, Live Harness Parity & Benchmarks](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#46](https://github.com/iamadamreed/AgentSDK.NET/issues/46) | 0 / 5 | **Open (Next)** |
-| [M5 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open** |
+| [M4 · Verification, Live Harness Parity & Benchmarks](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#46](https://github.com/iamadamreed/AgentSDK.NET/issues/46) | 5 / 5 | **Closed** |
+| [M5 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open (Next)** |
 | [M6 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open** |
 | [M7 · Process Sandboxing & Crash Survival](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 0 / 3 | **Open** |
 | [M8 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
@@ -53,16 +54,27 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 ---
 
-## Verified Test Suite Breakdown (`416` Passing, `8` Opt-In Skipped)
+## Verified Test Suite Breakdown (`566` Passing, `14` Opt-In Skipped)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
 | `AgentSdk.Architecture.Tests` | `9/9` | `9/9` | `ArchUnitNET` + `.csproj` XML dependency-matrix & cycle guards |
 | `AgentSdk.Extensions.Tests` | `21/21` | `21/21` | `AgentClientChatClient` (`IChatClient`), `AddAgentSdk` DI, `ProcessHostCommandProbeRunner`, `AgentSdk.Testing` kit |
-| `AgentSdk.Harness.Tests` | `100/100` | `100/100` | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, tool classification & ACP mapping |
-| `AgentSdk.Session.Tests` | `39/39` | `39/39` | `bitwarden` import, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, store/policy hotspots, seeded `SessionRuntime` MBT |
-| `AgentSdk.Statechart.Tests` | `32/32` | `32/32` | Stage gates, statechart engine, shallow/deep history, BFS path checker, governor, work queue chaos, anti-deadlock, full E2E in-memory factory |
-| `AgentSdk.LiveProbes.Tests` | `7/7` (`4` skipped) | `7/7` (`4` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) |
+| `AgentSdk.Harness.Tests` | `125/125` | `125/125` | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, ACP `session/set_config_option`, mutation/coverage closure |
+| `AgentSdk.Session.Tests` | `57/57` | `57/57` | `bitwarden` import, quoted-comma YAML frontmatter, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `DefaultWorkingDirectory`, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, MBT, mutation/coverage closure |
+| `AgentSdk.Statechart.Tests` | `44/44` | `44/44` | Stage gates, null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue chaos, anti-deadlock, full E2E in-memory factory, mutation/coverage closure |
+| `AgentSdk.LiveProbes.Tests` | `27/27` (`7` skipped) | `27/27` (`7` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, cheapest-model guardrail unit tests, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) & live harness smoke (`AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) |
+
+### M4 Verification Highlights
+
+- **Live Cheapest-Model Smoke (`AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`, `net11.0`):** `antigravity` (`gemini-helium`, `ReasoningEffort.Low`) and `grok` (`grok-4.5`, `ReasoningEffort.Low`) passed end-to-end (`PONG`, file read, sleep/fork lifecycle, clean `git status`); `claude` (`haiku`, `ReasoningEffort.Low`) skipped cleanly when host OAuth token is expired.
+- **Stryker.NET 5.2.0 Mutation Scores (`net10.0`, before → after):**
+  - `AgentSdk.Hosting.Processes` (`Utf8LinePipeReader`, `JsonRpcConnection`): `68.53%` → **`79.90%`** (`+11.37 pp`)
+  - `AgentSdk.Session` (`SessionFold`, `CompiledToolPermissionPolicy`): `53.21%` → **`80.05%`** (`+26.84 pp`)
+  - `AgentSdk.Capabilities` (`ToolPolicyCompiler`): `46.19%` → **`77.16%`** (`+30.96 pp`)
+  - `AgentSdk.Statechart` (`StatechartEngine`): `53.77%` → **`66.75%`** (`+12.99 pp`)
+  - `AgentSdk.StageGates` (`DiffRatchetStageGate`): `45.51%` → **`56.74%`** (`+11.24 pp`)
+- **Production Bugs Caught by Mutation Testing:** Non-number JSON-RPC error `code` guard in `JsonRpcConnection.cs`; null `verdict.Findings` guard in `CrossModelReviewStageGate.cs`.
 
 ---
 
@@ -109,11 +121,11 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#39](https://github.com/iamadamreed/AgentSDK.NET/issues/39) | M4.1: Wire ACP session/set_config_option (model & thought_level) in Antigravity and --reasoning-effort in Grok | `feature`, `ring-0`, `harness:antigravity`, `harness:grok`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#40](https://github.com/iamadamreed/AgentSDK.NET/issues/40) | M4.2: Add guarded cheapest-model live C# harness compatibility smoke suite (Claude Haiku, Antigravity Helium, Grok 4.5 @ low) | `testing`, `ring-0`, `ring-1`, `harness:claude`, `harness:antigravity`, `harness:grok`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#33](https://github.com/iamadamreed/AgentSDK.NET/issues/33) | M4.3: Add BenchmarkDotNet microbenchmark suite (framing, fold, path checker) & close remaining skill-audit gaps | `testing`, `perf`, `ring-0`, `ring-1`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#41](https://github.com/iamadamreed/AgentSDK.NET/issues/41) | M4.4: Run Stryker.NET mutation testing on Ring 0–1 core and close surviving mutant gaps | `testing`, `ring-0`, `ring-1`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#42](https://github.com/iamadamreed/AgentSDK.NET/issues/42) | M4.5: Expand CI matrix with Windows validation and Linux NativeAOT PublishAot smoke gate | `testing`, `ci-cd`, `ring-0`, `ring-1`, `priority:p1`, `status:ready-for-agent` | **Open** |
+| [#39](https://github.com/iamadamreed/AgentSDK.NET/issues/39) | M4.1: Wire ACP session/set_config_option (model & thought_level) in Antigravity and --reasoning-effort in Grok | `feature`, `ring-0`, `harness:antigravity`, `harness:grok`, `priority:p0` | **Done** |
+| [#40](https://github.com/iamadamreed/AgentSDK.NET/issues/40) | M4.2: Add guarded cheapest-model live C# harness compatibility smoke suite (Claude Haiku, Antigravity Helium, Grok 4.5 @ low) | `testing`, `ring-0`, `ring-1`, `harness:claude`, `harness:antigravity`, `harness:grok`, `priority:p0` | **Done** |
+| [#33](https://github.com/iamadamreed/AgentSDK.NET/issues/33) | M4.3: Add BenchmarkDotNet microbenchmark suite (framing, fold, path checker) & close remaining skill-audit gaps | `testing`, `perf`, `ring-0`, `ring-1`, `priority:p1` | **Done** |
+| [#41](https://github.com/iamadamreed/AgentSDK.NET/issues/41) | M4.4: Run Stryker.NET mutation testing on Ring 0–1 core and close surviving mutant gaps | `testing`, `ring-0`, `ring-1`, `priority:p1` | **Done** |
+| [#42](https://github.com/iamadamreed/AgentSDK.NET/issues/42) | M4.5: Expand CI matrix with Windows validation and Linux NativeAOT PublishAot smoke gate | `testing`, `ci-cd`, `ring-0`, `ring-1`, `priority:p1` | **Done** |
 
 ### M5 · NATS Distributed Fabric & Worker Fleet (Epic [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29))
 

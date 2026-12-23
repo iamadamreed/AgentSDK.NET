@@ -4,7 +4,9 @@ set -euo pipefail
 PKG_DIR="${1:-artifacts/package/release}"
 EXPECTED_VERSION="${2:-}"
 
-python3 - "$PKG_DIR" "$EXPECTED_VERSION" <<'PY'
+PYTHON_BIN="$(command -v python3 || command -v python)"
+
+"$PYTHON_BIN" - "$PKG_DIR" "$EXPECTED_VERSION" <<'PY'
 from __future__ import annotations
 
 import sys

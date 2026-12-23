@@ -69,8 +69,19 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
         await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(initResponse), now).ConfigureAwait(false);
 
         long sessionOpenId = ReadJsonRpcId(stdin.Frames[^1]);
+        int framesBeforeOpenResponse = stdin.Frames.Count;
         string sessionOpenResponse = $$"""{"jsonrpc":"2.0","id":{{sessionOpenId}},"result":{"sessionId":"agy-vendor-1"} }""";
-        return await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(sessionOpenResponse), now).ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> events = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(sessionOpenResponse), now).ConfigureAwait(false);
+
+        int framesAfterOpenResponse = stdin.Frames.Count;
+        for (int i = framesBeforeOpenResponse; i < framesAfterOpenResponse; i++)
+        {
+            long configId = ReadJsonRpcId(stdin.Frames[i]);
+            string configResponse = $$"""{"jsonrpc":"2.0","id":{{configId}},"result":{} }""";
+            events = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(configResponse), now).ConfigureAwait(false);
+        }
+
+        return events;
     }
 
     protected override async Task<IReadOnlyList<AgentEvent>> DriveTurnWithUsageAsync(
@@ -267,5 +278,146 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
         {
             await connection.CloseAsync().ConfigureAwait(false);
         }
+    }
+
+    [Test]
+    public async Task Handshake_Applies_Model_And_ThoughtLevel_Config_OutOfOrder_Before_Ready_And_PromptFlush()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New, model: "gemini-helium", effort: ReasoningEffort.Low);
+
+        await Assert.That(driver.StaticCapabilities.SupportsReasoningEffort).IsTrue();
+
+        IHarnessConnection connection = await driver
+            .OpenConnectionAsync(
+                spec,
+                stdin,
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+            .ConfigureAwait(false);
+
+        try
+        {
+            (IReadOnlyList<AgentEvent> openEvents, int framesBeforeOpen) =
+                await AdvanceToConfiguringSessionAsync(connection, stdin, timeProvider).ConfigureAwait(false);
+
+            await Assert.That(openEvents.OfType<AgentProcessEvent>().Count()).IsEqualTo(0);
+            await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen + 2);
+
+            (long modelReqId, string? modelVal) = ReadSetConfigOption(stdin.Frames[framesBeforeOpen], "agy-vendor-1", "model");
+            (long effortReqId, string? effortVal) = ReadSetConfigOption(stdin.Frames[framesBeforeOpen + 1], "agy-vendor-1", "thought_level");
+            await Assert.That(modelVal).IsEqualTo("gemini-helium");
+            await Assert.That(effortVal).IsEqualTo("low");
+
+            await connection.SendPromptAsync(PromptInput.FromText("queued"), "q1").ConfigureAwait(false);
+            await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen + 2);
+
+            // Respond out of order: thought_level first, then model.
+            IReadOnlyList<AgentEvent> midEvents = await connection
+                .OnLineAsync(3, Encoding.UTF8.GetBytes($$"""{"jsonrpc":"2.0","id":{{effortReqId}},"result":{} }"""), timeProvider.GetUtcNow())
+                .ConfigureAwait(false);
+            await Assert.That(midEvents.OfType<AgentProcessEvent>().Count()).IsEqualTo(0);
+            await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen + 2);
+
+            IReadOnlyList<AgentEvent> readyEvents = await connection
+                .OnLineAsync(4, Encoding.UTF8.GetBytes($$"""{"jsonrpc":"2.0","id":{{modelReqId}},"result":{} }"""), timeProvider.GetUtcNow())
+                .ConfigureAwait(false);
+            await Assert.That(readyEvents.OfType<AgentProcessEvent>().Single().Phase).IsEqualTo("ready");
+            await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen + 3);
+            await Assert.That(ReadJsonRpcMethod(stdin.Frames[^1])).IsEqualTo("session/prompt");
+        }
+        finally
+        {
+            await connection.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task Handshake_Fails_With_SessionConfigFailed_When_SetConfigOption_Returns_Error()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New, model: "gemini-helium", effort: ReasoningEffort.Low);
+
+        IHarnessConnection connection = await driver
+            .OpenConnectionAsync(
+                spec,
+                stdin,
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+            .ConfigureAwait(false);
+
+        try
+        {
+            (_, int framesBeforeOpen) =
+                await AdvanceToConfiguringSessionAsync(connection, stdin, timeProvider).ConfigureAwait(false);
+
+            long effortReqId = ReadJsonRpcId(stdin.Frames[framesBeforeOpen + 1]);
+            string errorResp = $$"""{"jsonrpc":"2.0","id":{{effortReqId}},"error":{"code":-32602,"message":"unsupported thought_level"} }""";
+            IReadOnlyList<AgentEvent> events = await connection
+                .OnLineAsync(3, Encoding.UTF8.GetBytes(errorResp), timeProvider.GetUtcNow())
+                .ConfigureAwait(false);
+
+            await Assert.That(events.OfType<AgentProcessEvent>().Count()).IsEqualTo(0);
+            NoticeEvent notice = events.OfType<NoticeEvent>().Single();
+            await Assert.That(notice.Level).IsEqualTo("error");
+            await Assert.That(notice.Code).IsEqualTo("acp.session_config_failed");
+            await Assert.That(notice.Message).Contains("unsupported thought_level", StringComparison.Ordinal);
+
+            await Assert.That(async () =>
+                await connection.SendPromptAsync(PromptInput.FromText("after-fail"), "f1").ConfigureAwait(false))
+                .Throws<InvalidOperationException>();
+        }
+        finally
+        {
+            await connection.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<(IReadOnlyList<AgentEvent> OpenEvents, int FramesBeforeOpen)> AdvanceToConfiguringSessionAsync(
+        IHarnessConnection connection,
+        RecordingLineWriter stdin,
+        FakeTimeProvider timeProvider)
+    {
+        long initId = ReadJsonRpcId(stdin.Frames[0]);
+        string initResponse = $$"""{"jsonrpc":"2.0","id":{{initId}},"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"resume":{},"fork":{} } } } }""";
+        await connection.OnLineAsync(1, Encoding.UTF8.GetBytes(initResponse), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+        long openId = ReadJsonRpcId(stdin.Frames[^1]);
+        int framesBeforeOpen = stdin.Frames.Count;
+        string openResponse = $$"""{"jsonrpc":"2.0","id":{{openId}},"result":{"sessionId":"agy-vendor-1"} }""";
+        IReadOnlyList<AgentEvent> openEvents = await connection
+            .OnLineAsync(2, Encoding.UTF8.GetBytes(openResponse), timeProvider.GetUtcNow())
+            .ConfigureAwait(false);
+        return (openEvents, framesBeforeOpen);
+    }
+
+    private static (long Id, string? Value) ReadSetConfigOption(
+        ReadOnlyMemory<byte> frame,
+        string expectedSessionId,
+        string expectedConfigId)
+    {
+        using JsonDocument doc = JsonDocument.Parse(frame);
+        JsonElement root = doc.RootElement;
+        if (!string.Equals(root.GetProperty("method").GetString(), "session/set_config_option", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException("Expected session/set_config_option request.");
+        }
+
+        JsonElement parameters = root.GetProperty("params");
+        if (!string.Equals(parameters.GetProperty("sessionId").GetString(), expectedSessionId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Expected sessionId '{expectedSessionId}'.");
+        }
+
+        if (!string.Equals(parameters.GetProperty("configId").GetString(), expectedConfigId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Expected configId '{expectedConfigId}'.");
+        }
+
+        return (root.GetProperty("id").GetInt64(), parameters.GetProperty("value").GetString());
     }
 }

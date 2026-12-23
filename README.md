@@ -2,7 +2,7 @@
 
 Modular `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives for multi-harness agent sessions (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) and distributed software factories, with **NATS** as an optional composable feature library.
 
-> **Status:** Rings 0 & 1 Core + `Extensions.AI` + `Extensions.DependencyInjection` + `AgentSdk.Testing` + CI/CD implemented and verified (`416` passing, `8` opt-in skipped, `0` failed across 6 `TUnit` suites × `net10.0;net11.0`; **`84.7%` line / `84.3%` branch** merged coverage; `18 .nupkg` + `18 .snupkg`; CI run `51359687321`). Next active milestone: **M4 · Verification, Live Harness Parity & Benchmarks** (Epic `#46`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
+> **Status:** Milestones **M0–M4** implemented and verified (`566` passing, `14` opt-in skipped, `0` failed across 6 `TUnit` suites × `net10.0;net11.0`; **`90.1%` line / `92.0%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows & Linux NativeAOT). Next active milestone: **M5 · NATS Distributed Fabric & Worker Fleet** (Epic `#29`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
 
 ---
 

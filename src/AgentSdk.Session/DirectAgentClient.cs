@@ -51,6 +51,7 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly IToolPolicyCompiler _toolPolicyCompiler;
     private readonly TimeProvider _timeProvider;
     private readonly string _sessionStateRoot;
+    private readonly string _defaultWorkingDirectory;
     private readonly TimeSpan? _defaultIdleSleepTimeout;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
@@ -75,6 +76,9 @@ public sealed class DirectAgentClient : IAgentClient
         _sessionStateRoot = string.IsNullOrWhiteSpace(options.SessionStateRootDirectory)
             ? Path.Combine(Path.GetTempPath(), "agentsdk-sessions")
             : Path.GetFullPath(options.SessionStateRootDirectory);
+        _defaultWorkingDirectory = !string.IsNullOrWhiteSpace(options.DefaultWorkingDirectory)
+            ? Path.GetFullPath(options.DefaultWorkingDirectory)
+            : Environment.CurrentDirectory;
         _defaultIdleSleepTimeout = options.DefaultIdleSleepTimeout;
 
         if (options.Journal is null && options.Registry is null)
@@ -292,8 +296,8 @@ public sealed class DirectAgentClient : IAgentClient
             ProcessHost = _processHost,
             Journal = _journal,
             Registry = _registry,
-            PermissionPolicy = new CompiledToolPermissionPolicy(effectivePackage.Tools, Environment.CurrentDirectory, _toolPolicyCompiler, replayed.Provider),
-            WorkingDirectory = Environment.CurrentDirectory,
+            PermissionPolicy = new CompiledToolPermissionPolicy(effectivePackage.Tools, _defaultWorkingDirectory, _toolPolicyCompiler, replayed.Provider),
+            WorkingDirectory = _defaultWorkingDirectory,
             ConfigDirectory = configDir,
             TempDirectory = tempDir,
             SystemPromptSnapshot = effectivePackage.SystemPrompt,
@@ -744,7 +748,7 @@ public sealed class DirectAgentClient : IAgentClient
                 new AgentSessionOptions
                 {
                     Agent = request.Agent,
-                    WorkingDirectory = Directory.GetCurrentDirectory(),
+                    WorkingDirectory = owner._defaultWorkingDirectory,
                     ParentSessionId = parentSessionId,
                     RunId = parent.CurrentSnapshot.RunId,
                     Depth = parent.CurrentSnapshot.Depth + 1,

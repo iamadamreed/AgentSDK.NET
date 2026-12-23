@@ -1,7 +1,10 @@
+using System.Text;
+using System.Text.Json;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Importers;
@@ -102,7 +105,10 @@ public sealed class CapabilitiesAndStoreHotspotTests
             name: review-bot
             description: "Reviews PRs with precision"
             tools: ["Read", "Grep", 'Edit', Bash]
-            skills: [alpha, "beta-skill", 'gamma\"quoted']
+            skills: [alpha, "beta,gamma", 'delta,epsilon', "zeta\"quoted"]
+            placement-tags:
+              - "linux,x64"
+              - 'arm64,musl'
             ---
             You are a focused reviewer.
             """;
@@ -111,8 +117,36 @@ public sealed class CapabilitiesAndStoreHotspotTests
 
         await Assert.That(pkg.Slug).IsEqualTo("review-bot");
         await Assert.That(pkg.Skills).Contains("alpha");
-        await Assert.That(pkg.Skills).Contains("beta-skill");
-        await Assert.That(pkg.Skills).Contains("gamma\"quoted");
+        await Assert.That(pkg.Skills).Contains("beta,gamma");
+        await Assert.That(pkg.Skills).Contains("delta,epsilon");
+        await Assert.That(pkg.Skills).Contains("zeta\"quoted");
+        await Assert.That(pkg.PlacementTags).Contains("linux,x64");
+        await Assert.That(pkg.PlacementTags).Contains("arm64,musl");
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileRead);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileSearch);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileWrite);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.ShellExec);
+    }
+
+    [Test]
+    public async Task ClaudeMarkdownImporter_Splits_Unparsed_Scalar_Comma_Separated_Tools()
+    {
+        string markdown = """
+            ---
+            name: scalar-tools-bot
+            tools: Read, Grep, Edit
+            skills: alpha, beta
+            ---
+            You are a focused coder.
+            """;
+
+        AgentPackage pkg = ClaudeMarkdownImporter.ImportAgentMarkdown(markdown, "scalar-tools-bot");
+
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileRead);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileSearch);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileWrite);
+        await Assert.That(pkg.Skills).Contains("alpha");
+        await Assert.That(pkg.Skills).Contains("beta");
     }
 
     [Test]
@@ -252,6 +286,7 @@ public sealed class CapabilitiesAndStoreHotspotTests
             Model = new ModelIntent(ModelTier.BalancedCoding),
             Tools = new ToolPolicySpec(),
             McpServers = ["http-srv", "sse-srv", "missing-srv"],
+            SdkToolPacks = [WorkerMcpServer.SubagentsPack],
             McpToolFilters = new Dictionary<string, McpToolFilter>(StringComparer.Ordinal)
             {
                 ["http-srv"] = new McpToolFilter { AllowedTools = ["read"], DeniedTools = ["delete"] },
@@ -265,15 +300,133 @@ public sealed class CapabilitiesAndStoreHotspotTests
         WorkerMcpServer mcpServer,
         InMemorySessionStore store,
         InMemoryHarnessDriver driver,
-        FakeTimeProvider time) => new(new DirectAgentClientOptions
+        FakeTimeProvider time,
+        string? defaultWorkingDirectory = null) => new(new DirectAgentClientOptions
         {
             CapabilityRegistry = registry,
             McpServer = mcpServer,
-            ProcessHost = new AgentSdk.Hosting.Processes.Testing.FakeProcessHost(time),
+            ProcessHost = new AgentSdk.Hosting.Processes.Testing.FakeProcessHost(
+                time,
+                static _ => new AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript
+                {
+                    ExitAfterInitialOutput = false,
+                    StdinResponder = static (line, _) => ValueTask.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([line]),
+                }),
             Journal = store,
             Registry = store,
             TimeProvider = time,
             Drivers = [driver],
+            DefaultWorkingDirectory = defaultWorkingDirectory,
             SessionStateRootDirectory = Path.Combine(Path.GetTempPath(), $"agentsdk-attach-{Guid.NewGuid():N}"),
         });
+
+    [Test]
+    public async Task DirectAgentClient_Uses_DefaultWorkingDirectory_For_Attach_And_SpawnSubagent()
+    {
+        string defaultDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"agentsdk-default-cwd-{Guid.NewGuid():N}"));
+        string parentDir = Path.GetFullPath(Path.Combine(Path.GetTempPath(), $"agentsdk-parent-cwd-{Guid.NewGuid():N}"));
+        FakeTimeProvider time = new(BaseTime);
+        InMemorySessionStore store = new();
+        InMemoryCapabilityRegistry registry = CreateGatewayRegistry();
+        InMemoryHarnessDriver driver = CreateEchoDriver();
+        WorkerMcpServer mcpServer = new();
+        await using (mcpServer.ConfigureAwait(false))
+        {
+            DirectAgentClient client = CreateGatewayTestClient(registry, mcpServer, store, driver, time, defaultDir);
+            await using (client.ConfigureAwait(false))
+            {
+                await VerifyAttachAndSpawnWorkingDirectoryAsync(client, store, driver, defaultDir, parentDir)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task VerifyAttachAndSpawnWorkingDirectoryAsync(
+        DirectAgentClient client,
+        InMemorySessionStore store,
+        InMemoryHarnessDriver driver,
+        string defaultDir,
+        string parentDir)
+    {
+        SessionId attachId = new("sess-attach-cwd");
+        await store.SaveAsync(SessionTestFixtures.CreateSnapshot(attachId, AgentProviderId.Claude, SessionState.AsleepIdle, BaseTime, lastSequence: 0) with
+        {
+            AgentSlug = "gateway-agent",
+        }).ConfigureAwait(false);
+
+        IAgentSession attached = await client.AttachSessionAsync(attachId).ConfigureAwait(false);
+        await attached.SendAsync(PromptInput.FromText("hello attach")).ConfigureAwait(false);
+        HarnessStartSpec attachedSpec = driver.PlannedSpecs.First(s => s.SessionId == attachId);
+        await Assert.That(attachedSpec.WorkingDirectory).IsEqualTo(defaultDir);
+
+        IAgentSession parent = await client.CreateSessionAsync(new AgentSessionOptions
+        {
+            WorkingDirectory = parentDir,
+            Agent = "gateway-agent",
+            ProviderOverride = AgentProviderId.Claude,
+        }).ConfigureAwait(false);
+        await parent.SendAsync(PromptInput.FromText("hello parent")).ConfigureAwait(false);
+
+        HarnessStartSpec parentSpec = driver.PlannedSpecs.First(s => s.SessionId == parent.Id);
+        Uri workerMcpUri = parentSpec.McpServers
+            .First(static s => string.Equals(s.Name, "agentsdk-worker", StringComparison.Ordinal))
+            .Endpoint!;
+
+        string childIdValue = await SpawnSubagentViaMcpAsync(workerMcpUri).ConfigureAwait(false);
+        SessionId childId = new(childIdValue);
+        IAgentSession child = await client.AttachSessionAsync(childId).ConfigureAwait(false);
+        await child.SendAsync(PromptInput.FromText("hello child")).ConfigureAwait(false);
+
+        HarnessStartSpec childSpec = driver.PlannedSpecs.First(s => s.SessionId == childId);
+        await Assert.That(childSpec.WorkingDirectory).IsEqualTo(defaultDir);
+    }
+
+    private static InMemoryHarnessDriver CreateEchoDriver()
+    {
+        int turnCounter = 0;
+        InMemoryHarnessDriver driver = new(AgentProviderId.Claude);
+        driver.ConnectionOpened = (conn, stdin, _) =>
+        {
+            conn.SendPromptHandler = async (_, _, ct) =>
+            {
+                int turn = Interlocked.Increment(ref turnCounter);
+                await stdin.WriteLineAsync(Encoding.UTF8.GetBytes($"turn:{turn}"), ct).ConfigureAwait(false);
+            };
+            conn.LineHandler = (lineNo, line, _, _) =>
+            {
+                string text = Encoding.UTF8.GetString(line.Span);
+                if (!text.StartsWith("turn:", StringComparison.Ordinal))
+                {
+                    return ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
+                }
+
+                string turnId = string.Concat("turn-", text[5..]);
+                return ValueTask.FromResult<IReadOnlyList<AgentEvent>>(
+                    [SessionTestFixtures.CreateTurnCompleted(conn.Spec.SessionId, turnId, eventId: $"{conn.Spec.SessionId.Value}-{lineNo}")]);
+            };
+        };
+        return driver;
+    }
+
+    private static async Task<string> SpawnSubagentViaMcpAsync(Uri workerMcpUri)
+    {
+        using HttpClient http = new();
+        const string payload = """{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"spawn_subagent","arguments":{"agent":"gateway-agent","brief":"check cwd"}}}""";
+        using StringContent content = new(payload, Encoding.UTF8, "application/json");
+        using HttpResponseMessage response = await http.PostAsync(workerMcpUri, content).ConfigureAwait(false);
+        string body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+
+        using JsonDocument outer = JsonDocument.Parse(body);
+        if (!outer.RootElement.TryGetProperty("result", out JsonElement resultElem))
+        {
+            throw new InvalidOperationException($"Unexpected MCP response ({response.StatusCode}): {body}");
+        }
+
+        string resultText = resultElem
+            .GetProperty("content")[0]
+            .GetProperty("text")
+            .GetString()!;
+        using JsonDocument inner = JsonDocument.Parse(resultText);
+        return inner.RootElement.GetProperty("sessionId").GetString()!;
+    }
 }

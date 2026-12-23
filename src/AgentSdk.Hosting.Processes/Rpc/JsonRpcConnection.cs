@@ -307,7 +307,9 @@ public sealed class JsonRpcConnection : IDisposable
 
         if (root.TryGetProperty("error"u8, out JsonElement errorElement) && errorElement.ValueKind == JsonValueKind.Object)
         {
-            int code = errorElement.TryGetProperty("code"u8, out JsonElement codeElement) && codeElement.TryGetInt32(out int parsedCode)
+            int code = errorElement.TryGetProperty("code"u8, out JsonElement codeElement)
+                && codeElement.ValueKind == JsonValueKind.Number
+                && codeElement.TryGetInt32(out int parsedCode)
                 ? parsedCode
                 : InternalErrorCode;
             string message = errorElement.TryGetProperty("message"u8, out JsonElement messageElement) && messageElement.ValueKind == JsonValueKind.String

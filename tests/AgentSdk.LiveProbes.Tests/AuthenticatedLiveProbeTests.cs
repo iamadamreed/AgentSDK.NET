@@ -30,7 +30,8 @@ public sealed class AuthenticatedLiveProbeTests
         string repoRoot = LocateRepositoryRoot();
         string scriptPath = Path.Combine(repoRoot, "eng", "probes", "run-milestone0-live-probes.py");
 
-        ProcessStartInfo psi = new("python3")
+        string pythonExecutable = OperatingSystem.IsWindows() ? "python" : "python3";
+        ProcessStartInfo psi = new(pythonExecutable)
         {
             WorkingDirectory = repoRoot,
             RedirectStandardOutput = true,

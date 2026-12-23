@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- BenchmarkDotNet 0.15.8 does not yet recognize net11.0 (RuntimeMoniker.NotRecognized). -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CS1591;CA1515</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+  </ItemGroup>
+</Project>

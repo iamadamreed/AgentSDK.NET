@@ -20,8 +20,12 @@
     <Project Path="src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
   </Folder>
   <Folder Name="/samples/">
+    <Project Path="samples/AgentSdk.AotSmoke/AgentSdk.AotSmoke.csproj" />
     <Project Path="samples/AgentSdk.Sample.Cli/AgentSdk.Sample.Cli.csproj" />
     <Project Path="samples/AgentSdk.Worker.Host/AgentSdk.Worker.Host.csproj" />
+  </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/AgentSdk.Benchmarks/AgentSdk.Benchmarks.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/AgentSdk.Architecture.Tests/AgentSdk.Architecture.Tests.csproj" />

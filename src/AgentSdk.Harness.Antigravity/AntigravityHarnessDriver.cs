@@ -30,7 +30,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
         SupportsStructuredOutput: false,
         SupportsImages: true,
         SupportsAudio: true,
-        SupportsReasoningEffort: false,
+        SupportsReasoningEffort: true,
         SupportsHttpMcp: true,
         SupportsStdioMcp: false,
         SupportsWarmMultiTurn: true);

@@ -5,3 +5,4 @@ AgentSdk.Harness.Antigravity.AntigravityHarnessDriver
 AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.AntigravityHarnessDriver(string? executablePath = null, System.TimeProvider? timeProvider = null) -> void
 override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+static AgentSdk.Harness.Antigravity.AntigravityHarnessConnection.MapReasoningEffort(AgentSdk.Abstractions.Prompts.ReasoningEffort effort) -> string!

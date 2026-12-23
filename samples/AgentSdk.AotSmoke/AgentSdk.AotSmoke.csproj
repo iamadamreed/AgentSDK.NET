@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net11.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible>true</IsAotCompatible>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Mcp/AgentSdk.Mcp.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
+  </ItemGroup>
+</Project>

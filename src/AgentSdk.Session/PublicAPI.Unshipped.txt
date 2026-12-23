@@ -18,6 +18,8 @@ AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.get -> AgentSdk.Cap
 AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.init -> void
 AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.get -> System.TimeSpan?
 AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.init -> void
+AgentSdk.Session.DirectAgentClientOptions.DefaultWorkingDirectory.get -> string?
+AgentSdk.Session.DirectAgentClientOptions.DefaultWorkingDirectory.init -> void
 AgentSdk.Session.DirectAgentClientOptions.DirectAgentClientOptions() -> void
 AgentSdk.Session.DirectAgentClientOptions.Drivers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.IHarnessDriver!>!
 AgentSdk.Session.DirectAgentClientOptions.Drivers.init -> void

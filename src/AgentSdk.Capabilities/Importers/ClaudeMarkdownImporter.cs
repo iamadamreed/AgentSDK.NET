@@ -27,7 +27,8 @@ public static class ClaudeMarkdownImporter
         string version = "1.0.0")
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        (Dictionary<string, List<string>> fields, string body) = ParseFrontmatter(markdown);
+        FrontmatterData frontmatter = ParseFrontmatter(markdown);
+        Dictionary<string, List<string>> fields = frontmatter.Fields;
 
         string slug = FirstScalar(fields, "name")
             ?? fallbackSlug
@@ -39,10 +40,10 @@ public static class ClaudeMarkdownImporter
         string resolvedVersion = FirstScalar(fields, "version") ?? version;
 
         (List<ToolCapability> allowed, List<ToolCapability> denied, List<string> allowedShellPrefixes) =
-            ParseAgentToolPolicy(fields);
+            ParseAgentToolPolicy(frontmatter);
 
         ModelTier tier = ParseModelTier(FirstScalar(fields, "model"));
-        string normalizedBody = RewriteClaudeSkillPaths(body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')).Trim();
+        string normalizedBody = RewriteClaudeSkillPaths(frontmatter.Body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')).Trim();
 
         return new AgentPackage
         {
@@ -52,8 +53,8 @@ public static class ClaudeMarkdownImporter
             Description = description,
             SystemPrompt = normalizedBody,
             Model = new ModelIntent(tier),
-            Skills = [.. SortUnique(ExpandListField(fields, "skills"))],
-            McpServers = [.. SortUnique(ExpandListField(fields, "mcpServers").Concat(ExpandListField(fields, "mcp-servers")))],
+            Skills = [.. SortUnique(ExpandListField(frontmatter, "skills"))],
+            McpServers = [.. SortUnique(ExpandListField(frontmatter, "mcpServers").Concat(ExpandListField(frontmatter, "mcp-servers")))],
             Tools = new ToolPolicySpec
             {
                 Allowed = [.. SortCapabilities(allowed)],
@@ -61,19 +62,19 @@ public static class ClaudeMarkdownImporter
                 AllowedShellPrefixes = [.. SortUnique(allowedShellPrefixes)],
             },
             RequiredToolchains = ParseToolchainSpecs(
-                ExpandListField(fields, "required-toolchains").Concat(ExpandListField(fields, "toolchains"))),
-            PlacementTags = [.. SortUnique(ExpandListField(fields, "placement-tags"))],
+                ExpandListField(frontmatter, "required-toolchains").Concat(ExpandListField(frontmatter, "toolchains"))),
+            PlacementTags = [.. SortUnique(ExpandListField(frontmatter, "placement-tags"))],
         };
     }
 
     private static (List<ToolCapability> Allowed, List<ToolCapability> Denied, List<string> AllowedShellPrefixes)
-        ParseAgentToolPolicy(Dictionary<string, List<string>> fields)
+        ParseAgentToolPolicy(FrontmatterData frontmatter)
     {
         List<ToolCapability> allowed = [];
         List<ToolCapability> denied = [];
         List<string> allowedShellPrefixes = [];
 
-        foreach (string rawTool in ExpandListField(fields, "tools").Concat(ExpandListField(fields, "allowed-tools")))
+        foreach (string rawTool in ExpandListField(frontmatter, "tools").Concat(ExpandListField(frontmatter, "allowed-tools")))
         {
             ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawTool);
             if (grant is null)
@@ -92,8 +93,8 @@ public static class ClaudeMarkdownImporter
             }
         }
 
-        foreach (string rawDeny in ExpandListField(fields, "disallowedTools")
-                     .Concat(ExpandListField(fields, "disallowed-tools")))
+        foreach (string rawDeny in ExpandListField(frontmatter, "disallowedTools")
+                     .Concat(ExpandListField(frontmatter, "disallowed-tools")))
         {
             ToolCapability? capability = MapToolTokenToCapability(rawDeny);
             if (capability.HasValue && !denied.Contains(capability.Value))
@@ -140,7 +141,8 @@ public static class ClaudeMarkdownImporter
         string? bundleSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        (Dictionary<string, List<string>> fields, string body) = ParseFrontmatter(markdown);
+        FrontmatterData frontmatter = ParseFrontmatter(markdown);
+        Dictionary<string, List<string>> fields = frontmatter.Fields;
 
         string name = FirstScalar(fields, "name")
             ?? fallbackName
@@ -149,8 +151,8 @@ public static class ClaudeMarkdownImporter
         string resolvedVersion = FirstScalar(fields, "version") ?? version;
 
         List<ToolCapabilityGrant> grants = [];
-        foreach (string rawEntry in ExpandListField(fields, "allowed-tools")
-                     .Concat(ExpandListField(fields, "allowedTools")))
+        foreach (string rawEntry in ExpandListField(frontmatter, "allowed-tools")
+                     .Concat(ExpandListField(frontmatter, "allowedTools")))
         {
             ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawEntry);
             if (grant is not null)
@@ -159,7 +161,7 @@ public static class ClaudeMarkdownImporter
             }
         }
 
-        string normalizedBody = body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        string normalizedBody = frontmatter.Body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         normalizedBody = RewriteClaudeSkillPaths(normalizedBody);
         (string cacheSafeBody, List<SkillStatusProbe> probes) = ExtractInlinePreprocessors(normalizedBody);
 
@@ -171,10 +173,10 @@ public static class ClaudeMarkdownImporter
             BodyMarkdown = cacheSafeBody.Trim(),
             RequiredToolGrants = grants,
             RequiredToolchains = ParseToolchainSpecs(
-                ExpandListField(fields, "required-toolchains").Concat(ExpandListField(fields, "toolchains"))),
+                ExpandListField(frontmatter, "required-toolchains").Concat(ExpandListField(frontmatter, "toolchains"))),
             RequiredHostCapabilities = [.. SortUnique(
-                ExpandListField(fields, "required-host-capabilities")
-                    .Concat(ExpandListField(fields, "host-capabilities")))],
+                ExpandListField(frontmatter, "required-host-capabilities")
+                    .Concat(ExpandListField(frontmatter, "host-capabilities")))],
             StatusProbes = probes,
             Files = files ?? [],
             FileContents = fileContents ?? new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal),
@@ -507,14 +509,15 @@ public static class ClaudeMarkdownImporter
         return specs;
     }
 
-    private static (Dictionary<string, List<string>> Fields, string Body) ParseFrontmatter(string markdown)
+    private static FrontmatterData ParseFrontmatter(string markdown)
     {
         Dictionary<string, List<string>> fields = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> preParsedListKeys = new(StringComparer.OrdinalIgnoreCase);
         string normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
 
         if (!normalized.StartsWith("---\n", StringComparison.Ordinal))
         {
-            return (fields, normalized);
+            return new FrontmatterData(fields, preParsedListKeys, normalized);
         }
 
         int closingIndex = normalized.IndexOf("\n---\n", 4, StringComparison.Ordinal);
@@ -530,16 +533,19 @@ public static class ClaudeMarkdownImporter
         }
         else
         {
-            return (fields, normalized);
+            return new FrontmatterData(fields, preParsedListKeys, normalized);
         }
 
         string header = normalized[4..closingIndex];
         string body = bodyOffset <= normalized.Length ? normalized[bodyOffset..] : string.Empty;
-        ParseFrontmatterHeader(header, fields);
-        return (fields, body);
+        ParseFrontmatterHeader(header, fields, preParsedListKeys);
+        return new FrontmatterData(fields, preParsedListKeys, body);
     }
 
-    private static void ParseFrontmatterHeader(string header, Dictionary<string, List<string>> fields)
+    private static void ParseFrontmatterHeader(
+        string header,
+        Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys)
     {
         string[] lines = header.Split('\n');
         string? currentKey = null;
@@ -556,12 +562,12 @@ public static class ClaudeMarkdownImporter
                     continue;
                 }
 
-                FlushBlockScalar(fields, currentKey, blockBuilder!);
+                FlushBlockScalar(fields, preParsedListKeys, currentKey, blockBuilder!);
                 inBlockScalar = false;
                 blockBuilder = null;
             }
 
-            if (TryParseFrontmatterEntry(line, fields, ref currentKey, out bool startsBlock))
+            if (TryParseFrontmatterEntry(line, fields, preParsedListKeys, ref currentKey, out bool startsBlock))
             {
                 if (startsBlock)
                 {
@@ -573,7 +579,7 @@ public static class ClaudeMarkdownImporter
 
         if (inBlockScalar && blockBuilder is not null)
         {
-            FlushBlockScalar(fields, currentKey, blockBuilder);
+            FlushBlockScalar(fields, preParsedListKeys, currentKey, blockBuilder);
         }
     }
 
@@ -595,18 +601,21 @@ public static class ClaudeMarkdownImporter
 
     private static void FlushBlockScalar(
         Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys,
         string? currentKey,
         StringBuilder blockBuilder)
     {
         if (currentKey is not null)
         {
             fields[currentKey] = [blockBuilder.ToString().Trim()];
+            preParsedListKeys.Remove(currentKey);
         }
     }
 
     private static bool TryParseFrontmatterEntry(
         string line,
         Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys,
         ref string? currentKey,
         out bool startsBlock)
     {
@@ -627,6 +636,7 @@ public static class ClaudeMarkdownImporter
             }
 
             list.Add(item);
+            preParsedListKeys.Add(currentKey);
             return true;
         }
 
@@ -646,12 +656,31 @@ public static class ClaudeMarkdownImporter
             return true;
         }
 
-        fields[key] = rawValue.Length == 0
-            ? []
-            : rawValue.StartsWith('[') && rawValue.EndsWith(']')
-                ? SplitYamlInlineList(rawValue[1..^1])
-                : [UnquoteYamlScalar(rawValue)];
+        AssignFrontmatterValue(fields, preParsedListKeys, key, rawValue);
         return true;
+    }
+
+    private static void AssignFrontmatterValue(
+        Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys,
+        string key,
+        string rawValue)
+    {
+        if (rawValue.Length == 0)
+        {
+            fields[key] = [];
+            preParsedListKeys.Remove(key);
+        }
+        else if (rawValue.StartsWith('[') && rawValue.EndsWith(']'))
+        {
+            fields[key] = SplitYamlInlineList(rawValue[1..^1]);
+            preParsedListKeys.Add(key);
+        }
+        else
+        {
+            fields[key] = [UnquoteYamlScalar(rawValue)];
+            preParsedListKeys.Remove(key);
+        }
     }
 
     private static List<string> SplitYamlInlineList(string content)
@@ -737,10 +766,23 @@ public static class ClaudeMarkdownImporter
         return null;
     }
 
-    private static IEnumerable<string> ExpandListField(Dictionary<string, List<string>> fields, string key)
+    private static IEnumerable<string> ExpandListField(FrontmatterData frontmatter, string key)
     {
-        if (!fields.TryGetValue(key, out List<string>? values))
+        if (!frontmatter.Fields.TryGetValue(key, out List<string>? values))
         {
+            yield break;
+        }
+
+        if (frontmatter.PreParsedListKeys.Contains(key))
+        {
+            foreach (string entry in values)
+            {
+                if (!string.IsNullOrWhiteSpace(entry))
+                {
+                    yield return entry.Trim();
+                }
+            }
+
             yield break;
         }
 
@@ -856,4 +898,9 @@ public static class ClaudeMarkdownImporter
         list.Sort();
         return list;
     }
+
+    private readonly record struct FrontmatterData(
+        Dictionary<string, List<string>> Fields,
+        HashSet<string> PreParsedListKeys,
+        string Body);
 }

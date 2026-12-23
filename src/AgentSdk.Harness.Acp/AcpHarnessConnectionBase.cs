@@ -18,14 +18,16 @@ namespace AgentSdk.Harness.Acp;
 /// <para>
 /// The handshake state machine advances purely as inbound frames arrive via <see cref="OnLineAsync"/>:
 /// <c>Uninitialized</c> -&gt; <c>Initializing</c> (<c>initialize</c>) -&gt; <c>OpeningSession</c>
-/// (<c>session/new</c>, <c>session/resume</c>, or <see cref="ForkRpcMethod"/>) -&gt; <c>Ready</c>,
+/// (<c>session/new</c>, <c>session/resume</c>, or <see cref="ForkRpcMethod"/>) -&gt; optional
+/// <c>ConfiguringSession</c> (<c>session/set_config_option</c>) -&gt; <c>Ready</c>,
 /// transitioning to <c>Failed</c> or <c>Closed</c> on handshake error, close, or process exit.
-/// Prompts submitted before <c>Ready</c> are queued and flushed once the session opens.
+/// Prompts submitted before <c>Ready</c> are queued and flushed once the session opens and configures.
 /// </para>
 /// <para>
 /// Providers customize wire differences through virtual hooks including <see cref="ForkRpcMethod"/>,
 /// <see cref="WriteForkSessionParams"/>, <see cref="ExtractOpenedSessionId"/>, <see cref="ExtractToolCallName"/>,
-/// <see cref="ClassifyPermissionToolCall"/>, <see cref="WriteSessionOpenMeta"/>, <see cref="NegotiateCapabilities"/>,
+/// <see cref="ClassifyPermissionToolCall"/>, <see cref="WriteSessionOpenMeta"/>,
+/// <see cref="GetInitialSessionConfigOptions"/>, <see cref="NegotiateCapabilities"/>,
 /// and <see cref="TryExtractProviderEvents"/>.
 /// </para>
 /// </remarks>
@@ -45,6 +47,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private readonly AgentCapabilities _staticCapabilities;
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _connectionCts = new();
+    private readonly List<Task<JsonElement>> _pendingConfigTasks = [];
     private readonly Queue<QueuedPrompt> _pendingPrompts = new();
     private readonly Dictionary<string, string> _toolNamesByCallId = new(StringComparer.Ordinal);
     private readonly StringBuilder _assistantTextBuilder = new();
@@ -165,6 +168,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         {
             await HandleSessionOpenCompletedAsync(openTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
+        else if (_phase == ConnectionPhase.ConfiguringSession && _pendingConfigTasks.Count > 0 && completedPendingRequest)
+        {
+            await HandleSessionConfigureProgressAsync(lineNumber, readAtUtc, events).ConfigureAwait(false);
+        }
         else if (_activePromptTask is { } promptTask && (promptTask.IsCompleted || completedPendingRequest))
         {
             await HandlePromptCompletedAsync(promptTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
@@ -189,6 +196,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         _phase = ConnectionPhase.Closed;
         _activePromptTask = null;
+        _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
         if (Volatile.Read(ref _disposed) == 0)
         {
@@ -317,6 +325,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         bool shouldSendClose = _hasOpenedSession && _supportsSessionClose && !string.IsNullOrWhiteSpace(_vendorSessionId);
         _phase = ConnectionPhase.Closed;
+        _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
 
         if (shouldSendClose)
@@ -377,6 +386,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         _phase = ConnectionPhase.Closed;
+        _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
         _rpc.Dispose();
         _connectionCts.Dispose();
@@ -390,6 +400,14 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     protected virtual void WriteSessionOpenMeta(Utf8JsonWriter writer, HarnessStartSpec spec)
     {
     }
+
+    /// <summary>
+    /// Returns optional <c>session/set_config_option</c> key/value pairs to apply after session open
+    /// and before the connection transitions to <c>ready</c>.
+    /// </summary>
+    /// <param name="spec">The session start specification.</param>
+    /// <returns>The ordered configuration options to apply; empty by default.</returns>
+    protected virtual IReadOnlyList<KeyValuePair<string, string>> GetInitialSessionConfigOptions(HarnessStartSpec spec) => [];
 
     /// <summary>
     /// Writes the JSON-RPC <c>params</c> object for a <see cref="StartMode.Fork"/> request.
@@ -708,6 +726,73 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         _hasOpenedSession = true;
+        IReadOnlyList<KeyValuePair<string, string>> configOptions = GetInitialSessionConfigOptions(_spec);
+        if (configOptions.Count == 0)
+        {
+            TransitionToReady(lineNumber, readAtUtc, events);
+            return;
+        }
+
+        _phase = ConnectionPhase.ConfiguringSession;
+        foreach (KeyValuePair<string, string> kvp in configOptions)
+        {
+            string configId = kvp.Key;
+            string value = kvp.Value;
+            Task<JsonElement> configTask = _rpc.SendRequestAsync(
+                "session/set_config_option",
+                writer => WriteSetConfigOptionParams(writer, _vendorSessionId, configId, value),
+                _connectionCts.Token);
+            ObserveFaults(configTask);
+            _pendingConfigTasks.Add(configTask);
+        }
+    }
+
+    private async ValueTask HandleSessionConfigureProgressAsync(
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        List<AgentEvent> events)
+    {
+        if (_pendingConfigTasks.Count == 0)
+        {
+            return;
+        }
+
+        // Wait on the completing RPC task so async continuations finish deterministically even for out-of-order replies.
+        Task<JsonElement> completed = await Task.WhenAny(_pendingConfigTasks).ConfigureAwait(false);
+        _pendingConfigTasks.Remove(completed);
+
+        try
+        {
+            _ = await completed.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _phase = ConnectionPhase.Failed;
+            _pendingConfigTasks.Clear();
+            events.Add(new NoticeEvent
+            {
+                SessionId = _spec.SessionId,
+                JournalEpoch = DefaultJournalEpoch,
+                AgentEpoch = _spec.AgentEpoch,
+                SourceLine = lineNumber,
+                SourceTimestampUtc = readAtUtc,
+                PublishedAtUtc = _timeProvider.GetUtcNow(),
+                EventId = NextEventId(lineNumber, events.Count),
+                Level = "error",
+                Code = "acp.session_config_failed",
+                Message = ex.Message,
+            });
+            return;
+        }
+
+        if (_pendingConfigTasks.Count == 0)
+        {
+            TransitionToReady(lineNumber, readAtUtc, events);
+        }
+    }
+
+    private void TransitionToReady(ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    {
         _phase = ConnectionPhase.Ready;
 
         events.Add(new AgentProcessEvent
@@ -1113,6 +1198,19 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             CancellationToken.None,
             TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
             TaskScheduler.Default);
+    }
+
+    private static void WriteSetConfigOptionParams(
+        Utf8JsonWriter writer,
+        string sessionId,
+        string configId,
+        string value)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("sessionId"u8, sessionId);
+        writer.WriteString("configId"u8, configId);
+        writer.WriteString("value"u8, value);
+        writer.WriteEndObject();
     }
 
     private static void WriteInitializeParams(Utf8JsonWriter writer)
@@ -1595,9 +1693,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         Uninitialized = 0,
         Initializing = 1,
         OpeningSession = 2,
-        Ready = 3,
-        Failed = 4,
-        Closed = 5,
+        ConfiguringSession = 3,
+        Ready = 4,
+        Failed = 5,
+        Closed = 6,
     }
 
     private sealed record QueuedPrompt(PromptInput Prompt, string SendKey);

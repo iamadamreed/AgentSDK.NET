@@ -113,6 +113,39 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHa
         return merged;
     }
 
+    /// <summary>
+    /// Maps a canonical <see cref="ReasoningEffort"/> level to Antigravity's ACP <c>thought_level</c> value.
+    /// </summary>
+    /// <param name="effort">The canonical reasoning effort level.</param>
+    /// <returns>The wire value (<c>low</c>, <c>medium</c>, <c>high</c>, or <c>xhigh</c>).</returns>
+    public static string MapReasoningEffort(ReasoningEffort effort) => effort switch
+    {
+        ReasoningEffort.Low => "low",
+        ReasoningEffort.Medium => "medium",
+        ReasoningEffort.High => "high",
+        ReasoningEffort.ExtraHigh => "xhigh",
+        _ => throw new ArgumentOutOfRangeException(nameof(effort), effort, "Unsupported reasoning effort level."),
+    };
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<KeyValuePair<string, string>> GetInitialSessionConfigOptions(HarnessStartSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        List<KeyValuePair<string, string>> options = [];
+        if (!string.IsNullOrWhiteSpace(spec.Model))
+        {
+            options.Add(new KeyValuePair<string, string>("model", spec.Model));
+        }
+
+        if (spec.Effort is { } effort)
+        {
+            options.Add(new KeyValuePair<string, string>("thought_level", MapReasoningEffort(effort)));
+        }
+
+        return options;
+    }
+
     /// <inheritdoc />
     protected override void WriteSessionOpenMeta(Utf8JsonWriter writer, HarnessStartSpec spec)
     {

@@ -222,7 +222,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
 
     private GateVerdict BuildVerdictFromReview(ReviewVerdict verdict, long startTimestamp)
     {
-        List<GateFinding> findings = [.. verdict.Findings];
+        List<GateFinding> findings = verdict.Findings is null ? [] : [.. verdict.Findings];
         bool hasErrorFinding = findings.Any(
             static f => string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase));
 

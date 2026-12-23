@@ -188,6 +188,7 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
             StartMode.New,
             mcpServers: servers,
             bundle: bundle,
+            effort: ReasoningEffort.Low,
             model: "grok-4.6",
             disallowedTools: ["WebSearch"]);
 
@@ -199,6 +200,7 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         int agentIdx = args.IndexOf("agent");
         int noLeaderIdx = args.IndexOf("--no-leader");
         int modelIdx = args.IndexOf("--model");
+        int effortIdx = args.IndexOf("--reasoning-effort");
         int pluginDirIdx = args.IndexOf("--plugin-dir");
         int stdioIdx = args.IndexOf("stdio");
 
@@ -208,11 +210,14 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         await Assert.That(agentIdx).IsGreaterThan(disableWebIdx);
         await Assert.That(noLeaderIdx).IsGreaterThan(agentIdx);
         await Assert.That(modelIdx).IsGreaterThan(agentIdx);
+        await Assert.That(effortIdx).IsGreaterThan(agentIdx);
         await Assert.That(pluginDirIdx).IsGreaterThan(agentIdx);
         await Assert.That(stdioIdx).IsGreaterThan(noLeaderIdx);
         await Assert.That(stdioIdx).IsGreaterThan(modelIdx);
+        await Assert.That(stdioIdx).IsGreaterThan(effortIdx);
         await Assert.That(stdioIdx).IsGreaterThan(pluginDirIdx);
         await Assert.That(args[modelIdx + 1]).IsEqualTo("grok-4.6");
+        await Assert.That(args[effortIdx + 1]).IsEqualTo("low");
         await Assert.That(args[pluginDirIdx + 1]).IsEqualTo(bundle.PluginDirectory!);
     }
 

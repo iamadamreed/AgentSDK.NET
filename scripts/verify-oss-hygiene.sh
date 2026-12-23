@@ -15,7 +15,7 @@ from pathlib import Path
 root = Path(".").resolve()
 errors: list[str] = []
 
-skip_dirs = {".git", "artifacts", "bin", "obj", "TestResults", "stryker-output", "StrykerOutput"}
+skip_dirs = {".git", "artifacts", "bin", "obj", "TestResults", "stryker-output", "StrykerOutput", "BenchmarkDotNet.Artifacts"}
 skip_self = Path("scripts/verify-oss-hygiene.sh")
 skip_doc_name_roots = {"docs", "src", "samples", "tests"}
 forbidden_doc_names = re.compile(r"^(AGENTS|CLAUDE|GEMINI)\.md$", re.IGNORECASE)

@@ -47,6 +47,9 @@ public sealed class DirectAgentClientOptions
     /// <summary>Gets or sets the root directory where isolated per-session bundles and temp directories are created.</summary>
     public string? SessionStateRootDirectory { get; init; }
 
+    /// <summary>Gets or sets the default working directory used when attaching sessions or spawning subagents without an explicit path.</summary>
+    public string? DefaultWorkingDirectory { get; init; }
+
     /// <summary>Gets or sets the default idle sleep timeout applied when sessions do not specify one.</summary>
     public TimeSpan? DefaultIdleSleepTimeout { get; init; } = TimeSpan.FromMinutes(5);
 }
