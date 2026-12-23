@@ -1,0 +1,53 @@
+name: Bug Report
+description: Report a defect in an AgentSDK.NET package, harness driver, or CLI tool.
+title: "[Bug]: "
+labels: ["bug", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please do **not** include secrets, API keys, internal domains, or personal workstation home paths.
+  - type: dropdown
+    id: ring
+    attributes:
+      label: Affected Ring / Package
+      options:
+        - Ring 0 (Abstractions / Hosting.Processes / Harness.*)
+        - Ring 1 (Capabilities / Mcp / Session / StageGates / Statechart / WorkQueue)
+        - Ring 2 (Nats / Worker / Serialization.Protobuf / Extensions.AI / Extensions.DI)
+        - CI/CD / Tooling / Docs
+    validations:
+      required: true
+  - type: dropdown
+    id: tfm
+    attributes:
+      label: Target Framework
+      multiple: true
+      options:
+        - net10.0
+        - net11.0
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Harness / CLI Version (if applicable)
+      placeholder: "e.g. claude 2.1.356 / agy 1.6.2 / grok 1.0.116"
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction Steps
+      description: Provide exact steps or a failing TUnit test snippet.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Scrubbed Diagnostic Output
+      render: text

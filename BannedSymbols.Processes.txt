@@ -1,0 +1,2 @@
+T:System.Diagnostics.Process;Direct Process usage is restricted to AgentSdk.Hosting.Processes. Depend on IProcessHost instead.
+T:System.Diagnostics.ProcessStartInfo;Direct ProcessStartInfo usage is restricted to AgentSdk.Hosting.Processes. Depend on IProcessHost instead.

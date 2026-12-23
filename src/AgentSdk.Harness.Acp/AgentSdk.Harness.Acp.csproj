@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Shared Agent Client Protocol (ACP v1) execution driver base.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+  </ItemGroup>
+</Project>

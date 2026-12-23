@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Antigravity (agy acp) harness adapter for AgentSDK.NET.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="..\AgentSdk.Harness.Acp\AgentSdk.Harness.Acp.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,45 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
+    <NuGetAuditLevel>low</NuGetAuditLevel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <GlobalPackageReference Include="MinVer" Version="8.0.0" />
+    <GlobalPackageReference Include="DotNet.ReproducibleBuilds" Version="2.0.5" />
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="3.0.362" />
+    <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4" />
+    <GlobalPackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Analyzers -->
+    <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
+
+    <!-- MCP & Skills -->
+    <PackageVersion Include="ModelContextProtocol" Version="2.5.0" />
+    <PackageVersion Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+    <PackageVersion Include="ModelContextProtocol.Extensions.Skills" Version="2.5.0" />
+
+    <!-- Distributed Feature Libraries -->
+    <PackageVersion Include="NATS.Net" Version="3.4.1" />
+    <PackageVersion Include="Google.Protobuf" Version="3.37.1" />
+    <PackageVersion Include="Grpc.Tools" Version="2.86.0" />
+
+    <!-- Microsoft.Extensions (note: Abstractions bundled in net11.0 shared framework; guard PackageReference with Condition="'$(TargetFramework)' != 'net11.0'") -->
+    <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
+
+    <!-- Testing -->
+    <PackageVersion Include="TUnit" Version="1.95.10" />
+    <PackageVersion Include="TngTech.ArchUnitNET" Version="0.13.5" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageVersion Include="Testcontainers.Nats" Version="4.17.0" />
+  </ItemGroup>
+</Project>

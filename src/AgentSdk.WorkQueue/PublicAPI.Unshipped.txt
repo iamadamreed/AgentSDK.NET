@@ -1,0 +1,261 @@
+#nullable enable
+AgentSdk.WorkQueue.DeadLetterAdvisory
+AgentSdk.WorkQueue.DeadLetterAdvisory.<Clone>$() -> AgentSdk.WorkQueue.DeadLetterAdvisory!
+AgentSdk.WorkQueue.DeadLetterAdvisory.DeadLetterAdvisory(AgentSdk.WorkQueue.WorkItem! Item, int DeliveryAttempts, string! Reason, System.DateTimeOffset DeadLetteredAtUtc, AgentSdk.Abstractions.Identifiers.WorkerId? LastWorkerId = null) -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.DeadLetteredAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.DeadLetterAdvisory.DeadLetteredAtUtc.init -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.Deconstruct(out AgentSdk.WorkQueue.WorkItem! Item, out int DeliveryAttempts, out string! Reason, out System.DateTimeOffset DeadLetteredAtUtc, out AgentSdk.Abstractions.Identifiers.WorkerId? LastWorkerId) -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.DeliveryAttempts.get -> int
+AgentSdk.WorkQueue.DeadLetterAdvisory.DeliveryAttempts.init -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.Equals(AgentSdk.WorkQueue.DeadLetterAdvisory? other) -> bool
+AgentSdk.WorkQueue.DeadLetterAdvisory.Item.get -> AgentSdk.WorkQueue.WorkItem!
+AgentSdk.WorkQueue.DeadLetterAdvisory.Item.init -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.LastWorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
+AgentSdk.WorkQueue.DeadLetterAdvisory.LastWorkerId.init -> void
+AgentSdk.WorkQueue.DeadLetterAdvisory.Reason.get -> string!
+AgentSdk.WorkQueue.DeadLetterAdvisory.Reason.init -> void
+AgentSdk.WorkQueue.Governance.AgentGovernor
+AgentSdk.WorkQueue.Governance.AgentGovernor.AgentGovernor(AgentSdk.WorkQueue.Governance.GovernorPolicy? policy = null) -> void
+AgentSdk.WorkQueue.Governance.AgentGovernor.AuthorizeMessage(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope, AgentSdk.Capabilities.Agents.AgentPackage! sender) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.AgentGovernor.AuthorizeSpawn(AgentSdk.Abstractions.Identifiers.SessionId parent, AgentSdk.Capabilities.Agents.AgentPackage! parentAgent, AgentSdk.Capabilities.Agents.AgentPackage! targetAgent, int currentDepth, int activeFanOut, decimal requestedBudgetUsd) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.AgentGovernor.Policy.get -> AgentSdk.WorkQueue.Governance.GovernorPolicy!
+AgentSdk.WorkQueue.Governance.GovernanceDecision
+AgentSdk.WorkQueue.Governance.GovernanceDecision.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.GovernanceDecision.Allowed.get -> bool
+AgentSdk.WorkQueue.Governance.GovernanceDecision.Allowed.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceDecision.Deconstruct(out bool Allowed, out string? DenialReason) -> void
+AgentSdk.WorkQueue.Governance.GovernanceDecision.DenialReason.get -> string?
+AgentSdk.WorkQueue.Governance.GovernanceDecision.DenialReason.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceDecision.Equals(AgentSdk.WorkQueue.Governance.GovernanceDecision? other) -> bool
+AgentSdk.WorkQueue.Governance.GovernanceDecision.GovernanceDecision(bool Allowed, string? DenialReason = null) -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernedEnvelope!
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Content.get -> string!
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Content.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Deconstruct(out string! MessageId, out AgentSdk.Abstractions.Identifiers.RunId RootRunId, out AgentSdk.Abstractions.Identifiers.SessionId FromSession, out string! FromAgentSlug, out AgentSdk.Abstractions.Identifiers.SessionId ToSession, out string! ToAgentSlug, out int Depth, out int HopCount, out decimal RemainingBudgetUsd, out string! Content, out System.DateTimeOffset StampedAtUtc) -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Depth.get -> int
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Depth.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.Equals(AgentSdk.WorkQueue.Governance.GovernedEnvelope? other) -> bool
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.FromAgentSlug.get -> string!
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.FromAgentSlug.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.FromSession.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.FromSession.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.GovernedEnvelope(string! MessageId, AgentSdk.Abstractions.Identifiers.RunId RootRunId, AgentSdk.Abstractions.Identifiers.SessionId FromSession, string! FromAgentSlug, AgentSdk.Abstractions.Identifiers.SessionId ToSession, string! ToAgentSlug, int Depth, int HopCount, decimal RemainingBudgetUsd, string! Content, System.DateTimeOffset StampedAtUtc) -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.HopCount.get -> int
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.HopCount.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.MessageId.get -> string!
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.MessageId.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.RemainingBudgetUsd.get -> decimal
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.RemainingBudgetUsd.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.RootRunId.get -> AgentSdk.Abstractions.Identifiers.RunId
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.RootRunId.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.StampedAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.StampedAtUtc.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToAgentSlug.get -> string!
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToAgentSlug.init -> void
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToSession.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToSession.init -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy
+AgentSdk.WorkQueue.Governance.GovernorPolicy.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernorPolicy!
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowSelfSend.get -> bool
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowSelfSend.init -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowedPeerSlugs.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlySet<string!>!>?
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowedPeerSlugs.init -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy.Equals(AgentSdk.WorkQueue.Governance.GovernorPolicy? other) -> bool
+AgentSdk.WorkQueue.Governance.GovernorPolicy.GovernorPolicy() -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxDepth.get -> int
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxDepth.init -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxFanOut.get -> int
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxFanOut.init -> void
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxHops.get -> int
+AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxHops.init -> void
+AgentSdk.WorkQueue.Governance.IAgentGovernor
+AgentSdk.WorkQueue.Governance.IAgentGovernor.AuthorizeMessage(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope, AgentSdk.Capabilities.Agents.AgentPackage! sender) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.IAgentGovernor.AuthorizeSpawn(AgentSdk.Abstractions.Identifiers.SessionId parent, AgentSdk.Capabilities.Agents.AgentPackage! parentAgent, AgentSdk.Capabilities.Agents.AgentPackage! targetAgent, int currentDepth, int activeFanOut, decimal requestedBudgetUsd) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.CancelSubtree(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string? reason = null) -> int
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetChildren(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>!
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetDescendants(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>!
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetToken(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> System.Threading.CancellationToken?
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.RegisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Identifiers.SessionId? parentSessionId = null, System.Threading.CancellationToken externalCancellation = default(System.Threading.CancellationToken)) -> System.Threading.CancellationToken
+AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.UnregisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> bool
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.CancelSubtree(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string? reason = null) -> int
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.Dispose() -> void
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.GetChildren(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>!
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.GetDescendants(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>!
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.GetToken(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> System.Threading.CancellationToken?
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.RegisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Identifiers.SessionId? parentSessionId = null, System.Threading.CancellationToken externalCancellation = default(System.Threading.CancellationToken)) -> System.Threading.CancellationToken
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.RunTreeCoordinator() -> void
+AgentSdk.WorkQueue.Governance.RunTreeCoordinator.UnregisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> bool
+AgentSdk.WorkQueue.IWorkQueue
+AgentSdk.WorkQueue.IWorkQueue.AckAsync(string! leaseId, AgentSdk.WorkQueue.WorkResult! result, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.IWorkQueue.AckProgressAsync(string! leaseId, System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.IWorkQueue.EnqueueAsync(AgentSdk.WorkQueue.WorkItem! item, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
+AgentSdk.WorkQueue.IWorkQueue.GetDeadLettersAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.DeadLetterAdvisory!>!>!
+AgentSdk.WorkQueue.IWorkQueue.NackAsync(string! leaseId, string? reason = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.IWorkQueue.RegisterWorkerAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.IWorkQueue.ReportAccountQuotaAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.DateTimeOffset resetsAtUtc, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.IWorkQueue.TryDequeueAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkLease?>!
+AgentSdk.WorkQueue.IWorkQueue.TryGetMemoizedResultAsync(string! idempotencyKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
+AgentSdk.WorkQueue.InMemoryWorkQueue
+AgentSdk.WorkQueue.InMemoryWorkQueue.AckAsync(string! leaseId, AgentSdk.WorkQueue.WorkResult! result, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.AckProgressAsync(string! leaseId, System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.EnqueueAsync(AgentSdk.WorkQueue.WorkItem! item, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.GetDeadLettersAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.DeadLetterAdvisory!>!>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.InMemoryWorkQueue(System.TimeProvider? timeProvider = null, System.Action<AgentSdk.WorkQueue.DeadLetterAdvisory!>? onDeadLetter = null) -> void
+AgentSdk.WorkQueue.InMemoryWorkQueue.NackAsync(string! leaseId, string? reason = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.RegisterWorkerAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.InMemoryWorkQueue.ReportAccountQuotaAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.DateTimeOffset resetsAtUtc, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.InMemoryWorkQueue.TryDequeueAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkLease?>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.TryGetMemoizedResultAsync(string! idempotencyKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
+AgentSdk.WorkQueue.RoutingMode
+AgentSdk.WorkQueue.RoutingMode.CapabilityPool = 2 -> AgentSdk.WorkQueue.RoutingMode
+AgentSdk.WorkQueue.RoutingMode.HostAffinity = 1 -> AgentSdk.WorkQueue.RoutingMode
+AgentSdk.WorkQueue.WorkItem
+AgentSdk.WorkQueue.WorkItem.<Clone>$() -> AgentSdk.WorkQueue.WorkItem!
+AgentSdk.WorkQueue.WorkItem.AckWait.get -> System.TimeSpan
+AgentSdk.WorkQueue.WorkItem.AckWait.init -> void
+AgentSdk.WorkQueue.WorkItem.CacheWarmUntilUtc.get -> System.DateTimeOffset?
+AgentSdk.WorkQueue.WorkItem.CacheWarmUntilUtc.init -> void
+AgentSdk.WorkQueue.WorkItem.Equals(AgentSdk.WorkQueue.WorkItem? other) -> bool
+AgentSdk.WorkQueue.WorkItem.FallbackProviders.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>!
+AgentSdk.WorkQueue.WorkItem.FallbackProviders.init -> void
+AgentSdk.WorkQueue.WorkItem.Id.get -> string!
+AgentSdk.WorkQueue.WorkItem.Id.init -> void
+AgentSdk.WorkQueue.WorkItem.IdempotencyKey.get -> string!
+AgentSdk.WorkQueue.WorkItem.IdempotencyKey.init -> void
+AgentSdk.WorkQueue.WorkItem.Lane.get -> AgentSdk.WorkQueue.WorkPriorityLane
+AgentSdk.WorkQueue.WorkItem.Lane.init -> void
+AgentSdk.WorkQueue.WorkItem.MaxDeliver.get -> int
+AgentSdk.WorkQueue.WorkItem.MaxDeliver.init -> void
+AgentSdk.WorkQueue.WorkItem.PayloadJson.get -> string!
+AgentSdk.WorkQueue.WorkItem.PayloadJson.init -> void
+AgentSdk.WorkQueue.WorkItem.PayloadType.get -> string!
+AgentSdk.WorkQueue.WorkItem.PayloadType.init -> void
+AgentSdk.WorkQueue.WorkItem.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.WorkItem.PlacementTags.init -> void
+AgentSdk.WorkQueue.WorkItem.PreferredAccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
+AgentSdk.WorkQueue.WorkItem.PreferredAccountId.init -> void
+AgentSdk.WorkQueue.WorkItem.PreferredWorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
+AgentSdk.WorkQueue.WorkItem.PreferredWorkerId.init -> void
+AgentSdk.WorkQueue.WorkItem.RequiredHostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.WorkItem.RequiredHostCapabilities.init -> void
+AgentSdk.WorkQueue.WorkItem.RequiredProvider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId?
+AgentSdk.WorkQueue.WorkItem.RequiredProvider.init -> void
+AgentSdk.WorkQueue.WorkItem.RequiredToolchains.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
+AgentSdk.WorkQueue.WorkItem.RequiredToolchains.init -> void
+AgentSdk.WorkQueue.WorkItem.RootRunId.get -> AgentSdk.Abstractions.Identifiers.RunId
+AgentSdk.WorkQueue.WorkItem.RootRunId.init -> void
+AgentSdk.WorkQueue.WorkItem.RoutingMode.get -> AgentSdk.WorkQueue.RoutingMode
+AgentSdk.WorkQueue.WorkItem.RoutingMode.init -> void
+AgentSdk.WorkQueue.WorkItem.WorkItem() -> void
+AgentSdk.WorkQueue.WorkLease
+AgentSdk.WorkQueue.WorkLease.<Clone>$() -> AgentSdk.WorkQueue.WorkLease!
+AgentSdk.WorkQueue.WorkLease.AssignedAccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
+AgentSdk.WorkQueue.WorkLease.AssignedAccountId.init -> void
+AgentSdk.WorkQueue.WorkLease.AssignedProvider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId?
+AgentSdk.WorkQueue.WorkLease.AssignedProvider.init -> void
+AgentSdk.WorkQueue.WorkLease.Deconstruct(out string! LeaseId, out AgentSdk.WorkQueue.WorkItem! Item, out AgentSdk.Abstractions.Identifiers.WorkerId WorkerId, out AgentSdk.Abstractions.Identifiers.AgentProviderId? AssignedProvider, out AgentSdk.Abstractions.Identifiers.AccountId? AssignedAccountId, out int DeliveryAttempt, out System.DateTimeOffset LeasedAtUtc, out System.DateTimeOffset ExpiresAtUtc, out bool WasAffinityFailover) -> void
+AgentSdk.WorkQueue.WorkLease.DeliveryAttempt.get -> int
+AgentSdk.WorkQueue.WorkLease.DeliveryAttempt.init -> void
+AgentSdk.WorkQueue.WorkLease.Equals(AgentSdk.WorkQueue.WorkLease? other) -> bool
+AgentSdk.WorkQueue.WorkLease.ExpiresAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.WorkLease.ExpiresAtUtc.init -> void
+AgentSdk.WorkQueue.WorkLease.Item.get -> AgentSdk.WorkQueue.WorkItem!
+AgentSdk.WorkQueue.WorkLease.Item.init -> void
+AgentSdk.WorkQueue.WorkLease.LeaseId.get -> string!
+AgentSdk.WorkQueue.WorkLease.LeaseId.init -> void
+AgentSdk.WorkQueue.WorkLease.LeasedAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.WorkLease.LeasedAtUtc.init -> void
+AgentSdk.WorkQueue.WorkLease.WasAffinityFailover.get -> bool
+AgentSdk.WorkQueue.WorkLease.WasAffinityFailover.init -> void
+AgentSdk.WorkQueue.WorkLease.WorkLease(string! LeaseId, AgentSdk.WorkQueue.WorkItem! Item, AgentSdk.Abstractions.Identifiers.WorkerId WorkerId, AgentSdk.Abstractions.Identifiers.AgentProviderId? AssignedProvider, AgentSdk.Abstractions.Identifiers.AccountId? AssignedAccountId, int DeliveryAttempt, System.DateTimeOffset LeasedAtUtc, System.DateTimeOffset ExpiresAtUtc, bool WasAffinityFailover = false) -> void
+AgentSdk.WorkQueue.WorkLease.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId
+AgentSdk.WorkQueue.WorkLease.WorkerId.init -> void
+AgentSdk.WorkQueue.WorkPriorityLane
+AgentSdk.WorkQueue.WorkPriorityLane.P0Interactive = 0 -> AgentSdk.WorkQueue.WorkPriorityLane
+AgentSdk.WorkQueue.WorkPriorityLane.P1InFlightAndWarmForks = 1 -> AgentSdk.WorkQueue.WorkPriorityLane
+AgentSdk.WorkQueue.WorkPriorityLane.P2BatchFactory = 2 -> AgentSdk.WorkQueue.WorkPriorityLane
+AgentSdk.WorkQueue.WorkResult
+AgentSdk.WorkQueue.WorkResult.<Clone>$() -> AgentSdk.WorkQueue.WorkResult!
+AgentSdk.WorkQueue.WorkResult.CompletedAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.WorkResult.CompletedAtUtc.init -> void
+AgentSdk.WorkQueue.WorkResult.Deconstruct(out string! WorkItemId, out string! IdempotencyKey, out bool Succeeded, out string? OutputJson, out string? ErrorMessage, out System.DateTimeOffset CompletedAtUtc) -> void
+AgentSdk.WorkQueue.WorkResult.Equals(AgentSdk.WorkQueue.WorkResult? other) -> bool
+AgentSdk.WorkQueue.WorkResult.ErrorMessage.get -> string?
+AgentSdk.WorkQueue.WorkResult.ErrorMessage.init -> void
+AgentSdk.WorkQueue.WorkResult.IdempotencyKey.get -> string!
+AgentSdk.WorkQueue.WorkResult.IdempotencyKey.init -> void
+AgentSdk.WorkQueue.WorkResult.OutputJson.get -> string?
+AgentSdk.WorkQueue.WorkResult.OutputJson.init -> void
+AgentSdk.WorkQueue.WorkResult.Succeeded.get -> bool
+AgentSdk.WorkQueue.WorkResult.Succeeded.init -> void
+AgentSdk.WorkQueue.WorkResult.WorkItemId.get -> string!
+AgentSdk.WorkQueue.WorkResult.WorkItemId.init -> void
+AgentSdk.WorkQueue.WorkResult.WorkResult(string! WorkItemId, string! IdempotencyKey, bool Succeeded, string? OutputJson = null, string? ErrorMessage = null, System.DateTimeOffset CompletedAtUtc = default(System.DateTimeOffset)) -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.<Clone>$() -> AgentSdk.WorkQueue.WorkerCapabilityAdvertisement!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ActiveSlots.get -> int
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ActiveSlots.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.Equals(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? other) -> bool
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.HeartbeatExpiresAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.HeartbeatExpiresAtUtc.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.HostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.HostCapabilities.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.InstalledToolchains.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.InstalledToolchains.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.MaxConcurrency.get -> int
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.MaxConcurrency.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.PlacementTags.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.SupportedProviders.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.SupportedProviders.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ThrottledAccounts.get -> System.Collections.Generic.IReadOnlySet<AgentSdk.Abstractions.Identifiers.AccountId>!
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ThrottledAccounts.init -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerCapabilityAdvertisement() -> void
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId
+AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.init -> void
+override AgentSdk.WorkQueue.DeadLetterAdvisory.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.DeadLetterAdvisory.GetHashCode() -> int
+override AgentSdk.WorkQueue.DeadLetterAdvisory.ToString() -> string!
+override AgentSdk.WorkQueue.Governance.GovernanceDecision.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Governance.GovernanceDecision.GetHashCode() -> int
+override AgentSdk.WorkQueue.Governance.GovernanceDecision.ToString() -> string!
+override AgentSdk.WorkQueue.Governance.GovernedEnvelope.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Governance.GovernedEnvelope.GetHashCode() -> int
+override AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToString() -> string!
+override AgentSdk.WorkQueue.Governance.GovernorPolicy.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Governance.GovernorPolicy.GetHashCode() -> int
+override AgentSdk.WorkQueue.Governance.GovernorPolicy.ToString() -> string!
+override AgentSdk.WorkQueue.WorkItem.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.WorkItem.GetHashCode() -> int
+override AgentSdk.WorkQueue.WorkItem.ToString() -> string!
+override AgentSdk.WorkQueue.WorkLease.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.WorkLease.GetHashCode() -> int
+override AgentSdk.WorkQueue.WorkLease.ToString() -> string!
+override AgentSdk.WorkQueue.WorkResult.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.WorkResult.GetHashCode() -> int
+override AgentSdk.WorkQueue.WorkResult.ToString() -> string!
+override AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.GetHashCode() -> int
+override AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ToString() -> string!
+static AgentSdk.WorkQueue.DeadLetterAdvisory.operator !=(AgentSdk.WorkQueue.DeadLetterAdvisory? left, AgentSdk.WorkQueue.DeadLetterAdvisory? right) -> bool
+static AgentSdk.WorkQueue.DeadLetterAdvisory.operator ==(AgentSdk.WorkQueue.DeadLetterAdvisory? left, AgentSdk.WorkQueue.DeadLetterAdvisory? right) -> bool
+static AgentSdk.WorkQueue.Governance.AgentGovernor.ResetHopCountForStageOrHuman(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope) -> AgentSdk.WorkQueue.Governance.GovernedEnvelope!
+static AgentSdk.WorkQueue.Governance.GovernanceDecision.Deny(string! reason) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+static AgentSdk.WorkQueue.Governance.GovernanceDecision.Permit.get -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+static AgentSdk.WorkQueue.Governance.GovernanceDecision.operator !=(AgentSdk.WorkQueue.Governance.GovernanceDecision? left, AgentSdk.WorkQueue.Governance.GovernanceDecision? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernanceDecision.operator ==(AgentSdk.WorkQueue.Governance.GovernanceDecision? left, AgentSdk.WorkQueue.Governance.GovernanceDecision? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator !=(AgentSdk.WorkQueue.Governance.GovernedEnvelope? left, AgentSdk.WorkQueue.Governance.GovernedEnvelope? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator ==(AgentSdk.WorkQueue.Governance.GovernedEnvelope? left, AgentSdk.WorkQueue.Governance.GovernedEnvelope? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernorPolicy.operator !=(AgentSdk.WorkQueue.Governance.GovernorPolicy? left, AgentSdk.WorkQueue.Governance.GovernorPolicy? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernorPolicy.operator ==(AgentSdk.WorkQueue.Governance.GovernorPolicy? left, AgentSdk.WorkQueue.Governance.GovernorPolicy? right) -> bool
+static AgentSdk.WorkQueue.WorkItem.operator !=(AgentSdk.WorkQueue.WorkItem? left, AgentSdk.WorkQueue.WorkItem? right) -> bool
+static AgentSdk.WorkQueue.WorkItem.operator ==(AgentSdk.WorkQueue.WorkItem? left, AgentSdk.WorkQueue.WorkItem? right) -> bool
+static AgentSdk.WorkQueue.WorkLease.operator !=(AgentSdk.WorkQueue.WorkLease? left, AgentSdk.WorkQueue.WorkLease? right) -> bool
+static AgentSdk.WorkQueue.WorkLease.operator ==(AgentSdk.WorkQueue.WorkLease? left, AgentSdk.WorkQueue.WorkLease? right) -> bool
+static AgentSdk.WorkQueue.WorkResult.operator !=(AgentSdk.WorkQueue.WorkResult? left, AgentSdk.WorkQueue.WorkResult? right) -> bool
+static AgentSdk.WorkQueue.WorkResult.operator ==(AgentSdk.WorkQueue.WorkResult? left, AgentSdk.WorkQueue.WorkResult? right) -> bool
+static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator !=(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool
+static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator ==(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool

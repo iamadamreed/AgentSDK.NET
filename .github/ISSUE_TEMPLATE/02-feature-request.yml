@@ -1,0 +1,39 @@
+name: Feature Request
+description: Propose a new modular primitive, capability, or enhancement.
+title: "[Feature]: "
+labels: ["feature", "status:needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Keep core Rings 0–1 transport-agnostic (NATS, databases, and vendor cloud services stay out of core).
+  - type: dropdown
+    id: ring
+    attributes:
+      label: Target Ring
+      options:
+        - Ring 0 (Execution Boundary)
+        - Ring 1 (Model-Agnostic Primitive)
+        - Ring 2 (Optional Feature Library)
+        - Docs / Samples / Tooling
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What gap or pain point does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design & Agnostic Parity Check
+      description: Describe the contract and how it works uniformly across Claude, Antigravity, and Grok.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: "- [ ] Builds cleanly on net10.0;net11.0\n- [ ] PublicAPI.Unshipped.txt updated\n- [ ] TUnit tests added"

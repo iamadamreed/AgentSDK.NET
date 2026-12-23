@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Universal agent, skill, MCP server, and tooling specs, importers, and bundle materializer.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+  </ItemGroup>
+</Project>

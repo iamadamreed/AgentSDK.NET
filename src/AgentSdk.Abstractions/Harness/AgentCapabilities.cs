@@ -1,0 +1,24 @@
+namespace AgentSdk.Abstractions.Harness;
+
+/// <summary>
+/// Declares static or handshake-negotiated capabilities supported by a harness provider.
+/// </summary>
+/// <param name="SupportsResume">Whether existing sessions can be resumed after sleep.</param>
+/// <param name="SupportsFork">Whether sessions can be forked preserving cached prefix context.</param>
+/// <param name="SupportsStructuredOutput">Whether native JSON schema output enforcement is supported.</param>
+/// <param name="SupportsImages">Whether image content blocks are accepted.</param>
+/// <param name="SupportsAudio">Whether audio content blocks are accepted.</param>
+/// <param name="SupportsReasoningEffort">Whether reasoning effort tuning is supported.</param>
+/// <param name="SupportsHttpMcp">Whether Streamable HTTP MCP attachment is supported.</param>
+/// <param name="SupportsStdioMcp">Whether stdio MCP attachment is supported.</param>
+/// <param name="SupportsWarmMultiTurn">Whether a process stays warm across multiple turns.</param>
+public sealed record AgentCapabilities(
+    bool SupportsResume,
+    bool SupportsFork,
+    bool SupportsStructuredOutput,
+    bool SupportsImages,
+    bool SupportsAudio,
+    bool SupportsReasoningEffort,
+    bool SupportsHttpMcp,
+    bool SupportsStdioMcp,
+    bool SupportsWarmMultiTurn);

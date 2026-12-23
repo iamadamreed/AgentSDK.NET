@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Core zero-dependency contracts, strongly-typed identifiers, events, and errors for AgentSDK.NET.</Description>
+  </PropertyGroup>
+</Project>

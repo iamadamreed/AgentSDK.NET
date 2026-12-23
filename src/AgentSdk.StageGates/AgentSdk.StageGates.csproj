@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Deterministic build, test, diff, schema, review, and human stage gates.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Implementation Tracker
+    url: https://github.com/iamadamreed/AgentSDK.NET/blob/main/docs/10-implementation-tracker.md
+    about: Current milestone, epic, issue, and package maturity status
+  - name: Charter & Protocol Ground Truth
+    url: https://github.com/iamadamreed/AgentSDK.NET/blob/main/docs/01-charter-and-first-principles.md
+    about: Verified CLI/SDK capabilities and open [NEEDS-PROBE] items (P-01..P-05)

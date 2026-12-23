@@ -1,0 +1,112 @@
+#nullable enable
+AgentSdk.Hosting.Processes.Execution.ExecutableResolver
+AgentSdk.Hosting.Processes.Execution.HarnessDriverBase
+AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.HarnessDriverBase() -> void
+AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.PlanLaunch(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ProcessId.get -> int
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ReadStderrAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.SignalAsync(AgentSdk.Abstractions.Hosting.ProcessSignal signal, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.WaitForExitAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.WriteLineAsync(System.ReadOnlyMemory<byte> line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Execution.LocalProcessHost
+AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
+AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LocalProcessHost(System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Execution.LocalProcessHost!>? logger = null) -> void
+AgentSdk.Hosting.Processes.Execution.LocalProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader
+AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.ReadLinesAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.Utf8LinePipeReader(System.IO.Stream! stream, System.TimeProvider? timeProvider = null, int maxLineBytes = 16777216) -> void
+AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner
+AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.CloneIsolatedWorkspaceAsync(string! sourceRepository, string! destinationDirectory, string? referenceMirrorDirectory = null, string? branch = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
+AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.RunSafeGitCommandAsync(string! workingDirectory, System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
+AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.SafeGitWorkspaceCloner(AgentSdk.Abstractions.Hosting.IProcessHost! processHost, string! gitExecutablePath = "git") -> void
+AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler
+AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler.HandleRequestAsync(string! method, System.Text.Json.JsonElement parameters, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.ReadOnlyMemory<byte>>
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.Dispose() -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.FailAllPending(System.Exception! exception) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.JsonRpcConnection(AgentSdk.Abstractions.Hosting.ILineWriter! writer, AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler? requestHandler = null, System.Func<string!, System.Text.Json.JsonElement, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>? notificationHandler = null) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.PendingRequestCount.get -> int
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.ProcessInboundLineAsync(System.ReadOnlyMemory<byte> utf8Line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.SendNotificationAsync(string! method, System.Action<System.Text.Json.Utf8JsonWriter!>? writeParams = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.SendRequestAsync(string! method, System.Action<System.Text.Json.Utf8JsonWriter!>? writeParams = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Text.Json.JsonElement>!
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.<Clone>$() -> AgentSdk.Hosting.Processes.Rpc.JsonRpcError!
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Code.get -> int
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Code.init -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.DataJson.get -> string?
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.DataJson.init -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Deconstruct(out int Code, out string! Message, out string? DataJson) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Equals(AgentSdk.Hosting.Processes.Rpc.JsonRpcError? other) -> bool
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.JsonRpcError(int Code, string! Message, string? DataJson = null) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Message.get -> string!
+AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Message.init -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcException
+AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Error.get -> AgentSdk.Hosting.Processes.Rpc.JsonRpcError!
+AgentSdk.Hosting.Processes.Rpc.JsonRpcException.JsonRpcException(AgentSdk.Hosting.Processes.Rpc.JsonRpcError! error, string? method = null) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Method.get -> string?
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.EnqueueScript(AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript! script) -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.FakeProcessHost(System.TimeProvider? timeProvider = null, System.Func<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!, AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript!>? defaultScriptFactory = null) -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.LaunchRequests.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.LaunchedHandles.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle!>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.RegisterReattachableHandle(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle! handle) -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.AllowReattach.get -> bool
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.AllowReattach.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.CompleteOnSignal.get -> bool
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.CompleteOnSignal.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitAfterInitialOutput.get -> bool
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitAfterInitialOutput.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitCode.get -> int?
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitCode.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitDelay.get -> System.TimeSpan?
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitDelay.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitReason.get -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ExitReason.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.FakeProcessSessionScript() -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.InitialStderrLines.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.InitialStderrLines.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.InitialStdoutLines.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.InitialStdoutLines.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ProcessId.get -> int?
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.ProcessId.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.StderrTail.get -> string?
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.StderrTail.init -> void
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.StdinResponder.get -> System.Func<System.ReadOnlyMemory<byte>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!>>?
+AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.StdinResponder.init -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.Complete(int? exitCode = 0, AgentSdk.Abstractions.Hosting.ProcessExitReason reason = AgentSdk.Abstractions.Hosting.ProcessExitReason.Normal, string? stderrTail = null) -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.EnqueueStderrLine(string! line) -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.EnqueueStdoutLine(System.ReadOnlyMemory<byte> line) -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.EnqueueStdoutLine(string! line) -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.IsDisposed.get -> bool
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.ProcessId.get -> int
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.ReadStderrAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.RecordedSignals.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.ProcessSignal>!
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.ScriptedProcessHandle(int processId, AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript! script, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.SignalAsync(AgentSdk.Abstractions.Hosting.ProcessSignal signal, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.WaitForExitAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.WriteLineAsync(System.ReadOnlyMemory<byte> line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Testing.ScriptedProcessHandle.WrittenLines.get -> System.Collections.Generic.IReadOnlyList<System.ReadOnlyMemory<byte>>!
+abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.OpenConnectionAsync(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Abstractions.Hosting.ILineWriter! stdin, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Harness.IHarnessConnection!>!
+abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.PlanProviderLaunch(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! cleanEnvironment) -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
+abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+const AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.DefaultMaxLineBytes = 16777216 -> int
+override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.ToString() -> string!
+static AgentSdk.Hosting.Processes.Execution.ExecutableResolver.Resolve(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! executableName, System.Collections.Generic.IReadOnlyList<string!>? candidatePaths = null, string? searchPath = null) -> string!
+static AgentSdk.Hosting.Processes.Rpc.JsonRpcError.operator !=(AgentSdk.Hosting.Processes.Rpc.JsonRpcError? left, AgentSdk.Hosting.Processes.Rpc.JsonRpcError? right) -> bool
+static AgentSdk.Hosting.Processes.Rpc.JsonRpcError.operator ==(AgentSdk.Hosting.Processes.Rpc.JsonRpcError? left, AgentSdk.Hosting.Processes.Rpc.JsonRpcError? right) -> bool
+static AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.Utf8(string! line) -> System.ReadOnlyMemory<byte>
+virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.BuildCleanEnvironment(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, string? executableDirectory = null) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.GetExecutableDirectory(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> string?
+virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ValidateSpec(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void

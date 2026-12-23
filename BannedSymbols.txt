@@ -1,0 +1,4 @@
+P:System.DateTime.Now;Inject TimeProvider and call GetUtcNow() or GetLocalNow() instead.
+P:System.DateTimeOffset.Now;Inject TimeProvider and call GetUtcNow() or GetLocalNow() instead.
+M:System.Threading.Thread.Sleep(System.Int32);Use TimeProvider-backed async timers or Task.Delay(TimeSpan, TimeProvider, CancellationToken) instead.
+M:System.Threading.Thread.Sleep(System.TimeSpan);Use TimeProvider-backed async timers or Task.Delay(TimeSpan, TimeProvider, CancellationToken) instead.

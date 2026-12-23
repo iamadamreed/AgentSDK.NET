@@ -1,0 +1,240 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Materialization;
+using AgentSdk.Capabilities.Skills;
+using AgentSdk.Capabilities.Tools;
+using AgentSdk.Extensions.DependencyInjection;
+using AgentSdk.Harness.Antigravity;
+using AgentSdk.Harness.Claude;
+using AgentSdk.Harness.Grok;
+using AgentSdk.Statechart;
+using Microsoft.Extensions.DependencyInjection;
+
+ServiceCollection services = new();
+services.AddAgentSdk(static options =>
+{
+    options.IdleSleepTimeout = TimeSpan.FromMinutes(10);
+    options.ConfigureCapabilities = RegisterSampleCapabilities;
+});
+
+services.AddHarnessDriver(static sp => new ClaudeHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
+services.AddHarnessDriver(static sp => new AntigravityHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
+services.AddHarnessDriver(static sp => new GrokHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
+
+ServiceProvider serviceProvider = services.BuildServiceProvider();
+await using ConfiguredAsyncDisposable _ = serviceProvider.ConfigureAwait(false);
+
+IReadOnlyList<IHarnessDriver> drivers = [.. serviceProvider.GetServices<IHarnessDriver>()];
+Console.WriteLine(string.Create(
+    CultureInfo.InvariantCulture,
+    $"Registered {drivers.Count} harness drivers: {string.Join(", ", drivers.Select(static d => d.ProviderId.Value))}"));
+
+ICapabilityRegistry registry = serviceProvider.GetRequiredService<ICapabilityRegistry>();
+AgentPackage dotnetExpert = registry.GetAgent("dotnet-expert")
+    ?? throw new InvalidOperationException("Expected 'dotnet-expert' agent to be registered.");
+AgentPackage prReviewer = registry.GetAgent("pr-reviewer")
+    ?? throw new InvalidOperationException("Expected 'pr-reviewer' agent to be registered.");
+SkillPackage bitwardenSkill = registry.GetSkill("bitwarden")
+    ?? throw new InvalidOperationException("Expected 'bitwarden' skill to be registered.");
+
+Console.WriteLine(string.Create(
+    CultureInfo.InvariantCulture,
+    $"Registered {registry.ListAgents().Count} agents and {registry.ListSkills().Count} skills."));
+
+MachineDefinition workflow = SoftwareFactoryMachines.CreateIssueToPrMachine();
+StatechartPathChecker pathChecker = new();
+PathCheckReport pathReport = pathChecker.Check(workflow);
+if (!pathReport.IsValid)
+{
+    string details = string.Join("; ", pathReport.Violations.Select(static v => $"{v.Code}@{v.StateId}: {v.Message}"));
+    throw new InvalidOperationException($"Workflow '{workflow.Id}' failed path check: {details}");
+}
+
+Console.WriteLine(string.Create(
+    CultureInfo.InvariantCulture,
+    $"Statechart '{workflow.Id}' v{workflow.Version} verified valid ({pathReport.ExploredStates} explored states, {pathReport.Violations.Count} violations)."));
+
+WorkerToolchainProbe toolchainProbe = serviceProvider.GetRequiredService<WorkerToolchainProbe>();
+ToolchainSpec[] requiredToolchains =
+[
+    new("dotnet", ">=10.0.0"),
+    new("git"),
+];
+
+IReadOnlyList<InstalledToolchain> installedToolchains = await toolchainProbe
+    .ProbeAsync(["dotnet", "git"])
+    .ConfigureAwait(false);
+IReadOnlyList<ToolchainSpec> missingToolchains = WorkerToolchainProbe.FindMissing(installedToolchains, requiredToolchains);
+
+Console.WriteLine("Toolchain probe results:");
+foreach (InstalledToolchain tool in installedToolchains)
+{
+    Console.WriteLine(string.Create(
+        CultureInfo.InvariantCulture,
+        $"  - {tool.Name} {tool.Version} ({tool.ResolvedPath})"));
+}
+
+if (missingToolchains.Count == 0)
+{
+    Console.WriteLine("All required sample toolchains (dotnet >=10.0.0, git) are satisfied.");
+}
+else
+{
+    string missingList = string.Join(
+        ", ",
+        missingToolchains.Select(static m => m.VersionRange is null ? m.Name : $"{m.Name} {m.VersionRange}"));
+    Console.WriteLine($"Missing required toolchains: {missingList}");
+}
+
+IBundleMaterializer materializer = serviceProvider.GetRequiredService<IBundleMaterializer>();
+string scratchRoot = Path.Combine(Path.GetTempPath(), $"agentsdk-sample-{Guid.NewGuid():N}");
+Directory.CreateDirectory(scratchRoot);
+
+try
+{
+    AgentProviderId[] providers = [AgentProviderId.Claude, AgentProviderId.Antigravity, AgentProviderId.Grok];
+    Console.WriteLine("Materializing isolated scratch bundles:");
+
+    foreach (AgentProviderId provider in providers)
+    {
+        string configDir = Path.Combine(scratchRoot, provider.Value);
+        BundleMaterializationRequest request = new()
+        {
+            Provider = provider,
+            Agent = dotnetExpert,
+            ConfigDirectory = configDir,
+            Skills = [bitwardenSkill],
+            Subagents = [prReviewer],
+        };
+
+        BundleMaterializationResult result = await materializer.MaterializeAsync(request).ConfigureAwait(false);
+        int fileCount = Directory.EnumerateFiles(configDir, "*", SearchOption.AllDirectories).Count();
+        Console.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  - {provider.Value}: files={fileCount}, pluginDir={(result.Bundle.PluginDirectory is not null ? "yes" : "no")}, agentsFile={(result.Bundle.AgentsFilePath is not null ? "yes" : "no")}, mcpConfig={(result.Bundle.McpConfigPath is not null ? "yes" : "no")}, envVars={result.Bundle.ExtraEnvironment.Count}, allowedTools={result.ToolPolicy.AllowedTools.Count}, disallowedTools={result.ToolPolicy.DisallowedTools.Count}"));
+    }
+}
+finally
+{
+    try
+    {
+        if (Directory.Exists(scratchRoot))
+        {
+            Directory.Delete(scratchRoot, recursive: true);
+        }
+    }
+    catch (IOException ex)
+    {
+        Console.Error.WriteLine($"Warning: failed to remove scratch directory '{scratchRoot}': {ex.Message}");
+    }
+    catch (UnauthorizedAccessException ex)
+    {
+        Console.Error.WriteLine($"Warning: failed to remove scratch directory '{scratchRoot}': {ex.Message}");
+    }
+}
+
+Console.WriteLine("Scratch bundle directory cleaned up. Sample completed successfully.");
+
+static void RegisterSampleCapabilities(ICapabilityRegistry registry)
+{
+    registry.RegisterAgent(CreateDotnetExpertAgent());
+    registry.RegisterAgent(CreatePrReviewerAgent());
+    registry.RegisterSkill(CreateBitwardenSkill());
+}
+
+static AgentPackage CreateDotnetExpertAgent() => new()
+{
+    Slug = "dotnet-expert",
+    DisplayName = ".NET Expert",
+    Version = "1.0.0",
+    Description = "Implements and verifies .NET 10/11 changes with NativeAOT and analyzer compliance.",
+    SystemPrompt = "You are a .NET engineering specialist. Make minimal, deterministic changes and verify builds and tests.",
+    Model = new ModelIntent(ModelTier.BalancedCoding),
+    Skills = ["bitwarden"],
+    Tools = new ToolPolicySpec
+    {
+        Allowed =
+        [
+            ToolCapability.FileRead,
+            ToolCapability.FileSearch,
+            ToolCapability.FileWrite,
+            ToolCapability.ShellExec,
+        ],
+        AllowedShellPrefixes = ["dotnet ", "git status", "git diff"],
+        DeniedShellPatterns = ["git push --force", "rm -rf"],
+    },
+    RequiredToolchains =
+    [
+        new ToolchainSpec("dotnet", ">=10.0.0"),
+        new ToolchainSpec("git"),
+    ],
+    Subagents = new SubagentPolicySpec
+    {
+        AllowDelegation = true,
+        AllowCrossModelDelegation = true,
+        AllowedSubagents = ["pr-reviewer"],
+        MaxDepth = 1,
+    },
+};
+
+static AgentPackage CreatePrReviewerAgent() => new()
+{
+    Slug = "pr-reviewer",
+    DisplayName = "PR Reviewer",
+    Version = "1.0.0",
+    Description = "Read-only adversarial reviewer focused on correctness, security, and maintainability.",
+    SystemPrompt = "Review candidate diffs critically and report actionable findings without modifying repository files.",
+    Model = new ModelIntent(ModelTier.FrontierReasoning),
+    Tools = new ToolPolicySpec
+    {
+        ReadOnlyWorkspace = true,
+        Allowed =
+        [
+            ToolCapability.FileRead,
+            ToolCapability.FileSearch,
+        ],
+        Denied =
+        [
+            ToolCapability.FileWrite,
+            ToolCapability.ShellExec,
+        ],
+    },
+};
+
+static SkillPackage CreateBitwardenSkill()
+{
+    const string referenceContent = "# Vault Usage\n\nCheck vault status before requesting scoped secrets.\n";
+    byte[] referenceBytes = Encoding.UTF8.GetBytes(referenceContent);
+    string referenceSha256 = Convert.ToHexStringLower(SHA256.HashData(referenceBytes));
+
+    return new SkillPackage
+    {
+        Name = "bitwarden",
+        Version = "1.0.0",
+        Description = "Access scoped secrets from an isolated Bitwarden CLI session.",
+        BodyMarkdown = "Use the Bitwarden CLI helper to verify session status and retrieve only explicitly approved secret items.",
+        RequiredHostCapabilities = ["secret-vault"],
+        RequiredToolchains = [new ToolchainSpec("bw", ">=2024.0.0")],
+        RequiredToolGrants =
+        [
+            new ToolCapabilityGrant(ToolCapability.ShellExec, "bw ", "Bash(bw:*)"),
+        ],
+        StatusProbes =
+        [
+            new SkillStatusProbe("vault-status", "bw", ["status"]),
+        ],
+        Files =
+        [
+            new SkillFileEntry("references/usage.md", IsExecutable: false, referenceSha256, referenceBytes.Length),
+        ],
+        FileContents = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
+        {
+            ["references/usage.md"] = referenceBytes,
+        },
+    };
+}

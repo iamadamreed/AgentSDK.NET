@@ -1,0 +1,55 @@
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Prompts;
+
+namespace AgentSdk.Abstractions.Sessions;
+
+/// <summary>
+/// Configuration used to create a new agent session.
+/// </summary>
+public sealed record AgentSessionOptions
+{
+    /// <summary>Gets an optional caller-supplied session identifier.</summary>
+    public SessionId? SessionId { get; init; }
+
+    /// <summary>Gets an optional owning root run identifier.</summary>
+    public RunId? RunId { get; init; }
+
+    /// <summary>Gets the canonical agent package slug (for example <c>"dotnet-expert"</c>).</summary>
+    public string? Agent { get; init; }
+
+    /// <summary>Gets an optional provider override allowing one-field switching across harnesses.</summary>
+    public AgentProviderId? ProviderOverride { get; init; }
+
+    /// <summary>Gets an optional model override.</summary>
+    public string? ModelOverride { get; init; }
+
+    /// <summary>Gets an optional reasoning effort override.</summary>
+    public ReasoningEffort? EffortOverride { get; init; }
+
+    /// <summary>Gets the target repository working directory.</summary>
+    public required string WorkingDirectory { get; init; }
+
+    /// <summary>Gets an optional system prompt override when not resolving a registered agent package.</summary>
+    public string? SystemPromptOverride { get; init; }
+
+    /// <summary>Gets an optional sticky provider account identifier.</summary>
+    public AccountId? AccountId { get; init; }
+
+    /// <summary>Gets an optional idle duration before automatically sleeping the CLI process (0 MB RAM).</summary>
+    public TimeSpan? IdleSleepTimeout { get; init; }
+
+    /// <summary>Gets an optional structured output JSON schema override.</summary>
+    public string? OutputJsonSchema { get; init; }
+
+    /// <summary>Gets an optional USD spending cap for the session.</summary>
+    public decimal? MaxCostUsd { get; init; }
+
+    /// <summary>Gets an optional maximum turn count for the session.</summary>
+    public int? MaxTurns { get; init; }
+
+    /// <summary>Gets an optional parent session identifier when created via delegation.</summary>
+    public SessionId? ParentSessionId { get; init; }
+
+    /// <summary>Gets an optional session depth in a delegated run tree.</summary>
+    public int Depth { get; init; }
+}

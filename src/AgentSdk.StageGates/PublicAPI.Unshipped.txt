@@ -1,0 +1,153 @@
+#nullable enable
+AgentSdk.StageGates.ArtifactSchemaRule
+AgentSdk.StageGates.ArtifactSchemaRule.<Clone>$() -> AgentSdk.StageGates.ArtifactSchemaRule!
+AgentSdk.StageGates.ArtifactSchemaRule.ArtifactName.get -> string!
+AgentSdk.StageGates.ArtifactSchemaRule.ArtifactName.init -> void
+AgentSdk.StageGates.ArtifactSchemaRule.ArtifactSchemaRule() -> void
+AgentSdk.StageGates.ArtifactSchemaRule.Equals(AgentSdk.StageGates.ArtifactSchemaRule? other) -> bool
+AgentSdk.StageGates.ArtifactSchemaRule.JsonSchema.get -> string?
+AgentSdk.StageGates.ArtifactSchemaRule.JsonSchema.init -> void
+AgentSdk.StageGates.ArtifactSchemaRule.Required.get -> bool
+AgentSdk.StageGates.ArtifactSchemaRule.Required.init -> void
+AgentSdk.StageGates.ArtifactSchemaStageGate
+AgentSdk.StageGates.ArtifactSchemaStageGate.ArtifactSchemaStageGate(string! name, System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.ArtifactSchemaRule!>! rules, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.ArtifactSchemaStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.ArtifactSchemaStageGate.Name.get -> string!
+AgentSdk.StageGates.CommandStageGate
+AgentSdk.StageGates.CommandStageGate.CommandStageGate(string! name, AgentSdk.Abstractions.Hosting.IProcessHost! processHost, string! executablePath, System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? environment = null, System.TimeProvider? timeProvider = null, ulong agentEpoch = 1) -> void
+AgentSdk.StageGates.CommandStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.CommandStageGate.Name.get -> string!
+AgentSdk.StageGates.CompositeStageGate
+AgentSdk.StageGates.CompositeStageGate.CompositeStageGate(string! name, System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.IStageGate!>! gates, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.CompositeStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.CompositeStageGate.Name.get -> string!
+AgentSdk.StageGates.CrossModelReviewStageGate
+AgentSdk.StageGates.CrossModelReviewStageGate.CrossModelReviewStageGate(string! name, AgentSdk.Abstractions.Sessions.IAgentClient! agentClient, AgentSdk.Abstractions.Identifiers.AgentProviderId reviewerProvider, string? reviewerAgentSlug = "pr-reviewer", string? modelOverride = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.CrossModelReviewStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.CrossModelReviewStageGate.Name.get -> string!
+AgentSdk.StageGates.DiffRatchetStageGate
+AgentSdk.StageGates.DiffRatchetStageGate.DiffRatchetStageGate(string! name = "diff-ratchet", System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null, bool rejectSuppressionGrowth = true, bool rejectDeletedTests = true, bool rejectSecrets = true, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.DiffRatchetStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.DiffRatchetStageGate.Name.get -> string!
+AgentSdk.StageGates.GateFinding
+AgentSdk.StageGates.GateFinding.<Clone>$() -> AgentSdk.StageGates.GateFinding!
+AgentSdk.StageGates.GateFinding.Check.get -> string!
+AgentSdk.StageGates.GateFinding.Check.init -> void
+AgentSdk.StageGates.GateFinding.Deconstruct(out string! Check, out string! Severity, out string? Path, out int? Line, out string! Message) -> void
+AgentSdk.StageGates.GateFinding.Equals(AgentSdk.StageGates.GateFinding? other) -> bool
+AgentSdk.StageGates.GateFinding.GateFinding(string! Check, string! Severity, string? Path, int? Line, string! Message) -> void
+AgentSdk.StageGates.GateFinding.Line.get -> int?
+AgentSdk.StageGates.GateFinding.Line.init -> void
+AgentSdk.StageGates.GateFinding.Message.get -> string!
+AgentSdk.StageGates.GateFinding.Message.init -> void
+AgentSdk.StageGates.GateFinding.Path.get -> string?
+AgentSdk.StageGates.GateFinding.Path.init -> void
+AgentSdk.StageGates.GateFinding.Severity.get -> string!
+AgentSdk.StageGates.GateFinding.Severity.init -> void
+AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateStatus.AwaitingHuman = 4 -> AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateStatus.FailedRetryable = 2 -> AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateStatus.FailedTerminal = 3 -> AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateStatus.Passed = 1 -> AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateVerdict
+AgentSdk.StageGates.GateVerdict.<Clone>$() -> AgentSdk.StageGates.GateVerdict!
+AgentSdk.StageGates.GateVerdict.Deconstruct(out string! GateName, out AgentSdk.StageGates.GateStatus Status, out System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>! Findings, out long DurationMs, out string? Summary) -> void
+AgentSdk.StageGates.GateVerdict.DurationMs.get -> long
+AgentSdk.StageGates.GateVerdict.DurationMs.init -> void
+AgentSdk.StageGates.GateVerdict.Equals(AgentSdk.StageGates.GateVerdict? other) -> bool
+AgentSdk.StageGates.GateVerdict.Findings.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>!
+AgentSdk.StageGates.GateVerdict.Findings.init -> void
+AgentSdk.StageGates.GateVerdict.GateName.get -> string!
+AgentSdk.StageGates.GateVerdict.GateName.init -> void
+AgentSdk.StageGates.GateVerdict.GateVerdict(string! GateName, AgentSdk.StageGates.GateStatus Status, System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>! Findings, long DurationMs, string? Summary = null) -> void
+AgentSdk.StageGates.GateVerdict.Status.get -> AgentSdk.StageGates.GateStatus
+AgentSdk.StageGates.GateVerdict.Status.init -> void
+AgentSdk.StageGates.GateVerdict.Summary.get -> string?
+AgentSdk.StageGates.GateVerdict.Summary.init -> void
+AgentSdk.StageGates.HumanApprovalMode
+AgentSdk.StageGates.HumanApprovalMode.AlwaysAsk = 1 -> AgentSdk.StageGates.HumanApprovalMode
+AgentSdk.StageGates.HumanApprovalMode.AskOnRiskTrigger = 2 -> AgentSdk.StageGates.HumanApprovalMode
+AgentSdk.StageGates.HumanApprovalMode.AutoApprove = 4 -> AgentSdk.StageGates.HumanApprovalMode
+AgentSdk.StageGates.HumanApprovalMode.UndoWindow = 3 -> AgentSdk.StageGates.HumanApprovalMode
+AgentSdk.StageGates.HumanApprovalStageGate
+AgentSdk.StageGates.HumanApprovalStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.HumanApprovalStageGate.HumanApprovalStageGate(string! name, AgentSdk.StageGates.HumanApprovalMode mode, AgentSdk.StageGates.RiskTriggerPolicy? policy = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.HumanApprovalStageGate.Name.get -> string!
+AgentSdk.StageGates.IStageGate
+AgentSdk.StageGates.IStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.IStageGate.Name.get -> string!
+AgentSdk.StageGates.ReviewVerdict
+AgentSdk.StageGates.ReviewVerdict.<Clone>$() -> AgentSdk.StageGates.ReviewVerdict!
+AgentSdk.StageGates.ReviewVerdict.Approved.get -> bool
+AgentSdk.StageGates.ReviewVerdict.Approved.init -> void
+AgentSdk.StageGates.ReviewVerdict.Equals(AgentSdk.StageGates.ReviewVerdict? other) -> bool
+AgentSdk.StageGates.ReviewVerdict.Findings.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>!
+AgentSdk.StageGates.ReviewVerdict.Findings.init -> void
+AgentSdk.StageGates.ReviewVerdict.ReviewVerdict() -> void
+AgentSdk.StageGates.ReviewVerdict.Summary.get -> string?
+AgentSdk.StageGates.ReviewVerdict.Summary.init -> void
+AgentSdk.StageGates.RiskTriggerPolicy
+AgentSdk.StageGates.RiskTriggerPolicy.<Clone>$() -> AgentSdk.StageGates.RiskTriggerPolicy!
+AgentSdk.StageGates.RiskTriggerPolicy.Equals(AgentSdk.StageGates.RiskTriggerPolicy? other) -> bool
+AgentSdk.StageGates.RiskTriggerPolicy.MaxChangedFiles.get -> int
+AgentSdk.StageGates.RiskTriggerPolicy.MaxChangedFiles.init -> void
+AgentSdk.StageGates.RiskTriggerPolicy.MaxChangedLines.get -> int
+AgentSdk.StageGates.RiskTriggerPolicy.MaxChangedLines.init -> void
+AgentSdk.StageGates.RiskTriggerPolicy.RiskTriggerPolicy() -> void
+AgentSdk.StageGates.RiskTriggerPolicy.RiskyPathGlobs.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.StageGates.RiskTriggerPolicy.RiskyPathGlobs.init -> void
+AgentSdk.StageGates.RiskTriggerPolicy.UndoWindowDuration.get -> System.TimeSpan
+AgentSdk.StageGates.RiskTriggerPolicy.UndoWindowDuration.init -> void
+AgentSdk.StageGates.StageGateContext
+AgentSdk.StageGates.StageGateContext.<Clone>$() -> AgentSdk.StageGates.StageGateContext!
+AgentSdk.StageGates.StageGateContext.ArtifactScope.get -> string?
+AgentSdk.StageGates.StageGateContext.ArtifactScope.init -> void
+AgentSdk.StageGates.StageGateContext.ArtifactStore.get -> AgentSdk.Abstractions.Artifacts.IArtifactStore?
+AgentSdk.StageGates.StageGateContext.ArtifactStore.init -> void
+AgentSdk.StageGates.StageGateContext.BuilderProvider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId?
+AgentSdk.StageGates.StageGateContext.BuilderProvider.init -> void
+AgentSdk.StageGates.StageGateContext.CandidateDiffText.get -> string?
+AgentSdk.StageGates.StageGateContext.CandidateDiffText.init -> void
+AgentSdk.StageGates.StageGateContext.ChangedPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.StageGates.StageGateContext.ChangedPaths.init -> void
+AgentSdk.StageGates.StageGateContext.Equals(AgentSdk.StageGates.StageGateContext? other) -> bool
+AgentSdk.StageGates.StageGateContext.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.StageGates.StageGateContext.Metadata.init -> void
+AgentSdk.StageGates.StageGateContext.RunId.get -> AgentSdk.Abstractions.Identifiers.RunId?
+AgentSdk.StageGates.StageGateContext.RunId.init -> void
+AgentSdk.StageGates.StageGateContext.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId?
+AgentSdk.StageGates.StageGateContext.SessionId.init -> void
+AgentSdk.StageGates.StageGateContext.StageGateContext() -> void
+AgentSdk.StageGates.StageGateContext.WorkingDirectory.get -> string!
+AgentSdk.StageGates.StageGateContext.WorkingDirectory.init -> void
+override AgentSdk.StageGates.ArtifactSchemaRule.Equals(object? obj) -> bool
+override AgentSdk.StageGates.ArtifactSchemaRule.GetHashCode() -> int
+override AgentSdk.StageGates.ArtifactSchemaRule.ToString() -> string!
+override AgentSdk.StageGates.GateFinding.Equals(object? obj) -> bool
+override AgentSdk.StageGates.GateFinding.GetHashCode() -> int
+override AgentSdk.StageGates.GateFinding.ToString() -> string!
+override AgentSdk.StageGates.GateVerdict.Equals(object? obj) -> bool
+override AgentSdk.StageGates.GateVerdict.GetHashCode() -> int
+override AgentSdk.StageGates.GateVerdict.ToString() -> string!
+override AgentSdk.StageGates.ReviewVerdict.Equals(object? obj) -> bool
+override AgentSdk.StageGates.ReviewVerdict.GetHashCode() -> int
+override AgentSdk.StageGates.ReviewVerdict.ToString() -> string!
+override AgentSdk.StageGates.RiskTriggerPolicy.Equals(object? obj) -> bool
+override AgentSdk.StageGates.RiskTriggerPolicy.GetHashCode() -> int
+override AgentSdk.StageGates.RiskTriggerPolicy.ToString() -> string!
+override AgentSdk.StageGates.StageGateContext.Equals(object? obj) -> bool
+override AgentSdk.StageGates.StageGateContext.GetHashCode() -> int
+override AgentSdk.StageGates.StageGateContext.ToString() -> string!
+static AgentSdk.StageGates.ArtifactSchemaRule.operator !=(AgentSdk.StageGates.ArtifactSchemaRule? left, AgentSdk.StageGates.ArtifactSchemaRule? right) -> bool
+static AgentSdk.StageGates.ArtifactSchemaRule.operator ==(AgentSdk.StageGates.ArtifactSchemaRule? left, AgentSdk.StageGates.ArtifactSchemaRule? right) -> bool
+static AgentSdk.StageGates.CommandStageGate.ParseDiagnostics(string! text) -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>!
+static AgentSdk.StageGates.GateFinding.operator !=(AgentSdk.StageGates.GateFinding? left, AgentSdk.StageGates.GateFinding? right) -> bool
+static AgentSdk.StageGates.GateFinding.operator ==(AgentSdk.StageGates.GateFinding? left, AgentSdk.StageGates.GateFinding? right) -> bool
+static AgentSdk.StageGates.GateVerdict.operator !=(AgentSdk.StageGates.GateVerdict? left, AgentSdk.StageGates.GateVerdict? right) -> bool
+static AgentSdk.StageGates.GateVerdict.operator ==(AgentSdk.StageGates.GateVerdict? left, AgentSdk.StageGates.GateVerdict? right) -> bool
+static AgentSdk.StageGates.ReviewVerdict.operator !=(AgentSdk.StageGates.ReviewVerdict? left, AgentSdk.StageGates.ReviewVerdict? right) -> bool
+static AgentSdk.StageGates.ReviewVerdict.operator ==(AgentSdk.StageGates.ReviewVerdict? left, AgentSdk.StageGates.ReviewVerdict? right) -> bool
+static AgentSdk.StageGates.RiskTriggerPolicy.operator !=(AgentSdk.StageGates.RiskTriggerPolicy? left, AgentSdk.StageGates.RiskTriggerPolicy? right) -> bool
+static AgentSdk.StageGates.RiskTriggerPolicy.operator ==(AgentSdk.StageGates.RiskTriggerPolicy? left, AgentSdk.StageGates.RiskTriggerPolicy? right) -> bool
+static AgentSdk.StageGates.StageGateContext.operator !=(AgentSdk.StageGates.StageGateContext? left, AgentSdk.StageGates.StageGateContext? right) -> bool
+static AgentSdk.StageGates.StageGateContext.operator ==(AgentSdk.StageGates.StageGateContext? left, AgentSdk.StageGates.StageGateContext? right) -> bool

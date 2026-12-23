@@ -1,0 +1,573 @@
+using System.Buffers;
+using System.Text;
+using System.Text.Json;
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Mcp;
+using AgentSdk.Capabilities.Skills;
+using AgentSdk.Capabilities.Tools;
+
+namespace AgentSdk.Capabilities.Materialization;
+
+/// <summary>
+/// Default deterministic implementation of <see cref="IBundleMaterializer"/> that stages
+/// isolated session bundles for Claude Code, Antigravity, and Grok Build without polluting
+/// the target working directory.
+/// </summary>
+public sealed class BundleMaterializer : IBundleMaterializer
+{
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private readonly IToolPolicyCompiler _toolPolicyCompiler;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="BundleMaterializer"/>.
+    /// </summary>
+    /// <param name="toolPolicyCompiler">Optional custom tool policy compiler.</param>
+    public BundleMaterializer(IToolPolicyCompiler? toolPolicyCompiler = null)
+    {
+        _toolPolicyCompiler = toolPolicyCompiler ?? new ToolPolicyCompiler();
+    }
+
+    /// <inheritdoc />
+    public async Task<BundleMaterializationResult> MaterializeAsync(
+        BundleMaterializationRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (request.Agent is null)
+        {
+            throw new ArgumentException("Request Agent cannot be null.", nameof(request));
+        }
+
+        if (string.IsNullOrWhiteSpace(request.ConfigDirectory))
+        {
+            throw new ArgumentException("Request ConfigDirectory cannot be null or whitespace.", nameof(request));
+        }
+
+        ct.ThrowIfCancellationRequested();
+
+        string configRoot = Path.GetFullPath(request.ConfigDirectory);
+        Directory.CreateDirectory(configRoot);
+
+        List<SkillPackage> sortedSkills = [.. request.Skills];
+        sortedSkills.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+
+        List<CanonicalMcpServer> sortedServers = [.. request.McpServers];
+        sortedServers.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+
+        List<AgentPackage> sortedSubagents = [.. request.Subagents];
+        sortedSubagents.Sort(static (a, b) => string.CompareOrdinal(a.Slug, b.Slug));
+
+        List<McpServerConfig> resolvedMcpConfigs = ResolveMcpConfigs(sortedServers, request.GatewayEndpoints);
+        CompiledLaunchToolPolicy toolPolicy = CompileToolPolicy(request, sortedSkills, resolvedMcpConfigs);
+
+        MaterializedBundle bundle = await MaterializeForProviderAsync(
+            request.Provider,
+            configRoot,
+            sortedSkills,
+            resolvedMcpConfigs,
+            sortedSubagents,
+            ct).ConfigureAwait(false);
+
+        return new BundleMaterializationResult(bundle, resolvedMcpConfigs, toolPolicy);
+    }
+
+    private CompiledLaunchToolPolicy CompileToolPolicy(
+        BundleMaterializationRequest request,
+        List<SkillPackage> sortedSkills,
+        List<McpServerConfig> resolvedMcpConfigs)
+    {
+        string[] mcpNames = [.. resolvedMcpConfigs.Select(static s => s.Name)];
+        List<string> extraShellPrefixes = [];
+        foreach (SkillPackage skill in sortedSkills)
+        {
+            foreach (ToolCapabilityGrant grant in skill.RequiredToolGrants)
+            {
+                if (grant.Capability == ToolCapability.ShellExec && !string.IsNullOrWhiteSpace(grant.Pattern))
+                {
+                    extraShellPrefixes.Add(grant.Pattern);
+                }
+            }
+        }
+
+        return _toolPolicyCompiler.Compile(
+            request.Provider,
+            request.Agent.Tools,
+            extraShellPrefixes,
+            mcpNames);
+    }
+
+    private static Task<MaterializedBundle> MaterializeForProviderAsync(
+        AgentProviderId provider,
+        string configRoot,
+        List<SkillPackage> sortedSkills,
+        List<McpServerConfig> resolvedMcpConfigs,
+        List<AgentPackage> sortedSubagents,
+        CancellationToken ct)
+    {
+        if (provider == AgentProviderId.Claude)
+        {
+            return MaterializeClaudeAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+        }
+
+        if (provider == AgentProviderId.Antigravity)
+        {
+            return MaterializeAntigravityAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+        }
+
+        if (provider == AgentProviderId.Grok)
+        {
+            return MaterializeGrokAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+        }
+
+        throw new NotSupportedException($"Unsupported harness provider '{provider}'.");
+    }
+
+    private static async Task<MaterializedBundle> MaterializeClaudeAsync(
+        string configRoot,
+        List<SkillPackage> sortedSkills,
+        List<McpServerConfig> resolvedMcpConfigs,
+        List<AgentPackage> sortedSubagents,
+        CancellationToken ct)
+    {
+        string claudeDir = Path.Combine(configRoot, "claude");
+        string skillsDir = Path.Combine(claudeDir, "skills");
+        Directory.CreateDirectory(skillsDir);
+
+        foreach (SkillPackage skill in sortedSkills)
+        {
+            ct.ThrowIfCancellationRequested();
+            SkillMaterializer.Materialize(skill, skillsDir, configRoot);
+        }
+
+        string? agentsFilePath = null;
+        if (sortedSubagents.Count > 0)
+        {
+            agentsFilePath = Path.Combine(claudeDir, "agents.json");
+            byte[] agentsJson = BuildAgentsJson(sortedSubagents);
+            await File.WriteAllBytesAsync(agentsFilePath, agentsJson, ct).ConfigureAwait(false);
+        }
+
+        string? mcpConfigPath = null;
+        if (resolvedMcpConfigs.Count > 0)
+        {
+            mcpConfigPath = Path.Combine(claudeDir, "mcp_config.json");
+            byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: true);
+            await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
+        }
+
+        string? skillBinDir = GetSkillBinDirectoryIfPresent(configRoot);
+        SortedDictionary<string, string> env = new(StringComparer.Ordinal)
+        {
+            [SkillMaterializer.SkillsDirectoryEnvironmentVariable] = skillsDir,
+            ["CLAUDE_CONFIG_DIR"] = claudeDir,
+        };
+
+        return new MaterializedBundle(
+            RootDirectory: configRoot,
+            PluginDirectory: null,
+            SkillBinDirectory: skillBinDir,
+            AgentsFilePath: agentsFilePath,
+            McpConfigPath: mcpConfigPath,
+            ExtraEnvironment: env);
+    }
+
+    private static async Task<MaterializedBundle> MaterializeAntigravityAsync(
+        string configRoot,
+        List<SkillPackage> sortedSkills,
+        List<McpServerConfig> resolvedMcpConfigs,
+        List<AgentPackage> sortedSubagents,
+        CancellationToken ct)
+    {
+        string skillsDir = Path.Combine(configRoot, "skills");
+        string homeDir = Path.Combine(configRoot, "home");
+        string geminiConfigDir = Path.Combine(homeDir, ".gemini", "config");
+        Directory.CreateDirectory(skillsDir);
+        Directory.CreateDirectory(geminiConfigDir);
+
+        List<string> stagedSkillPaths = [];
+        foreach (SkillPackage skill in sortedSkills)
+        {
+            ct.ThrowIfCancellationRequested();
+            string stagedPath = SkillMaterializer.Materialize(skill, skillsDir, configRoot);
+            stagedSkillPaths.Add(stagedPath);
+        }
+
+        string skillsJsonPath = Path.Combine(geminiConfigDir, "skills.json");
+        byte[] skillsJson = BuildAntigravitySkillsJson(skillsDir, sortedSkills, stagedSkillPaths);
+        await File.WriteAllBytesAsync(skillsJsonPath, skillsJson, ct).ConfigureAwait(false);
+
+        string? agentsFilePath = null;
+        if (sortedSubagents.Count > 0)
+        {
+            agentsFilePath = Path.Combine(geminiConfigDir, "agents.json");
+            byte[] agentsJson = BuildAgentsJson(sortedSubagents);
+            await File.WriteAllBytesAsync(agentsFilePath, agentsJson, ct).ConfigureAwait(false);
+        }
+
+        string? mcpConfigPath = null;
+        if (resolvedMcpConfigs.Count > 0)
+        {
+            mcpConfigPath = Path.Combine(geminiConfigDir, "mcp_config.json");
+            byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: false);
+            await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
+        }
+
+        string? skillBinDir = GetSkillBinDirectoryIfPresent(configRoot);
+        SortedDictionary<string, string> env = new(StringComparer.Ordinal)
+        {
+            [SkillMaterializer.SkillsDirectoryEnvironmentVariable] = skillsDir,
+            ["HOME"] = homeDir,
+        };
+
+        return new MaterializedBundle(
+            RootDirectory: configRoot,
+            PluginDirectory: null,
+            SkillBinDirectory: skillBinDir,
+            AgentsFilePath: agentsFilePath,
+            McpConfigPath: mcpConfigPath,
+            ExtraEnvironment: env);
+    }
+
+    private static async Task<MaterializedBundle> MaterializeGrokAsync(
+        string configRoot,
+        List<SkillPackage> sortedSkills,
+        List<McpServerConfig> resolvedMcpConfigs,
+        List<AgentPackage> sortedSubagents,
+        CancellationToken ct)
+    {
+        string pluginDir = Path.Combine(configRoot, "plugin");
+        string skillsDir = Path.Combine(pluginDir, "skills");
+        string grokHomeDir = Path.Combine(configRoot, "grok-home");
+        Directory.CreateDirectory(skillsDir);
+        Directory.CreateDirectory(grokHomeDir);
+
+        foreach (SkillPackage skill in sortedSkills)
+        {
+            ct.ThrowIfCancellationRequested();
+            SkillMaterializer.Materialize(skill, skillsDir, configRoot);
+        }
+
+        string? agentsDir = null;
+        if (sortedSubagents.Count > 0)
+        {
+            agentsDir = Path.Combine(grokHomeDir, "agents");
+            Directory.CreateDirectory(agentsDir);
+
+            foreach (AgentPackage subagent in sortedSubagents)
+            {
+                ct.ThrowIfCancellationRequested();
+                ValidateSafeFileName(subagent.Slug);
+                string agentPath = Path.Combine(agentsDir, string.Concat(subagent.Slug, ".md"));
+                string agentMarkdown = RenderAgentMarkdown(subagent);
+                await File.WriteAllTextAsync(agentPath, agentMarkdown, Utf8NoBom, ct).ConfigureAwait(false);
+            }
+        }
+
+        string? mcpConfigPath = null;
+        if (resolvedMcpConfigs.Count > 0)
+        {
+            mcpConfigPath = Path.Combine(grokHomeDir, "mcp_config.json");
+            byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: true);
+            await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
+        }
+
+        string? skillBinDir = GetSkillBinDirectoryIfPresent(configRoot);
+        SortedDictionary<string, string> env = new(StringComparer.Ordinal)
+        {
+            [SkillMaterializer.SkillsDirectoryEnvironmentVariable] = skillsDir,
+            ["GROK_HOME"] = grokHomeDir,
+        };
+
+        return new MaterializedBundle(
+            RootDirectory: configRoot,
+            PluginDirectory: pluginDir,
+            SkillBinDirectory: skillBinDir,
+            AgentsFilePath: agentsDir,
+            McpConfigPath: mcpConfigPath,
+            ExtraEnvironment: env);
+    }
+
+    private static List<McpServerConfig> ResolveMcpConfigs(
+        List<CanonicalMcpServer> sortedServers,
+        IReadOnlyDictionary<string, Uri> gatewayEndpoints)
+    {
+        List<McpServerConfig> result = new(sortedServers.Count);
+        foreach (CanonicalMcpServer server in sortedServers)
+        {
+            if (gatewayEndpoints.TryGetValue(server.Name, out Uri? gatewayUri))
+            {
+                result.Add(new McpServerConfig
+                {
+                    Name = server.Name,
+                    Transport = McpTransportKind.StreamableHttp,
+                    Endpoint = gatewayUri,
+                    Headers = new Dictionary<string, string>(StringComparer.Ordinal),
+                });
+                continue;
+            }
+
+            switch (server)
+            {
+                case StdioMcpServer stdio:
+                    result.Add(new McpServerConfig
+                    {
+                        Name = stdio.Name,
+                        Transport = McpTransportKind.Stdio,
+                        Command = stdio.Command,
+                        Args = [.. stdio.Args],
+                        Env = ToSortedDictionary(stdio.Env),
+                    });
+                    break;
+
+                case StreamableHttpMcpServer http:
+                    result.Add(new McpServerConfig
+                    {
+                        Name = http.Name,
+                        Transport = McpTransportKind.StreamableHttp,
+                        Endpoint = http.Endpoint,
+                        Headers = ToSortedDictionary(http.StaticHeaders),
+                    });
+                    break;
+
+                case LegacySseMcpServer sse:
+                    result.Add(new McpServerConfig
+                    {
+                        Name = sse.Name,
+                        Transport = McpTransportKind.LegacySse,
+                        Endpoint = sse.SseEndpoint,
+                        Headers = ToSortedDictionary(sse.StaticHeaders),
+                    });
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    private static byte[] BuildMcpConfigJson(List<McpServerConfig> sortedServers, bool includeTypeField)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartObject("mcpServers");
+
+            foreach (McpServerConfig server in sortedServers)
+            {
+                WriteMcpServerEntry(writer, server, includeTypeField);
+            }
+
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return AppendTrailingNewline(buffer.WrittenSpan);
+    }
+
+    private static void WriteMcpServerEntry(Utf8JsonWriter writer, McpServerConfig server, bool includeTypeField)
+    {
+        writer.WriteStartObject(server.Name);
+
+        switch (server.Transport)
+        {
+            case McpTransportKind.Stdio:
+                if (includeTypeField)
+                {
+                    writer.WriteString("type", "stdio");
+                }
+
+                writer.WriteString("command", server.Command ?? string.Empty);
+                writer.WriteStartArray("args");
+                foreach (string arg in server.Args)
+                {
+                    writer.WriteStringValue(arg);
+                }
+
+                writer.WriteEndArray();
+                if (server.Env.Count > 0)
+                {
+                    WriteSortedStringMap(writer, "env", server.Env);
+                }
+
+                break;
+
+            case McpTransportKind.StreamableHttp:
+            case McpTransportKind.LegacySse:
+                if (includeTypeField)
+                {
+                    string typeLabel = server.Transport == McpTransportKind.StreamableHttp ? "http" : "sse";
+                    writer.WriteString("type", typeLabel);
+                }
+
+                writer.WriteString("url", server.Endpoint?.ToString() ?? string.Empty);
+                if (server.Headers.Count > 0)
+                {
+                    WriteSortedStringMap(writer, "headers", server.Headers);
+                }
+
+                break;
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static byte[] BuildAntigravitySkillsJson(
+        string skillsDir,
+        List<SkillPackage> sortedSkills,
+        List<string> stagedSkillPaths)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
+        {
+            writer.WriteStartObject();
+            writer.WriteStartArray("skills");
+            for (int i = 0; i < sortedSkills.Count; i++)
+            {
+                SkillPackage skill = sortedSkills[i];
+                writer.WriteStartObject();
+                writer.WriteString("description", skill.Description);
+                writer.WriteString("name", skill.Name);
+                writer.WriteString("path", stagedSkillPaths[i]);
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndArray();
+            writer.WriteString("skillsDir", skillsDir);
+            writer.WriteEndObject();
+        }
+
+        return AppendTrailingNewline(buffer.WrittenSpan);
+    }
+
+    private static byte[] BuildAgentsJson(List<AgentPackage> sortedSubagents)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
+        {
+            writer.WriteStartObject();
+            foreach (AgentPackage agent in sortedSubagents)
+            {
+                writer.WriteStartObject(agent.Slug);
+                writer.WriteString("description", agent.Description);
+                writer.WriteString("prompt", agent.SystemPrompt);
+
+                List<string> sortedSkills = [.. agent.Skills];
+                sortedSkills.Sort(StringComparer.Ordinal);
+                if (sortedSkills.Count > 0)
+                {
+                    writer.WriteStartArray("skills");
+                    foreach (string skill in sortedSkills)
+                    {
+                        writer.WriteStringValue(skill);
+                    }
+
+                    writer.WriteEndArray();
+                }
+
+                writer.WriteEndObject();
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return AppendTrailingNewline(buffer.WrittenSpan);
+    }
+
+    private static string RenderAgentMarkdown(AgentPackage agent)
+    {
+        StringBuilder sb = new();
+        sb.Append("---\n");
+        sb.Append("description: ").Append(FormatYamlScalar(agent.Description)).Append('\n');
+        sb.Append("name: ").Append(FormatYamlScalar(agent.Slug)).Append('\n');
+        if (agent.Skills.Count > 0)
+        {
+            List<string> sortedSkills = [.. agent.Skills];
+            sortedSkills.Sort(StringComparer.Ordinal);
+            sb.Append("skills:\n");
+            foreach (string skill in sortedSkills)
+            {
+                sb.Append("  - ").Append(FormatYamlScalar(skill)).Append('\n');
+            }
+        }
+
+        sb.Append("---\n\n");
+        string prompt = agent.SystemPrompt.Replace("\r\n", "\n", StringComparison.Ordinal)
+            .Replace('\r', '\n')
+            .Trim();
+        if (prompt.Length > 0)
+        {
+            sb.Append(prompt).Append('\n');
+        }
+
+        return sb.ToString();
+    }
+
+    private static string FormatYamlScalar(string value)
+    {
+        string singleLine = value.Replace("\r\n", " ", StringComparison.Ordinal)
+            .Replace('\n', ' ')
+            .Replace('\r', ' ')
+            .Trim();
+        string escaped = singleLine.Replace("\\", "\\\\", StringComparison.Ordinal)
+            .Replace("\"", "\\\"", StringComparison.Ordinal);
+        return string.Concat("\"", escaped, "\"");
+    }
+
+    private static void WriteSortedStringMap(
+        Utf8JsonWriter writer,
+        string propertyName,
+        IReadOnlyDictionary<string, string> values)
+    {
+        writer.WriteStartObject(propertyName);
+        foreach (KeyValuePair<string, string> kvp in ToSortedDictionary(values))
+        {
+            writer.WriteString(kvp.Key, kvp.Value);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static SortedDictionary<string, string> ToSortedDictionary(IReadOnlyDictionary<string, string> source)
+    {
+        SortedDictionary<string, string> sorted = new(StringComparer.Ordinal);
+        foreach (KeyValuePair<string, string> kvp in source)
+        {
+            sorted[kvp.Key] = kvp.Value;
+        }
+
+        return sorted;
+    }
+
+    private static JsonWriterOptions CreateJsonWriterOptions() => new()
+    {
+        Indented = true,
+        NewLine = "\n",
+    };
+
+    private static byte[] AppendTrailingNewline(ReadOnlySpan<byte> jsonBytes)
+    {
+        byte[] result = new byte[jsonBytes.Length + 1];
+        jsonBytes.CopyTo(result);
+        result[^1] = (byte)'\n';
+        return result;
+    }
+
+    private static string? GetSkillBinDirectoryIfPresent(string configRoot)
+    {
+        string skillBinDir = Path.Combine(configRoot, SkillMaterializer.SkillBinDirectoryName);
+        return Directory.Exists(skillBinDir) ? skillBinDir : null;
+    }
+
+    private static void ValidateSafeFileName(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (name.Contains('/', StringComparison.Ordinal)
+            || name.Contains('\\', StringComparison.Ordinal)
+            || name.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Invalid agent slug '{name}'.", nameof(name));
+        }
+    }
+}

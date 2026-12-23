@@ -1,0 +1,30 @@
+# Build outputs
+artifacts/
+[Bb]in/
+[Oo]bj/
+[Tt]est[Rr]esults/
+stryker-output/
+StrykerOutput/
+
+# IDE and user-specific files
+.vs/
+.idea/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.swp
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Packages and diagnostic logs
+*.binlog
+*.nupkg
+*.snupkg
+
+# Local agent and hygiene overrides (keep .agents/skills/, .claude/skills, and .config/dotnet-tools.json tracked)
+.claude/settings.local.json
+.oss-deny-patterns.local

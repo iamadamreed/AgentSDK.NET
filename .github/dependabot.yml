@@ -1,0 +1,42 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels:
+      - dependencies
+      - ci-cd
+    groups:
+      github-actions:
+        patterns:
+          - '*'
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels:
+      - dependencies
+    groups:
+      microsoft-extensions:
+        patterns:
+          - 'Microsoft.Extensions.*'
+      analyzers:
+        patterns:
+          - 'Meziantou.Analyzer'
+          - 'Microsoft.CodeAnalysis.*'
+          - 'Microsoft.VisualStudio.Threading.Analyzers'
+      nats:
+        patterns:
+          - 'NATS.*'
+          - 'Testcontainers.Nats'
+      mcp:
+        patterns:
+          - 'ModelContextProtocol*'
+      testing:
+        patterns:
+          - 'TUnit*'
+          - 'TngTech.ArchUnitNET'

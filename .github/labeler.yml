@@ -1,0 +1,112 @@
+ring-0:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Abstractions/**
+          - src/AgentSdk.Hosting.Processes/**
+          - src/AgentSdk.Harness.*/**
+
+ring-1:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Capabilities/**
+          - src/AgentSdk.Mcp/**
+          - src/AgentSdk.Session/**
+          - src/AgentSdk.StageGates/**
+          - src/AgentSdk.Statechart/**
+          - src/AgentSdk.WorkQueue/**
+
+ring-2:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Nats/**
+          - src/AgentSdk.Worker/**
+          - src/AgentSdk.Serialization.Protobuf/**
+          - src/AgentSdk.Extensions.AI/**
+          - src/AgentSdk.Extensions.DependencyInjection/**
+
+harness:claude:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Harness.Claude/**
+
+harness:antigravity:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Harness.Antigravity/**
+
+harness:grok:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Harness.Grok/**
+
+area:processes:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Hosting.Processes/**
+
+area:nats:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Nats/**
+          - tests/AgentSdk.Nats.Tests/**
+
+area:worker:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Worker/**
+          - samples/AgentSdk.Worker.Host/**
+
+area:protobuf:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Serialization.Protobuf/**
+
+capabilities:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Capabilities/**
+
+mcp:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Mcp/**
+
+statechart:
+  - changed-files:
+      - any-glob-to-any-file:
+          - src/AgentSdk.Statechart/**
+          - tests/AgentSdk.Statechart.Tests/**
+
+testing:
+  - changed-files:
+      - any-glob-to-any-file:
+          - tests/**
+
+security:
+  - changed-files:
+      - any-glob-to-any-file:
+          - BannedSymbols*.txt
+          - .gitleaks.toml
+          - scripts/verify-oss-hygiene.sh
+          - SECURITY.md
+
+docs:
+  - changed-files:
+      - any-glob-to-any-file:
+          - docs/**
+          - README.md
+          - CLAUDE.md
+          - CONTRIBUTING.md
+          - SECURITY.md
+
+ci-cd:
+  - changed-files:
+      - any-glob-to-any-file:
+          - .github/**
+          - Directory.Build.*
+          - Directory.Packages.props
+          - global.json
+          - NuGet.Config
+          - lefthook.yml
+          - scripts/**
+          - eng/scripts/**

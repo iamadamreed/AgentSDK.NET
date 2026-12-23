@@ -1,0 +1,8 @@
+#nullable enable
+AgentSdk.Harness.Grok.GrokHarnessConnection
+AgentSdk.Harness.Grok.GrokHarnessConnection.GrokHarnessConnection(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection! rpc, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, AgentSdk.Abstractions.Harness.AgentCapabilities! staticCapabilities, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Harness.Grok.GrokHarnessDriver
+AgentSdk.Harness.Grok.GrokHarnessDriver.GrokHarnessDriver(string? executablePath = null, System.TimeProvider? timeProvider = null) -> void
+override AgentSdk.Harness.Grok.GrokHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+override AgentSdk.Harness.Grok.GrokHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+static AgentSdk.Harness.Grok.GrokHarnessConnection.MapReasoningEffort(AgentSdk.Abstractions.Prompts.ReasoningEffort effort) -> string!

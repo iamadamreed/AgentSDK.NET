@@ -1,0 +1,14 @@
+# Default repository ownership
+* @iamadamreed
+
+# Build, packaging, analyzer & CI/CD configuration
+/Directory.Build.props @iamadamreed
+/Directory.Build.targets @iamadamreed
+/Directory.Packages.props @iamadamreed
+/BannedSymbols*.txt @iamadamreed
+/global.json @iamadamreed
+/NuGet.Config @iamadamreed
+/.github/ @iamadamreed
+
+# Tracked public API surface files
+**/PublicAPI.*.txt @iamadamreed

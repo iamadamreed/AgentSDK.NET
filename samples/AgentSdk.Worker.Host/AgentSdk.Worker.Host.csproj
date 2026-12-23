@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentSdk.Worker\AgentSdk.Worker.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Extensions.DependencyInjection\AgentSdk.Extensions.DependencyInjection.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Claude\AgentSdk.Harness.Claude.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Antigravity\AgentSdk.Harness.Antigravity.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Grok\AgentSdk.Harness.Grok.csproj" />
+  </ItemGroup>
+</Project>

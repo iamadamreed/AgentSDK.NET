@@ -1,0 +1,67 @@
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Prompts;
+
+namespace AgentSdk.Abstractions.Harness;
+
+/// <summary>
+/// Inputs used by an <see cref="IHarnessDriver"/> to plan and open a session process.
+/// </summary>
+public sealed record HarnessStartSpec
+{
+    /// <summary>Gets the SDK session identifier.</summary>
+    public required SessionId SessionId { get; init; }
+
+    /// <summary>Gets the provider-native session identifier.</summary>
+    public required string VendorSessionId { get; init; }
+
+    /// <summary>Gets the parent vendor session identifier when <see cref="Mode"/> is <see cref="StartMode.Fork"/>.</summary>
+    public string? SourceVendorSessionId { get; init; }
+
+    /// <summary>Gets the session start mode.</summary>
+    public required StartMode Mode { get; init; }
+
+    /// <summary>Gets the monotonic agent process epoch.</summary>
+    public required ulong AgentEpoch { get; init; }
+
+    /// <summary>Gets a value indicating whether this open reattaches to an already-running process.</summary>
+    public bool IsReattach { get; init; }
+
+    /// <summary>Gets the target repository working directory.</summary>
+    public required string WorkingDirectory { get; init; }
+
+    /// <summary>Gets the isolated per-session configuration root directory.</summary>
+    public required string ConfigDirectory { get; init; }
+
+    /// <summary>Gets the isolated temporary directory.</summary>
+    public required string TempDirectory { get; init; }
+
+    /// <summary>Gets the optional provider model identifier.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>Gets the optional reasoning effort override.</summary>
+    public ReasoningEffort? Effort { get; init; }
+
+    /// <summary>Gets the frozen verbatim system prompt snapshot for cache stability.</summary>
+    public required string SystemPromptSnapshot { get; init; }
+
+    /// <summary>Gets the optional isolated capability bundle materialized outside the target repository.</summary>
+    public MaterializedBundle? Bundle { get; init; }
+
+    /// <summary>Gets a value indicating whether in-harness background tasks are disabled for deterministic turns.</summary>
+    public bool DisableBackgroundTasks { get; init; } = true;
+
+    /// <summary>Gets provider-native tool names explicitly allowed at launch.</summary>
+    public IReadOnlyList<string> AllowedTools { get; init; } = [];
+
+    /// <summary>Gets provider-native tool names explicitly disallowed at launch.</summary>
+    public IReadOnlyList<string> DisallowedTools { get; init; } = [];
+
+    /// <summary>Gets resolved MCP servers attached to the session.</summary>
+    public IReadOnlyList<McpServerConfig> McpServers { get; init; } = [];
+
+    /// <summary>Gets the optional structured output JSON schema string.</summary>
+    public string? OutputJsonSchema { get; init; }
+
+    /// <summary>Gets the optional sticky account slot identifier.</summary>
+    public AccountId? AccountId { get; init; }
+}

@@ -1,0 +1,153 @@
+#nullable enable
+AgentSdk.Session.DirectAgentClient
+AgentSdk.Session.DirectAgentClient.AttachSessionAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Sessions.SessionAttachOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Session.DirectAgentClient.CreateSessionAsync(AgentSdk.Abstractions.Sessions.AgentSessionOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Session.DirectAgentClient.DirectAgentClient(AgentSdk.Session.DirectAgentClientOptions! options) -> void
+AgentSdk.Session.DirectAgentClient.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Session.DirectAgentClient.ForkSessionAsync(AgentSdk.Abstractions.Identifiers.SessionId sourceSessionId, AgentSdk.Abstractions.Sessions.SessionForkOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Session.DirectAgentClient.ListSessionsAsync(AgentSdk.Abstractions.Sessions.SessionFilter? filter = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!
+AgentSdk.Session.DirectAgentClient.ListWorkersAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.WorkerNodeInfo!>!>!
+AgentSdk.Session.DirectAgentClient.RunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.AgentRunResult!>!
+AgentSdk.Session.DirectAgentClient.StreamRunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.DirectAgentClientOptions
+AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.get -> AgentSdk.Abstractions.Artifacts.IArtifactStore?
+AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.init -> void
+AgentSdk.Session.DirectAgentClientOptions.BundleMaterializer.get -> AgentSdk.Capabilities.Materialization.IBundleMaterializer?
+AgentSdk.Session.DirectAgentClientOptions.BundleMaterializer.init -> void
+AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.get -> AgentSdk.Capabilities.Agents.ICapabilityRegistry?
+AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.init -> void
+AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.get -> System.TimeSpan?
+AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.init -> void
+AgentSdk.Session.DirectAgentClientOptions.DirectAgentClientOptions() -> void
+AgentSdk.Session.DirectAgentClientOptions.Drivers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.IHarnessDriver!>!
+AgentSdk.Session.DirectAgentClientOptions.Drivers.init -> void
+AgentSdk.Session.DirectAgentClientOptions.Journal.get -> AgentSdk.Session.Storage.ISessionJournal?
+AgentSdk.Session.DirectAgentClientOptions.Journal.init -> void
+AgentSdk.Session.DirectAgentClientOptions.McpServer.get -> AgentSdk.Mcp.WorkerMcpServer?
+AgentSdk.Session.DirectAgentClientOptions.McpServer.init -> void
+AgentSdk.Session.DirectAgentClientOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost?
+AgentSdk.Session.DirectAgentClientOptions.ProcessHost.init -> void
+AgentSdk.Session.DirectAgentClientOptions.Registry.get -> AgentSdk.Session.Storage.ISessionRegistry?
+AgentSdk.Session.DirectAgentClientOptions.Registry.init -> void
+AgentSdk.Session.DirectAgentClientOptions.SessionStateRootDirectory.get -> string?
+AgentSdk.Session.DirectAgentClientOptions.SessionStateRootDirectory.init -> void
+AgentSdk.Session.DirectAgentClientOptions.TimeProvider.get -> System.TimeProvider?
+AgentSdk.Session.DirectAgentClientOptions.TimeProvider.init -> void
+AgentSdk.Session.DirectAgentClientOptions.ToolPolicyCompiler.get -> AgentSdk.Capabilities.Tools.IToolPolicyCompiler?
+AgentSdk.Session.DirectAgentClientOptions.ToolPolicyCompiler.init -> void
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.CompiledToolPermissionPolicy(AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, string! workingDirectory, AgentSdk.Capabilities.Tools.IToolPolicyCompiler? compiler = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null) -> void
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.EvaluateAsync(AgentSdk.Abstractions.Harness.ToolPermissionRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Harness.ToolPermissionDecision!>
+AgentSdk.Session.Permissions.IPermissionPolicy
+AgentSdk.Session.Runtime.SessionRuntime
+AgentSdk.Session.Runtime.SessionRuntime.Capabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+AgentSdk.Session.Runtime.SessionRuntime.CloseAsync(AgentSdk.Abstractions.Sessions.SessionCloseReason reason = AgentSdk.Abstractions.Sessions.SessionCloseReason.Completed, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Runtime.SessionRuntime.CurrentSnapshot.get -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+AgentSdk.Session.Runtime.SessionRuntime.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Session.Runtime.SessionRuntime.ForkAsync(AgentSdk.Abstractions.Sessions.SessionForkOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
+AgentSdk.Session.Runtime.SessionRuntime.Id.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.Session.Runtime.SessionRuntime.InterruptAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Runtime.SessionRuntime.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Session.Runtime.SessionRuntime.RegisterYieldInteractionAsync(string! kind, string! title, string? payloadJson = null, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.InteractionOption!>? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Session.Runtime.SessionRuntime.ResolveInteractionAsync(AgentSdk.Abstractions.Sessions.InteractionResolution! resolution, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Runtime.SessionRuntime.SendAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, AgentSdk.Abstractions.Sessions.SendOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.TurnResult!>!
+AgentSdk.Session.Runtime.SessionRuntime.SessionRuntime(AgentSdk.Session.Runtime.SessionRuntimeOptions! options) -> void
+AgentSdk.Session.Runtime.SessionRuntime.SleepAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Runtime.SessionRuntime.StreamTurnAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, AgentSdk.Abstractions.Sessions.SendOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.Runtime.SessionRuntime.WatchEventsAsync(ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.Runtime.SessionRuntimeOptions
+AgentSdk.Session.Runtime.SessionRuntimeOptions.<Clone>$() -> AgentSdk.Session.Runtime.SessionRuntimeOptions!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.ConfigDirectory.get -> string!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.ConfigDirectory.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DisableBackgroundTasks.get -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DisableBackgroundTasks.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DisallowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DisallowedTools.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Driver.get -> AgentSdk.Abstractions.Harness.IHarnessDriver!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Driver.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Effort.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Effort.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Equals(AgentSdk.Session.Runtime.SessionRuntimeOptions? other) -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.IdleSleepTimeout.get -> System.TimeSpan?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.IdleSleepTimeout.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialSnapshot.get -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialSnapshot.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.get -> AgentSdk.Abstractions.Harness.StartMode
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.get -> AgentSdk.Session.Storage.ISessionJournal!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCostUsd.get -> decimal?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCostUsd.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurns.get -> int?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurns.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.McpServers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.McpServerConfig!>!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.McpServers.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Model.get -> string?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Model.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.get -> System.Func<AgentSdk.Abstractions.Identifiers.SessionId, System.Threading.Tasks.Task!>?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.get -> System.Func<AgentSdk.Session.Runtime.SessionRuntime!, System.Threading.Tasks.Task!>?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.get -> string?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.get -> AgentSdk.Session.Permissions.IPermissionPolicy!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.ProcessHost.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Registry.get -> AgentSdk.Session.Storage.ISessionRegistry!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.Registry.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SessionRuntimeOptions() -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SessionStateRootDirectory.get -> string?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SessionStateRootDirectory.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SourceCompletedTurns.get -> int
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SourceCompletedTurns.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SourceVendorSessionId.get -> string?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SourceVendorSessionId.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SystemPromptSnapshot.get -> string!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.SystemPromptSnapshot.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.get -> string!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.get -> System.TimeProvider!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.get -> string!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.init -> void
+AgentSdk.Session.SessionFold
+AgentSdk.Session.Storage.ISessionJournal
+AgentSdk.Session.Storage.ISessionJournal.AppendAsync(AgentSdk.Abstractions.Events.AgentEvent! evt, ulong? expectedLastSequence = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.Storage.ISessionJournal.GetLastSequenceAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
+AgentSdk.Session.Storage.ISessionJournal.ReadRangeAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, int maxCount = 1000, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>!
+AgentSdk.Session.Storage.ISessionJournal.WatchAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.Storage.ISessionRegistry
+AgentSdk.Session.Storage.ISessionRegistry.DeleteAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Session.Storage.ISessionRegistry.GetAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.SessionSnapshot?>!
+AgentSdk.Session.Storage.ISessionRegistry.ListAsync(AgentSdk.Abstractions.Sessions.SessionFilter? filter = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!
+AgentSdk.Session.Storage.ISessionRegistry.SaveAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Storage.InMemoryArtifactStore
+AgentSdk.Session.Storage.InMemoryArtifactStore.InMemoryArtifactStore(System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Session.Storage.InMemoryArtifactStore.ListAsync(string! scope, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Artifacts.ArtifactMetadata!>!>!
+AgentSdk.Session.Storage.InMemoryArtifactStore.ReadAsync(string! scope, string! name, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Artifacts.ArtifactEntry?>!
+AgentSdk.Session.Storage.InMemoryArtifactStore.WriteAsync(string! scope, string! name, string! contentType, string! content, string? createdBy = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Artifacts.ArtifactMetadata!>!
+AgentSdk.Session.Storage.InMemorySessionStore
+AgentSdk.Session.Storage.InMemorySessionStore.AppendAsync(AgentSdk.Abstractions.Events.AgentEvent! evt, ulong? expectedLastSequence = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Session.Storage.InMemorySessionStore.DeleteAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Session.Storage.InMemorySessionStore.GetAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.SessionSnapshot?>!
+AgentSdk.Session.Storage.InMemorySessionStore.GetLastSequenceAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
+AgentSdk.Session.Storage.InMemorySessionStore.InMemorySessionStore() -> void
+AgentSdk.Session.Storage.InMemorySessionStore.ListAsync(AgentSdk.Abstractions.Sessions.SessionFilter? filter = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!
+AgentSdk.Session.Storage.InMemorySessionStore.PublishLive(AgentSdk.Abstractions.Events.AgentEvent! evt) -> void
+AgentSdk.Session.Storage.InMemorySessionStore.ReadRangeAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, int maxCount = 1000, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>!
+AgentSdk.Session.Storage.InMemorySessionStore.SaveAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Session.Storage.InMemorySessionStore.WatchAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+override AgentSdk.Session.Runtime.SessionRuntimeOptions.Equals(object? obj) -> bool
+override AgentSdk.Session.Runtime.SessionRuntimeOptions.GetHashCode() -> int
+override AgentSdk.Session.Runtime.SessionRuntimeOptions.ToString() -> string!
+static AgentSdk.Session.Runtime.SessionRuntimeOptions.operator !=(AgentSdk.Session.Runtime.SessionRuntimeOptions? left, AgentSdk.Session.Runtime.SessionRuntimeOptions? right) -> bool
+static AgentSdk.Session.Runtime.SessionRuntimeOptions.operator ==(AgentSdk.Session.Runtime.SessionRuntimeOptions? left, AgentSdk.Session.Runtime.SessionRuntimeOptions? right) -> bool
+static AgentSdk.Session.SessionFold.Apply(AgentSdk.Abstractions.Sessions.SessionSnapshot! state, AgentSdk.Abstractions.Events.AgentEvent! evt) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+static AgentSdk.Session.SessionFold.Replay(AgentSdk.Abstractions.Sessions.SessionSnapshot! initial, System.Collections.Generic.IEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>! events) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!

@@ -1,0 +1,12 @@
+pre-commit:
+  parallel: true
+  commands:
+    gitleaks:
+      run: gitleaks git --pre-commit --staged --config .gitleaks.toml --no-banner
+    oss-hygiene:
+      run: ./scripts/verify-oss-hygiene.sh
+    skills-lock:
+      run: python3 eng/scripts/verify-skills-lock.py
+    dotnet-format:
+      glob: "*.{cs,csproj,props,targets,slnx}"
+      run: dotnet format whitespace AgentSDK.slnx --verify-no-changes --no-restore

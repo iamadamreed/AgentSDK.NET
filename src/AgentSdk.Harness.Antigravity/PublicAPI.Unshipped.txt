@@ -1,0 +1,7 @@
+#nullable enable
+AgentSdk.Harness.Antigravity.AntigravityHarnessConnection
+AgentSdk.Harness.Antigravity.AntigravityHarnessConnection.AntigravityHarnessConnection(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection! rpc, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Harness.Antigravity.AntigravityHarnessDriver
+AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.AntigravityHarnessDriver(string? executablePath = null, System.TimeProvider? timeProvider = null) -> void
+override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!

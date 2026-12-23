@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Transport-agnostic work queue, governor, and routing contracts.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="..\AgentSdk.Session\AgentSdk.Session.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,179 @@
+using System.Buffers;
+using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
+using AgentSdk.Abstractions.Errors;
+using AgentSdk.Abstractions.Hosting;
+
+namespace AgentSdk.Hosting.Processes.Framing;
+
+/// <summary>
+/// Reads newline-delimited UTF-8 frames from a <see cref="Stream"/> using <see cref="PipeReader"/>,
+/// stripping trailing carriage returns and assigning monotonic 1-based line numbers.
+/// </summary>
+public sealed class Utf8LinePipeReader
+{
+    /// <summary>
+    /// Default maximum permitted line payload length in bytes (16 MiB).
+    /// </summary>
+    public const int DefaultMaxLineBytes = 16 * 1024 * 1024;
+
+    private readonly PipeReader _reader;
+    private readonly TimeProvider _timeProvider;
+    private readonly int _maxLineBytes;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Utf8LinePipeReader"/> class.
+    /// </summary>
+    /// <param name="stream">The readable byte stream containing newline-delimited UTF-8 frames.</param>
+    /// <param name="timeProvider">Optional clock used to timestamp each line as it is read.</param>
+    /// <param name="maxLineBytes">Maximum allowed payload bytes per line excluding line terminators.</param>
+    public Utf8LinePipeReader(
+        Stream stream,
+        TimeProvider? timeProvider = null,
+        int maxLineBytes = DefaultMaxLineBytes)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLineBytes);
+
+        _reader = PipeReader.Create(stream, new StreamPipeReaderOptions(bufferSize: 4096, leaveOpen: true));
+        _timeProvider = timeProvider ?? TimeProvider.System;
+        _maxLineBytes = maxLineBytes;
+    }
+
+    /// <summary>
+    /// Streams numbered UTF-8 lines until end-of-stream or cancellation.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>An asynchronous sequence of 1-based timestamped lines.</returns>
+    /// <exception cref="AgentProtocolException">Thrown when a line exceeds the configured maximum byte length.</exception>
+    public async IAsyncEnumerable<TimestampedLine> ReadLinesAsync([EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ulong lineNumber = 0;
+        Exception? completionError = null;
+
+        try
+        {
+            while (true)
+            {
+                ReadResult result = await _reader.ReadAsync(ct).ConfigureAwait(false);
+                ReadOnlySequence<byte> buffer = result.Buffer;
+
+                int lineCount = ParseChunk(
+                    ref buffer,
+                    result.IsCompleted,
+                    _maxLineBytes,
+                    out ReadOnlyMemory<byte> singleLine,
+                    out List<ReadOnlyMemory<byte>>? lines);
+
+                _reader.AdvanceTo(buffer.Start, buffer.End);
+
+                if (lineCount == 1)
+                {
+                    lineNumber++;
+                    yield return new TimestampedLine(lineNumber, _timeProvider.GetUtcNow(), singleLine);
+                }
+                else if (lines is not null)
+                {
+                    foreach (ReadOnlyMemory<byte> line in lines)
+                    {
+                        lineNumber++;
+                        yield return new TimestampedLine(lineNumber, _timeProvider.GetUtcNow(), line);
+                    }
+                }
+
+                if (result.IsCompleted)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            await _reader.CompleteAsync(completionError).ConfigureAwait(false);
+        }
+    }
+
+    private static int ParseChunk(
+        ref ReadOnlySequence<byte> buffer,
+        bool isCompleted,
+        int maxLineBytes,
+        out ReadOnlyMemory<byte> singleLine,
+        out List<ReadOnlyMemory<byte>>? lines)
+    {
+        singleLine = ReadOnlyMemory<byte>.Empty;
+        lines = null;
+        int lineCount = 0;
+
+        while (TryExtractLine(ref buffer, maxLineBytes, out ReadOnlyMemory<byte> payload))
+        {
+            AppendLine(payload, ref singleLine, ref lines, ref lineCount);
+        }
+
+        if (isCompleted && !buffer.IsEmpty)
+        {
+            ReadOnlyMemory<byte> tail = CopyAndValidateLine(buffer, maxLineBytes);
+            AppendLine(tail, ref singleLine, ref lines, ref lineCount);
+            buffer = buffer.Slice(buffer.End);
+        }
+
+        if (!isCompleted && buffer.Length > maxLineBytes + 1)
+        {
+            throw new AgentProtocolException(
+                $"Wire frame exceeded maximum line length of {maxLineBytes} bytes without a newline terminator.");
+        }
+
+        return lineCount;
+    }
+
+    private static void AppendLine(
+        ReadOnlyMemory<byte> payload,
+        ref ReadOnlyMemory<byte> singleLine,
+        ref List<ReadOnlyMemory<byte>>? lines,
+        ref int lineCount)
+    {
+        if (lineCount == 0)
+        {
+            singleLine = payload;
+        }
+        else
+        {
+            lines ??= [singleLine];
+            lines.Add(payload);
+        }
+
+        lineCount++;
+    }
+
+    private static bool TryExtractLine(
+        ref ReadOnlySequence<byte> buffer,
+        int maxLineBytes,
+        out ReadOnlyMemory<byte> payload)
+    {
+        SequenceReader<byte> reader = new(buffer);
+        if (!reader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+        {
+            payload = ReadOnlyMemory<byte>.Empty;
+            return false;
+        }
+
+        payload = CopyAndValidateLine(line, maxLineBytes);
+        buffer = buffer.Slice(reader.Position);
+        return true;
+    }
+
+    private static ReadOnlyMemory<byte> CopyAndValidateLine(ReadOnlySequence<byte> line, int maxLineBytes)
+    {
+        if (line.Length > 0 && line.Slice(line.Length - 1, 1).FirstSpan[0] == (byte)'\r')
+        {
+            line = line.Slice(0, line.Length - 1);
+        }
+
+        if (line.Length > maxLineBytes)
+        {
+            throw new AgentProtocolException(
+                $"Wire frame exceeded maximum line length of {maxLineBytes} bytes (actual: {line.Length} bytes).");
+        }
+
+        return line.IsEmpty ? ReadOnlyMemory<byte>.Empty : line.ToArray();
+    }
+}

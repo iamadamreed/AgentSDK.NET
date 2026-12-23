@@ -1,0 +1,143 @@
+{
+  "createdFiles": [
+    "home/.gemini/antigravity-cli/builtin/.checksum",
+    "home/.gemini/antigravity-cli/builtin/.manifest",
+    "home/.gemini/antigravity-cli/builtin/contrib/keep.txt",
+    "home/.gemini/antigravity-cli/builtin/keep.txt",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/README.md",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/assets/logo.svg",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/plugin.json",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/README.md",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/app.js",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/board_cache.mjs",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/channels.mjs",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/gif.js",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.css",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/hive.js",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/index.html",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/main.mjs",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/narrator_bootstrap.js",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/package.json",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/sidecar.json",
+    "home/.gemini/antigravity-cli/builtin/plugins/swarm/sidecars/swarm_board/styles.css",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/hooks.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/json_configs.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/mcp_servers.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/plugins.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/rules.md",
+    "home/.gemini/antigravity-cli/builtin/skills/agy-customizations/docs/skills.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/app.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/cli.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/ide.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/plans-and-billing.md",
+    "home/.gemini/antigravity-cli/builtin/skills/antigravity_guide/references/sdk.md",
+    "home/.gemini/antigravity-cli/builtin/skills/automation/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/automation/references/verifying_delivery.md",
+    "home/.gemini/antigravity-cli/builtin/skills/conversations/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/document_deliverables/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/generative_ui/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/mcp-app-development/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/memory/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/migrate-agent-settings/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/migrate-workflows/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm/logo.svg",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm_coordination/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm_coordination/logo.svg",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm_sizing/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/native_swarm_sizing/logo.svg",
+    "home/.gemini/antigravity-cli/builtin/skills/permissioned-github/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/plugin/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/run-workflow/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/swarm_monitor/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/swarm_narrator/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/swarm_pane/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/theme/SKILL.md",
+    "home/.gemini/antigravity-cli/builtin/skills/ui-plugin-navigation/SKILL.md",
+    "home/.gemini/antigravity-cli/conversation_summaries.db",
+    "home/.gemini/antigravity-cli/implicit/00000000-0000-0000-0000-000000000000.pb",
+    "home/.gemini/antigravity-cli/installation_id",
+    "home/.gemini/antigravity-cli/jetski_state.pbtxt",
+    "home/.gemini/antigravity-cli/log/acp-server-00000000_000000-00000.log",
+    "home/.gemini/config/.migrated",
+    "home/.gemini/config/config.json",
+    "home/.gemini/config/mcp_config.json"
+  ],
+  "initializeResult": {
+    "agentCapabilities": {
+      "_meta": {
+        "antigravity": {
+          "autoReview": true,
+          "systemPrompt": {
+            "append": true
+          },
+          "tier": true,
+          "turnUsage": true
+        }
+      },
+      "auth": {
+        "logout": {}
+      },
+      "loadSession": true,
+      "load_session": true,
+      "mcpCapabilities": {
+        "http": true
+      },
+      "mcp_capabilities": {
+        "http": true
+      },
+      "promptCapabilities": {
+        "audio": true,
+        "embeddedContext": true,
+        "image": true
+      },
+      "sessionCapabilities": {
+        "additionalDirectories": {},
+        "close": {},
+        "fork": {},
+        "list": {},
+        "load": {},
+        "resume": {}
+      },
+      "session_capabilities": {
+        "additionalDirectories": {},
+        "close": {},
+        "fork": {},
+        "list": {},
+        "load": {},
+        "resume": {}
+      }
+    },
+    "agentInfo": {
+      "name": "Antigravity ACP Server",
+      "version": "1.6.3"
+    },
+    "authMethods": [
+      {
+        "description": "Log in with your Google account",
+        "id": "oauth-personal",
+        "name": "Continue with Google"
+      },
+      {
+        "description": "Use an API key with Gemini Developer API",
+        "id": "gemini-api-key",
+        "name": "Gemini API key"
+      },
+      {
+        "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials",
+        "id": "agent-platform",
+        "name": "Gemini Enterprise Agent Platform"
+      }
+    ],
+    "protocolVersion": 1
+  },
+  "isolated": true,
+  "isolationRule": "HOME=<sessionHomeDir> with default HOME-relative --gemini-dir (.gemini) and --app-data-dir (antigravity-cli)",
+  "probe": "antigravity-acp-handshake",
+  "unauthenticatedSessionNewError": {
+    "code": -32000,
+    "message": "Authentication required"
+  }
+}

@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="TngTech.ArchUnitNET" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Acp\AgentSdk.Harness.Acp.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Antigravity\AgentSdk.Harness.Antigravity.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Grok\AgentSdk.Harness.Grok.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Claude\AgentSdk.Harness.Claude.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Mcp\AgentSdk.Mcp.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Session\AgentSdk.Session.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.StageGates\AgentSdk.StageGates.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Statechart\AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.WorkQueue\AgentSdk.WorkQueue.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Nats\AgentSdk.Nats.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Worker\AgentSdk.Worker.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Serialization.Protobuf\AgentSdk.Serialization.Protobuf.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Extensions.AI\AgentSdk.Extensions.AI.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Extensions.DependencyInjection\AgentSdk.Extensions.DependencyInjection.csproj" />
+  </ItemGroup>
+</Project>

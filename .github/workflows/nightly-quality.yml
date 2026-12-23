@@ -1,0 +1,67 @@
+name: Nightly Quality & Security
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  vulnerability-and-mutation:
+    name: NuGet Vulnerability Audit & Mutation Tests
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 10 and 11 SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Restore solution and local tools
+        run: |
+          dotnet restore AgentSDK.slnx
+          dotnet tool restore
+
+      - name: Audit NuGet packages for known vulnerabilities
+        run: |
+          AUDIT_OUTPUT="$(dotnet list AgentSDK.slnx package --vulnerable --include-transitive --no-restore)"
+          echo "${AUDIT_OUTPUT}"
+          if echo "${AUDIT_OUTPUT}" | grep -q "has the following vulnerable packages"; then
+            echo "::error::Vulnerable NuGet packages detected."
+            exit 1
+          fi
+
+      - name: Build solution
+        run: dotnet build AgentSDK.slnx --configuration Release --no-restore
+
+      - name: Run full test suite with Cobertura coverage
+        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura
+
+      - name: Run Stryker mutation testing (AgentSdk.Statechart)
+        run: |
+          dotnet stryker \
+            --test-runner mtp \
+            --project src/AgentSdk.Statechart/AgentSdk.Statechart.csproj \
+            --test-project tests/AgentSdk.Statechart.Tests/AgentSdk.Statechart.Tests.csproj \
+            --reporter json --reporter html
+
+      - name: Upload mutation and coverage reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nightly-quality-reports
+          path: |
+            StrykerOutput/**
+            artifacts/test/**/*.cobertura.xml
+          if-no-files-found: warn

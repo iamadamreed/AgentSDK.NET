@@ -1,0 +1,459 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace AgentSdk.StageGates;
+
+/// <summary>
+/// Inspects changed paths and unified diff text to block protected-path edits, high-confidence
+/// secret literals, suppression/skip ratchet growth, and deleted test files.
+/// </summary>
+public sealed partial class DiffRatchetStageGate : IStageGate
+{
+    private readonly string[] _protectedPaths;
+    private readonly bool _rejectSuppressionGrowth;
+    private readonly bool _rejectDeletedTests;
+    private readonly bool _rejectSecrets;
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="DiffRatchetStageGate"/> class.
+    /// </summary>
+    /// <param name="name">Logical name for this gate.</param>
+    /// <param name="protectedPaths">Glob patterns identifying protected paths that must not be modified.</param>
+    /// <param name="rejectSuppressionGrowth">Whether to reject net added warning suppressions or skipped tests.</param>
+    /// <param name="rejectDeletedTests">Whether to reject deleted files matching <c>*Tests.cs</c>.</param>
+    /// <param name="rejectSecrets">Whether to reject high-confidence secret literals on added lines.</param>
+    /// <param name="timeProvider">Optional time provider for duration measurement.</param>
+    public DiffRatchetStageGate(
+        string name = "diff-ratchet",
+        IReadOnlyList<string>? protectedPaths = null,
+        bool rejectSuppressionGrowth = true,
+        bool rejectDeletedTests = true,
+        bool rejectSecrets = true,
+        TimeProvider? timeProvider = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+
+        Name = name;
+        _protectedPaths = protectedPaths is null ? [] : [.. protectedPaths];
+        _rejectSuppressionGrowth = rejectSuppressionGrowth;
+        _rejectDeletedTests = rejectDeletedTests;
+        _rejectSecrets = rejectSecrets;
+        _timeProvider = timeProvider ?? TimeProvider.System;
+    }
+
+    /// <inheritdoc />
+    public string Name { get; }
+
+    /// <inheritdoc />
+    public Task<GateVerdict> EvaluateAsync(StageGateContext context, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ct.ThrowIfCancellationRequested();
+
+        long startTimestamp = _timeProvider.GetTimestamp();
+        List<GateFinding> findings = [];
+        bool hasTerminalFinding = false;
+
+        HashSet<string> allPaths = new(StringComparer.OrdinalIgnoreCase);
+        foreach (string path in context.ChangedPaths)
+        {
+            if (!string.IsNullOrWhiteSpace(path))
+            {
+                allPaths.Add(GlobMatcher.NormalizePath(path));
+            }
+        }
+
+        if (!string.IsNullOrEmpty(context.CandidateDiffText))
+        {
+            AnalyzeDiff(context.CandidateDiffText, allPaths, findings);
+        }
+
+        if (_protectedPaths.Length > 0)
+        {
+            foreach (string path in allPaths)
+            {
+                if (GlobMatcher.IsMatchAny(path, _protectedPaths, out string? matchedGlob))
+                {
+                    hasTerminalFinding = true;
+                    findings.Add(new GateFinding(
+                        "diff.protected_path",
+                        "error",
+                        path,
+                        null,
+                        $"Modification to protected path '{path}' violates glob rule '{matchedGlob}'."));
+                }
+            }
+        }
+
+        GateStatus status = findings.Count == 0
+            ? GateStatus.Passed
+            : hasTerminalFinding
+                ? GateStatus.FailedTerminal
+                : GateStatus.FailedRetryable;
+
+        string summary = findings.Count == 0
+            ? "Diff passed all ratchet, secret, and protected-path checks."
+            : string.Create(
+                CultureInfo.InvariantCulture,
+                $"Diff ratchet reported {findings.Count} finding(s).");
+
+        return Task.FromResult(new GateVerdict(
+            Name,
+            status,
+            findings,
+            GetElapsedMs(startTimestamp),
+            summary));
+    }
+
+    private void AnalyzeDiff(
+        string diffText,
+        HashSet<string> allPaths,
+        List<GateFinding> findings)
+    {
+        DiffAnalysisState state = new(allPaths, findings);
+        foreach (string rawLine in diffText.Split('\n'))
+        {
+            ProcessDiffLine(rawLine.TrimEnd('\r'), state);
+        }
+
+        if (_rejectSuppressionGrowth)
+        {
+            EmitIfNetPositive(state.PragmaDisable, findings);
+            EmitIfNetPositive(state.SuppressMessage, findings);
+            EmitIfNetPositive(state.SkipAttribute, findings);
+        }
+    }
+
+    private void ProcessDiffLine(string line, DiffAnalysisState state)
+    {
+        if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+        {
+            state.HandleGitHeader(line);
+            return;
+        }
+
+        if (line.StartsWith("deleted file mode ", StringComparison.Ordinal))
+        {
+            if (_rejectDeletedTests)
+            {
+                state.RecordDeletedTest(state.CurrentOldPath ?? state.CurrentNewPath);
+            }
+
+            return;
+        }
+
+        if (line.StartsWith("--- ", StringComparison.Ordinal))
+        {
+            state.HandleOldFileHeader(line[4..].Trim());
+            return;
+        }
+
+        if (line.StartsWith("+++ ", StringComparison.Ordinal))
+        {
+            state.HandleNewFileHeader(line[4..].Trim(), _rejectDeletedTests);
+            return;
+        }
+
+        if (line.StartsWith("@@ ", StringComparison.Ordinal))
+        {
+            state.HandleHunkHeader(line);
+            return;
+        }
+
+        if (line.StartsWith('+'))
+        {
+            ProcessAddedLine(line[1..], state);
+        }
+        else if (line.StartsWith('-'))
+        {
+            ProcessRemovedLine(line[1..], state);
+        }
+        else if (line.StartsWith(' ') && state.CurrentNewLine > 0)
+        {
+            state.CurrentNewLine++;
+        }
+    }
+
+    private void ProcessAddedLine(string content, DiffAnalysisState state)
+    {
+        string? activePath = state.CurrentNewPath ?? state.CurrentOldPath;
+        int? activeLine = state.CurrentNewLine > 0 ? state.CurrentNewLine : null;
+
+        if (_rejectSecrets)
+        {
+            CheckSecrets(content, activePath, activeLine, state.Findings);
+        }
+
+        if (_rejectSuppressionGrowth)
+        {
+            if (content.Contains("#pragma warning disable", StringComparison.OrdinalIgnoreCase))
+            {
+                state.PragmaDisable.RecordAdd(activePath, activeLine);
+            }
+
+            if (content.Contains("[SuppressMessage", StringComparison.OrdinalIgnoreCase))
+            {
+                state.SuppressMessage.RecordAdd(activePath, activeLine);
+            }
+
+            if (ContainsSkipMarker(content))
+            {
+                state.SkipAttribute.RecordAdd(activePath, activeLine);
+            }
+        }
+
+        if (state.CurrentNewLine > 0)
+        {
+            state.CurrentNewLine++;
+        }
+    }
+
+    private void ProcessRemovedLine(string content, DiffAnalysisState state)
+    {
+        if (!_rejectSuppressionGrowth)
+        {
+            return;
+        }
+
+        if (content.Contains("#pragma warning disable", StringComparison.OrdinalIgnoreCase))
+        {
+            state.PragmaDisable.RecordRemove();
+        }
+
+        if (content.Contains("[SuppressMessage", StringComparison.OrdinalIgnoreCase))
+        {
+            state.SuppressMessage.RecordRemove();
+        }
+
+        if (ContainsSkipMarker(content))
+        {
+            state.SkipAttribute.RecordRemove();
+        }
+    }
+
+    private sealed class DiffAnalysisState(HashSet<string> allPaths, List<GateFinding> findings)
+    {
+        private readonly HashSet<string> _deletedTestPaths = new(StringComparer.OrdinalIgnoreCase);
+        private bool _deletedFileRecorded;
+
+        public HashSet<string> AllPaths { get; } = allPaths;
+        public List<GateFinding> Findings { get; } = findings;
+        public string? CurrentOldPath { get; private set; }
+        public string? CurrentNewPath { get; private set; }
+        public int CurrentNewLine { get; set; }
+        public RatchetCounter PragmaDisable { get; } = new("diff.pragma_disable", "#pragma warning disable");
+        public RatchetCounter SuppressMessage { get; } = new("diff.suppress_message", "[SuppressMessage");
+        public RatchetCounter SkipAttribute { get; } = new("diff.skip_attribute", "[Skip]");
+
+        public void HandleGitHeader(string line)
+        {
+            CurrentOldPath = null;
+            CurrentNewPath = null;
+            CurrentNewLine = 0;
+            _deletedFileRecorded = false;
+
+            Match headerMatch = DiffGitHeaderRegex().Match(line);
+            if (headerMatch.Success)
+            {
+                CurrentOldPath = GlobMatcher.NormalizePath(headerMatch.Groups["old"].Value);
+                CurrentNewPath = GlobMatcher.NormalizePath(headerMatch.Groups["new"].Value);
+                AllPaths.Add(CurrentNewPath);
+            }
+        }
+
+        public void HandleOldFileHeader(string rawPath)
+        {
+            if (!string.Equals(rawPath, "/dev/null", StringComparison.Ordinal))
+            {
+                CurrentOldPath = StripDiffPrefix(rawPath, "a/");
+            }
+        }
+
+        public void HandleNewFileHeader(string rawPath, bool rejectDeletedTests)
+        {
+            if (string.Equals(rawPath, "/dev/null", StringComparison.Ordinal))
+            {
+                if (rejectDeletedTests)
+                {
+                    RecordDeletedTest(CurrentOldPath);
+                }
+
+                return;
+            }
+
+            CurrentNewPath = StripDiffPrefix(rawPath, "b/");
+            AllPaths.Add(CurrentNewPath);
+        }
+
+        public void HandleHunkHeader(string line)
+        {
+            Match hunkMatch = HunkHeaderRegex().Match(line);
+            if (hunkMatch.Success && int.TryParse(
+                    hunkMatch.Groups["newStart"].Value,
+                    NumberStyles.Integer,
+                    CultureInfo.InvariantCulture,
+                    out int newStart))
+            {
+                CurrentNewLine = newStart;
+            }
+        }
+
+        public void RecordDeletedTest(string? candidatePath)
+        {
+            if (_deletedFileRecorded || !IsTestFile(candidatePath))
+            {
+                return;
+            }
+
+            string deletedPath = candidatePath!;
+            if (_deletedTestPaths.Add(deletedPath))
+            {
+                _deletedFileRecorded = true;
+                Findings.Add(new GateFinding(
+                    "diff.deleted_test",
+                    "error",
+                    deletedPath,
+                    null,
+                    $"Deleted test file '{deletedPath}' is not allowed."));
+            }
+        }
+    }
+
+    private static void CheckSecrets(
+        string content,
+        string? path,
+        int? line,
+        List<GateFinding> findings)
+    {
+        if (PrivateKeyHeaderRegex().IsMatch(content))
+        {
+            findings.Add(new GateFinding(
+                "diff.secret_private_key",
+                "error",
+                path,
+                line,
+                "Added line contains a private key header."));
+        }
+
+        if (BearerTokenRegex().IsMatch(content))
+        {
+            findings.Add(new GateFinding(
+                "diff.secret_bearer_token",
+                "error",
+                path,
+                line,
+                "Added line contains a high-confidence bearer token literal."));
+        }
+
+        if (ProviderTokenRegex().IsMatch(content))
+        {
+            findings.Add(new GateFinding(
+                "diff.secret_token",
+                "error",
+                path,
+                line,
+                "Added line contains a high-confidence API token or access key literal."));
+        }
+    }
+
+    private static void EmitIfNetPositive(RatchetCounter counter, List<GateFinding> findings)
+    {
+        int net = counter.Added - counter.Removed;
+        if (net > 0)
+        {
+            findings.Add(new GateFinding(
+                counter.Check,
+                "error",
+                counter.FirstPath,
+                counter.FirstLine,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Diff introduces {net} net added '{counter.Token}' occurrence(s).")));
+        }
+    }
+
+    private static bool ContainsSkipMarker(string content)
+    {
+        return content.Contains("[Skip]", StringComparison.OrdinalIgnoreCase)
+            || TestSkipAttributeRegex().IsMatch(content);
+    }
+
+    private static bool IsTestFile(string? path)
+    {
+        return !string.IsNullOrEmpty(path)
+            && path.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string StripDiffPrefix(string path, string prefix)
+    {
+        string normalized = GlobMatcher.NormalizePath(path);
+        return normalized.StartsWith(prefix, StringComparison.Ordinal)
+            ? normalized[prefix.Length..]
+            : normalized;
+    }
+
+    private long GetElapsedMs(long startTimestamp)
+    {
+        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+    }
+
+    private sealed class RatchetCounter(string check, string token)
+    {
+        public string Check { get; } = check;
+        public string Token { get; } = token;
+        public int Added { get; private set; }
+        public int Removed { get; private set; }
+        public string? FirstPath { get; private set; }
+        public int? FirstLine { get; private set; }
+
+        public void RecordAdd(string? path, int? line)
+        {
+            if (Added == 0)
+            {
+                FirstPath = path;
+                FirstLine = line;
+            }
+
+            Added++;
+        }
+
+        public void RecordRemove() => Removed++;
+    }
+
+    [GeneratedRegex(
+        @"^diff --git a/(?<old>\S+) b/(?<new>\S+)$",
+        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex DiffGitHeaderRegex();
+
+    [GeneratedRegex(
+        @"^@@ -\d+(?:,\d+)? \+(?<newStart>\d+)(?:,\d+)? @@",
+        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex HunkHeaderRegex();
+
+    [GeneratedRegex(
+        @"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PrivateKeyHeaderRegex();
+
+    [GeneratedRegex(
+        @"\bBearer\s+(?!<|YOUR_|REDACTED|EXAMPLE)[A-Za-z0-9._\-]{20,}",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex BearerTokenRegex();
+
+    [GeneratedRegex(
+        @"\b(?:AKIA[0-9A-Z]{16}|(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9_\-]{20,})\b",
+        RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex ProviderTokenRegex();
+
+    [GeneratedRegex(
+        @"\[(?:Fact|Theory|Test|TestMethod)\s*\([^]]*\bSkip\s*=",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex TestSkipAttributeRegex();
+}

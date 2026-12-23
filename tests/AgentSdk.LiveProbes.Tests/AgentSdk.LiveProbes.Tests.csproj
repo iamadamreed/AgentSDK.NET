@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Claude\AgentSdk.Harness.Claude.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Antigravity\AgentSdk.Harness.Antigravity.csproj" />
+    <ProjectReference Include="..\..\src\AgentSdk.Harness.Grok\AgentSdk.Harness.Grok.csproj" />
+  </ItemGroup>
+</Project>

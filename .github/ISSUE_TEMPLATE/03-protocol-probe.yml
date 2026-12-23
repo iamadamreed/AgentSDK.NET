@@ -1,0 +1,45 @@
+name: Protocol Probe ([NEEDS-PROBE])
+description: Track a scratch-isolated live CLI probe resolving a wire or isolation assumption.
+title: "[Probe]: "
+labels: ["probe", "status:needs-probe"]
+body:
+  - type: input
+    id: probe_id
+    attributes:
+      label: Probe ID
+      placeholder: "e.g. P-06"
+    validations:
+      required: true
+  - type: dropdown
+    id: harnesses
+    attributes:
+      label: Target Harness(es)
+      multiple: true
+      options:
+        - claude
+        - antigravity (agy)
+        - grok
+    validations:
+      required: true
+  - type: textarea
+    id: question
+    attributes:
+      label: Question to Prove
+    validations:
+      required: true
+  - type: textarea
+    id: pass_criteria
+    attributes:
+      label: Pass Criteria & Golden Fixture Path
+      placeholder: "Describe exact verified behavior and scrubbed fixture destination under tests/AgentSdk.Harness.Tests/Fixtures/."
+    validations:
+      required: true
+  - type: checkboxes
+    id: hygiene
+    attributes:
+      label: Isolation Hygiene
+      options:
+        - label: Probe runs strictly inside scratch directories (`HOME`, `XDG_*`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`)
+          required: true
+        - label: Zero secrets, tokens, hostnames, or workstation paths stored in captured fixtures
+          required: true

@@ -1,0 +1,594 @@
+{
+  "schemaVersion": 1,
+  "skills": [
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "66d06c577cf6cf55d548318c10bd80de3c8ee5495bea1f6d20d277ddde63ea83"
+        },
+        {
+          "path": "references/async-patterns.md",
+          "sha256": "18e881ff7fbddbaf8e1da84cd46f182fa81c2c2c070915286e2aba671fcd3be7"
+        },
+        {
+          "path": "references/collections-and-linq.md",
+          "sha256": "6911129ce735bd7c232ab75fd93fe5c4c0e6ddef911c0062ae974b33c76eeddf"
+        },
+        {
+          "path": "references/critical-patterns.md",
+          "sha256": "ac17e1301a2f997a1be552d8efc5210b9b3c1ca30c71a5d60ed6f7d03d2e8290"
+        },
+        {
+          "path": "references/io-and-serialization.md",
+          "sha256": "a9cb85c2bbfdce1059cc8e4c102d728728b79b8cb0c1d6091076bf79bca05c89"
+        },
+        {
+          "path": "references/memory-and-strings.md",
+          "sha256": "917ea09f0496a59a15fe5abe2cea7b6ac38cf8d85e19b730bb497d35eb387d59"
+        },
+        {
+          "path": "references/regex-patterns.md",
+          "sha256": "cfbd9bb1a4596b8acc537ed4a58d939237441e8716d5c747175cd8bc3b840a62"
+        },
+        {
+          "path": "references/structural-patterns.md",
+          "sha256": "ee75e7da219e1d5fcc91c728babe9978793be97e37e01a78b51cc47316ecf170"
+        }
+      ],
+      "license": "MIT",
+      "name": "analyzing-dotnet-performance",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-diag/skills/analyzing-dotnet-performance"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "f4620f14e8196bce1e0727fafac4be4722da1854f5e3114595b6d4d6e06a3eb0"
+        },
+        {
+          "path": "references/audit-complexities.md",
+          "sha256": "7b6cdb3479d575bcab29d01e08712dde928eca47c47d56870b6cefa653d1a837"
+        },
+        {
+          "path": "references/baseline-comparison.md",
+          "sha256": "9defb15f72a7dcaca41856ff5181be98f07972d06dd8d9a4c2d51069337ad3fb"
+        },
+        {
+          "path": "references/directory-packages-props.md",
+          "sha256": "eb6f9cfa3f79ee25df548b30729d2fcd3faa4fb905372cfcbd80ae7da70a61b2"
+        },
+        {
+          "path": "references/msbuild-property-handling.md",
+          "sha256": "dd4cf1528b16589b73369afbec6f1dbf4fbff8d1cbb52c0108b3b3cfc4a326c8"
+        },
+        {
+          "path": "references/report-template.md",
+          "sha256": "3dd5a11d62dfc39d270a9fb24a4c13790b05adf31aaf06717a3584a8523752e5"
+        },
+        {
+          "path": "references/validation-and-errors.md",
+          "sha256": "553c7674f04978a6e08f486156319c7c76a5a733d31c4a72b26be8946a4c5ccf"
+        }
+      ],
+      "license": "MIT",
+      "name": "convert-to-cpm",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-nuget/skills/convert-to-cpm"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "a8e40dbfa6ceb6da46230c871c70c450624e5f76a1f323dbac210dfec4f68f1a"
+        },
+        {
+          "path": "references/dotnet-skills-marketplace.md",
+          "sha256": "89295f23219b84b001f30da7c2e43c1d81a139d77bbe14f13336578a013668bb"
+        }
+      ],
+      "license": "MIT",
+      "name": "csharp-expert",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet/skills/csharp-expert"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "51326483f0addb983fecafaf0e345d9f5da830d6092af4f3a4697cf52706d97e"
+        },
+        {
+          "path": "references/common-patterns.md",
+          "sha256": "6e651cb87034e162e8a966228cbf837612e434c564fd7f9928d38ef44a12e7f3"
+        },
+        {
+          "path": "references/multi-level-examples.md",
+          "sha256": "6120bf2b385eb2cf348c66173bb27ade493d570db8c497881cc8319f448c820a"
+        },
+        {
+          "path": "references/targetframework-props-pitfall.md",
+          "sha256": "467cf00867258b3a26c0cd5e521293d15e2dc401db1e92c94aa9904c99c75cd7"
+        }
+      ],
+      "license": "MIT",
+      "name": "directory-build-organization",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-msbuild/skills/directory-build-organization"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "90710f03cec330e80b42ef1e14b22019060e31cb28a3ba0e1f84b6149e463d46"
+        },
+        {
+          "path": "references/polyfills.md",
+          "sha256": "d60c955f0fc16fc0d90ac34242e7e14ac2c773a5405c2f53850dbe795b8fa31f"
+        }
+      ],
+      "license": "MIT",
+      "name": "dotnet-aot-compat",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-upgrade/skills/dotnet-aot-compat"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "05f8fe734ec6b010b8c3eefb28cf594123fec1ce3688cd08f4a804097237037a"
+        },
+        {
+          "path": "references/diagnostics.md",
+          "sha256": "b3565f6e1663a1cf2e3387acd64ba496054f16bb0fcb1d0be77bd1e2fe0613bf"
+        },
+        {
+          "path": "references/type-mapping.md",
+          "sha256": "b8987c9264dc44704dbfdcfe8071f702c7d976cf3aabb6b686850df600c36d7c"
+        }
+      ],
+      "license": "MIT",
+      "name": "dotnet-pinvoke",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-advanced/skills/dotnet-pinvoke"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "791fc0e7f7c637a0fed00e78bd152dd5e2fae10f5a00069048e4a95151598d11"
+        },
+        {
+          "path": "references/command-mode.md",
+          "sha256": "e06b498c96d8f4a83809886686afdc75c291e11074432e3aedc42714fe94f7da"
+        },
+        {
+          "path": "references/coverage-analysis.md",
+          "sha256": "104cc3336fabf2d836534b63cadb5b3bb2031cebf5e1677752d1d3aa96e84520"
+        },
+        {
+          "path": "references/coverage-guidelines.md",
+          "sha256": "e1a8ef28517709750454dca19d85b6341f6c8b28d3b7e485f0e830a6773bef72"
+        },
+        {
+          "path": "references/coverage-output-format.md",
+          "sha256": "d4e4ab56b7ff97d7a64b71873259147442a380bd3671e741d2973ec4ccf227c1"
+        },
+        {
+          "path": "references/coverage-report-generation.md",
+          "sha256": "0655a30dcaba4ab882ea33cbbb08e45b91e3fee29d5ed2c98af6de6de1bd7b2b"
+        },
+        {
+          "path": "references/coverage-setup-discovery.md",
+          "sha256": "8a73cad75776d4d5c27faa56cbdc5989c78504af997b46718cc2b165869237f5"
+        },
+        {
+          "path": "references/crap-score.md",
+          "sha256": "6820a1b2f1fe567ec4d032c27329c863f4dcdcf735e95a983ab847b1fcab04e3"
+        },
+        {
+          "path": "references/filter-syntax.md",
+          "sha256": "f6e1fe34253b6aa8653420389fc6157af611a22463ead9baf00e87a63ea6ac95"
+        },
+        {
+          "path": "references/mtp-hot-reload.md",
+          "sha256": "75bb07dd4c0c522fe767d28b6da4d4970237bcb786cac113e14f06c28ed2985e"
+        },
+        {
+          "path": "references/platform-detection.md",
+          "sha256": "eff3dddf6a892bb66078e767c2e36c2992c69575eca9f6435c44893465f2b6d0"
+        },
+        {
+          "path": "references/run-tests.md",
+          "sha256": "c9d8b4a0cd02a3f6dc24282b3b86432c43e5028ee241654c4df7a685ba1cdae6"
+        },
+        {
+          "path": "scripts/Compute-CrapScores.ps1",
+          "sha256": "4bb24fea35e692cdf593781667989d1fb28c7327a76c7460eab4f6bc34813d21"
+        },
+        {
+          "path": "scripts/CoverageData.ps1",
+          "sha256": "2ec0e439cd68bf3f291d45ca2da246090fb7b93f1e02141ef93fe177d208550f"
+        },
+        {
+          "path": "scripts/Extract-MethodCoverage.ps1",
+          "sha256": "ed9f4e3d2dd4b99fcded11154f7b8600fbb8ba7a7128146a2d280a75eb933e33"
+        }
+      ],
+      "license": "MIT",
+      "name": "dotnet-test-runner",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-test/skills/dotnet-test-runner"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "8375f6fa6d828760d263cf31b1a4f90ad290929b72d36877633bc9d180649fb4"
+        },
+        {
+          "path": "references/detect-static-dependencies.md",
+          "sha256": "4540acd2355cb42a11a0acbb7b3add6af640b94d78c7dcdf47d50cbe3cd84ad0"
+        },
+        {
+          "path": "references/generate-testability-wrappers.md",
+          "sha256": "930354f872967c529f0d79f130da86cf4be9f4310b14c7b0d18ea94e52f735d0"
+        },
+        {
+          "path": "references/migrate-static-to-wrapper.md",
+          "sha256": "39061c3bedc3406c33171dddb01a108e4f3e30125aab997adfc1191c703f660d"
+        },
+        {
+          "path": "references/testability-obstacle.md",
+          "sha256": "bf8b57b6790424052590ed1c664c17adfab91950a8ef97f97476cb93e4797d25"
+        }
+      ],
+      "license": "MIT",
+      "name": "dotnet-testability",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-test/skills/dotnet-testability"
+    },
+    {
+      "commit": "8a7657b1df3e013421ca4ff9824e8e6da90f3e98",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "036cef522a51053db4d8849399e686d6e3304d51b7d4d68814b7b25bfd31365b"
+        }
+      ],
+      "license": "MIT",
+      "name": "graph-engineering",
+      "repository": "statelyai/skills",
+      "sourcePath": "plugins/stately-agent/skills/graph-engineering"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "64dab692a441a8af87b40cda1f3c2c9e5046551446fdea55d2801eaabb34785e"
+        },
+        {
+          "path": "references/bdn-internals-and-tuning.md",
+          "sha256": "213842a5ced85bbdd5db4d7f6de4c3bdd231367b292f7c994a504960e32c83f0"
+        },
+        {
+          "path": "references/comparison-strategies.md",
+          "sha256": "cdbc8e7d4b9b2c9eeb1dbc1a7ceaee5b3cb453d041211bf30fc93b150c4fecf7"
+        },
+        {
+          "path": "references/diagnosers-and-exporters.md",
+          "sha256": "9410eb556b83af2a63bdb593a791077a4a070210df569887f6265d9ecd825b14"
+        },
+        {
+          "path": "references/project-setup-and-running.md",
+          "sha256": "dd6866d218be83e84e772b9bda17d1d8261da4a8318d6b098faffe71b95bfcdf"
+        },
+        {
+          "path": "references/writing-benchmarks.md",
+          "sha256": "00279137333ae46cec081a3b85d53858cec9a7565beddf902e15a6f7abe81f09"
+        }
+      ],
+      "license": "MIT",
+      "name": "microbenchmarking",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-diag/skills/microbenchmarking"
+    },
+    {
+      "commit": "8a7657b1df3e013421ca4ff9824e8e6da90f3e98",
+      "files": [
+        {
+          "path": "README.md",
+          "sha256": "217485771959ad4d518b52a5a09691f7fcbfef55cc4e2c3d19304ef38e682467"
+        },
+        {
+          "path": "SKILL.md",
+          "sha256": "a91c46eda4172962ca2c71f0e8cbe238252eb80147f27647cb33de0c80703e1b"
+        },
+        {
+          "path": "references/parity-ledger.md",
+          "sha256": "2a4e5bd5fef78c75e88c5a162cdb57bdade9221db5346c0dcb9aae2102e8a1eb"
+        },
+        {
+          "path": "scripts/coverage-viewer.mjs",
+          "sha256": "7d1466eb493270eb01857e11860bb5ae9d83b4c45a22568a63c6ddfd44a0d169"
+        },
+        {
+          "path": "scripts/parity-check.mjs",
+          "sha256": "657984a5a006a13a7e6c7d531fb525121d6b6f05a0d13e621f2923e69f6b80fe"
+        },
+        {
+          "path": "scripts/parity-check.test.mjs",
+          "sha256": "6fd78578286a4f7a2698ec3aea4506977fdb6c6b7be82d3efdf7b72ca75ccaf8"
+        }
+      ],
+      "license": "MIT",
+      "name": "model-based-testing",
+      "repository": "statelyai/skills",
+      "sourcePath": "skills/model-based-testing"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "70dd0d5b84d3121a536fb6066d1567e9c5027ae42d39892394b53bf7b4616f02"
+        },
+        {
+          "path": "references/additional-antipatterns.md",
+          "sha256": "4206f4da7b0c5632d4f3088e9d45a025daff66beab595243e7e0ab6b7640e978"
+        },
+        {
+          "path": "references/incremental-build-inputs-outputs.md",
+          "sha256": "006a123ea16f95aeb216ae9e2a59be48fc82f15e66ecccdbb92fdcf03b05fdc4"
+        },
+        {
+          "path": "references/private-assets.md",
+          "sha256": "1e678c0ef9667d9df92ff71ca12737ac3a4ed26050d73e5197a2478356e0b4f5"
+        }
+      ],
+      "license": "MIT",
+      "name": "msbuild-antipatterns",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-msbuild/skills/msbuild-antipatterns"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "8be81932549e4698db573ef3074eb36eddd6f8682d56c333ddb53e3ab4d3ea72"
+        },
+        {
+          "path": "references/package-types.md",
+          "sha256": "f413d6ee9fc24c5b886dfcb0f7063b2bfa16bd8e6a5c938ca103ffd001b4f3b6"
+        },
+        {
+          "path": "references/publish-workflow.md",
+          "sha256": "632b8e8db22115237ce305ddbca00a41d3cbb10869f1cdc3116e329a35ab70df"
+        }
+      ],
+      "license": "MIT",
+      "name": "nuget-trusted-publishing",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-advanced/skills/nuget-trusted-publishing"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "6a4e127210d0679c472e649a200ee24ac44c1c47003df9122c0c5f2bbd0f4568"
+        },
+        {
+          "path": "references/anti-patterns.md",
+          "sha256": "78b4afcfae96bc5afe2f9215de96a481fc8da50be6dd03bb44a6ba253f8e6b29"
+        },
+        {
+          "path": "references/handle-inheritance.md",
+          "sha256": "59f2febd09d84cc264194f009047993736ce378454a9155b0b46aa5d69880872"
+        },
+        {
+          "path": "references/lifetime-and-detachment.md",
+          "sha256": "6c11e53f3753a3ede5dbc54fb1c77f47835e5e77bfba82b98cfd6e452e61d48e"
+        },
+        {
+          "path": "references/output-capture.md",
+          "sha256": "d37eb3b535896fbda1b3c60813a541cd7fd279fee54852e70c6a7eefe0822648"
+        },
+        {
+          "path": "references/redirecting-standard-handles.md",
+          "sha256": "f49ff0f067c2503084f916c6b6a08df1787dfdd9e5dd91f7b9fea8291a9ce657"
+        },
+        {
+          "path": "references/running-without-capture.md",
+          "sha256": "69963d82e6fe32339c167e5c079622ced8318db0b95400097c2ac2fcb0bd93db"
+        },
+        {
+          "path": "references/safe-process-handle.md",
+          "sha256": "31e71f3a6c03f3b78a5851582c3b7941e8f6d957a3fceb8bb5fdbd173c14c9b2"
+        },
+        {
+          "path": "references/waiting-and-termination.md",
+          "sha256": "333c627c75ad67116107acd2fa99f279a5f13dd6f467bd29300d9f28ab49c4e5"
+        }
+      ],
+      "license": "MIT",
+      "name": "process-api-net11",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet11/skills/process-api-net11"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "e067f1ad212f97bd11510505748f2ed87b51b3e0328b27fb8116c01a86817e7d"
+        }
+      ],
+      "license": "MIT",
+      "name": "system-text-json-net11",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet11/skills/system-text-json-net11"
+    },
+    {
+      "commit": "33c0c744b09ba5c8c0f73b0ec12cbedbc8806412",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "6403977bb02a97566ae9428c91dfedd94ed4f1d586d49b142a204cf043417d3a"
+        },
+        {
+          "path": "references/advanced-mstest-patterns.md",
+          "sha256": "14814450c6a20e838a1fe4c587eb28e18a5ff30ad8828457e0a338cd53998d66"
+        },
+        {
+          "path": "references/code-testing.md",
+          "sha256": "85d5e736838c6b013348ad6f4695724725d843aa9dcac4bf2044e98ad9a6c543"
+        },
+        {
+          "path": "references/find-untested-sources.md",
+          "sha256": "6e008a27e6414d1098fa81570dc59fc97e85913edc60130b81f9bbdd5b13a011"
+        },
+        {
+          "path": "references/lang-cpp-examples.md",
+          "sha256": "273ad0def01eb1a34e5a8f6f4ac7a6d7d4e3fa9bedf7b4d17425c89ff1e3fe5d"
+        },
+        {
+          "path": "references/lang-cpp.md",
+          "sha256": "d7c4dbc1deda15d9d56f3040ce55f33a2bdd85c05639db7b25e5a162ccad8bc3"
+        },
+        {
+          "path": "references/lang-dotnet-examples.md",
+          "sha256": "8316cc012852868b6dd99c6fd3384893919cd9359e4cff04941f0bec381be820"
+        },
+        {
+          "path": "references/lang-dotnet.md",
+          "sha256": "38e515d2cf6f952e88032b5b4745c69a0738e6eaadf52f7c63f3ddab926ff934"
+        },
+        {
+          "path": "references/lang-go-examples.md",
+          "sha256": "e3f2ba1c40c0f1bde5cb62aec46aaad6674de0fc9813038f7845d1512658bf71"
+        },
+        {
+          "path": "references/lang-go.md",
+          "sha256": "4024cdf22cc092cb120406a74c49e58ab5af4802fa446e12416f399df7a94807"
+        },
+        {
+          "path": "references/lang-java-examples.md",
+          "sha256": "c6b0f5662b6a1c1526fd1315d77ab07539e688abeb64e6ccce747ff8b70ae492"
+        },
+        {
+          "path": "references/lang-java.md",
+          "sha256": "25b32c779b49e17dff4cbb44fa3003cd33edba27592a9f1d0ab28c135eb04125"
+        },
+        {
+          "path": "references/lang-kotlin-examples.md",
+          "sha256": "7edadb6affff115d9bcb50271ec8f75a52c6b3a406d0ccc6e1671f0aa3454ef5"
+        },
+        {
+          "path": "references/lang-kotlin.md",
+          "sha256": "7fc9d429ba8e77d9729e454436ef51bce9c4308e5945f825e15b0f03afce2558"
+        },
+        {
+          "path": "references/lang-powershell-examples.md",
+          "sha256": "664d878564d384d578e70a11faebff324d255fb28a6fd2508e72ca36a738c797"
+        },
+        {
+          "path": "references/lang-powershell.md",
+          "sha256": "2fa34951421bd72428e204969430d2c14918291b4c84efd6444587db0280417d"
+        },
+        {
+          "path": "references/lang-python-examples.md",
+          "sha256": "d142728fb8fcd5e0977e317cf52b14bbaa2efb403d8a3dd341470b1fa2f5f238"
+        },
+        {
+          "path": "references/lang-python.md",
+          "sha256": "613cd80d37dadd5237e39eb860aacb0617ad68a75f28a802b835cae63c64c381"
+        },
+        {
+          "path": "references/lang-ruby-examples.md",
+          "sha256": "0320df5702892f3057d33f56e384a9b992f104438a32c7141ef61b5a5db544cf"
+        },
+        {
+          "path": "references/lang-ruby.md",
+          "sha256": "a74f82cef7a4fb9cbc147c79ace44f61fd7fc0f4325ad9ebd1f4db421015b82d"
+        },
+        {
+          "path": "references/lang-rust-examples.md",
+          "sha256": "b4933f329331113cdf0903f9599dd0f281caa20f9a3bd6b762b43f16cf35cd76"
+        },
+        {
+          "path": "references/lang-rust.md",
+          "sha256": "6228a43826eb47112bee333ba34ebbb692770907da235af20296d8938e96ceea"
+        },
+        {
+          "path": "references/lang-swift.md",
+          "sha256": "7ec3ccdd80f695c62d5f268ead575770036e3f628acf228942a4f2b4e3101f00"
+        },
+        {
+          "path": "references/lang-typescript-examples.md",
+          "sha256": "0f95defcae997f2e15d71f379e08e043987f5fb9892a82669505bfdfd3767b16"
+        },
+        {
+          "path": "references/lang-typescript.md",
+          "sha256": "b27fc2b3b3a5892af167fb7d738e749493ce0fe384df668ab720cb403bb3abd2"
+        },
+        {
+          "path": "references/scaffold-dotnet-test-project.md",
+          "sha256": "5f6ee6fab4000d917a20cf7e80a025073e749579fc16ad88d85062a92b957a73"
+        },
+        {
+          "path": "references/test-code-changes.md",
+          "sha256": "43085149e9f71c19a1ecba14b71818d6f1f8b4da3488285833e17df38c011789"
+        },
+        {
+          "path": "references/unit-test-generation.md",
+          "sha256": "a5d8f8212e486804127b3429cfb1f54678aa971e31eb060c225e30f1c87759bd"
+        },
+        {
+          "path": "references/web-and-ui-harnesses.md",
+          "sha256": "1cff54f29d52b0e2d786310795cb1971f9e8bcfc5ced34a8f4191ee21cff3225"
+        },
+        {
+          "path": "references/writing-mstest-tests.md",
+          "sha256": "e84f926b5a375276385f91652d6b37f57e1840b63652cc9cd4993952caa51608"
+        },
+        {
+          "path": "scripts/Find-UntestedSources.cs",
+          "sha256": "23d5a4f629676bc546fbfb8d3bcffc975dd09696a1454f49027deb67e10ec8d1"
+        },
+        {
+          "path": "scripts/find_untested_sources.py",
+          "sha256": "983e3b69f1bcd93b09bd38ce4ec05c70b985717f0171007afb3dbad12b0e318e"
+        }
+      ],
+      "license": "MIT",
+      "name": "test-authoring",
+      "repository": "dotnet/skills",
+      "sourcePath": "plugins/dotnet-test/skills/test-authoring"
+    },
+    {
+      "commit": "d188be5efcb52b19fc678e79ce6f87e21b700af2",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "sha256": "ef9bda6f2e4bf459e9f40fa7b7bb0e233e59308cae064f3d181a8c9c6d0b615d"
+        }
+      ],
+      "license": "MIT",
+      "name": "tunit",
+      "repository": "thomhurst/TUnit",
+      "sourcePath": "skills/tunit"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Description>Session actor runtime, event fold, permission policy, and direct local client.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentSdk.Abstractions\AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="..\AgentSdk.Hosting.Processes\AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="..\AgentSdk.Mcp\AgentSdk.Mcp.csproj" />
+    <ProjectReference Include="..\AgentSdk.Capabilities\AgentSdk.Capabilities.csproj" />
+  </ItemGroup>
+</Project>

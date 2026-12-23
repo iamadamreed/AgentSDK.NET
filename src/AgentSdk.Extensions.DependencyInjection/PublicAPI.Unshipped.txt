@@ -1,0 +1,19 @@
+#nullable enable
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.AgentSdkOptions() -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.ConfigureCapabilities.get -> System.Action<AgentSdk.Capabilities.Agents.ICapabilityRegistry!>?
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.ConfigureCapabilities.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.ConfigureClient.get -> System.Action<AgentSdk.Session.DirectAgentClientOptions!>?
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.ConfigureClient.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.DefaultGovernorPolicy.get -> AgentSdk.WorkQueue.Governance.GovernorPolicy?
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.DefaultGovernorPolicy.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.IdleSleepTimeout.get -> System.TimeSpan?
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.IdleSleepTimeout.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.RegisterLocalProcessHost.get -> bool
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.RegisterLocalProcessHost.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.SessionStateRootDirectory.get -> string?
+AgentSdk.Extensions.DependencyInjection.AgentSdkOptions.SessionStateRootDirectory.set -> void
+AgentSdk.Extensions.DependencyInjection.AgentSdkServiceCollectionExtensions
+static AgentSdk.Extensions.DependencyInjection.AgentSdkServiceCollectionExtensions.AddAgentSdk(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<AgentSdk.Extensions.DependencyInjection.AgentSdkOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static AgentSdk.Extensions.DependencyInjection.AgentSdkServiceCollectionExtensions.AddHarnessDriver(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Func<System.IServiceProvider!, AgentSdk.Abstractions.Harness.IHarnessDriver!>! factory) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
+static AgentSdk.Extensions.DependencyInjection.AgentSdkServiceCollectionExtensions.AddHarnessDriver<TDriver>(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!

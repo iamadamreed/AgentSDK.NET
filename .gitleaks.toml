@@ -1,0 +1,12 @@
+title = "AgentSDK.NET Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exclude git internals, build outputs, and deterministic skill SHA-256 lockfile"
+paths = [
+  '''^\.git/''',
+  '''^artifacts/''',
+  '''^skills-lock\.json$''',
+]

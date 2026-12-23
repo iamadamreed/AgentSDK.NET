@@ -1,0 +1,469 @@
+#nullable enable
+AgentSdk.Capabilities.Agents.AgentPackage
+AgentSdk.Capabilities.Agents.AgentPackage.<Clone>$() -> AgentSdk.Capabilities.Agents.AgentPackage!
+AgentSdk.Capabilities.Agents.AgentPackage.AgentPackage() -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Budgets.get -> AgentSdk.Capabilities.Agents.BudgetSpec!
+AgentSdk.Capabilities.Agents.AgentPackage.Budgets.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Description.get -> string!
+AgentSdk.Capabilities.Agents.AgentPackage.Description.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.DisplayName.get -> string!
+AgentSdk.Capabilities.Agents.AgentPackage.DisplayName.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Equals(AgentSdk.Capabilities.Agents.AgentPackage? other) -> bool
+AgentSdk.Capabilities.Agents.AgentPackage.McpServers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Agents.AgentPackage.McpServers.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.McpToolFilters.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.Capabilities.Mcp.McpToolFilter!>!
+AgentSdk.Capabilities.Agents.AgentPackage.McpToolFilters.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Model.get -> AgentSdk.Capabilities.Agents.ModelIntent!
+AgentSdk.Capabilities.Agents.AgentPackage.Model.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.OutputJsonSchema.get -> string?
+AgentSdk.Capabilities.Agents.AgentPackage.OutputJsonSchema.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Agents.AgentPackage.PlacementTags.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.RequiredToolchains.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
+AgentSdk.Capabilities.Agents.AgentPackage.RequiredToolchains.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.SdkToolPacks.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Agents.AgentPackage.SdkToolPacks.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Skills.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Agents.AgentPackage.Skills.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Slug.get -> string!
+AgentSdk.Capabilities.Agents.AgentPackage.Slug.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Subagents.get -> AgentSdk.Capabilities.Agents.SubagentPolicySpec!
+AgentSdk.Capabilities.Agents.AgentPackage.Subagents.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.SystemPrompt.get -> string!
+AgentSdk.Capabilities.Agents.AgentPackage.SystemPrompt.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Tools.get -> AgentSdk.Capabilities.Tools.ToolPolicySpec!
+AgentSdk.Capabilities.Agents.AgentPackage.Tools.init -> void
+AgentSdk.Capabilities.Agents.AgentPackage.Version.get -> string!
+AgentSdk.Capabilities.Agents.AgentPackage.Version.init -> void
+AgentSdk.Capabilities.Agents.BudgetSpec
+AgentSdk.Capabilities.Agents.BudgetSpec.<Clone>$() -> AgentSdk.Capabilities.Agents.BudgetSpec!
+AgentSdk.Capabilities.Agents.BudgetSpec.BudgetSpec() -> void
+AgentSdk.Capabilities.Agents.BudgetSpec.Equals(AgentSdk.Capabilities.Agents.BudgetSpec? other) -> bool
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxCostUsd.get -> decimal?
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxCostUsd.init -> void
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxInputTokens.get -> ulong?
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxInputTokens.init -> void
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxOutputTokens.get -> ulong?
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxOutputTokens.init -> void
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxTurns.get -> int?
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxTurns.init -> void
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxWallTime.get -> System.TimeSpan?
+AgentSdk.Capabilities.Agents.BudgetSpec.MaxWallTime.init -> void
+AgentSdk.Capabilities.Agents.ICapabilityRegistry
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.GetAgent(string! slug) -> AgentSdk.Capabilities.Agents.AgentPackage?
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.GetMcpServer(string! name) -> AgentSdk.Capabilities.Mcp.CanonicalMcpServer?
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.GetSkill(string! name) -> AgentSdk.Capabilities.Skills.SkillPackage?
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.ListAgents() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Agents.AgentPackage!>!
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.ListMcpServers() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CanonicalMcpServer!>!
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.ListSkills() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillPackage!>!
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.RegisterAgent(AgentSdk.Capabilities.Agents.AgentPackage! agent) -> void
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.RegisterMcpServer(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! server) -> void
+AgentSdk.Capabilities.Agents.ICapabilityRegistry.RegisterSkill(AgentSdk.Capabilities.Skills.SkillPackage! skill) -> void
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.GetAgent(string! slug) -> AgentSdk.Capabilities.Agents.AgentPackage?
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.GetMcpServer(string! name) -> AgentSdk.Capabilities.Mcp.CanonicalMcpServer?
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.GetSkill(string! name) -> AgentSdk.Capabilities.Skills.SkillPackage?
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.InMemoryCapabilityRegistry() -> void
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.InMemoryCapabilityRegistry(System.Collections.Generic.IEnumerable<AgentSdk.Capabilities.Agents.AgentPackage!>? agents = null, System.Collections.Generic.IEnumerable<AgentSdk.Capabilities.Skills.SkillPackage!>? skills = null, System.Collections.Generic.IEnumerable<AgentSdk.Capabilities.Mcp.CanonicalMcpServer!>? mcpServers = null) -> void
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.ListAgents() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Agents.AgentPackage!>!
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.ListMcpServers() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CanonicalMcpServer!>!
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.ListSkills() -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillPackage!>!
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.RegisterAgent(AgentSdk.Capabilities.Agents.AgentPackage! agent) -> void
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.RegisterMcpServer(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! server) -> void
+AgentSdk.Capabilities.Agents.InMemoryCapabilityRegistry.RegisterSkill(AgentSdk.Capabilities.Skills.SkillPackage! skill) -> void
+AgentSdk.Capabilities.Agents.ModelIntent
+AgentSdk.Capabilities.Agents.ModelIntent.<Clone>$() -> AgentSdk.Capabilities.Agents.ModelIntent!
+AgentSdk.Capabilities.Agents.ModelIntent.Deconstruct(out AgentSdk.Capabilities.Agents.ModelTier Tier, out AgentSdk.Abstractions.Identifiers.AgentProviderId? PreferredProvider, out System.Collections.Generic.IReadOnlyDictionary<AgentSdk.Abstractions.Identifiers.AgentProviderId, string!>? ProviderModelOverrides, out System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>? FallbackOrder, out AgentSdk.Abstractions.Prompts.ReasoningEffort? Effort) -> void
+AgentSdk.Capabilities.Agents.ModelIntent.Effort.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
+AgentSdk.Capabilities.Agents.ModelIntent.Effort.init -> void
+AgentSdk.Capabilities.Agents.ModelIntent.Equals(AgentSdk.Capabilities.Agents.ModelIntent? other) -> bool
+AgentSdk.Capabilities.Agents.ModelIntent.FallbackOrder.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>?
+AgentSdk.Capabilities.Agents.ModelIntent.FallbackOrder.init -> void
+AgentSdk.Capabilities.Agents.ModelIntent.ModelIntent(AgentSdk.Capabilities.Agents.ModelTier Tier, AgentSdk.Abstractions.Identifiers.AgentProviderId? PreferredProvider = null, System.Collections.Generic.IReadOnlyDictionary<AgentSdk.Abstractions.Identifiers.AgentProviderId, string!>? ProviderModelOverrides = null, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>? FallbackOrder = null, AgentSdk.Abstractions.Prompts.ReasoningEffort? Effort = null) -> void
+AgentSdk.Capabilities.Agents.ModelIntent.PreferredProvider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId?
+AgentSdk.Capabilities.Agents.ModelIntent.PreferredProvider.init -> void
+AgentSdk.Capabilities.Agents.ModelIntent.ProviderModelOverrides.get -> System.Collections.Generic.IReadOnlyDictionary<AgentSdk.Abstractions.Identifiers.AgentProviderId, string!>?
+AgentSdk.Capabilities.Agents.ModelIntent.ProviderModelOverrides.init -> void
+AgentSdk.Capabilities.Agents.ModelIntent.Tier.get -> AgentSdk.Capabilities.Agents.ModelTier
+AgentSdk.Capabilities.Agents.ModelIntent.Tier.init -> void
+AgentSdk.Capabilities.Agents.ModelTier
+AgentSdk.Capabilities.Agents.ModelTier.BalancedCoding = 2 -> AgentSdk.Capabilities.Agents.ModelTier
+AgentSdk.Capabilities.Agents.ModelTier.FastScout = 3 -> AgentSdk.Capabilities.Agents.ModelTier
+AgentSdk.Capabilities.Agents.ModelTier.FrontierReasoning = 1 -> AgentSdk.Capabilities.Agents.ModelTier
+AgentSdk.Capabilities.Agents.SubagentPolicySpec
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.<Clone>$() -> AgentSdk.Capabilities.Agents.SubagentPolicySpec!
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowCrossModelDelegation.get -> bool
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowCrossModelDelegation.init -> void
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowDelegation.get -> bool
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowDelegation.init -> void
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowedSubagents.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.AllowedSubagents.init -> void
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.Equals(AgentSdk.Capabilities.Agents.SubagentPolicySpec? other) -> bool
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.MaxDepth.get -> int
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.MaxDepth.init -> void
+AgentSdk.Capabilities.Agents.SubagentPolicySpec.SubagentPolicySpec() -> void
+AgentSdk.Capabilities.Importers.AgentSkillsDirectoryLoader
+AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter
+AgentSdk.Capabilities.Importers.ManifestPackageLoader
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.<Clone>$() -> AgentSdk.Capabilities.Materialization.BundleMaterializationRequest!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Agent.get -> AgentSdk.Capabilities.Agents.AgentPackage!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Agent.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.BundleMaterializationRequest() -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.ConfigDirectory.get -> string!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.ConfigDirectory.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Equals(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest? other) -> bool
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.GatewayEndpoints.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Uri!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.GatewayEndpoints.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.McpServers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CanonicalMcpServer!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.McpServers.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Provider.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Skills.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillPackage!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Skills.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Subagents.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Agents.AgentPackage!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Subagents.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.<Clone>$() -> AgentSdk.Capabilities.Materialization.BundleMaterializationResult!
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle!
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.Bundle.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.BundleMaterializationResult(AgentSdk.Abstractions.Harness.MaterializedBundle! Bundle, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.McpServerConfig!>! McpServers, AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy! ToolPolicy) -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.Deconstruct(out AgentSdk.Abstractions.Harness.MaterializedBundle! Bundle, out System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.McpServerConfig!>! McpServers, out AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy! ToolPolicy) -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.Equals(AgentSdk.Capabilities.Materialization.BundleMaterializationResult? other) -> bool
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.McpServers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.McpServerConfig!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.McpServers.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.ToolPolicy.get -> AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy!
+AgentSdk.Capabilities.Materialization.BundleMaterializationResult.ToolPolicy.init -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializer
+AgentSdk.Capabilities.Materialization.BundleMaterializer.BundleMaterializer(AgentSdk.Capabilities.Tools.IToolPolicyCompiler? toolPolicyCompiler = null) -> void
+AgentSdk.Capabilities.Materialization.BundleMaterializer.MaterializeAsync(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Materialization.BundleMaterializationResult!>!
+AgentSdk.Capabilities.Materialization.IBundleMaterializer
+AgentSdk.Capabilities.Materialization.IBundleMaterializer.MaterializeAsync(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Materialization.BundleMaterializationResult!>!
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.CanonicalMcpServer() -> void
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.CanonicalMcpServer(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! original) -> void
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Credentials.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CredentialRef!>!
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Credentials.init -> void
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Name.get -> string!
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Name.init -> void
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.RequiredToolchains.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.RequiredToolchains.init -> void
+AgentSdk.Capabilities.Mcp.CredentialRef
+AgentSdk.Capabilities.Mcp.CredentialRef.<Clone>$() -> AgentSdk.Capabilities.Mcp.CredentialRef!
+AgentSdk.Capabilities.Mcp.CredentialRef.CredentialRef(string! Key, string! TargetHeaderOrEnv) -> void
+AgentSdk.Capabilities.Mcp.CredentialRef.Deconstruct(out string! Key, out string! TargetHeaderOrEnv) -> void
+AgentSdk.Capabilities.Mcp.CredentialRef.Equals(AgentSdk.Capabilities.Mcp.CredentialRef? other) -> bool
+AgentSdk.Capabilities.Mcp.CredentialRef.Key.get -> string!
+AgentSdk.Capabilities.Mcp.CredentialRef.Key.init -> void
+AgentSdk.Capabilities.Mcp.CredentialRef.TargetHeaderOrEnv.get -> string!
+AgentSdk.Capabilities.Mcp.CredentialRef.TargetHeaderOrEnv.init -> void
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.Equals(AgentSdk.Capabilities.Mcp.LegacySseMcpServer? other) -> bool
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.LegacySseMcpServer() -> void
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.SseEndpoint.get -> System.Uri!
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.SseEndpoint.init -> void
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.StaticHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Capabilities.Mcp.LegacySseMcpServer.StaticHeaders.init -> void
+AgentSdk.Capabilities.Mcp.McpToolFilter
+AgentSdk.Capabilities.Mcp.McpToolFilter.<Clone>$() -> AgentSdk.Capabilities.Mcp.McpToolFilter!
+AgentSdk.Capabilities.Mcp.McpToolFilter.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Capabilities.Mcp.McpToolFilter.AllowedTools.init -> void
+AgentSdk.Capabilities.Mcp.McpToolFilter.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>? AllowedTools, out System.Collections.Generic.IReadOnlyList<string!>? DeniedTools) -> void
+AgentSdk.Capabilities.Mcp.McpToolFilter.DeniedTools.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Capabilities.Mcp.McpToolFilter.DeniedTools.init -> void
+AgentSdk.Capabilities.Mcp.McpToolFilter.Equals(AgentSdk.Capabilities.Mcp.McpToolFilter? other) -> bool
+AgentSdk.Capabilities.Mcp.McpToolFilter.McpToolFilter(System.Collections.Generic.IReadOnlyList<string!>? AllowedTools = null, System.Collections.Generic.IReadOnlyList<string!>? DeniedTools = null) -> void
+AgentSdk.Capabilities.Mcp.StdioMcpServer
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Args.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Args.init -> void
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Command.get -> string!
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Command.init -> void
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Env.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Env.init -> void
+AgentSdk.Capabilities.Mcp.StdioMcpServer.Equals(AgentSdk.Capabilities.Mcp.StdioMcpServer? other) -> bool
+AgentSdk.Capabilities.Mcp.StdioMcpServer.StdioMcpServer() -> void
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Endpoint.get -> System.Uri!
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Endpoint.init -> void
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Equals(AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? other) -> bool
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StaticHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StaticHeaders.init -> void
+AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StreamableHttpMcpServer() -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry
+AgentSdk.Capabilities.Skills.SkillFileEntry.<Clone>$() -> AgentSdk.Capabilities.Skills.SkillFileEntry!
+AgentSdk.Capabilities.Skills.SkillFileEntry.Deconstruct(out string! RelativePath, out bool IsExecutable, out string! Sha256, out long SizeBytes) -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry.Equals(AgentSdk.Capabilities.Skills.SkillFileEntry? other) -> bool
+AgentSdk.Capabilities.Skills.SkillFileEntry.IsExecutable.get -> bool
+AgentSdk.Capabilities.Skills.SkillFileEntry.IsExecutable.init -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry.RelativePath.get -> string!
+AgentSdk.Capabilities.Skills.SkillFileEntry.RelativePath.init -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry.Sha256.get -> string!
+AgentSdk.Capabilities.Skills.SkillFileEntry.Sha256.init -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry.SizeBytes.get -> long
+AgentSdk.Capabilities.Skills.SkillFileEntry.SizeBytes.init -> void
+AgentSdk.Capabilities.Skills.SkillFileEntry.SkillFileEntry(string! RelativePath, bool IsExecutable, string! Sha256, long SizeBytes) -> void
+AgentSdk.Capabilities.Skills.SkillMaterializer
+AgentSdk.Capabilities.Skills.SkillPackage
+AgentSdk.Capabilities.Skills.SkillPackage.<Clone>$() -> AgentSdk.Capabilities.Skills.SkillPackage!
+AgentSdk.Capabilities.Skills.SkillPackage.BodyMarkdown.get -> string!
+AgentSdk.Capabilities.Skills.SkillPackage.BodyMarkdown.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.BundleSha256.get -> string?
+AgentSdk.Capabilities.Skills.SkillPackage.BundleSha256.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.Description.get -> string!
+AgentSdk.Capabilities.Skills.SkillPackage.Description.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.Equals(AgentSdk.Capabilities.Skills.SkillPackage? other) -> bool
+AgentSdk.Capabilities.Skills.SkillPackage.FileContents.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>!
+AgentSdk.Capabilities.Skills.SkillPackage.FileContents.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.Files.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillFileEntry!>!
+AgentSdk.Capabilities.Skills.SkillPackage.Files.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.Name.get -> string!
+AgentSdk.Capabilities.Skills.SkillPackage.Name.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredHostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredHostCapabilities.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredToolGrants.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.ToolCapabilityGrant!>!
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredToolGrants.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredToolchains.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
+AgentSdk.Capabilities.Skills.SkillPackage.RequiredToolchains.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.SkillPackage() -> void
+AgentSdk.Capabilities.Skills.SkillPackage.StatusProbes.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillStatusProbe!>!
+AgentSdk.Capabilities.Skills.SkillPackage.StatusProbes.init -> void
+AgentSdk.Capabilities.Skills.SkillPackage.Version.get -> string!
+AgentSdk.Capabilities.Skills.SkillPackage.Version.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbe
+AgentSdk.Capabilities.Skills.SkillStatusProbe.<Clone>$() -> AgentSdk.Capabilities.Skills.SkillStatusProbe!
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Args.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Args.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Deconstruct(out string! Name, out string! Executable, out System.Collections.Generic.IReadOnlyList<string!>! Args) -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Equals(AgentSdk.Capabilities.Skills.SkillStatusProbe? other) -> bool
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Executable.get -> string!
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Executable.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Name.get -> string!
+AgentSdk.Capabilities.Skills.SkillStatusProbe.Name.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbe.SkillStatusProbe(string! Name, string! Executable, System.Collections.Generic.IReadOnlyList<string!>! Args) -> void
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.<Clone>$() -> AgentSdk.Capabilities.Skills.ToolCapabilityGrant!
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Capability.get -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Capability.init -> void
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Deconstruct(out AgentSdk.Capabilities.Tools.ToolCapability Capability, out string? Pattern, out string? RawDeclaration) -> void
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Equals(AgentSdk.Capabilities.Skills.ToolCapabilityGrant? other) -> bool
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Pattern.get -> string?
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Pattern.init -> void
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.RawDeclaration.get -> string?
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.RawDeclaration.init -> void
+AgentSdk.Capabilities.Skills.ToolCapabilityGrant.ToolCapabilityGrant(AgentSdk.Capabilities.Tools.ToolCapability Capability, string? Pattern = null, string? RawDeclaration = null) -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.<Clone>$() -> AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedShellPrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedShellPrefixes.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedTools.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.CompiledLaunchToolPolicy(System.Collections.Generic.IReadOnlyList<string!>! AllowedTools, System.Collections.Generic.IReadOnlyList<string!>! DisallowedTools, System.Collections.Generic.IReadOnlyList<string!>! AllowedShellPrefixes, System.Collections.Generic.IReadOnlyList<string!>! DeniedShellPatterns, System.Collections.Generic.IReadOnlyList<string!>! ProtectedPaths, bool ReadOnlyWorkspace, bool DisableWebSearch = false) -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! AllowedTools, out System.Collections.Generic.IReadOnlyList<string!>! DisallowedTools, out System.Collections.Generic.IReadOnlyList<string!>! AllowedShellPrefixes, out System.Collections.Generic.IReadOnlyList<string!>! DeniedShellPatterns, out System.Collections.Generic.IReadOnlyList<string!>! ProtectedPaths, out bool ReadOnlyWorkspace, out bool DisableWebSearch) -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DeniedShellPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DeniedShellPatterns.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableWebSearch.get -> bool
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableWebSearch.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisallowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisallowedTools.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.Equals(AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? other) -> bool
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.ProtectedPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.ProtectedPaths.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.ReadOnlyWorkspace.get -> bool
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.ReadOnlyWorkspace.init -> void
+AgentSdk.Capabilities.Tools.ICommandProbeRunner
+AgentSdk.Capabilities.Tools.ICommandProbeRunner.RunAsync(string! executable, System.Collections.Generic.IReadOnlyList<string!>! args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(int ExitCode, string! Stdout)>!
+AgentSdk.Capabilities.Tools.IToolPolicyCompiler
+AgentSdk.Capabilities.Tools.IToolPolicyCompiler.Compile(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, System.Collections.Generic.IReadOnlyList<string!>? extraAllowedShellPrefixes = null, System.Collections.Generic.IReadOnlyList<string!>? mcpServerNames = null) -> AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy!
+AgentSdk.Capabilities.Tools.IToolPolicyCompiler.MapRawToolName(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
+AgentSdk.Capabilities.Tools.IToolPolicyCompiler.MapToCapability(AgentSdk.Abstractions.Harness.CanonicalToolKind kind) -> AgentSdk.Capabilities.Tools.ToolCapability?
+AgentSdk.Capabilities.Tools.InstalledToolchain
+AgentSdk.Capabilities.Tools.InstalledToolchain.<Clone>$() -> AgentSdk.Capabilities.Tools.InstalledToolchain!
+AgentSdk.Capabilities.Tools.InstalledToolchain.Deconstruct(out string! Name, out string! Version, out string! ResolvedPath) -> void
+AgentSdk.Capabilities.Tools.InstalledToolchain.Equals(AgentSdk.Capabilities.Tools.InstalledToolchain? other) -> bool
+AgentSdk.Capabilities.Tools.InstalledToolchain.InstalledToolchain(string! Name, string! Version, string! ResolvedPath) -> void
+AgentSdk.Capabilities.Tools.InstalledToolchain.Name.get -> string!
+AgentSdk.Capabilities.Tools.InstalledToolchain.Name.init -> void
+AgentSdk.Capabilities.Tools.InstalledToolchain.ResolvedPath.get -> string!
+AgentSdk.Capabilities.Tools.InstalledToolchain.ResolvedPath.init -> void
+AgentSdk.Capabilities.Tools.InstalledToolchain.Version.get -> string!
+AgentSdk.Capabilities.Tools.InstalledToolchain.Version.init -> void
+AgentSdk.Capabilities.Tools.SemVerRangeMatcher
+AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.FileRead = 1 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.FileSearch = 2 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.FileWrite = 3 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.McpAccess = 7 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.ShellExec = 4 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.WebFetch = 5 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.WebSearch = 6 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolPolicyCompiler
+AgentSdk.Capabilities.Tools.ToolPolicyCompiler.Compile(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, System.Collections.Generic.IReadOnlyList<string!>? extraAllowedShellPrefixes = null, System.Collections.Generic.IReadOnlyList<string!>? mcpServerNames = null) -> AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy!
+AgentSdk.Capabilities.Tools.ToolPolicyCompiler.MapRawToolName(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
+AgentSdk.Capabilities.Tools.ToolPolicyCompiler.MapToCapability(AgentSdk.Abstractions.Harness.CanonicalToolKind kind) -> AgentSdk.Capabilities.Tools.ToolCapability?
+AgentSdk.Capabilities.Tools.ToolPolicyCompiler.ToolPolicyCompiler() -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec
+AgentSdk.Capabilities.Tools.ToolPolicySpec.<Clone>$() -> AgentSdk.Capabilities.Tools.ToolPolicySpec!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.Allowed.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolCapability>!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.Allowed.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.AllowedShellPrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.AllowedShellPrefixes.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.Denied.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolCapability>!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.Denied.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.DeniedShellPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.DeniedShellPatterns.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.Equals(AgentSdk.Capabilities.Tools.ToolPolicySpec? other) -> bool
+AgentSdk.Capabilities.Tools.ToolPolicySpec.ProtectedPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Tools.ToolPolicySpec.ProtectedPaths.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.ReadOnlyWorkspace.get -> bool
+AgentSdk.Capabilities.Tools.ToolPolicySpec.ReadOnlyWorkspace.init -> void
+AgentSdk.Capabilities.Tools.ToolPolicySpec.ToolPolicySpec() -> void
+AgentSdk.Capabilities.Tools.ToolchainSpec
+AgentSdk.Capabilities.Tools.ToolchainSpec.<Clone>$() -> AgentSdk.Capabilities.Tools.ToolchainSpec!
+AgentSdk.Capabilities.Tools.ToolchainSpec.Deconstruct(out string! Name, out string? VersionRange) -> void
+AgentSdk.Capabilities.Tools.ToolchainSpec.Equals(AgentSdk.Capabilities.Tools.ToolchainSpec? other) -> bool
+AgentSdk.Capabilities.Tools.ToolchainSpec.Name.get -> string!
+AgentSdk.Capabilities.Tools.ToolchainSpec.Name.init -> void
+AgentSdk.Capabilities.Tools.ToolchainSpec.ToolchainSpec(string! Name, string? VersionRange = null) -> void
+AgentSdk.Capabilities.Tools.ToolchainSpec.VersionRange.get -> string?
+AgentSdk.Capabilities.Tools.ToolchainSpec.VersionRange.init -> void
+AgentSdk.Capabilities.Tools.WorkerToolchainProbe
+AgentSdk.Capabilities.Tools.WorkerToolchainProbe.ProbeAsync(System.Collections.Generic.IReadOnlyList<string!>! toolchainNames, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>!>!
+AgentSdk.Capabilities.Tools.WorkerToolchainProbe.WorkerToolchainProbe(AgentSdk.Capabilities.Tools.ICommandProbeRunner! runner, System.Func<string!, string?>? pathResolver = null) -> void
+abstract AgentSdk.Capabilities.Mcp.CanonicalMcpServer.<Clone>$() -> AgentSdk.Capabilities.Mcp.CanonicalMcpServer!
+const AgentSdk.Capabilities.Skills.SkillMaterializer.SkillBinDirectoryName = "skill-bin" -> string!
+const AgentSdk.Capabilities.Skills.SkillMaterializer.SkillsDirectoryEnvironmentVariable = "AGENTSDK_SKILLS_DIR" -> string!
+override AgentSdk.Capabilities.Agents.AgentPackage.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Agents.AgentPackage.GetHashCode() -> int
+override AgentSdk.Capabilities.Agents.AgentPackage.ToString() -> string!
+override AgentSdk.Capabilities.Agents.BudgetSpec.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Agents.BudgetSpec.GetHashCode() -> int
+override AgentSdk.Capabilities.Agents.BudgetSpec.ToString() -> string!
+override AgentSdk.Capabilities.Agents.ModelIntent.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Agents.ModelIntent.GetHashCode() -> int
+override AgentSdk.Capabilities.Agents.ModelIntent.ToString() -> string!
+override AgentSdk.Capabilities.Agents.SubagentPolicySpec.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Agents.SubagentPolicySpec.GetHashCode() -> int
+override AgentSdk.Capabilities.Agents.SubagentPolicySpec.ToString() -> string!
+override AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.GetHashCode() -> int
+override AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.ToString() -> string!
+override AgentSdk.Capabilities.Materialization.BundleMaterializationResult.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Materialization.BundleMaterializationResult.GetHashCode() -> int
+override AgentSdk.Capabilities.Materialization.BundleMaterializationResult.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.CanonicalMcpServer.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.CanonicalMcpServer.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.CredentialRef.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.CredentialRef.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.CredentialRef.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.LegacySseMcpServer.<Clone>$() -> AgentSdk.Capabilities.Mcp.LegacySseMcpServer!
+override AgentSdk.Capabilities.Mcp.LegacySseMcpServer.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.LegacySseMcpServer.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.LegacySseMcpServer.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.McpToolFilter.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.McpToolFilter.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.McpToolFilter.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.StdioMcpServer.<Clone>$() -> AgentSdk.Capabilities.Mcp.StdioMcpServer!
+override AgentSdk.Capabilities.Mcp.StdioMcpServer.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.StdioMcpServer.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.StdioMcpServer.ToString() -> string!
+override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.<Clone>$() -> AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer!
+override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.GetHashCode() -> int
+override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.ToString() -> string!
+override AgentSdk.Capabilities.Skills.SkillFileEntry.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Skills.SkillFileEntry.GetHashCode() -> int
+override AgentSdk.Capabilities.Skills.SkillFileEntry.ToString() -> string!
+override AgentSdk.Capabilities.Skills.SkillPackage.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Skills.SkillPackage.GetHashCode() -> int
+override AgentSdk.Capabilities.Skills.SkillPackage.ToString() -> string!
+override AgentSdk.Capabilities.Skills.SkillStatusProbe.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Skills.SkillStatusProbe.GetHashCode() -> int
+override AgentSdk.Capabilities.Skills.SkillStatusProbe.ToString() -> string!
+override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.GetHashCode() -> int
+override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.ToString() -> string!
+override AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.GetHashCode() -> int
+override AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.ToString() -> string!
+override AgentSdk.Capabilities.Tools.InstalledToolchain.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Tools.InstalledToolchain.GetHashCode() -> int
+override AgentSdk.Capabilities.Tools.InstalledToolchain.ToString() -> string!
+override AgentSdk.Capabilities.Tools.ToolPolicySpec.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Tools.ToolPolicySpec.GetHashCode() -> int
+override AgentSdk.Capabilities.Tools.ToolPolicySpec.ToString() -> string!
+override AgentSdk.Capabilities.Tools.ToolchainSpec.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Tools.ToolchainSpec.GetHashCode() -> int
+override AgentSdk.Capabilities.Tools.ToolchainSpec.ToString() -> string!
+override sealed AgentSdk.Capabilities.Mcp.LegacySseMcpServer.Equals(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? other) -> bool
+override sealed AgentSdk.Capabilities.Mcp.StdioMcpServer.Equals(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? other) -> bool
+override sealed AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Equals(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? other) -> bool
+static AgentSdk.Capabilities.Agents.AgentPackage.operator !=(AgentSdk.Capabilities.Agents.AgentPackage? left, AgentSdk.Capabilities.Agents.AgentPackage? right) -> bool
+static AgentSdk.Capabilities.Agents.AgentPackage.operator ==(AgentSdk.Capabilities.Agents.AgentPackage? left, AgentSdk.Capabilities.Agents.AgentPackage? right) -> bool
+static AgentSdk.Capabilities.Agents.BudgetSpec.operator !=(AgentSdk.Capabilities.Agents.BudgetSpec? left, AgentSdk.Capabilities.Agents.BudgetSpec? right) -> bool
+static AgentSdk.Capabilities.Agents.BudgetSpec.operator ==(AgentSdk.Capabilities.Agents.BudgetSpec? left, AgentSdk.Capabilities.Agents.BudgetSpec? right) -> bool
+static AgentSdk.Capabilities.Agents.ModelIntent.operator !=(AgentSdk.Capabilities.Agents.ModelIntent? left, AgentSdk.Capabilities.Agents.ModelIntent? right) -> bool
+static AgentSdk.Capabilities.Agents.ModelIntent.operator ==(AgentSdk.Capabilities.Agents.ModelIntent? left, AgentSdk.Capabilities.Agents.ModelIntent? right) -> bool
+static AgentSdk.Capabilities.Agents.SubagentPolicySpec.operator !=(AgentSdk.Capabilities.Agents.SubagentPolicySpec? left, AgentSdk.Capabilities.Agents.SubagentPolicySpec? right) -> bool
+static AgentSdk.Capabilities.Agents.SubagentPolicySpec.operator ==(AgentSdk.Capabilities.Agents.SubagentPolicySpec? left, AgentSdk.Capabilities.Agents.SubagentPolicySpec? right) -> bool
+static AgentSdk.Capabilities.Importers.AgentSkillsDirectoryLoader.ComputeBundleSha256(System.ReadOnlySpan<byte> skillMarkdownBytes, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillFileEntry!>! files) -> string!
+static AgentSdk.Capabilities.Importers.AgentSkillsDirectoryLoader.LoadDirectory(string! rootDirectory) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillPackage!>!
+static AgentSdk.Capabilities.Importers.AgentSkillsDirectoryLoader.LoadSkill(string! skillDirectory, string! defaultVersion = "1.0.0") -> AgentSdk.Capabilities.Skills.SkillPackage!
+static AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter.ImportAgentFile(string! filePath, string! version = "1.0.0") -> AgentSdk.Capabilities.Agents.AgentPackage!
+static AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter.ImportAgentMarkdown(string! markdown, string? fallbackSlug = null, string! version = "1.0.0") -> AgentSdk.Capabilities.Agents.AgentPackage!
+static AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter.ImportSkillDirectory(string! skillDirectory, string! version = "1.0.0") -> AgentSdk.Capabilities.Skills.SkillPackage!
+static AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter.ImportSkillMarkdown(string! markdown, string? fallbackName = null, string! version = "1.0.0", System.Collections.Generic.IReadOnlyDictionary<string!, System.ReadOnlyMemory<byte>>? fileContents = null, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillFileEntry!>? files = null, string? bundleSha256 = null) -> AgentSdk.Capabilities.Skills.SkillPackage!
+static AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter.RewriteClaudeSkillPaths(string! input) -> string!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadAgentFileAsync(string! filePath, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Agents.AgentPackage!>!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadAgentJson(string! json) -> AgentSdk.Capabilities.Agents.AgentPackage!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadMcpServerFileAsync(string! filePath, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Mcp.CanonicalMcpServer!>!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadMcpServerJson(string! json) -> AgentSdk.Capabilities.Mcp.CanonicalMcpServer!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadSkillFileAsync(string! filePath, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Skills.SkillPackage!>!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.LoadSkillJson(string! json) -> AgentSdk.Capabilities.Skills.SkillPackage!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveAgentFileAsync(string! filePath, AgentSdk.Capabilities.Agents.AgentPackage! agent, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveAgentJson(AgentSdk.Capabilities.Agents.AgentPackage! agent) -> string!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveMcpServerFileAsync(string! filePath, AgentSdk.Capabilities.Mcp.CanonicalMcpServer! server, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveMcpServerJson(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! server) -> string!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveSkillFileAsync(string! filePath, AgentSdk.Capabilities.Skills.SkillPackage! skill, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static AgentSdk.Capabilities.Importers.ManifestPackageLoader.SaveSkillJson(AgentSdk.Capabilities.Skills.SkillPackage! skill) -> string!
+static AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.operator !=(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest? left, AgentSdk.Capabilities.Materialization.BundleMaterializationRequest? right) -> bool
+static AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.operator ==(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest? left, AgentSdk.Capabilities.Materialization.BundleMaterializationRequest? right) -> bool
+static AgentSdk.Capabilities.Materialization.BundleMaterializationResult.operator !=(AgentSdk.Capabilities.Materialization.BundleMaterializationResult? left, AgentSdk.Capabilities.Materialization.BundleMaterializationResult? right) -> bool
+static AgentSdk.Capabilities.Materialization.BundleMaterializationResult.operator ==(AgentSdk.Capabilities.Materialization.BundleMaterializationResult? left, AgentSdk.Capabilities.Materialization.BundleMaterializationResult? right) -> bool
+static AgentSdk.Capabilities.Mcp.CanonicalMcpServer.operator !=(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? left, AgentSdk.Capabilities.Mcp.CanonicalMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.CanonicalMcpServer.operator ==(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? left, AgentSdk.Capabilities.Mcp.CanonicalMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.CredentialRef.operator !=(AgentSdk.Capabilities.Mcp.CredentialRef? left, AgentSdk.Capabilities.Mcp.CredentialRef? right) -> bool
+static AgentSdk.Capabilities.Mcp.CredentialRef.operator ==(AgentSdk.Capabilities.Mcp.CredentialRef? left, AgentSdk.Capabilities.Mcp.CredentialRef? right) -> bool
+static AgentSdk.Capabilities.Mcp.LegacySseMcpServer.operator !=(AgentSdk.Capabilities.Mcp.LegacySseMcpServer? left, AgentSdk.Capabilities.Mcp.LegacySseMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.LegacySseMcpServer.operator ==(AgentSdk.Capabilities.Mcp.LegacySseMcpServer? left, AgentSdk.Capabilities.Mcp.LegacySseMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.McpToolFilter.operator !=(AgentSdk.Capabilities.Mcp.McpToolFilter? left, AgentSdk.Capabilities.Mcp.McpToolFilter? right) -> bool
+static AgentSdk.Capabilities.Mcp.McpToolFilter.operator ==(AgentSdk.Capabilities.Mcp.McpToolFilter? left, AgentSdk.Capabilities.Mcp.McpToolFilter? right) -> bool
+static AgentSdk.Capabilities.Mcp.StdioMcpServer.operator !=(AgentSdk.Capabilities.Mcp.StdioMcpServer? left, AgentSdk.Capabilities.Mcp.StdioMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.StdioMcpServer.operator ==(AgentSdk.Capabilities.Mcp.StdioMcpServer? left, AgentSdk.Capabilities.Mcp.StdioMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.operator !=(AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? left, AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? right) -> bool
+static AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.operator ==(AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? left, AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillFileEntry.operator !=(AgentSdk.Capabilities.Skills.SkillFileEntry? left, AgentSdk.Capabilities.Skills.SkillFileEntry? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillFileEntry.operator ==(AgentSdk.Capabilities.Skills.SkillFileEntry? left, AgentSdk.Capabilities.Skills.SkillFileEntry? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillMaterializer.Materialize(AgentSdk.Capabilities.Skills.SkillPackage! skill, string! targetSkillsDir, string! sessionConfigDir) -> string!
+static AgentSdk.Capabilities.Skills.SkillMaterializer.RenderSkillMarkdown(AgentSdk.Capabilities.Skills.SkillPackage! skill) -> string!
+static AgentSdk.Capabilities.Skills.SkillPackage.operator !=(AgentSdk.Capabilities.Skills.SkillPackage? left, AgentSdk.Capabilities.Skills.SkillPackage? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillPackage.operator ==(AgentSdk.Capabilities.Skills.SkillPackage? left, AgentSdk.Capabilities.Skills.SkillPackage? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillStatusProbe.operator !=(AgentSdk.Capabilities.Skills.SkillStatusProbe? left, AgentSdk.Capabilities.Skills.SkillStatusProbe? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillStatusProbe.operator ==(AgentSdk.Capabilities.Skills.SkillStatusProbe? left, AgentSdk.Capabilities.Skills.SkillStatusProbe? right) -> bool
+static AgentSdk.Capabilities.Skills.ToolCapabilityGrant.operator !=(AgentSdk.Capabilities.Skills.ToolCapabilityGrant? left, AgentSdk.Capabilities.Skills.ToolCapabilityGrant? right) -> bool
+static AgentSdk.Capabilities.Skills.ToolCapabilityGrant.operator ==(AgentSdk.Capabilities.Skills.ToolCapabilityGrant? left, AgentSdk.Capabilities.Skills.ToolCapabilityGrant? right) -> bool
+static AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.operator !=(AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? left, AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? right) -> bool
+static AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.operator ==(AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? left, AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? right) -> bool
+static AgentSdk.Capabilities.Tools.InstalledToolchain.operator !=(AgentSdk.Capabilities.Tools.InstalledToolchain? left, AgentSdk.Capabilities.Tools.InstalledToolchain? right) -> bool
+static AgentSdk.Capabilities.Tools.InstalledToolchain.operator ==(AgentSdk.Capabilities.Tools.InstalledToolchain? left, AgentSdk.Capabilities.Tools.InstalledToolchain? right) -> bool
+static AgentSdk.Capabilities.Tools.SemVerRangeMatcher.IsMatch(string! version, string? range) -> bool
+static AgentSdk.Capabilities.Tools.SemVerRangeMatcher.TryParseVersion(string! input, out int major, out int minor, out int patch, out string? preRelease) -> bool
+static AgentSdk.Capabilities.Tools.ToolPolicySpec.operator !=(AgentSdk.Capabilities.Tools.ToolPolicySpec? left, AgentSdk.Capabilities.Tools.ToolPolicySpec? right) -> bool
+static AgentSdk.Capabilities.Tools.ToolPolicySpec.operator ==(AgentSdk.Capabilities.Tools.ToolPolicySpec? left, AgentSdk.Capabilities.Tools.ToolPolicySpec? right) -> bool
+static AgentSdk.Capabilities.Tools.ToolchainSpec.operator !=(AgentSdk.Capabilities.Tools.ToolchainSpec? left, AgentSdk.Capabilities.Tools.ToolchainSpec? right) -> bool
+static AgentSdk.Capabilities.Tools.ToolchainSpec.operator ==(AgentSdk.Capabilities.Tools.ToolchainSpec? left, AgentSdk.Capabilities.Tools.ToolchainSpec? right) -> bool
+static AgentSdk.Capabilities.Tools.WorkerToolchainProbe.FindMissing(System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>! installed, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>! required) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
+static AgentSdk.Capabilities.Tools.WorkerToolchainProbe.SatisfiesAll(System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>! installed, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>! required) -> bool
+virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.EqualityContract.get -> System.Type!
+virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Equals(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? other) -> bool
+virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.PrintMembers(System.Text.StringBuilder! builder) -> bool

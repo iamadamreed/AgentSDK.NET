@@ -1,0 +1,318 @@
+#nullable enable
+AgentSdk.Mcp.CollaborationMessageResult
+AgentSdk.Mcp.CollaborationMessageResult.<Clone>$() -> AgentSdk.Mcp.CollaborationMessageResult!
+AgentSdk.Mcp.CollaborationMessageResult.CollaborationMessageResult(string! Status, string! MessageId, int HopRemaining) -> void
+AgentSdk.Mcp.CollaborationMessageResult.Deconstruct(out string! Status, out string! MessageId, out int HopRemaining) -> void
+AgentSdk.Mcp.CollaborationMessageResult.Equals(AgentSdk.Mcp.CollaborationMessageResult? other) -> bool
+AgentSdk.Mcp.CollaborationMessageResult.HopRemaining.get -> int
+AgentSdk.Mcp.CollaborationMessageResult.HopRemaining.init -> void
+AgentSdk.Mcp.CollaborationMessageResult.MessageId.get -> string!
+AgentSdk.Mcp.CollaborationMessageResult.MessageId.init -> void
+AgentSdk.Mcp.CollaborationMessageResult.Status.get -> string!
+AgentSdk.Mcp.CollaborationMessageResult.Status.init -> void
+AgentSdk.Mcp.DeterministicSchemaWriter
+AgentSdk.Mcp.ForkSubagentResult
+AgentSdk.Mcp.ForkSubagentResult.<Clone>$() -> AgentSdk.Mcp.ForkSubagentResult!
+AgentSdk.Mcp.ForkSubagentResult.ChildSessionId.get -> string!
+AgentSdk.Mcp.ForkSubagentResult.ChildSessionId.init -> void
+AgentSdk.Mcp.ForkSubagentResult.Deconstruct(out string! ChildSessionId) -> void
+AgentSdk.Mcp.ForkSubagentResult.Equals(AgentSdk.Mcp.ForkSubagentResult? other) -> bool
+AgentSdk.Mcp.ForkSubagentResult.ForkSubagentResult(string! ChildSessionId) -> void
+AgentSdk.Mcp.HumanGateYieldResult
+AgentSdk.Mcp.HumanGateYieldResult.<Clone>$() -> AgentSdk.Mcp.HumanGateYieldResult!
+AgentSdk.Mcp.HumanGateYieldResult.Deconstruct(out string! InteractionId, out string! Message) -> void
+AgentSdk.Mcp.HumanGateYieldResult.Equals(AgentSdk.Mcp.HumanGateYieldResult? other) -> bool
+AgentSdk.Mcp.HumanGateYieldResult.HumanGateYieldResult(string! InteractionId, string! Message) -> void
+AgentSdk.Mcp.HumanGateYieldResult.InteractionId.get -> string!
+AgentSdk.Mcp.HumanGateYieldResult.InteractionId.init -> void
+AgentSdk.Mcp.HumanGateYieldResult.Message.get -> string!
+AgentSdk.Mcp.HumanGateYieldResult.Message.init -> void
+AgentSdk.Mcp.HumanQuestionOption
+AgentSdk.Mcp.HumanQuestionOption.<Clone>$() -> AgentSdk.Mcp.HumanQuestionOption!
+AgentSdk.Mcp.HumanQuestionOption.Deconstruct(out string! Id, out string! Label, out string? Description) -> void
+AgentSdk.Mcp.HumanQuestionOption.Description.get -> string?
+AgentSdk.Mcp.HumanQuestionOption.Description.init -> void
+AgentSdk.Mcp.HumanQuestionOption.Equals(AgentSdk.Mcp.HumanQuestionOption? other) -> bool
+AgentSdk.Mcp.HumanQuestionOption.HumanQuestionOption(string! Id, string! Label, string? Description = null) -> void
+AgentSdk.Mcp.HumanQuestionOption.Id.get -> string!
+AgentSdk.Mcp.HumanQuestionOption.Id.init -> void
+AgentSdk.Mcp.HumanQuestionOption.Label.get -> string!
+AgentSdk.Mcp.HumanQuestionOption.Label.init -> void
+AgentSdk.Mcp.ICollaborationBusHandler
+AgentSdk.Mcp.ICollaborationBusHandler.ReadInboxAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.InboxMessageItem!>!>!
+AgentSdk.Mcp.ICollaborationBusHandler.SendMessageAsync(AgentSdk.Abstractions.Identifiers.SessionId fromSession, string! recipient, string! content, bool urgent, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.CollaborationMessageResult!>!
+AgentSdk.Mcp.ICustomMcpTool
+AgentSdk.Mcp.ICustomMcpTool.Description.get -> string!
+AgentSdk.Mcp.ICustomMcpTool.ExecuteAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! argumentsJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.McpToolCallResult!>!
+AgentSdk.Mcp.ICustomMcpTool.InputSchemaJson.get -> string!
+AgentSdk.Mcp.ICustomMcpTool.Name.get -> string!
+AgentSdk.Mcp.IHumanGateBusHandler
+AgentSdk.Mcp.IHumanGateBusHandler.AskHumanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! question, System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.HumanQuestionOption!>? options, bool allowFreeText, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
+AgentSdk.Mcp.IHumanGateBusHandler.RequestApprovalAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! action, string! detailsJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
+AgentSdk.Mcp.IHumanGateBusHandler.SubmitPlanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! title, string! planMarkdown, string? taskDagJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
+AgentSdk.Mcp.IStatechartDecisionHandler
+AgentSdk.Mcp.IStatechartDecisionHandler.ChooseTransitionAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! transitionEvent, string? payloadJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.StatechartDecisionResult!>!
+AgentSdk.Mcp.ISubagentBusHandler
+AgentSdk.Mcp.ISubagentBusHandler.AwaitSubagentsAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, System.Collections.Generic.IReadOnlyList<string!>! childIds, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Mcp.ISubagentBusHandler.ForkSubagentAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, string! branchName, string! taskPrompt, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.ForkSubagentResult!>!
+AgentSdk.Mcp.ISubagentBusHandler.SpawnParallelAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.ParallelTaskSpec!>! tasks, string! joinPolicy, int? quorum, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.ParallelSpawnResult!>!
+AgentSdk.Mcp.ISubagentBusHandler.SpawnSubagentAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, AgentSdk.Mcp.SpawnSubagentRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.SpawnSubagentResult!>!
+AgentSdk.Mcp.InboxMessageItem
+AgentSdk.Mcp.InboxMessageItem.<Clone>$() -> AgentSdk.Mcp.InboxMessageItem!
+AgentSdk.Mcp.InboxMessageItem.Content.get -> string!
+AgentSdk.Mcp.InboxMessageItem.Content.init -> void
+AgentSdk.Mcp.InboxMessageItem.Deconstruct(out string! Id, out string! From, out System.DateTimeOffset SentAtUtc, out int HopCount, out string! Content) -> void
+AgentSdk.Mcp.InboxMessageItem.Equals(AgentSdk.Mcp.InboxMessageItem? other) -> bool
+AgentSdk.Mcp.InboxMessageItem.From.get -> string!
+AgentSdk.Mcp.InboxMessageItem.From.init -> void
+AgentSdk.Mcp.InboxMessageItem.HopCount.get -> int
+AgentSdk.Mcp.InboxMessageItem.HopCount.init -> void
+AgentSdk.Mcp.InboxMessageItem.Id.get -> string!
+AgentSdk.Mcp.InboxMessageItem.Id.init -> void
+AgentSdk.Mcp.InboxMessageItem.InboxMessageItem(string! Id, string! From, System.DateTimeOffset SentAtUtc, int HopCount, string! Content) -> void
+AgentSdk.Mcp.InboxMessageItem.SentAtUtc.get -> System.DateTimeOffset
+AgentSdk.Mcp.InboxMessageItem.SentAtUtc.init -> void
+AgentSdk.Mcp.McpGateway
+AgentSdk.Mcp.McpGateway.HandleAsync(Microsoft.AspNetCore.Http.HttpContext! context, AgentSdk.Mcp.McpGatewayUpstream! upstream, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null) -> void
+AgentSdk.Mcp.McpGatewayFilter
+AgentSdk.Mcp.McpGatewayFilter.<Clone>$() -> AgentSdk.Mcp.McpGatewayFilter!
+AgentSdk.Mcp.McpGatewayFilter.AllowTools.get -> System.Collections.Generic.IReadOnlySet<string!>?
+AgentSdk.Mcp.McpGatewayFilter.AllowTools.init -> void
+AgentSdk.Mcp.McpGatewayFilter.DenyTools.get -> System.Collections.Generic.IReadOnlySet<string!>?
+AgentSdk.Mcp.McpGatewayFilter.DenyTools.init -> void
+AgentSdk.Mcp.McpGatewayFilter.Equals(AgentSdk.Mcp.McpGatewayFilter? other) -> bool
+AgentSdk.Mcp.McpGatewayFilter.IsAllowed(string! toolName) -> bool
+AgentSdk.Mcp.McpGatewayFilter.McpGatewayFilter() -> void
+AgentSdk.Mcp.McpGatewayUpstream
+AgentSdk.Mcp.McpGatewayUpstream.<Clone>$() -> AgentSdk.Mcp.McpGatewayUpstream!
+AgentSdk.Mcp.McpGatewayUpstream.CredentialHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Mcp.McpGatewayUpstream.CredentialHeaders.init -> void
+AgentSdk.Mcp.McpGatewayUpstream.Endpoint.get -> System.Uri!
+AgentSdk.Mcp.McpGatewayUpstream.Endpoint.init -> void
+AgentSdk.Mcp.McpGatewayUpstream.Equals(AgentSdk.Mcp.McpGatewayUpstream? other) -> bool
+AgentSdk.Mcp.McpGatewayUpstream.McpGatewayUpstream() -> void
+AgentSdk.Mcp.McpGatewayUpstream.Name.get -> string!
+AgentSdk.Mcp.McpGatewayUpstream.Name.init -> void
+AgentSdk.Mcp.McpGatewayUpstream.StaticHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Mcp.McpGatewayUpstream.StaticHeaders.init -> void
+AgentSdk.Mcp.McpGatewayUpstream.ToolFilter.get -> AgentSdk.Mcp.McpGatewayFilter?
+AgentSdk.Mcp.McpGatewayUpstream.ToolFilter.init -> void
+AgentSdk.Mcp.McpGatewayUpstream.Transport.get -> AgentSdk.Abstractions.Harness.McpTransportKind
+AgentSdk.Mcp.McpGatewayUpstream.Transport.init -> void
+AgentSdk.Mcp.McpToolCallResult
+AgentSdk.Mcp.McpToolCallResult.<Clone>$() -> AgentSdk.Mcp.McpToolCallResult!
+AgentSdk.Mcp.McpToolCallResult.Content.get -> string!
+AgentSdk.Mcp.McpToolCallResult.Content.init -> void
+AgentSdk.Mcp.McpToolCallResult.Deconstruct(out string! Content, out bool IsError) -> void
+AgentSdk.Mcp.McpToolCallResult.Equals(AgentSdk.Mcp.McpToolCallResult? other) -> bool
+AgentSdk.Mcp.McpToolCallResult.IsError.get -> bool
+AgentSdk.Mcp.McpToolCallResult.IsError.init -> void
+AgentSdk.Mcp.McpToolCallResult.McpToolCallResult(string! Content, bool IsError = false) -> void
+AgentSdk.Mcp.McpToolDefinition
+AgentSdk.Mcp.McpToolDefinition.<Clone>$() -> AgentSdk.Mcp.McpToolDefinition!
+AgentSdk.Mcp.McpToolDefinition.Deconstruct(out string! Name, out string! Description, out string! InputSchemaJson) -> void
+AgentSdk.Mcp.McpToolDefinition.Description.get -> string!
+AgentSdk.Mcp.McpToolDefinition.Description.init -> void
+AgentSdk.Mcp.McpToolDefinition.Equals(AgentSdk.Mcp.McpToolDefinition? other) -> bool
+AgentSdk.Mcp.McpToolDefinition.InputSchemaJson.get -> string!
+AgentSdk.Mcp.McpToolDefinition.InputSchemaJson.init -> void
+AgentSdk.Mcp.McpToolDefinition.McpToolDefinition(string! Name, string! Description, string! InputSchemaJson) -> void
+AgentSdk.Mcp.McpToolDefinition.Name.get -> string!
+AgentSdk.Mcp.McpToolDefinition.Name.init -> void
+AgentSdk.Mcp.ParallelSpawnResult
+AgentSdk.Mcp.ParallelSpawnResult.<Clone>$() -> AgentSdk.Mcp.ParallelSpawnResult!
+AgentSdk.Mcp.ParallelSpawnResult.ChildIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Mcp.ParallelSpawnResult.ChildIds.init -> void
+AgentSdk.Mcp.ParallelSpawnResult.Deconstruct(out string! GroupId, out System.Collections.Generic.IReadOnlyList<string!>! ChildIds) -> void
+AgentSdk.Mcp.ParallelSpawnResult.Equals(AgentSdk.Mcp.ParallelSpawnResult? other) -> bool
+AgentSdk.Mcp.ParallelSpawnResult.GroupId.get -> string!
+AgentSdk.Mcp.ParallelSpawnResult.GroupId.init -> void
+AgentSdk.Mcp.ParallelSpawnResult.ParallelSpawnResult(string! GroupId, System.Collections.Generic.IReadOnlyList<string!>! ChildIds) -> void
+AgentSdk.Mcp.ParallelTaskSpec
+AgentSdk.Mcp.ParallelTaskSpec.<Clone>$() -> AgentSdk.Mcp.ParallelTaskSpec!
+AgentSdk.Mcp.ParallelTaskSpec.Agent.get -> string!
+AgentSdk.Mcp.ParallelTaskSpec.Agent.init -> void
+AgentSdk.Mcp.ParallelTaskSpec.ArtifactRefs.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Mcp.ParallelTaskSpec.ArtifactRefs.init -> void
+AgentSdk.Mcp.ParallelTaskSpec.Brief.get -> string!
+AgentSdk.Mcp.ParallelTaskSpec.Brief.init -> void
+AgentSdk.Mcp.ParallelTaskSpec.Deconstruct(out string! Agent, out string! Brief, out System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs, out bool Fork) -> void
+AgentSdk.Mcp.ParallelTaskSpec.Equals(AgentSdk.Mcp.ParallelTaskSpec? other) -> bool
+AgentSdk.Mcp.ParallelTaskSpec.Fork.get -> bool
+AgentSdk.Mcp.ParallelTaskSpec.Fork.init -> void
+AgentSdk.Mcp.ParallelTaskSpec.ParallelTaskSpec(string! Agent, string! Brief, System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs = null, bool Fork = false) -> void
+AgentSdk.Mcp.SessionCapabilityRegistration
+AgentSdk.Mcp.SessionCapabilityRegistration.<Clone>$() -> AgentSdk.Mcp.SessionCapabilityRegistration!
+AgentSdk.Mcp.SessionCapabilityRegistration.AgentSlug.get -> string?
+AgentSdk.Mcp.SessionCapabilityRegistration.AgentSlug.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.ArtifactStore.get -> AgentSdk.Abstractions.Artifacts.IArtifactStore?
+AgentSdk.Mcp.SessionCapabilityRegistration.ArtifactStore.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.CollaborationHandler.get -> AgentSdk.Mcp.ICollaborationBusHandler?
+AgentSdk.Mcp.SessionCapabilityRegistration.CollaborationHandler.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.CustomTools.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.ICustomMcpTool!>!
+AgentSdk.Mcp.SessionCapabilityRegistration.CustomTools.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.Equals(AgentSdk.Mcp.SessionCapabilityRegistration? other) -> bool
+AgentSdk.Mcp.SessionCapabilityRegistration.GrantedToolPacks.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.Mcp.SessionCapabilityRegistration.GrantedToolPacks.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.HumanGateHandler.get -> AgentSdk.Mcp.IHumanGateBusHandler?
+AgentSdk.Mcp.SessionCapabilityRegistration.HumanGateHandler.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.RunId.get -> AgentSdk.Abstractions.Identifiers.RunId?
+AgentSdk.Mcp.SessionCapabilityRegistration.RunId.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.SessionCapabilityRegistration() -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.Mcp.SessionCapabilityRegistration.SessionId.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.StatechartHandler.get -> AgentSdk.Mcp.IStatechartDecisionHandler?
+AgentSdk.Mcp.SessionCapabilityRegistration.StatechartHandler.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.SubagentHandler.get -> AgentSdk.Mcp.ISubagentBusHandler?
+AgentSdk.Mcp.SessionCapabilityRegistration.SubagentHandler.init -> void
+AgentSdk.Mcp.SessionCapabilityRegistration.UpstreamServers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.McpGatewayUpstream!>!
+AgentSdk.Mcp.SessionCapabilityRegistration.UpstreamServers.init -> void
+AgentSdk.Mcp.SessionMcpBinding
+AgentSdk.Mcp.SessionMcpBinding.<Clone>$() -> AgentSdk.Mcp.SessionMcpBinding!
+AgentSdk.Mcp.SessionMcpBinding.Deconstruct(out string! Token, out AgentSdk.Abstractions.Identifiers.SessionId SessionId, out System.Uri! WorkerMcpUri, out System.Collections.Generic.IReadOnlyDictionary<string!, System.Uri!>! GatewayUris) -> void
+AgentSdk.Mcp.SessionMcpBinding.Equals(AgentSdk.Mcp.SessionMcpBinding? other) -> bool
+AgentSdk.Mcp.SessionMcpBinding.GatewayUris.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Uri!>!
+AgentSdk.Mcp.SessionMcpBinding.GatewayUris.init -> void
+AgentSdk.Mcp.SessionMcpBinding.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.Mcp.SessionMcpBinding.SessionId.init -> void
+AgentSdk.Mcp.SessionMcpBinding.SessionMcpBinding(string! Token, AgentSdk.Abstractions.Identifiers.SessionId SessionId, System.Uri! WorkerMcpUri, System.Collections.Generic.IReadOnlyDictionary<string!, System.Uri!>! GatewayUris) -> void
+AgentSdk.Mcp.SessionMcpBinding.Token.get -> string!
+AgentSdk.Mcp.SessionMcpBinding.Token.init -> void
+AgentSdk.Mcp.SessionMcpBinding.WorkerMcpUri.get -> System.Uri!
+AgentSdk.Mcp.SessionMcpBinding.WorkerMcpUri.init -> void
+AgentSdk.Mcp.SpawnSubagentRequest
+AgentSdk.Mcp.SpawnSubagentRequest.<Clone>$() -> AgentSdk.Mcp.SpawnSubagentRequest!
+AgentSdk.Mcp.SpawnSubagentRequest.Agent.get -> string!
+AgentSdk.Mcp.SpawnSubagentRequest.Agent.init -> void
+AgentSdk.Mcp.SpawnSubagentRequest.ArtifactRefs.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Mcp.SpawnSubagentRequest.ArtifactRefs.init -> void
+AgentSdk.Mcp.SpawnSubagentRequest.Branch.get -> string?
+AgentSdk.Mcp.SpawnSubagentRequest.Branch.init -> void
+AgentSdk.Mcp.SpawnSubagentRequest.Brief.get -> string!
+AgentSdk.Mcp.SpawnSubagentRequest.Brief.init -> void
+AgentSdk.Mcp.SpawnSubagentRequest.Deconstruct(out string! Agent, out string! Brief, out System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs, out string? Branch) -> void
+AgentSdk.Mcp.SpawnSubagentRequest.Equals(AgentSdk.Mcp.SpawnSubagentRequest? other) -> bool
+AgentSdk.Mcp.SpawnSubagentRequest.SpawnSubagentRequest(string! Agent, string! Brief, System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs = null, string? Branch = null) -> void
+AgentSdk.Mcp.SpawnSubagentResult
+AgentSdk.Mcp.SpawnSubagentResult.<Clone>$() -> AgentSdk.Mcp.SpawnSubagentResult!
+AgentSdk.Mcp.SpawnSubagentResult.ChildRunId.get -> string!
+AgentSdk.Mcp.SpawnSubagentResult.ChildRunId.init -> void
+AgentSdk.Mcp.SpawnSubagentResult.Deconstruct(out string! ChildRunId, out string! SessionId) -> void
+AgentSdk.Mcp.SpawnSubagentResult.Equals(AgentSdk.Mcp.SpawnSubagentResult? other) -> bool
+AgentSdk.Mcp.SpawnSubagentResult.SessionId.get -> string!
+AgentSdk.Mcp.SpawnSubagentResult.SessionId.init -> void
+AgentSdk.Mcp.SpawnSubagentResult.SpawnSubagentResult(string! ChildRunId, string! SessionId) -> void
+AgentSdk.Mcp.StatechartDecisionResult
+AgentSdk.Mcp.StatechartDecisionResult.<Clone>$() -> AgentSdk.Mcp.StatechartDecisionResult!
+AgentSdk.Mcp.StatechartDecisionResult.Accepted.get -> bool
+AgentSdk.Mcp.StatechartDecisionResult.Accepted.init -> void
+AgentSdk.Mcp.StatechartDecisionResult.Deconstruct(out bool Accepted, out string? NextState, out string? GuardError, out System.Collections.Generic.IReadOnlyList<string!>? LegalEvents) -> void
+AgentSdk.Mcp.StatechartDecisionResult.Equals(AgentSdk.Mcp.StatechartDecisionResult? other) -> bool
+AgentSdk.Mcp.StatechartDecisionResult.GuardError.get -> string?
+AgentSdk.Mcp.StatechartDecisionResult.GuardError.init -> void
+AgentSdk.Mcp.StatechartDecisionResult.LegalEvents.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Mcp.StatechartDecisionResult.LegalEvents.init -> void
+AgentSdk.Mcp.StatechartDecisionResult.NextState.get -> string?
+AgentSdk.Mcp.StatechartDecisionResult.NextState.init -> void
+AgentSdk.Mcp.StatechartDecisionResult.StatechartDecisionResult(bool Accepted, string? NextState = null, string? GuardError = null, System.Collections.Generic.IReadOnlyList<string!>? LegalEvents = null) -> void
+AgentSdk.Mcp.WorkerMcpServer
+AgentSdk.Mcp.WorkerMcpServer.BaseUri.get -> System.Uri?
+AgentSdk.Mcp.WorkerMcpServer.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Mcp.WorkerMcpServer.Gateway.get -> AgentSdk.Mcp.McpGateway!
+AgentSdk.Mcp.WorkerMcpServer.RegisterSession(AgentSdk.Mcp.SessionCapabilityRegistration! registration) -> AgentSdk.Mcp.SessionMcpBinding!
+AgentSdk.Mcp.WorkerMcpServer.RevokeSession(string! token) -> bool
+AgentSdk.Mcp.WorkerMcpServer.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Mcp.WorkerMcpServer.WorkerMcpServer(AgentSdk.Abstractions.Artifacts.IArtifactStore? artifactStore = null, AgentSdk.Mcp.ICollaborationBusHandler? collaborationHandler = null, AgentSdk.Mcp.ISubagentBusHandler? subagentHandler = null, AgentSdk.Mcp.IHumanGateBusHandler? humanGateHandler = null, AgentSdk.Mcp.IStatechartDecisionHandler? statechartHandler = null, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, System.Net.Http.HttpClient? gatewayHttpClient = null, System.TimeProvider? timeProvider = null) -> void
+const AgentSdk.Mcp.WorkerMcpServer.ArtifactsPack = "artifacts" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.CollaborationPack = "collaboration" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.CustomPack = "custom" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.HumanGatesPack = "human_gates" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.ProtocolVersion = "2026-07-28" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.StatechartPack = "statechart" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.SubagentsPack = "subagents" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.YieldWaitPrefix = "__YIELD_WAIT__:" -> string!
+override AgentSdk.Mcp.CollaborationMessageResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.CollaborationMessageResult.GetHashCode() -> int
+override AgentSdk.Mcp.CollaborationMessageResult.ToString() -> string!
+override AgentSdk.Mcp.ForkSubagentResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.ForkSubagentResult.GetHashCode() -> int
+override AgentSdk.Mcp.ForkSubagentResult.ToString() -> string!
+override AgentSdk.Mcp.HumanGateYieldResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.HumanGateYieldResult.GetHashCode() -> int
+override AgentSdk.Mcp.HumanGateYieldResult.ToString() -> string!
+override AgentSdk.Mcp.HumanQuestionOption.Equals(object? obj) -> bool
+override AgentSdk.Mcp.HumanQuestionOption.GetHashCode() -> int
+override AgentSdk.Mcp.HumanQuestionOption.ToString() -> string!
+override AgentSdk.Mcp.InboxMessageItem.Equals(object? obj) -> bool
+override AgentSdk.Mcp.InboxMessageItem.GetHashCode() -> int
+override AgentSdk.Mcp.InboxMessageItem.ToString() -> string!
+override AgentSdk.Mcp.McpGatewayFilter.Equals(object? obj) -> bool
+override AgentSdk.Mcp.McpGatewayFilter.GetHashCode() -> int
+override AgentSdk.Mcp.McpGatewayFilter.ToString() -> string!
+override AgentSdk.Mcp.McpGatewayUpstream.Equals(object? obj) -> bool
+override AgentSdk.Mcp.McpGatewayUpstream.GetHashCode() -> int
+override AgentSdk.Mcp.McpGatewayUpstream.ToString() -> string!
+override AgentSdk.Mcp.McpToolCallResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.McpToolCallResult.GetHashCode() -> int
+override AgentSdk.Mcp.McpToolCallResult.ToString() -> string!
+override AgentSdk.Mcp.McpToolDefinition.Equals(object? obj) -> bool
+override AgentSdk.Mcp.McpToolDefinition.GetHashCode() -> int
+override AgentSdk.Mcp.McpToolDefinition.ToString() -> string!
+override AgentSdk.Mcp.ParallelSpawnResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.ParallelSpawnResult.GetHashCode() -> int
+override AgentSdk.Mcp.ParallelSpawnResult.ToString() -> string!
+override AgentSdk.Mcp.ParallelTaskSpec.Equals(object? obj) -> bool
+override AgentSdk.Mcp.ParallelTaskSpec.GetHashCode() -> int
+override AgentSdk.Mcp.ParallelTaskSpec.ToString() -> string!
+override AgentSdk.Mcp.SessionCapabilityRegistration.Equals(object? obj) -> bool
+override AgentSdk.Mcp.SessionCapabilityRegistration.GetHashCode() -> int
+override AgentSdk.Mcp.SessionCapabilityRegistration.ToString() -> string!
+override AgentSdk.Mcp.SessionMcpBinding.Equals(object? obj) -> bool
+override AgentSdk.Mcp.SessionMcpBinding.GetHashCode() -> int
+override AgentSdk.Mcp.SessionMcpBinding.ToString() -> string!
+override AgentSdk.Mcp.SpawnSubagentRequest.Equals(object? obj) -> bool
+override AgentSdk.Mcp.SpawnSubagentRequest.GetHashCode() -> int
+override AgentSdk.Mcp.SpawnSubagentRequest.ToString() -> string!
+override AgentSdk.Mcp.SpawnSubagentResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.SpawnSubagentResult.GetHashCode() -> int
+override AgentSdk.Mcp.SpawnSubagentResult.ToString() -> string!
+override AgentSdk.Mcp.StatechartDecisionResult.Equals(object? obj) -> bool
+override AgentSdk.Mcp.StatechartDecisionResult.GetHashCode() -> int
+override AgentSdk.Mcp.StatechartDecisionResult.ToString() -> string!
+static AgentSdk.Mcp.CollaborationMessageResult.operator !=(AgentSdk.Mcp.CollaborationMessageResult? left, AgentSdk.Mcp.CollaborationMessageResult? right) -> bool
+static AgentSdk.Mcp.CollaborationMessageResult.operator ==(AgentSdk.Mcp.CollaborationMessageResult? left, AgentSdk.Mcp.CollaborationMessageResult? right) -> bool
+static AgentSdk.Mcp.DeterministicSchemaWriter.CanonicalizeJson(string! json) -> string!
+static AgentSdk.Mcp.DeterministicSchemaWriter.CanonicalizeUtf8(System.ReadOnlySpan<byte> utf8Json) -> byte[]!
+static AgentSdk.Mcp.DeterministicSchemaWriter.WriteCanonicalElement(System.Text.Json.Utf8JsonWriter! writer, System.Text.Json.JsonElement element, string? currentPropertyName = null) -> void
+static AgentSdk.Mcp.ForkSubagentResult.operator !=(AgentSdk.Mcp.ForkSubagentResult? left, AgentSdk.Mcp.ForkSubagentResult? right) -> bool
+static AgentSdk.Mcp.ForkSubagentResult.operator ==(AgentSdk.Mcp.ForkSubagentResult? left, AgentSdk.Mcp.ForkSubagentResult? right) -> bool
+static AgentSdk.Mcp.HumanGateYieldResult.operator !=(AgentSdk.Mcp.HumanGateYieldResult? left, AgentSdk.Mcp.HumanGateYieldResult? right) -> bool
+static AgentSdk.Mcp.HumanGateYieldResult.operator ==(AgentSdk.Mcp.HumanGateYieldResult? left, AgentSdk.Mcp.HumanGateYieldResult? right) -> bool
+static AgentSdk.Mcp.HumanQuestionOption.operator !=(AgentSdk.Mcp.HumanQuestionOption? left, AgentSdk.Mcp.HumanQuestionOption? right) -> bool
+static AgentSdk.Mcp.HumanQuestionOption.operator ==(AgentSdk.Mcp.HumanQuestionOption? left, AgentSdk.Mcp.HumanQuestionOption? right) -> bool
+static AgentSdk.Mcp.InboxMessageItem.operator !=(AgentSdk.Mcp.InboxMessageItem? left, AgentSdk.Mcp.InboxMessageItem? right) -> bool
+static AgentSdk.Mcp.InboxMessageItem.operator ==(AgentSdk.Mcp.InboxMessageItem? left, AgentSdk.Mcp.InboxMessageItem? right) -> bool
+static AgentSdk.Mcp.McpGatewayFilter.operator !=(AgentSdk.Mcp.McpGatewayFilter? left, AgentSdk.Mcp.McpGatewayFilter? right) -> bool
+static AgentSdk.Mcp.McpGatewayFilter.operator ==(AgentSdk.Mcp.McpGatewayFilter? left, AgentSdk.Mcp.McpGatewayFilter? right) -> bool
+static AgentSdk.Mcp.McpGatewayUpstream.operator !=(AgentSdk.Mcp.McpGatewayUpstream? left, AgentSdk.Mcp.McpGatewayUpstream? right) -> bool
+static AgentSdk.Mcp.McpGatewayUpstream.operator ==(AgentSdk.Mcp.McpGatewayUpstream? left, AgentSdk.Mcp.McpGatewayUpstream? right) -> bool
+static AgentSdk.Mcp.McpToolCallResult.Text(string! text, bool isError = false) -> AgentSdk.Mcp.McpToolCallResult!
+static AgentSdk.Mcp.McpToolCallResult.operator !=(AgentSdk.Mcp.McpToolCallResult? left, AgentSdk.Mcp.McpToolCallResult? right) -> bool
+static AgentSdk.Mcp.McpToolCallResult.operator ==(AgentSdk.Mcp.McpToolCallResult? left, AgentSdk.Mcp.McpToolCallResult? right) -> bool
+static AgentSdk.Mcp.McpToolDefinition.operator !=(AgentSdk.Mcp.McpToolDefinition? left, AgentSdk.Mcp.McpToolDefinition? right) -> bool
+static AgentSdk.Mcp.McpToolDefinition.operator ==(AgentSdk.Mcp.McpToolDefinition? left, AgentSdk.Mcp.McpToolDefinition? right) -> bool
+static AgentSdk.Mcp.ParallelSpawnResult.operator !=(AgentSdk.Mcp.ParallelSpawnResult? left, AgentSdk.Mcp.ParallelSpawnResult? right) -> bool
+static AgentSdk.Mcp.ParallelSpawnResult.operator ==(AgentSdk.Mcp.ParallelSpawnResult? left, AgentSdk.Mcp.ParallelSpawnResult? right) -> bool
+static AgentSdk.Mcp.ParallelTaskSpec.operator !=(AgentSdk.Mcp.ParallelTaskSpec? left, AgentSdk.Mcp.ParallelTaskSpec? right) -> bool
+static AgentSdk.Mcp.ParallelTaskSpec.operator ==(AgentSdk.Mcp.ParallelTaskSpec? left, AgentSdk.Mcp.ParallelTaskSpec? right) -> bool
+static AgentSdk.Mcp.SessionCapabilityRegistration.operator !=(AgentSdk.Mcp.SessionCapabilityRegistration? left, AgentSdk.Mcp.SessionCapabilityRegistration? right) -> bool
+static AgentSdk.Mcp.SessionCapabilityRegistration.operator ==(AgentSdk.Mcp.SessionCapabilityRegistration? left, AgentSdk.Mcp.SessionCapabilityRegistration? right) -> bool
+static AgentSdk.Mcp.SessionMcpBinding.operator !=(AgentSdk.Mcp.SessionMcpBinding? left, AgentSdk.Mcp.SessionMcpBinding? right) -> bool
+static AgentSdk.Mcp.SessionMcpBinding.operator ==(AgentSdk.Mcp.SessionMcpBinding? left, AgentSdk.Mcp.SessionMcpBinding? right) -> bool
+static AgentSdk.Mcp.SpawnSubagentRequest.operator !=(AgentSdk.Mcp.SpawnSubagentRequest? left, AgentSdk.Mcp.SpawnSubagentRequest? right) -> bool
+static AgentSdk.Mcp.SpawnSubagentRequest.operator ==(AgentSdk.Mcp.SpawnSubagentRequest? left, AgentSdk.Mcp.SpawnSubagentRequest? right) -> bool
+static AgentSdk.Mcp.SpawnSubagentResult.operator !=(AgentSdk.Mcp.SpawnSubagentResult? left, AgentSdk.Mcp.SpawnSubagentResult? right) -> bool
+static AgentSdk.Mcp.SpawnSubagentResult.operator ==(AgentSdk.Mcp.SpawnSubagentResult? left, AgentSdk.Mcp.SpawnSubagentResult? right) -> bool
+static AgentSdk.Mcp.StatechartDecisionResult.operator !=(AgentSdk.Mcp.StatechartDecisionResult? left, AgentSdk.Mcp.StatechartDecisionResult? right) -> bool
+static AgentSdk.Mcp.StatechartDecisionResult.operator ==(AgentSdk.Mcp.StatechartDecisionResult? left, AgentSdk.Mcp.StatechartDecisionResult? right) -> bool

@@ -1,0 +1,479 @@
+# 03 · Harness & Session Engine
+
+This document specifies Ring 0's minimal **Harness** and **ProcessHost** contracts plus Ring 1's **Session Engine** — engineered for agnostic parity, ~250–350 lines per driver, zero idle RAM (`Sleep`), and maximum prompt-cache reuse (`Resume` / `Fork`).
+
+---
+
+## 1. The Minimal Harness & ProcessHost Contracts
+
+### 1.1 Separation of Responsibilities
+
+- **Drivers (`IHarnessDriver` / `IHarnessConnection`)** plan launches and translate numbered wire lines ↔ normalized `AgentEvent`s. They **never** spawn OS processes, **never** import NATS, and **never** own orchestration policy.
+- **Process Hosts (`IProcessHost` / `IProcessHandle`)** own OS execution, clean environment injection, secret delivery (FD / `0600` file), signal groups, and future out-of-process crash survival (`HolderProcessHost`) or OS sandboxing (`bwrap`/Seatbelt).
+
+```csharp
+namespace AgentSdk.Abstractions.Hosting;
+
+public sealed record CredentialBinding(
+    string Name,
+    string TargetEnvVar,
+    CredentialDeliveryMode Mode,
+    ReadOnlyMemory<byte> SecretBytes);
+
+public enum CredentialDeliveryMode
+{
+    FileDescriptor = 1, // Preferred on Unix (e.g., CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR)
+    RestrictedFile = 2, // 0600 file inside isolated session dir
+}
+
+public sealed record AgentLaunchPlan
+{
+    public required string ExecutablePath { get; init; }
+    public required IReadOnlyList<string> Arguments { get; init; }
+    public required string WorkingDirectory { get; init; }
+    /// <summary>Complete environment built from scratch — zero inherited host variables.</summary>
+    public required IReadOnlyDictionary<string, string> Environment { get; init; }
+    /// <summary>Per-session config/MCP/system-prompt files written atomically before spawn.</summary>
+    public IReadOnlyDictionary<string, ReadOnlyMemory<byte>> PreLaunchFiles { get; init; }
+        = new Dictionary<string, ReadOnlyMemory<byte>>();
+    public IReadOnlyList<CredentialBinding> Credentials { get; init; } = [];
+}
+
+public sealed record TimestampedLine(ulong LineNumber, DateTimeOffset ReadAtUtc, ReadOnlyMemory<byte> Payload);
+
+public interface ILineWriter
+{
+    ValueTask WriteLineAsync(ReadOnlyMemory<byte> line, CancellationToken ct = default);
+}
+
+public interface IProcessHandle : ILineWriter, IAsyncDisposable
+{
+    int ProcessId { get; }
+    IAsyncEnumerable<TimestampedLine> ReadLinesAsync(ulong afterLine = 0, CancellationToken ct = default);
+    IAsyncEnumerable<string> ReadStderrAsync(CancellationToken ct = default);
+    Task SignalAsync(ProcessSignal signal, CancellationToken ct = default);
+    Task<ProcessExitInfo> WaitForExitAsync(CancellationToken ct = default);
+}
+
+public interface IProcessHost
+{
+    Task<IProcessHandle> LaunchAsync(ProcessLaunchRequest request, CancellationToken ct = default);
+    Task<IProcessHandle?> TryReattachAsync(SessionId sessionId, ulong agentEpoch, CancellationToken ct = default);
+}
+```
+
+### 1.2 Minimal Harness Driver & Connection Contracts
+
+```csharp
+namespace AgentSdk.Abstractions.Harness;
+
+public enum StartMode { Unspecified = 0, New = 1, Resume = 2, Fork = 3 }
+
+public sealed record AgentCapabilities(
+    bool SupportsResume,
+    bool SupportsFork,
+    bool SupportsStructuredOutput,
+    bool SupportsImages,
+    bool SupportsAudio,
+    bool SupportsReasoningEffort,
+    bool SupportsHttpMcp,
+    bool SupportsStdioMcp,
+    bool SupportsWarmMultiTurn);
+
+public sealed record MaterializedBundle(
+    string RootDirectory,
+    string? PluginDirectory,
+    string? SkillBinDirectory, // Prepended to session PATH so symlinked skill wrappers (e.g., bw-run) resolve everywhere
+    string? AgentsFilePath,
+    string? McpConfigPath,
+    IReadOnlyDictionary<string, string> ExtraEnvironment);
+
+public sealed record ToolPermissionRequest(
+    string RequestId,
+    string RawToolName,
+    ToolCapability? CanonicalCapability,
+    string InputJson);
+
+public sealed record ToolPermissionDecision(
+    bool Allowed,
+    string? Reason = null,
+    string? ModifiedInputJson = null);
+
+public interface IRuntimePermissionCallback
+{
+    ValueTask<ToolPermissionDecision> EvaluateAsync(
+        ToolPermissionRequest request,
+        CancellationToken ct = default);
+}
+
+public sealed record HarnessStartSpec
+{
+    public required SessionId SessionId { get; init; }
+    public required string VendorSessionId { get; init; }
+    public string? SourceVendorSessionId { get; init; } // Required when Mode == Fork
+    public required StartMode Mode { get; init; }
+    public required ulong AgentEpoch { get; init; }
+    public bool IsReattach { get; init; }
+    public required string WorkingDirectory { get; init; }
+    public required string ConfigDirectory { get; init; }
+    public required string TempDirectory { get; init; }
+    public string? Model { get; init; }
+    public ReasoningEffort? Effort { get; init; }
+    /// <summary>Frozen verbatim at session creation for prompt-cache determinism.</summary>
+    public required string SystemPromptSnapshot { get; init; }
+    /// <summary>Isolated per-session bundle materialized by AgentSdk.Capabilities (zero repo pollution).</summary>
+    public MaterializedBundle? Bundle { get; init; }
+    /// <summary>Disables in-harness background tasks (e.g. CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1) for deterministic turn completion.</summary>
+    public bool DisableBackgroundTasks { get; init; } = true;
+    public IReadOnlyList<string> AllowedTools { get; init; } = [];
+    public IReadOnlyList<string> DisallowedTools { get; init; } = [];
+    public IReadOnlyList<McpServerConfig> McpServers { get; init; } = [];
+    public string? OutputJsonSchema { get; init; }
+    public AccountId? AccountId { get; init; }
+}
+
+public interface IHarnessDriver
+{
+    AgentProviderId ProviderId { get; }
+    AgentCapabilities StaticCapabilities { get; }
+    AgentLaunchPlan PlanLaunch(HarnessStartSpec spec);
+    Task<IHarnessConnection> OpenConnectionAsync(
+        HarnessStartSpec spec,
+        ILineWriter stdin,
+        IRuntimePermissionCallback permissionCallback,
+        CancellationToken ct = default);
+}
+
+public interface IHarnessConnection
+{
+    AgentCapabilities NegotiatedCapabilities { get; }
+    string VendorSessionId { get; }
+    bool IsQuiet { get; }
+
+    /// <summary>
+    /// Feeds numbered stdout line from the process host. Replayed lines on reattach
+    /// are deterministically skipped using <paramref name="lineNumber"/>.
+    /// </summary>
+    ValueTask<IReadOnlyList<AgentEvent>> OnLineAsync(
+        ulong lineNumber,
+        ReadOnlyMemory<byte> line,
+        DateTimeOffset readAtUtc,
+        CancellationToken ct = default);
+
+    IReadOnlyList<AgentEvent> OnProcessExit(ProcessExitInfo exit);
+    ValueTask SendPromptAsync(PromptInput prompt, string sendKey, CancellationToken ct = default);
+    ValueTask CancelTurnAsync(CancellationToken ct = default);
+    ValueTask CloseAsync(CancellationToken ct = default);
+}
+```
+
+### 1.3 Driver Reuse Hierarchy (2 Wire Engines Cover All 3 Harnesses)
+
+```mermaid
+classDiagram
+    class IHarnessDriver {
+        <<interface>>
+        +ProviderId
+        +StaticCapabilities
+        +PlanLaunch(spec)
+        +OpenConnectionAsync(spec, stdin, ct)
+    }
+
+    class HarnessDriverBase {
+        <<abstract>>
+        #ValidateSpec(spec)
+        #BuildCleanEnvironment(spec)
+        #PlanProviderLaunch(spec, env)*
+    }
+
+    class AcpHarnessDriverBase {
+        <<abstract>>
+        #CreateAcpConnection(spec, rpc)*
+        +OpenConnectionAsync(spec, stdin, ct)
+    }
+
+    class AntigravityHarnessDriver {
+        +ProviderId = antigravity
+        #PlanProviderLaunch(spec, env)
+        #CreateAcpConnection(spec, rpc)
+    }
+
+    class GrokHarnessDriver {
+        +ProviderId = grok
+        #PlanProviderLaunch(spec, env)
+        #CreateAcpConnection(spec, rpc)
+    }
+
+    class ClaudeHarnessDriver {
+        +ProviderId = claude
+        #PlanProviderLaunch(spec, env)
+        +OpenConnectionAsync(spec, stdin, ct)
+    }
+
+    IHarnessDriver <|.. HarnessDriverBase
+    HarnessDriverBase <|-- AcpHarnessDriverBase
+    HarnessDriverBase <|-- ClaudeHarnessDriver
+    AcpHarnessDriverBase <|-- AntigravityHarnessDriver
+    AcpHarnessDriverBase <|-- GrokHarnessDriver
+```
+
+- **`HarnessDriverBase`** enforces path validation, clean zero-inherited environment construction, isolated `HOME`/`XDG_*`/`ConfigDirectory`/`TempDirectory`, and credential binding rules once.
+- **`JsonRpcConnection`** (in `AgentSdk.Hosting.Processes`) handles JSON-RPC 2.0 framing, outbound request/response correlation, inbound notifications, and cancellation once.
+- **`AcpHarnessDriverBase` + `AcpHarnessConnectionBase`** implement ACP v1 once, serving **Antigravity**, **Grok Build**, and any future ACP-compliant CLI.
+- **`ClaudeHarnessDriver`** speaks Claude's native `stream-json` directly (zero `claude-agent-acp` Node middleman).
+
+### 1.4 Lean Wire Mapping Table (Deliberately Minimal)
+
+| Primitive | Claude (`Harness.Claude`) | Antigravity (`Harness.Antigravity`) | Grok Build (`Harness.Grok`) |
+|---|---|---|---|
+| **Transport** | NDJSON `stream-json` (`-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages`) `[CONFIRMED]` | **ACP v1** JSON-RPC 2.0 (`agy acp --stdio --disable-telemetry`) `[CONFIRMED]` | **ACP v1** JSON-RPC 2.0 (`grok agent stdio`) `[CONFIRMED]` |
+| **Initialize** | `control_request: initialize` `[CONFIRMED]` | ACP `initialize` (`protocolVersion: 1`) `[CONFIRMED]` | ACP `initialize` (`protocolVersion: 1`) `[CONFIRMED]` |
+| **New Session** | `--session-id <uuid>` `[CONFIRMED]` | ACP `session/new` `[NEEDS-PROBE P-01]` | ACP `session/new` `[CONFIRMED]` |
+| **Resume Session** | `--resume <uuid>` `[CONFIRMED]` | ACP `session/resume` / `session/load` `[NEEDS-PROBE P-01]` | ACP `session/resume` / `session/load` `[CONFIRMED]` |
+| **Fork Session** | `--resume <uuid> --fork-session` `[CONFIRMED]` | ACP `session/fork` *(ACP only)* `[NEEDS-PROBE P-01]` | `_x.ai/session/fork` (or CLI `--fork`) `[CONFIRMED]` |
+| **Prompt Turn** | Stdin `user` NDJSON (text/images) `[CONFIRMED]` | ACP `session/prompt` (text/image/audio) `[NEEDS-PROBE P-01]` | ACP `session/prompt` (text/image) `[CONFIRMED]` |
+| **Cancel Turn** | `control_request: interrupt` `[CONFIRMED]` | ACP `session/cancel` `[NEEDS-PROBE P-01]` | ACP `session/cancel` `[CONFIRMED]` |
+| **Close Session** | Close stdin / terminate group `[CONFIRMED]` | ACP `session/close` `[CONFIRMED]` | ACP `session/close` `[CONFIRMED]` |
+| **MCP Attach** | `--mcp-config <file> --strict-mcp-config` `[CONFIRMED]` | ACP `session/new.mcpServers` (`http`) `[CONFIRMED]` | ACP `session/new.mcpServers` (`http`/`sse`/stdio) `[CONFIRMED]` |
+| **Telemetry / Isolation** | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, `DISABLE_TELEMETRY=1`, `DISABLE_AUTOUPDATER=1`, `ENABLE_CLAUDEAI_MCP_SERVERS=false`, `CLAUDE_CONFIG_DIR` `[CONFIRMED]` | `--disable-telemetry`, `--app-data-dir`, `--gemini-dir` `[NEEDS-PROBE P-02]` | Isolated `GROK_HOME`, no cloud/worker flags, `--no-memory` `[NEEDS-PROBE P-03]` |
+
+> **Deliberately excluded from drivers:** Vendor-specific `AskUserQuestion`, `ExitPlanMode`, 15-event hook dialects, SDK-MCP bridges, rewind internals, and vendor-only messaging. Universal **Agents, Skills, MCP & Tooling** live in [04-universal-agents-skills-mcp-and-tooling.md](04-universal-agents-skills-mcp-and-tooling.md), and cross-model collaboration tools live in [05-worker-mcp-collaboration-bus.md](05-worker-mcp-collaboration-bus.md). Note: runtime tool-permission callbacks (`can_use_tool` on Claude, `session/request_permission` on Antigravity & Grok) **are** wired through `IRuntimePermissionCallback` so all three harnesses enforce the exact same compiled C# `IPermissionPolicy`.
+
+---
+
+### Safe Workspace Isolation Rules (`IProcessHost`)
+- Clone each agent workspace via `git clone --no-local --reference <readonly-mirror>` rather than linked git worktrees so parallel agents never corrupt shared metadata or escape directory boundaries.
+- Any host-side `git` command invoked against an agent-writable directory must disable agent-controlled hooks and fsmonitor (`-c core.hooksPath=/dev/null -c core.fsmonitor=false`) or operate through a runner-owned `GIT_DIR` outside the writable tree.
+
+---
+
+## 2. Session Lifecycle & Token Economics (`Warm` → `Sleep` → `Resume` → `Fork`)
+
+`Warm`, `Sleep`, `Resume`, and `Fork` are first-class **performance and token-efficiency primitives**, not optional nice-to-haves:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Starting: Create / Wake / Fork
+    Starting --> WarmIdle: Harness Ready
+    WarmIdle --> RunningTurn: Prompt / Inbox Wake
+    RunningTurn --> WarmIdle: Turn Completed (Stay Warm)
+    RunningTurn --> WaitingExternal: MCP Yield (ask_human / submit_plan / await_subagents)
+    RunningTurn --> AsleepIdle: Quota Limit Hit (wakeAtUtc set)
+    WarmIdle --> AsleepIdle: Idle Timeout (default 2-5 min) / Explicit Sleep
+    WaitingExternal --> AsleepIdle: Process Exits Cleanly (0 MB RAM)
+    AsleepIdle --> Starting: Inbound Reply / Join Done / Retry -> Resume(vendorSessionId)
+    WarmIdle --> Forking: Fork(newBranch, accountAffinity)
+    AsleepIdle --> Forking: Fork While Parked (Zero Parent Wake)
+    Forking --> WarmIdle: Child Starts via Fork(sourceVendorSessionId)
+    WarmIdle --> Closed: Close(reason)
+    AsleepIdle --> Closed: Close(reason) / Retention Expired
+    Closed --> [*]
+```
+
+### Why All Four Matter in a Software Factory
+
+1. **`Warm` (0 ms turn-to-turn overhead):** During tight `Implement ↔ Verify` feedback loops (where compiler/test results return in seconds), keeping the process warm eliminates CLI boot latency and keeps MCP connections hot.
+2. **`Sleep` (0 MB idle RAM):** Waiting on a human review, a peer agent reply, a subagent join, or a rate-limit reset exits the CLI process cleanly. A single 16 GB worker VM can hold **hundreds of parked factory sessions** while only the 4–8 actively executing turns occupy RAM.
+3. **`Resume` (Instant wake + cached history):** Inbound replies, approvals, or stage-gate findings wake the session via `Resume(vendorSessionId)` with full conversation history intact.
+4. **`Fork` (The token multiplier):**
+   - *Warm once, fan out N ways:* One discovery session spends 60k tokens exploring a repo and schemas → `Fork` 3 children onto 3 isolated git branches → all 3 read the shared 60k prefix at **cache-read pricing (~10%)** with near-instant TTFT.
+   - *Clean rollback:* Fork before a risky refactor; if `Verify` fails twice, discard the polluted fork and branch cleanly from the pre-refactor session.
+   - *Cross-model handoff:* Native `Fork` is same-vendor/same-account. Handing work across models (e.g., Claude Architect → Grok Builder) passes structured run artifacts (`BRIEF.md`, `PLAN.md`) + git branch instead of raw vendor transcripts.
+
+### The 3 Prompt-Cache Preservation Invariants
+
+1. **Frozen Byte-Identical Prefix:** `SystemPromptSnapshot` is rendered once at creation and stored verbatim — no dynamic timestamps, hostnames, or run counters ahead of message history. Worker HTTP MCP tool definitions and JSON Schema properties are emitted in **strictly sorted lexicographic order** on every reconnect.
+2. **Sticky `AccountId`, Canonical Workspace Path & `<5m` Fork Window:** Vendor prompt caches are account-bound and sensitive to workspace path drift. `Resume` and `Fork` always preserve the parent's `AccountId` and restore workspaces at the canonical slot path whenever possible. On Claude Code, main subscription sessions receive a `1h` prompt-cache TTL whereas **forks and subagents receive only a `5m` TTL** — so forked child sessions should dispatch immediately inside the `5m` warm window (see `p1` scheduling in [06-orchestration-gates-and-queues.md](06-orchestration-gates-and-queues.md)).
+3. **Observable `CacheReadRatio`:** Every `UsageObservedEvent` computes:
+   ```text
+   CacheReadRatio = CacheReadTokens / (InputTokens + CacheReadTokens + CacheWrite5mTokens + CacheWrite1hTokens)
+   ```
+   When a resumed or forked session finishes turn 1 with `CacheReadRatio == 0` despite non-empty prior history, `SessionRuntime` emits a `NoticeEvent` with code `cache.miss_on_resume` so silent cache regressions surface immediately in telemetry.
+
+---
+
+## 3. Unified Event Model & Single-Writer Actor
+
+### 3.1 Polymorphic `AgentEvent` Hierarchy (Source-Gen JSON, AOT-Safe)
+
+Every durable event receives a contiguous JetStream/store `Sequence` (`1..N`). Volatile live-only events (`ContentDeltaEvent`, `FlowControlEvent`) carry `Sequence == 0` and never bloat durable journals.
+
+```csharp
+namespace AgentSdk.Abstractions.Events;
+
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "$type")]
+[JsonDerivedType(typeof(SessionStateChangedEvent), "state")]
+[JsonDerivedType(typeof(TurnEvent), "turn")]
+[JsonDerivedType(typeof(TranscriptItemEvent), "item")]
+[JsonDerivedType(typeof(ContentDeltaEvent), "delta")]
+[JsonDerivedType(typeof(InteractionRequestedEvent), "interaction_requested")]
+[JsonDerivedType(typeof(InteractionResolvedEvent), "interaction_resolved")]
+[JsonDerivedType(typeof(SendAdmittedEvent), "send_admitted")]
+[JsonDerivedType(typeof(UsageObservedEvent), "usage")]
+[JsonDerivedType(typeof(QuotaObservedEvent), "quota")]
+[JsonDerivedType(typeof(AgentProcessEvent), "agent_proc")]
+[JsonDerivedType(typeof(NoticeEvent), "notice")]
+[JsonDerivedType(typeof(FlowControlEvent), "flow")]
+public abstract record AgentEvent
+{
+    public required SessionId SessionId { get; init; }
+    /// <summary>1..N for durable journaled events; 0 for volatile live-only events.</summary>
+    public ulong Sequence { get; init; }
+    public required string JournalEpoch { get; init; }
+    public ulong WorkerEpoch { get; init; }
+    public ulong AgentEpoch { get; init; }
+    public ulong SourceLine { get; init; }
+    public DateTimeOffset SourceTimestampUtc { get; init; }
+    public DateTimeOffset PublishedAtUtc { get; init; }
+    /// <summary>Deterministic idempotency key: "{sessionId}:a{agentEpoch}:L{srcLine}:{idx}".</summary>
+    public required string EventId { get; init; }
+}
+
+public enum SessionState
+{
+    Unspecified = 0,
+    Starting = 1,
+    WarmIdle = 2,
+    RunningTurn = 3,
+    WaitingExternal = 4,
+    AsleepIdle = 5,
+    Closed = 6,
+}
+
+public enum TurnOutcome
+{
+    Unspecified = 0,
+    Success = 1,
+    Error = 2,
+    Interrupted = 3,
+    QuotaLimit = 4,
+    MaxTurns = 5,
+    BudgetExceeded = 6,
+    Yielded = 7, // Clean turn end triggered by MCP Yield-and-Hibernate
+    ProcessExit = 8,
+}
+
+public sealed record SessionStateChangedEvent : AgentEvent
+{
+    public required SessionState State { get; init; }
+    public string? Detail { get; init; }
+    public string? SleepReason { get; init; } // "idle", "yield", "quota", "explicit"
+    public DateTimeOffset? WakeAtUtc { get; init; }
+}
+
+public sealed record TurnEvent : AgentEvent
+{
+    public required string TurnId { get; init; }
+    public required bool IsCompleted { get; init; }
+    public string? PromptKey { get; init; }
+    public TurnOutcome Outcome { get; init; }
+    public string? StopReason { get; init; }
+    public long DurationMs { get; init; }
+    public DateTimeOffset? QuotaResetAtUtc { get; init; }
+    public string? StructuredOutputJson { get; init; }
+}
+
+public sealed record TranscriptItemEvent : AgentEvent
+{
+    public required string ItemId { get; init; }
+    public required string Kind { get; init; } // "user", "assistant_text", "thinking", "tool_call", "tool_result"
+    public required bool IsCompleted { get; init; }
+    public string? Text { get; init; }
+    public string? ToolName { get; init; }
+    public string? ToolInputJson { get; init; }
+    public bool IsError { get; init; }
+    public string? ToolCallId { get; init; }
+}
+
+public sealed record ContentDeltaEvent : AgentEvent
+{
+    public required string ItemId { get; init; }
+    public required ulong ByteOffset { get; init; }
+    public required string DeltaText { get; init; }
+}
+
+public sealed record InteractionRequestedEvent : AgentEvent
+{
+    public required string InteractionId { get; init; } // "{sessionId}/a{agentEpoch}/{seq}"
+    public required string Kind { get; init; } // "question", "plan_approval", "approval", "subagent_wait"
+    public required string Title { get; init; }
+    public string? PayloadJson { get; init; }
+    public IReadOnlyList<InteractionOption> Options { get; init; } = [];
+}
+
+public sealed record InteractionResolvedEvent : AgentEvent
+{
+    public required string InteractionId { get; init; }
+    public required string Outcome { get; init; } // "selected", "answered", "approved", "rejected", "cancelled"
+    public string? OptionId { get; init; }
+    public string? ResolvedBy { get; init; }
+    public string? FeedbackJson { get; init; }
+}
+
+public sealed record SendAdmittedEvent : AgentEvent
+{
+    public required string SendKey { get; init; }
+    public required string Verb { get; init; } // "prompt", "inbox_delivery", "interrupt"
+    public string? Text { get; init; }
+    public string? SenderId { get; init; }
+    public int HopCount { get; init; }
+}
+
+public sealed record UsageObservedEvent : AgentEvent
+{
+    public required string TurnId { get; init; }
+    public required string Model { get; init; }
+    public ulong InputTokens { get; init; }
+    public ulong OutputTokens { get; init; }
+    public ulong CacheReadTokens { get; init; }
+    public ulong CacheWrite5mTokens { get; init; }
+    public ulong CacheWrite1hTokens { get; init; }
+    public ulong ContextWindowTokens { get; init; }
+    public decimal? EstimatedCostUsd { get; init; }
+    public bool IsTurnTotal { get; init; }
+}
+
+public sealed record QuotaObservedEvent : AgentEvent
+{
+    public required AgentProviderId Provider { get; init; }
+    public required AccountId AccountId { get; init; }
+    public required string Status { get; init; } // "allowed", "warning", "rejected"
+    public string? LimitingWindow { get; init; }
+    public double? Utilization { get; init; }
+    public DateTimeOffset? ResetsAtUtc { get; init; }
+}
+
+public sealed record AgentProcessEvent : AgentEvent
+{
+    public required string Phase { get; init; } // "spawned", "ready", "reattached", "exited"
+    public long? ProcessId { get; init; }
+    public string? VendorSessionId { get; init; }
+    public string? AgentVersion { get; init; }
+    public ProcessExitReason ExitReason { get; init; }
+    public int? ExitCode { get; init; }
+}
+
+public sealed record NoticeEvent : AgentEvent
+{
+    public required string Level { get; init; } // "info", "warning", "error"
+    public required string Code { get; init; }  // e.g., "cache.miss_on_resume", "policy.denied"
+    public required string Message { get; init; }
+    public string? DataJson { get; init; }
+}
+
+public sealed record FlowControlEvent : AgentEvent
+{
+    public required string Kind { get; init; } // "heartbeat", "replay_complete", "resync_required", "evicted"
+    public ulong HeadSequence { get; init; }
+    public string? Detail { get; init; }
+}
+```
+
+### 3.2 Pure `SessionFold` & Single-Writer `SessionRuntime` Actor
+
+- **`SessionFold.Apply(SessionSnapshot state, AgentEvent evt) -> SessionSnapshot`** is a 100% pure, side-effect-free reducer. Replaying a session's durable journal from sequence `1..N` produces the exact same `SessionSnapshot` on any worker or client.
+- **`SessionRuntime`** (modeled after a single-goroutine actor) owns one `Channel<SessionCommand>` per live session:
+  - Processes commands strictly sequentially: inbound harness stdout lines, client sends, MCP yields/resolutions, idle/quota ticks, and shutdown signals.
+  - **No lock is ever held across journal I/O or process writes.**
+  - Readers (`CurrentSnapshot`, `WatchEventsAsync`) observe lock-free immutable `SessionSnapshot` references published atomically after each durable append.
+  - Persists through minimal `ISessionJournal` and `ISessionRegistry` interfaces (`InMemorySessionStore` built into `AgentSdk.Session`; `NatsSessionStore` provided by `AgentSdk.Nats`).

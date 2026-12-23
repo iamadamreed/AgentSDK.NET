@@ -1,0 +1,24 @@
+namespace AgentSdk.Abstractions.Harness;
+
+/// <summary>
+/// Provider-agnostic classification of tool invocations for runtime permission evaluation.
+/// </summary>
+public enum CanonicalToolKind
+{
+    /// <summary>Unrecognized tool kind (evaluated fail-closed by permission policy).</summary>
+    Unknown = 0,
+    /// <summary>Read files from the workspace.</summary>
+    FileRead = 1,
+    /// <summary>Search or glob files in the workspace.</summary>
+    FileSearch = 2,
+    /// <summary>Create, edit, or delete files in the workspace.</summary>
+    FileWrite = 3,
+    /// <summary>Execute shell or subprocess commands.</summary>
+    ShellExec = 4,
+    /// <summary>Fetch external HTTP/HTTPS web content.</summary>
+    WebFetch = 5,
+    /// <summary>Perform web searches.</summary>
+    WebSearch = 6,
+    /// <summary>Invoke a tool exposed by an attached MCP server.</summary>
+    McpTool = 7,
+}

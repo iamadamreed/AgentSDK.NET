@@ -1,0 +1,365 @@
+#nullable enable
+AgentSdk.Statechart.ChoiceEvaluationResult
+AgentSdk.Statechart.ChoiceEvaluationResult.<Clone>$() -> AgentSdk.Statechart.ChoiceEvaluationResult!
+AgentSdk.Statechart.ChoiceEvaluationResult.Accepted.get -> bool
+AgentSdk.Statechart.ChoiceEvaluationResult.Accepted.init -> void
+AgentSdk.Statechart.ChoiceEvaluationResult.ChoiceEvaluationResult(bool Accepted, string? NextStateId, string? GuardError, System.Collections.Generic.IReadOnlyList<string!>! LegalEvents) -> void
+AgentSdk.Statechart.ChoiceEvaluationResult.Deconstruct(out bool Accepted, out string? NextStateId, out string? GuardError, out System.Collections.Generic.IReadOnlyList<string!>! LegalEvents) -> void
+AgentSdk.Statechart.ChoiceEvaluationResult.Equals(AgentSdk.Statechart.ChoiceEvaluationResult? other) -> bool
+AgentSdk.Statechart.ChoiceEvaluationResult.GuardError.get -> string?
+AgentSdk.Statechart.ChoiceEvaluationResult.GuardError.init -> void
+AgentSdk.Statechart.ChoiceEvaluationResult.LegalEvents.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.ChoiceEvaluationResult.LegalEvents.init -> void
+AgentSdk.Statechart.ChoiceEvaluationResult.NextStateId.get -> string?
+AgentSdk.Statechart.ChoiceEvaluationResult.NextStateId.init -> void
+AgentSdk.Statechart.CompleteRunEffect
+AgentSdk.Statechart.CompleteRunEffect.CompleteRunEffect(string! Outcome, string? StateId = null) -> void
+AgentSdk.Statechart.CompleteRunEffect.Deconstruct(out string! Outcome, out string? StateId) -> void
+AgentSdk.Statechart.CompleteRunEffect.Equals(AgentSdk.Statechart.CompleteRunEffect? other) -> bool
+AgentSdk.Statechart.CompleteRunEffect.Outcome.get -> string!
+AgentSdk.Statechart.CompleteRunEffect.Outcome.init -> void
+AgentSdk.Statechart.CompleteRunEffect.StateId.get -> string?
+AgentSdk.Statechart.CompleteRunEffect.StateId.init -> void
+AgentSdk.Statechart.EscalateEffect
+AgentSdk.Statechart.EscalateEffect.Deconstruct(out string! Reason, out string? StateId) -> void
+AgentSdk.Statechart.EscalateEffect.Equals(AgentSdk.Statechart.EscalateEffect? other) -> bool
+AgentSdk.Statechart.EscalateEffect.EscalateEffect(string! Reason, string? StateId = null) -> void
+AgentSdk.Statechart.EscalateEffect.Reason.get -> string!
+AgentSdk.Statechart.EscalateEffect.Reason.init -> void
+AgentSdk.Statechart.EscalateEffect.StateId.get -> string?
+AgentSdk.Statechart.EscalateEffect.StateId.init -> void
+AgentSdk.Statechart.EvaluateGateEffect
+AgentSdk.Statechart.EvaluateGateEffect.Deconstruct(out string! GateName, out string! StateId) -> void
+AgentSdk.Statechart.EvaluateGateEffect.Equals(AgentSdk.Statechart.EvaluateGateEffect? other) -> bool
+AgentSdk.Statechart.EvaluateGateEffect.EvaluateGateEffect(string! GateName, string! StateId) -> void
+AgentSdk.Statechart.EvaluateGateEffect.GateName.get -> string!
+AgentSdk.Statechart.EvaluateGateEffect.GateName.init -> void
+AgentSdk.Statechart.EvaluateGateEffect.StateId.get -> string!
+AgentSdk.Statechart.EvaluateGateEffect.StateId.init -> void
+AgentSdk.Statechart.IStatechartEngine
+AgentSdk.Statechart.IStatechartEngine.CreateInitialState(AgentSdk.Statechart.MachineDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null) -> AgentSdk.Statechart.MachineState!
+AgentSdk.Statechart.IStatechartEngine.EvaluateChoice(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState, AgentSdk.Statechart.MachineInput! input) -> AgentSdk.Statechart.ChoiceEvaluationResult!
+AgentSdk.Statechart.IStatechartEngine.GetLegalEvents(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.IStatechartEngine.Step(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState, AgentSdk.Statechart.MachineInput! input) -> AgentSdk.Statechart.MachineTransitionResult!
+AgentSdk.Statechart.MachineBuilder
+AgentSdk.Statechart.MachineBuilder.AddAtomic(string! id, string? parentId = null, string? description = null, string? agentSlug = null, string? requiredStageGate = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddCompound(string! id, string! initialChildId, string? parentId = null, string? description = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddDeepHistory(string! id, string! parentId, string? defaultTargetId = null, string? description = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddFinal(string! id, string? parentId = null, string? description = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddParallel(string! id, System.Collections.Generic.IReadOnlyList<string!>! childIds, string? parentId = null, string? description = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddShallowHistory(string! id, string! parentId, string? defaultTargetId = null, string? description = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddState(string! id, AgentSdk.Statechart.StateNodeKind kind = AgentSdk.Statechart.StateNodeKind.Atomic, string? initialChildId = null, string? parentId = null, System.Collections.Generic.IReadOnlyList<string!>? childIds = null, string? description = null, string? requiredStageGate = null, string? agentSlug = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddTransition(AgentSdk.Statechart.TransitionDefinition! transition) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.AddTransition(string! sourceStateId, string! eventName, string! targetStateId, AgentSdk.Statechart.TransitionGuardSpec? guard = null, string? incrementRetryKey = null, string? markGatePassed = null, string? requiredArtifactAdded = null, decimal? budgetCostUsd = null, System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>? effects = null) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.Build() -> AgentSdk.Statechart.MachineDefinition!
+AgentSdk.Statechart.MachineBuilder.MachineBuilder(string! id, string! version = "1.0.0") -> void
+AgentSdk.Statechart.MachineBuilder.WithGlobalParkResume(string? parkEvent = "PARK", string? resumeEvent = "RESUME") -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineBuilder.WithInitialState(string! stateId) -> AgentSdk.Statechart.MachineBuilder!
+AgentSdk.Statechart.MachineContext
+AgentSdk.Statechart.MachineContext.<Clone>$() -> AgentSdk.Statechart.MachineContext!
+AgentSdk.Statechart.MachineContext.Equals(AgentSdk.Statechart.MachineContext? other) -> bool
+AgentSdk.Statechart.MachineContext.MachineContext() -> void
+AgentSdk.Statechart.MachineContext.PassedGates.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.Statechart.MachineContext.PassedGates.init -> void
+AgentSdk.Statechart.MachineContext.PresentArtifacts.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.Statechart.MachineContext.PresentArtifacts.init -> void
+AgentSdk.Statechart.MachineContext.RemainingBudgetUsd.get -> decimal
+AgentSdk.Statechart.MachineContext.RemainingBudgetUsd.init -> void
+AgentSdk.Statechart.MachineContext.RetryCounts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>!
+AgentSdk.Statechart.MachineContext.RetryCounts.init -> void
+AgentSdk.Statechart.MachineContext.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.Statechart.MachineContext.Variables.init -> void
+AgentSdk.Statechart.MachineDefinition
+AgentSdk.Statechart.MachineDefinition.<Clone>$() -> AgentSdk.Statechart.MachineDefinition!
+AgentSdk.Statechart.MachineDefinition.Equals(AgentSdk.Statechart.MachineDefinition? other) -> bool
+AgentSdk.Statechart.MachineDefinition.GlobalParkEvent.get -> string?
+AgentSdk.Statechart.MachineDefinition.GlobalParkEvent.init -> void
+AgentSdk.Statechart.MachineDefinition.GlobalResumeEvent.get -> string?
+AgentSdk.Statechart.MachineDefinition.GlobalResumeEvent.init -> void
+AgentSdk.Statechart.MachineDefinition.Id.get -> string!
+AgentSdk.Statechart.MachineDefinition.Id.init -> void
+AgentSdk.Statechart.MachineDefinition.InitialStateId.get -> string!
+AgentSdk.Statechart.MachineDefinition.InitialStateId.init -> void
+AgentSdk.Statechart.MachineDefinition.MachineDefinition() -> void
+AgentSdk.Statechart.MachineDefinition.States.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.Statechart.StateNode!>!
+AgentSdk.Statechart.MachineDefinition.States.init -> void
+AgentSdk.Statechart.MachineDefinition.Transitions.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.TransitionDefinition!>!
+AgentSdk.Statechart.MachineDefinition.Transitions.init -> void
+AgentSdk.Statechart.MachineDefinition.Version.get -> string!
+AgentSdk.Statechart.MachineDefinition.Version.init -> void
+AgentSdk.Statechart.MachineEffect
+AgentSdk.Statechart.MachineEffect.MachineEffect() -> void
+AgentSdk.Statechart.MachineEffect.MachineEffect(AgentSdk.Statechart.MachineEffect! original) -> void
+AgentSdk.Statechart.MachineInput
+AgentSdk.Statechart.MachineInput.<Clone>$() -> AgentSdk.Statechart.MachineInput!
+AgentSdk.Statechart.MachineInput.AddedArtifacts.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Statechart.MachineInput.AddedArtifacts.init -> void
+AgentSdk.Statechart.MachineInput.CostSpentUsd.get -> decimal?
+AgentSdk.Statechart.MachineInput.CostSpentUsd.init -> void
+AgentSdk.Statechart.MachineInput.Deconstruct(out string! EventName, out string? PayloadJson, out System.Collections.Generic.IReadOnlyList<string!>? AddedArtifacts, out string? PassedGateName, out decimal? CostSpentUsd) -> void
+AgentSdk.Statechart.MachineInput.Equals(AgentSdk.Statechart.MachineInput? other) -> bool
+AgentSdk.Statechart.MachineInput.EventName.get -> string!
+AgentSdk.Statechart.MachineInput.EventName.init -> void
+AgentSdk.Statechart.MachineInput.MachineInput(string! EventName, string? PayloadJson = null, System.Collections.Generic.IReadOnlyList<string!>? AddedArtifacts = null, string? PassedGateName = null, decimal? CostSpentUsd = null) -> void
+AgentSdk.Statechart.MachineInput.PassedGateName.get -> string?
+AgentSdk.Statechart.MachineInput.PassedGateName.init -> void
+AgentSdk.Statechart.MachineInput.PayloadJson.get -> string?
+AgentSdk.Statechart.MachineInput.PayloadJson.init -> void
+AgentSdk.Statechart.MachineJsonSerializer
+AgentSdk.Statechart.MachineState
+AgentSdk.Statechart.MachineState.<Clone>$() -> AgentSdk.Statechart.MachineState!
+AgentSdk.Statechart.MachineState.ActiveLeafIds.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.Statechart.MachineState.ActiveLeafIds.init -> void
+AgentSdk.Statechart.MachineState.Context.get -> AgentSdk.Statechart.MachineContext!
+AgentSdk.Statechart.MachineState.Context.init -> void
+AgentSdk.Statechart.MachineState.DeepHistory.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlySet<string!>!>!
+AgentSdk.Statechart.MachineState.DeepHistory.init -> void
+AgentSdk.Statechart.MachineState.Equals(AgentSdk.Statechart.MachineState? other) -> bool
+AgentSdk.Statechart.MachineState.IsCompleted.get -> bool
+AgentSdk.Statechart.MachineState.IsCompleted.init -> void
+AgentSdk.Statechart.MachineState.MachineState() -> void
+AgentSdk.Statechart.MachineState.ParkedFromStateId.get -> string?
+AgentSdk.Statechart.MachineState.ParkedFromStateId.init -> void
+AgentSdk.Statechart.MachineState.ShallowHistory.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlySet<string!>!>!
+AgentSdk.Statechart.MachineState.ShallowHistory.init -> void
+AgentSdk.Statechart.MachineTransitionResult
+AgentSdk.Statechart.MachineTransitionResult.<Clone>$() -> AgentSdk.Statechart.MachineTransitionResult!
+AgentSdk.Statechart.MachineTransitionResult.Deconstruct(out AgentSdk.Statechart.MachineState! NextState, out System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>! Effects, out bool WasRejected, out string? RejectionReason) -> void
+AgentSdk.Statechart.MachineTransitionResult.Effects.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>!
+AgentSdk.Statechart.MachineTransitionResult.Effects.init -> void
+AgentSdk.Statechart.MachineTransitionResult.Equals(AgentSdk.Statechart.MachineTransitionResult? other) -> bool
+AgentSdk.Statechart.MachineTransitionResult.MachineTransitionResult(AgentSdk.Statechart.MachineState! NextState, System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>! Effects, bool WasRejected = false, string? RejectionReason = null) -> void
+AgentSdk.Statechart.MachineTransitionResult.NextState.get -> AgentSdk.Statechart.MachineState!
+AgentSdk.Statechart.MachineTransitionResult.NextState.init -> void
+AgentSdk.Statechart.MachineTransitionResult.RejectionReason.get -> string?
+AgentSdk.Statechart.MachineTransitionResult.RejectionReason.init -> void
+AgentSdk.Statechart.MachineTransitionResult.WasRejected.get -> bool
+AgentSdk.Statechart.MachineTransitionResult.WasRejected.init -> void
+AgentSdk.Statechart.MermaidStatechartExporter
+AgentSdk.Statechart.ParkForHumanEffect
+AgentSdk.Statechart.ParkForHumanEffect.Deconstruct(out string! Reason, out string? ResumeStateId) -> void
+AgentSdk.Statechart.ParkForHumanEffect.Equals(AgentSdk.Statechart.ParkForHumanEffect? other) -> bool
+AgentSdk.Statechart.ParkForHumanEffect.ParkForHumanEffect(string! Reason, string? ResumeStateId = null) -> void
+AgentSdk.Statechart.ParkForHumanEffect.Reason.get -> string!
+AgentSdk.Statechart.ParkForHumanEffect.Reason.init -> void
+AgentSdk.Statechart.ParkForHumanEffect.ResumeStateId.get -> string?
+AgentSdk.Statechart.ParkForHumanEffect.ResumeStateId.init -> void
+AgentSdk.Statechart.PathCheckReport
+AgentSdk.Statechart.PathCheckReport.<Clone>$() -> AgentSdk.Statechart.PathCheckReport!
+AgentSdk.Statechart.PathCheckReport.Deconstruct(out bool IsValid, out int ExploredStates, out System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.PathCheckViolation!>! Violations) -> void
+AgentSdk.Statechart.PathCheckReport.Equals(AgentSdk.Statechart.PathCheckReport? other) -> bool
+AgentSdk.Statechart.PathCheckReport.ExploredStates.get -> int
+AgentSdk.Statechart.PathCheckReport.ExploredStates.init -> void
+AgentSdk.Statechart.PathCheckReport.IsValid.get -> bool
+AgentSdk.Statechart.PathCheckReport.IsValid.init -> void
+AgentSdk.Statechart.PathCheckReport.PathCheckReport(bool IsValid, int ExploredStates, System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.PathCheckViolation!>! Violations) -> void
+AgentSdk.Statechart.PathCheckReport.Violations.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.PathCheckViolation!>!
+AgentSdk.Statechart.PathCheckReport.Violations.init -> void
+AgentSdk.Statechart.PathCheckViolation
+AgentSdk.Statechart.PathCheckViolation.<Clone>$() -> AgentSdk.Statechart.PathCheckViolation!
+AgentSdk.Statechart.PathCheckViolation.Code.get -> string!
+AgentSdk.Statechart.PathCheckViolation.Code.init -> void
+AgentSdk.Statechart.PathCheckViolation.Deconstruct(out string! Code, out string! StateId, out string! Message, out System.Collections.Generic.IReadOnlyList<string!>? Path) -> void
+AgentSdk.Statechart.PathCheckViolation.Equals(AgentSdk.Statechart.PathCheckViolation? other) -> bool
+AgentSdk.Statechart.PathCheckViolation.Message.get -> string!
+AgentSdk.Statechart.PathCheckViolation.Message.init -> void
+AgentSdk.Statechart.PathCheckViolation.Path.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Statechart.PathCheckViolation.Path.init -> void
+AgentSdk.Statechart.PathCheckViolation.PathCheckViolation(string! Code, string! StateId, string! Message, System.Collections.Generic.IReadOnlyList<string!>? Path = null) -> void
+AgentSdk.Statechart.PathCheckViolation.StateId.get -> string!
+AgentSdk.Statechart.PathCheckViolation.StateId.init -> void
+AgentSdk.Statechart.SoftwareFactoryMachines
+AgentSdk.Statechart.SpawnAgentEffect
+AgentSdk.Statechart.SpawnAgentEffect.AgentSlug.get -> string!
+AgentSdk.Statechart.SpawnAgentEffect.AgentSlug.init -> void
+AgentSdk.Statechart.SpawnAgentEffect.Deconstruct(out string! AgentSlug, out string! StateId, out string? PromptTemplate) -> void
+AgentSdk.Statechart.SpawnAgentEffect.Equals(AgentSdk.Statechart.SpawnAgentEffect? other) -> bool
+AgentSdk.Statechart.SpawnAgentEffect.PromptTemplate.get -> string?
+AgentSdk.Statechart.SpawnAgentEffect.PromptTemplate.init -> void
+AgentSdk.Statechart.SpawnAgentEffect.SpawnAgentEffect(string! AgentSlug, string! StateId, string? PromptTemplate = null) -> void
+AgentSdk.Statechart.SpawnAgentEffect.StateId.get -> string!
+AgentSdk.Statechart.SpawnAgentEffect.StateId.init -> void
+AgentSdk.Statechart.StateNode
+AgentSdk.Statechart.StateNode.<Clone>$() -> AgentSdk.Statechart.StateNode!
+AgentSdk.Statechart.StateNode.AgentSlug.get -> string?
+AgentSdk.Statechart.StateNode.AgentSlug.init -> void
+AgentSdk.Statechart.StateNode.ChildIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.StateNode.ChildIds.init -> void
+AgentSdk.Statechart.StateNode.Description.get -> string?
+AgentSdk.Statechart.StateNode.Description.init -> void
+AgentSdk.Statechart.StateNode.Equals(AgentSdk.Statechart.StateNode? other) -> bool
+AgentSdk.Statechart.StateNode.Id.get -> string!
+AgentSdk.Statechart.StateNode.Id.init -> void
+AgentSdk.Statechart.StateNode.InitialChildId.get -> string?
+AgentSdk.Statechart.StateNode.InitialChildId.init -> void
+AgentSdk.Statechart.StateNode.Kind.get -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNode.Kind.init -> void
+AgentSdk.Statechart.StateNode.ParentId.get -> string?
+AgentSdk.Statechart.StateNode.ParentId.init -> void
+AgentSdk.Statechart.StateNode.RequiredStageGate.get -> string?
+AgentSdk.Statechart.StateNode.RequiredStageGate.init -> void
+AgentSdk.Statechart.StateNode.StateNode() -> void
+AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.Atomic = 0 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.Compound = 1 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.DeepHistory = 5 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.Final = 3 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.Parallel = 2 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StateNodeKind.ShallowHistory = 4 -> AgentSdk.Statechart.StateNodeKind
+AgentSdk.Statechart.StatechartEngine
+AgentSdk.Statechart.StatechartEngine.CreateInitialState(AgentSdk.Statechart.MachineDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null) -> AgentSdk.Statechart.MachineState!
+AgentSdk.Statechart.StatechartEngine.EvaluateChoice(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState, AgentSdk.Statechart.MachineInput! input) -> AgentSdk.Statechart.ChoiceEvaluationResult!
+AgentSdk.Statechart.StatechartEngine.GetLegalEvents(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.StatechartEngine.StatechartEngine(System.Collections.Generic.IReadOnlyDictionary<string!, System.Func<AgentSdk.Statechart.MachineContext!, AgentSdk.Statechart.MachineInput!, bool>!>? customGuards = null) -> void
+AgentSdk.Statechart.StatechartEngine.Step(AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineState! currentState, AgentSdk.Statechart.MachineInput! input) -> AgentSdk.Statechart.MachineTransitionResult!
+AgentSdk.Statechart.StatechartPathChecker
+AgentSdk.Statechart.StatechartPathChecker.Check(AgentSdk.Statechart.MachineDefinition! definition, decimal initialBudgetUsd = 10.0, int maxExploredStates = 50000) -> AgentSdk.Statechart.PathCheckReport!
+AgentSdk.Statechart.StatechartPathChecker.CheckMustPassBefore(AgentSdk.Statechart.MachineDefinition! definition, System.Collections.Generic.IReadOnlyList<string!>! targetStateIds, System.Collections.Generic.IReadOnlyList<string!>! requiredPassedGates, decimal initialBudgetUsd = 10.0, int maxExploredStates = 50000) -> AgentSdk.Statechart.PathCheckReport!
+AgentSdk.Statechart.StatechartPathChecker.StatechartPathChecker(AgentSdk.Statechart.StatechartEngine? engine = null) -> void
+AgentSdk.Statechart.TransitionDefinition
+AgentSdk.Statechart.TransitionDefinition.<Clone>$() -> AgentSdk.Statechart.TransitionDefinition!
+AgentSdk.Statechart.TransitionDefinition.BudgetCostUsd.get -> decimal?
+AgentSdk.Statechart.TransitionDefinition.BudgetCostUsd.init -> void
+AgentSdk.Statechart.TransitionDefinition.Effects.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>!
+AgentSdk.Statechart.TransitionDefinition.Effects.init -> void
+AgentSdk.Statechart.TransitionDefinition.Equals(AgentSdk.Statechart.TransitionDefinition? other) -> bool
+AgentSdk.Statechart.TransitionDefinition.EventName.get -> string!
+AgentSdk.Statechart.TransitionDefinition.EventName.init -> void
+AgentSdk.Statechart.TransitionDefinition.Guard.get -> AgentSdk.Statechart.TransitionGuardSpec?
+AgentSdk.Statechart.TransitionDefinition.Guard.init -> void
+AgentSdk.Statechart.TransitionDefinition.IncrementRetryKey.get -> string?
+AgentSdk.Statechart.TransitionDefinition.IncrementRetryKey.init -> void
+AgentSdk.Statechart.TransitionDefinition.MarkGatePassed.get -> string?
+AgentSdk.Statechart.TransitionDefinition.MarkGatePassed.init -> void
+AgentSdk.Statechart.TransitionDefinition.RequiredArtifactAdded.get -> string?
+AgentSdk.Statechart.TransitionDefinition.RequiredArtifactAdded.init -> void
+AgentSdk.Statechart.TransitionDefinition.SourceStateId.get -> string!
+AgentSdk.Statechart.TransitionDefinition.SourceStateId.init -> void
+AgentSdk.Statechart.TransitionDefinition.TargetStateId.get -> string!
+AgentSdk.Statechart.TransitionDefinition.TargetStateId.init -> void
+AgentSdk.Statechart.TransitionDefinition.TransitionDefinition() -> void
+AgentSdk.Statechart.TransitionGuardSpec
+AgentSdk.Statechart.TransitionGuardSpec.<Clone>$() -> AgentSdk.Statechart.TransitionGuardSpec!
+AgentSdk.Statechart.TransitionGuardSpec.CustomGuardName.get -> string?
+AgentSdk.Statechart.TransitionGuardSpec.CustomGuardName.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.Equals(AgentSdk.Statechart.TransitionGuardSpec? other) -> bool
+AgentSdk.Statechart.TransitionGuardSpec.MaxRetries.get -> int?
+AgentSdk.Statechart.TransitionGuardSpec.MaxRetries.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.MinRemainingBudgetUsd.get -> decimal?
+AgentSdk.Statechart.TransitionGuardSpec.MinRemainingBudgetUsd.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.RequiredArtifacts.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.TransitionGuardSpec.RequiredArtifacts.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.RequiredPassedGates.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Statechart.TransitionGuardSpec.RequiredPassedGates.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.RetryCounterKey.get -> string?
+AgentSdk.Statechart.TransitionGuardSpec.RetryCounterKey.init -> void
+AgentSdk.Statechart.TransitionGuardSpec.TransitionGuardSpec() -> void
+abstract AgentSdk.Statechart.MachineEffect.<Clone>$() -> AgentSdk.Statechart.MachineEffect!
+override AgentSdk.Statechart.ChoiceEvaluationResult.Equals(object? obj) -> bool
+override AgentSdk.Statechart.ChoiceEvaluationResult.GetHashCode() -> int
+override AgentSdk.Statechart.ChoiceEvaluationResult.ToString() -> string!
+override AgentSdk.Statechart.CompleteRunEffect.<Clone>$() -> AgentSdk.Statechart.CompleteRunEffect!
+override AgentSdk.Statechart.CompleteRunEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.CompleteRunEffect.GetHashCode() -> int
+override AgentSdk.Statechart.CompleteRunEffect.ToString() -> string!
+override AgentSdk.Statechart.EscalateEffect.<Clone>$() -> AgentSdk.Statechart.EscalateEffect!
+override AgentSdk.Statechart.EscalateEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.EscalateEffect.GetHashCode() -> int
+override AgentSdk.Statechart.EscalateEffect.ToString() -> string!
+override AgentSdk.Statechart.EvaluateGateEffect.<Clone>$() -> AgentSdk.Statechart.EvaluateGateEffect!
+override AgentSdk.Statechart.EvaluateGateEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.EvaluateGateEffect.GetHashCode() -> int
+override AgentSdk.Statechart.EvaluateGateEffect.ToString() -> string!
+override AgentSdk.Statechart.MachineContext.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineContext.GetHashCode() -> int
+override AgentSdk.Statechart.MachineContext.ToString() -> string!
+override AgentSdk.Statechart.MachineDefinition.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineDefinition.GetHashCode() -> int
+override AgentSdk.Statechart.MachineDefinition.ToString() -> string!
+override AgentSdk.Statechart.MachineEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineEffect.GetHashCode() -> int
+override AgentSdk.Statechart.MachineEffect.ToString() -> string!
+override AgentSdk.Statechart.MachineInput.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineInput.GetHashCode() -> int
+override AgentSdk.Statechart.MachineInput.ToString() -> string!
+override AgentSdk.Statechart.MachineState.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineState.GetHashCode() -> int
+override AgentSdk.Statechart.MachineState.ToString() -> string!
+override AgentSdk.Statechart.MachineTransitionResult.Equals(object? obj) -> bool
+override AgentSdk.Statechart.MachineTransitionResult.GetHashCode() -> int
+override AgentSdk.Statechart.MachineTransitionResult.ToString() -> string!
+override AgentSdk.Statechart.ParkForHumanEffect.<Clone>$() -> AgentSdk.Statechart.ParkForHumanEffect!
+override AgentSdk.Statechart.ParkForHumanEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.ParkForHumanEffect.GetHashCode() -> int
+override AgentSdk.Statechart.ParkForHumanEffect.ToString() -> string!
+override AgentSdk.Statechart.PathCheckReport.Equals(object? obj) -> bool
+override AgentSdk.Statechart.PathCheckReport.GetHashCode() -> int
+override AgentSdk.Statechart.PathCheckReport.ToString() -> string!
+override AgentSdk.Statechart.PathCheckViolation.Equals(object? obj) -> bool
+override AgentSdk.Statechart.PathCheckViolation.GetHashCode() -> int
+override AgentSdk.Statechart.PathCheckViolation.ToString() -> string!
+override AgentSdk.Statechart.SpawnAgentEffect.<Clone>$() -> AgentSdk.Statechart.SpawnAgentEffect!
+override AgentSdk.Statechart.SpawnAgentEffect.Equals(object? obj) -> bool
+override AgentSdk.Statechart.SpawnAgentEffect.GetHashCode() -> int
+override AgentSdk.Statechart.SpawnAgentEffect.ToString() -> string!
+override AgentSdk.Statechart.StateNode.Equals(object? obj) -> bool
+override AgentSdk.Statechart.StateNode.GetHashCode() -> int
+override AgentSdk.Statechart.StateNode.ToString() -> string!
+override AgentSdk.Statechart.TransitionDefinition.Equals(object? obj) -> bool
+override AgentSdk.Statechart.TransitionDefinition.GetHashCode() -> int
+override AgentSdk.Statechart.TransitionDefinition.ToString() -> string!
+override AgentSdk.Statechart.TransitionGuardSpec.Equals(object? obj) -> bool
+override AgentSdk.Statechart.TransitionGuardSpec.GetHashCode() -> int
+override AgentSdk.Statechart.TransitionGuardSpec.ToString() -> string!
+override sealed AgentSdk.Statechart.CompleteRunEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+override sealed AgentSdk.Statechart.EscalateEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+override sealed AgentSdk.Statechart.EvaluateGateEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+override sealed AgentSdk.Statechart.ParkForHumanEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+override sealed AgentSdk.Statechart.SpawnAgentEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+static AgentSdk.Statechart.ChoiceEvaluationResult.operator !=(AgentSdk.Statechart.ChoiceEvaluationResult? left, AgentSdk.Statechart.ChoiceEvaluationResult? right) -> bool
+static AgentSdk.Statechart.ChoiceEvaluationResult.operator ==(AgentSdk.Statechart.ChoiceEvaluationResult? left, AgentSdk.Statechart.ChoiceEvaluationResult? right) -> bool
+static AgentSdk.Statechart.CompleteRunEffect.operator !=(AgentSdk.Statechart.CompleteRunEffect? left, AgentSdk.Statechart.CompleteRunEffect? right) -> bool
+static AgentSdk.Statechart.CompleteRunEffect.operator ==(AgentSdk.Statechart.CompleteRunEffect? left, AgentSdk.Statechart.CompleteRunEffect? right) -> bool
+static AgentSdk.Statechart.EscalateEffect.operator !=(AgentSdk.Statechart.EscalateEffect? left, AgentSdk.Statechart.EscalateEffect? right) -> bool
+static AgentSdk.Statechart.EscalateEffect.operator ==(AgentSdk.Statechart.EscalateEffect? left, AgentSdk.Statechart.EscalateEffect? right) -> bool
+static AgentSdk.Statechart.EvaluateGateEffect.operator !=(AgentSdk.Statechart.EvaluateGateEffect? left, AgentSdk.Statechart.EvaluateGateEffect? right) -> bool
+static AgentSdk.Statechart.EvaluateGateEffect.operator ==(AgentSdk.Statechart.EvaluateGateEffect? left, AgentSdk.Statechart.EvaluateGateEffect? right) -> bool
+static AgentSdk.Statechart.MachineContext.operator !=(AgentSdk.Statechart.MachineContext? left, AgentSdk.Statechart.MachineContext? right) -> bool
+static AgentSdk.Statechart.MachineContext.operator ==(AgentSdk.Statechart.MachineContext? left, AgentSdk.Statechart.MachineContext? right) -> bool
+static AgentSdk.Statechart.MachineDefinition.operator !=(AgentSdk.Statechart.MachineDefinition? left, AgentSdk.Statechart.MachineDefinition? right) -> bool
+static AgentSdk.Statechart.MachineDefinition.operator ==(AgentSdk.Statechart.MachineDefinition? left, AgentSdk.Statechart.MachineDefinition? right) -> bool
+static AgentSdk.Statechart.MachineEffect.operator !=(AgentSdk.Statechart.MachineEffect? left, AgentSdk.Statechart.MachineEffect? right) -> bool
+static AgentSdk.Statechart.MachineEffect.operator ==(AgentSdk.Statechart.MachineEffect? left, AgentSdk.Statechart.MachineEffect? right) -> bool
+static AgentSdk.Statechart.MachineInput.operator !=(AgentSdk.Statechart.MachineInput? left, AgentSdk.Statechart.MachineInput? right) -> bool
+static AgentSdk.Statechart.MachineInput.operator ==(AgentSdk.Statechart.MachineInput? left, AgentSdk.Statechart.MachineInput? right) -> bool
+static AgentSdk.Statechart.MachineJsonSerializer.DeserializeDefinition(string! json) -> AgentSdk.Statechart.MachineDefinition!
+static AgentSdk.Statechart.MachineJsonSerializer.DeserializeInput(string! json) -> AgentSdk.Statechart.MachineInput!
+static AgentSdk.Statechart.MachineJsonSerializer.DeserializeResult(string! json) -> AgentSdk.Statechart.MachineTransitionResult!
+static AgentSdk.Statechart.MachineJsonSerializer.DeserializeState(string! json) -> AgentSdk.Statechart.MachineState!
+static AgentSdk.Statechart.MachineJsonSerializer.Serialize(AgentSdk.Statechart.MachineDefinition! definition) -> string!
+static AgentSdk.Statechart.MachineJsonSerializer.SerializeInput(AgentSdk.Statechart.MachineInput! input) -> string!
+static AgentSdk.Statechart.MachineJsonSerializer.SerializeResult(AgentSdk.Statechart.MachineTransitionResult! result) -> string!
+static AgentSdk.Statechart.MachineJsonSerializer.SerializeState(AgentSdk.Statechart.MachineState! state) -> string!
+static AgentSdk.Statechart.MachineState.operator !=(AgentSdk.Statechart.MachineState? left, AgentSdk.Statechart.MachineState? right) -> bool
+static AgentSdk.Statechart.MachineState.operator ==(AgentSdk.Statechart.MachineState? left, AgentSdk.Statechart.MachineState? right) -> bool
+static AgentSdk.Statechart.MachineTransitionResult.operator !=(AgentSdk.Statechart.MachineTransitionResult? left, AgentSdk.Statechart.MachineTransitionResult? right) -> bool
+static AgentSdk.Statechart.MachineTransitionResult.operator ==(AgentSdk.Statechart.MachineTransitionResult? left, AgentSdk.Statechart.MachineTransitionResult? right) -> bool
+static AgentSdk.Statechart.MermaidStatechartExporter.Export(AgentSdk.Statechart.MachineDefinition! definition) -> string!
+static AgentSdk.Statechart.ParkForHumanEffect.operator !=(AgentSdk.Statechart.ParkForHumanEffect? left, AgentSdk.Statechart.ParkForHumanEffect? right) -> bool
+static AgentSdk.Statechart.ParkForHumanEffect.operator ==(AgentSdk.Statechart.ParkForHumanEffect? left, AgentSdk.Statechart.ParkForHumanEffect? right) -> bool
+static AgentSdk.Statechart.PathCheckReport.operator !=(AgentSdk.Statechart.PathCheckReport? left, AgentSdk.Statechart.PathCheckReport? right) -> bool
+static AgentSdk.Statechart.PathCheckReport.operator ==(AgentSdk.Statechart.PathCheckReport? left, AgentSdk.Statechart.PathCheckReport? right) -> bool
+static AgentSdk.Statechart.PathCheckViolation.operator !=(AgentSdk.Statechart.PathCheckViolation? left, AgentSdk.Statechart.PathCheckViolation? right) -> bool
+static AgentSdk.Statechart.PathCheckViolation.operator ==(AgentSdk.Statechart.PathCheckViolation? left, AgentSdk.Statechart.PathCheckViolation? right) -> bool
+static AgentSdk.Statechart.SoftwareFactoryMachines.CreateIssueToPrMachine(int maxVerifyRetries = 3, int maxReviewRetries = 2, decimal initialBudgetUsd = 10.0) -> AgentSdk.Statechart.MachineDefinition!
+static AgentSdk.Statechart.SpawnAgentEffect.operator !=(AgentSdk.Statechart.SpawnAgentEffect? left, AgentSdk.Statechart.SpawnAgentEffect? right) -> bool
+static AgentSdk.Statechart.SpawnAgentEffect.operator ==(AgentSdk.Statechart.SpawnAgentEffect? left, AgentSdk.Statechart.SpawnAgentEffect? right) -> bool
+static AgentSdk.Statechart.StateNode.operator !=(AgentSdk.Statechart.StateNode? left, AgentSdk.Statechart.StateNode? right) -> bool
+static AgentSdk.Statechart.StateNode.operator ==(AgentSdk.Statechart.StateNode? left, AgentSdk.Statechart.StateNode? right) -> bool
+static AgentSdk.Statechart.TransitionDefinition.operator !=(AgentSdk.Statechart.TransitionDefinition? left, AgentSdk.Statechart.TransitionDefinition? right) -> bool
+static AgentSdk.Statechart.TransitionDefinition.operator ==(AgentSdk.Statechart.TransitionDefinition? left, AgentSdk.Statechart.TransitionDefinition? right) -> bool
+static AgentSdk.Statechart.TransitionGuardSpec.operator !=(AgentSdk.Statechart.TransitionGuardSpec? left, AgentSdk.Statechart.TransitionGuardSpec? right) -> bool
+static AgentSdk.Statechart.TransitionGuardSpec.operator ==(AgentSdk.Statechart.TransitionGuardSpec? left, AgentSdk.Statechart.TransitionGuardSpec? right) -> bool
+virtual AgentSdk.Statechart.MachineEffect.EqualityContract.get -> System.Type!
+virtual AgentSdk.Statechart.MachineEffect.Equals(AgentSdk.Statechart.MachineEffect? other) -> bool
+virtual AgentSdk.Statechart.MachineEffect.PrintMembers(System.Text.StringBuilder! builder) -> bool

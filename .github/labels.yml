@@ -1,0 +1,114 @@
+# Declarative 5-axis label taxonomy for AgentSDK.NET.
+# Synced via: python3 eng/scripts/sync-github-labels.py --repo iamadamreed/AgentSDK.NET
+
+# --- Axis 1: Type ---
+- name: epic
+  color: "5319E7"
+  description: Parent milestone epic tracking child issues
+- name: feature
+  color: "0E8A16"
+  description: New SDK library or runtime feature
+- name: bug
+  color: "D73A4A"
+  description: Defect or unintended behavior
+- name: probe
+  color: "FBCA04"
+  description: Live CLI protocol or isolation probe
+- name: breaking
+  color: "B60205"
+  description: Breaking public API or wire-contract change
+- name: perf
+  color: "1D76DB"
+  description: Performance, RAM density, or prompt-cache optimization
+- name: security
+  color: "D93F0B"
+  description: Security, isolation, sandboxing, or OSS hygiene
+- name: testing
+  color: "006B75"
+  description: Test suites, conformance, or verification
+- name: ci-cd
+  color: "1D76DB"
+  description: CI/CD, packaging, or release automation
+- name: docs
+  color: "0075CA"
+  description: Documentation, guides, or reference templates
+- name: dependencies
+  color: "0366D6"
+  description: Dependency or GitHub Actions updates
+- name: good-first-issue
+  color: "7057FF"
+  description: Good scoped task for new contributors
+
+# --- Axis 2: Architectural Ring ---
+- name: ring-0
+  color: "0052CC"
+  description: "Ring 0: Abstractions, Hosting.Processes, Harnesses"
+- name: ring-1
+  color: "006B75"
+  description: "Ring 1: Capabilities, MCP, Session, Gates, Statechart, WorkQueue"
+- name: ring-2
+  color: "5319E7"
+  description: "Ring 2: Optional feature libraries (NATS, Worker, Protobuf, AI, DI)"
+
+# --- Axis 3: Harness & Area ---
+- name: harness:claude
+  color: "D4C5F9"
+  description: Claude Code harness driver
+- name: harness:antigravity
+  color: "BFDADC"
+  description: Antigravity (agy acp) harness driver
+- name: harness:grok
+  color: "C5DEF5"
+  description: Grok Build (grok agent stdio) harness driver
+- name: area:processes
+  color: "BFD4F2"
+  description: Process hosting, framing, JSON-RPC, or sandboxing
+- name: area:nats
+  color: "1D76DB"
+  description: Optional NATS JetStream/KV/ObjectStore feature library
+- name: area:worker
+  color: "0E8A16"
+  description: Distributed worker daemon and host
+- name: area:protobuf
+  color: "C2E0C6"
+  description: Optional Protobuf v3 wire serialization interop
+- name: nats
+  color: "1D76DB"
+  description: Optional NATS JetStream/KV/ObjectStore feature library
+- name: mcp
+  color: "0E8A16"
+  description: Model Context Protocol server or gateway
+- name: statechart
+  color: "FBCA04"
+  description: Pure statechart engine and static path checker
+- name: capabilities
+  color: "BFD4F2"
+  description: Universal agents, skills, MCP specs, and tooling
+
+# --- Axis 4: Priority (mirrors WorkPriorityLane p0/p1/p2) ---
+- name: priority:p0
+  color: "B60205"
+  description: Critical path / interactive / next active milestone
+- name: priority:p1
+  color: "D93F0B"
+  description: High priority follow-up / in-flight
+- name: priority:p2
+  color: "FBCA04"
+  description: Standard priority / batch / polish
+
+# --- Axis 5: Workflow Status ---
+- name: status:needs-triage
+  color: "EDEDED"
+  description: Awaiting maintainer triage and ring/priority assignment
+- name: status:needs-probe
+  color: "FBCA04"
+  description: Blocked on live scratch-isolated CLI protocol verification
+- name: status:ready-for-agent
+  color: "0E8A16"
+  description: Scoped with acceptance criteria and ready for autonomous factory execution
+- name: status:in-progress
+  color: "1D76DB"
+  description: Actively being implemented
+- name: status:blocked
+  color: "D93F0B"
+  description: Blocked by external dependency or decision

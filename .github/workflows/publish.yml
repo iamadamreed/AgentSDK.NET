@@ -1,0 +1,136 @@
+name: Publish to GitHub Packages
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build, test, pack, and verify without pushing to GitHub Packages'
+        type: boolean
+        required: false
+        default: true
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-pack:
+    name: Verify, Test & Pack Release
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository (full history for MinVer)
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET 10 and 11 SDKs
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: |
+            10.0.x
+            11.0.x
+          cache: true
+          cache-dependency-path: Directory.Packages.props
+
+      - name: Verify OSS hygiene and markdown links
+        run: ./scripts/verify-oss-hygiene.sh
+
+      - name: Verify pinned developer skills lockfile
+        run: python3 eng/scripts/verify-skills-lock.py
+
+      - name: Build solution
+        run: dotnet build AgentSDK.slnx --configuration Release
+
+      - name: Run tests (Microsoft.Testing.Platform)
+        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build
+
+      - name: Pack NuGet packages and validate API compatibility
+        run: dotnet pack AgentSDK.slnx --configuration Release --no-build
+
+      - name: Verify package contents, symbols, and tag version match
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            EXPECTED_VERSION="${GITHUB_REF_NAME#v}"
+            ./scripts/verify-packages.sh artifacts/package/release "${EXPECTED_VERSION}"
+          else
+            ./scripts/verify-packages.sh artifacts/package/release
+          fi
+
+      - name: Upload release packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-packages
+          path: |
+            artifacts/package/release/*.nupkg
+            artifacts/package/release/*.snupkg
+          if-no-files-found: error
+
+  publish-packages:
+    name: Publish to GitHub Packages
+    needs: build-and-pack
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.dry_run == false)
+    environment: release
+    permissions:
+      contents: read
+      packages: write      # Required to push packages to GitHub Packages
+      id-token: write      # Required for build provenance attestations
+      attestations: write  # Required for GitHub build provenance attestations
+
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            release-packages/*.nupkg
+            release-packages/*.snupkg
+
+      - name: Push packages to GitHub Packages
+        run: |
+          dotnet nuget push release-packages/*.nupkg \
+            --api-key "${{ secrets.GITHUB_TOKEN }}" \
+            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+            --no-symbols \
+            --skip-duplicate
+
+  create-github-release:
+    name: Create GitHub Release
+    needs: publish-packages
+    runs-on: ubuntu-24.04
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release packages
+        uses: actions/download-artifact@v4
+        with:
+          name: release-packages
+          path: release-packages
+
+      - name: Create GitHub Release with package artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          gh release create "${GITHUB_REF_NAME}" \
+            release-packages/*.nupkg \
+            release-packages/*.snupkg \
+            --generate-notes \
+            ${PRERELEASE_FLAG}

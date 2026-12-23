@@ -1,0 +1,54 @@
+name: Software Factory Task
+description: Structured, agent-ready work item scoped for autonomous execution and stage-gate verification.
+title: "[Task]: "
+labels: ["status:ready-for-agent"]
+body:
+  - type: input
+    id: epic
+    attributes:
+      label: Parent Epic / Milestone
+      placeholder: "e.g. Epic #29 / M4"
+    validations:
+      required: true
+  - type: dropdown
+    id: agent_profile
+    attributes:
+      label: Suggested Agent Profile
+      options:
+        - dotnet-expert
+        - pr-reviewer
+        - security-auditor
+    validations:
+      required: true
+  - type: input
+    id: owned_paths
+    attributes:
+      label: Owned Paths (Strict Scope)
+      placeholder: "e.g. src/AgentSdk.Nats/, tests/AgentSdk.Nats.Tests/"
+    validations:
+      required: true
+  - type: textarea
+    id: brief
+    attributes:
+      label: Task Brief & Design References
+      description: Link relevant docs/ sections and exact upstream contracts.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance Criteria
+      placeholder: "- [ ] Implemented with XML docs and PublicAPI.Unshipped.txt synced\n- [ ] Unit/integration tests added and passing"
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Deterministic Verification Commands
+      value: |
+        dotnet build AgentSDK.slnx --configuration Release
+        dotnet test --solution AgentSDK.slnx --configuration Release --no-build
+        ./scripts/verify-oss-hygiene.sh
+      render: bash
+    validations:
+      required: true

@@ -1,0 +1,826 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Errors;
+using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Prompts;
+using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Materialization;
+using AgentSdk.Capabilities.Mcp;
+using AgentSdk.Capabilities.Skills;
+using AgentSdk.Capabilities.Tools;
+using AgentSdk.Hosting.Processes.Execution;
+using AgentSdk.Mcp;
+using AgentSdk.Session.Permissions;
+using AgentSdk.Session.Runtime;
+using AgentSdk.Session.Storage;
+
+namespace AgentSdk.Session;
+
+/// <summary>
+/// Local zero-NATS implementation of <see cref="IAgentClient"/> orchestrating
+/// <see cref="SessionRuntime"/> actors, capability bundle materialization, permissions,
+/// and embedded <see cref="WorkerMcpServer"/> yield-and-hibernate bindings.
+/// </summary>
+public sealed class DirectAgentClient : IAgentClient
+{
+    private static readonly ToolCapability[] AllToolCapabilities =
+    [
+        ToolCapability.FileRead,
+        ToolCapability.FileSearch,
+        ToolCapability.FileWrite,
+        ToolCapability.ShellExec,
+        ToolCapability.WebFetch,
+        ToolCapability.WebSearch,
+        ToolCapability.McpAccess,
+    ];
+
+    private readonly ICapabilityRegistry _capabilityRegistry;
+    private readonly IBundleMaterializer _bundleMaterializer;
+    private readonly WorkerMcpServer? _mcpServer;
+    private readonly IProcessHost _processHost;
+    private readonly Dictionary<AgentProviderId, IHarnessDriver> _drivers;
+    private readonly ISessionJournal _journal;
+    private readonly ISessionRegistry _registry;
+    private readonly IArtifactStore _artifactStore;
+    private readonly IToolPolicyCompiler _toolPolicyCompiler;
+    private readonly TimeProvider _timeProvider;
+    private readonly string _sessionStateRoot;
+    private readonly TimeSpan? _defaultIdleSleepTimeout;
+    private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
+    private readonly DirectYieldHandler _yieldHandler;
+    private int _disposed;
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="DirectAgentClient"/>.
+    /// </summary>
+    /// <param name="options">The client wiring options.</param>
+    public DirectAgentClient(DirectAgentClientOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        _timeProvider = options.TimeProvider ?? TimeProvider.System;
+        _capabilityRegistry = options.CapabilityRegistry ?? new InMemoryCapabilityRegistry();
+        _toolPolicyCompiler = options.ToolPolicyCompiler ?? new ToolPolicyCompiler();
+        _bundleMaterializer = options.BundleMaterializer ?? new BundleMaterializer(_toolPolicyCompiler);
+        _mcpServer = options.McpServer;
+        _processHost = options.ProcessHost ?? new LocalProcessHost(_timeProvider);
+        _artifactStore = options.ArtifactStore ?? new InMemoryArtifactStore(_timeProvider);
+        _sessionStateRoot = string.IsNullOrWhiteSpace(options.SessionStateRootDirectory)
+            ? Path.Combine(Path.GetTempPath(), "agentsdk-sessions")
+            : Path.GetFullPath(options.SessionStateRootDirectory);
+        _defaultIdleSleepTimeout = options.DefaultIdleSleepTimeout;
+
+        if (options.Journal is null && options.Registry is null)
+        {
+            InMemorySessionStore sharedStore = new();
+            _journal = sharedStore;
+            _registry = sharedStore;
+        }
+        else
+        {
+            InMemorySessionStore? fallback = options.Journal is null || options.Registry is null
+                ? new InMemorySessionStore()
+                : null;
+            _journal = options.Journal ?? fallback!;
+            _registry = options.Registry ?? fallback!;
+        }
+
+        _drivers = new Dictionary<AgentProviderId, IHarnessDriver>();
+        foreach (IHarnessDriver driver in options.Drivers)
+        {
+            _drivers[driver.ProviderId] = driver;
+        }
+
+        _yieldHandler = new DirectYieldHandler(this);
+    }
+
+    /// <inheritdoc />
+    public async Task<IAgentSession> CreateSessionAsync(
+        AgentSessionOptions options,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        AgentPackage package = ResolveAgentPackage(options);
+        AgentProviderId provider = SelectProvider(options, package);
+
+        if (!_drivers.TryGetValue(provider, out IHarnessDriver? driver))
+        {
+            throw new InvalidOperationException($"No harness driver registered for provider '{provider}'.");
+        }
+
+        SessionId sessionId = options.SessionId ?? new SessionId(string.Concat("sess-", Guid.NewGuid().ToString("N")));
+        (string configDir, string tempDir) = CreateSessionDirectories(sessionId);
+
+        string workingDir = Path.GetFullPath(options.WorkingDirectory);
+        string? model = ResolveModel(options, package, provider);
+        ReasoningEffort? effort = options.EffortOverride ?? package.Model.Effort;
+        string systemPrompt = options.SystemPromptOverride ?? package.SystemPrompt;
+
+        (SessionMcpBinding? mcpBinding, List<McpServerConfig> mcpConfigs, Dictionary<string, Uri> gatewayEndpoints) =
+            await BindMcpServerAsync(sessionId, options.RunId, package, ct).ConfigureAwait(false);
+
+        BundleMaterializationResult materialized = await MaterializeBundleAsync(
+            provider,
+            package,
+            configDir,
+            gatewayEndpoints,
+            ct).ConfigureAwait(false);
+
+        mcpConfigs.AddRange(materialized.McpServers);
+        if (mcpBinding is not null)
+        {
+            _mcpTokensBySession[sessionId.Value] = mcpBinding.Token;
+        }
+
+        SessionSnapshot initialSnapshot = BuildInitialSnapshot(sessionId, provider, options);
+        await _registry.SaveAsync(initialSnapshot, ct).ConfigureAwait(false);
+
+        return StartRuntime(
+            initialSnapshot,
+            driver,
+            package,
+            workingDir,
+            configDir,
+            tempDir,
+            systemPrompt,
+            model,
+            effort,
+            options,
+            materialized,
+            mcpConfigs);
+    }
+
+    private (string ConfigDir, string TempDir) CreateSessionDirectories(SessionId sessionId)
+    {
+        string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
+        string configDir = Path.Combine(sessionRoot, "config");
+        string tempDir = Path.Combine(sessionRoot, "tmp");
+        Directory.CreateDirectory(configDir);
+        Directory.CreateDirectory(tempDir);
+        return (configDir, tempDir);
+    }
+
+    private static string? ResolveModel(AgentSessionOptions options, AgentPackage package, AgentProviderId provider) =>
+        options.ModelOverride
+        ?? (package.Model.ProviderModelOverrides is not null
+            && package.Model.ProviderModelOverrides.TryGetValue(provider, out string? mappedModel)
+                ? mappedModel
+                : null);
+
+    private SessionSnapshot BuildInitialSnapshot(
+        SessionId sessionId,
+        AgentProviderId provider,
+        AgentSessionOptions options) => new()
+        {
+            SessionId = sessionId,
+            Provider = provider,
+            RunId = options.RunId,
+            AgentSlug = options.Agent,
+            AccountId = options.AccountId,
+            State = SessionState.AsleepIdle,
+            ParentSessionId = options.ParentSessionId,
+            Depth = options.Depth,
+            UpdatedAtUtc = _timeProvider.GetUtcNow(),
+        };
+
+    private SessionRuntime StartRuntime(
+        SessionSnapshot initialSnapshot,
+        IHarnessDriver driver,
+        AgentPackage package,
+        string workingDir,
+        string configDir,
+        string tempDir,
+        string systemPrompt,
+        string? model,
+        ReasoningEffort? effort,
+        AgentSessionOptions options,
+        BundleMaterializationResult materialized,
+        List<McpServerConfig> mcpConfigs)
+    {
+        CompiledToolPermissionPolicy permissionPolicy = new(
+            package.Tools,
+            workingDir,
+            _toolPolicyCompiler,
+            initialSnapshot.Provider);
+
+        SessionRuntime runtime = new(new SessionRuntimeOptions
+        {
+            InitialSnapshot = initialSnapshot,
+            Driver = driver,
+            ProcessHost = _processHost,
+            Journal = _journal,
+            Registry = _registry,
+            PermissionPolicy = permissionPolicy,
+            WorkingDirectory = workingDir,
+            ConfigDirectory = configDir,
+            TempDirectory = tempDir,
+            SystemPromptSnapshot = systemPrompt,
+            InitialStartMode = StartMode.New,
+            Model = model,
+            Effort = effort,
+            AccountId = options.AccountId,
+            Bundle = materialized.Bundle,
+            AllowedTools = materialized.ToolPolicy.AllowedTools,
+            DisallowedTools = materialized.ToolPolicy.DisallowedTools,
+            McpServers = mcpConfigs,
+            OutputJsonSchema = options.OutputJsonSchema ?? package.OutputJsonSchema,
+            IdleSleepTimeout = options.IdleSleepTimeout ?? _defaultIdleSleepTimeout,
+            MaxTurns = options.MaxTurns ?? package.Budgets.MaxTurns,
+            MaxCostUsd = options.MaxCostUsd ?? package.Budgets.MaxCostUsd,
+            TimeProvider = _timeProvider,
+            SessionStateRootDirectory = _sessionStateRoot,
+            OnForked = RegisterForkedRuntimeAsync,
+            OnClosed = CleanupSessionBindingsAsync,
+        });
+
+        _sessions[initialSnapshot.SessionId.Value] = runtime;
+        return runtime;
+    }
+
+    /// <inheritdoc />
+    public async Task<IAgentSession> AttachSessionAsync(
+        SessionId sessionId,
+        SessionAttachOptions? options = null,
+        CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+        ct.ThrowIfCancellationRequested();
+
+        if (_sessions.TryGetValue(sessionId.Value, out SessionRuntime? existing))
+        {
+            return existing;
+        }
+
+        SessionSnapshot? snapshot = await _registry.GetAsync(sessionId, ct).ConfigureAwait(false);
+        if (snapshot is null)
+        {
+            throw new SessionNotFoundException(sessionId);
+        }
+
+        if (!_drivers.TryGetValue(snapshot.Provider, out IHarnessDriver? driver))
+        {
+            throw new InvalidOperationException($"No harness driver registered for provider '{snapshot.Provider}'.");
+        }
+
+        IReadOnlyList<AgentEvent> history = await _journal.ReadRangeAsync(sessionId, afterSequence: 0, maxCount: int.MaxValue, ct)
+            .ConfigureAwait(false);
+        SessionSnapshot replayed = history.Count > 0 ? SessionFold.Replay(snapshot, history) : snapshot;
+
+        AgentPackage? package = replayed.AgentSlug is not null
+            ? _capabilityRegistry.GetAgent(replayed.AgentSlug)
+            : null;
+        AgentPackage effectivePackage = package ?? CreateAdHocPackage();
+
+        string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
+        string configDir = Path.Combine(sessionRoot, "config");
+        string tempDir = Path.Combine(sessionRoot, "tmp");
+
+        SessionRuntime runtime = new(new SessionRuntimeOptions
+        {
+            InitialSnapshot = replayed,
+            Driver = driver,
+            ProcessHost = _processHost,
+            Journal = _journal,
+            Registry = _registry,
+            PermissionPolicy = new CompiledToolPermissionPolicy(effectivePackage.Tools, Environment.CurrentDirectory, _toolPolicyCompiler, replayed.Provider),
+            WorkingDirectory = Environment.CurrentDirectory,
+            ConfigDirectory = configDir,
+            TempDirectory = tempDir,
+            SystemPromptSnapshot = effectivePackage.SystemPrompt,
+            InitialStartMode = string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
+            AccountId = replayed.AccountId,
+            IdleSleepTimeout = _defaultIdleSleepTimeout,
+            MaxTurns = effectivePackage.Budgets.MaxTurns,
+            MaxCostUsd = effectivePackage.Budgets.MaxCostUsd,
+            TimeProvider = _timeProvider,
+            SessionStateRootDirectory = _sessionStateRoot,
+            OnForked = RegisterForkedRuntimeAsync,
+            OnClosed = CleanupSessionBindingsAsync,
+        });
+
+        _sessions[sessionId.Value] = runtime;
+        return runtime;
+    }
+
+    /// <inheritdoc />
+    public async Task<IAgentSession> ForkSessionAsync(
+        SessionId sourceSessionId,
+        SessionForkOptions? options = null,
+        CancellationToken ct = default)
+    {
+        IAgentSession parent = await AttachSessionAsync(sourceSessionId, options: null, ct).ConfigureAwait(false);
+        return await parent.ForkAsync(options, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<AgentRunResult> RunAsync(
+        AgentRunRequest request,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        IAgentSession session = await CreateSessionAsync(request.Session, ct).ConfigureAwait(false);
+        try
+        {
+            TurnResult turn = await session.SendAsync(request.Prompt, request.SendOptions, ct).ConfigureAwait(false);
+            SessionSnapshot snapshot = session.CurrentSnapshot;
+            return new AgentRunResult(turn, snapshot);
+        }
+        finally
+        {
+            if (request.CloseAfterRun)
+            {
+                await session.CloseAsync(SessionCloseReason.Completed, CancellationToken.None).ConfigureAwait(false);
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<AgentEvent> StreamRunAsync(
+        AgentRunRequest request,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+
+        IAgentSession session = await CreateSessionAsync(request.Session, ct).ConfigureAwait(false);
+        try
+        {
+            await foreach (AgentEvent evt in session.StreamTurnAsync(request.Prompt, request.SendOptions, ct).ConfigureAwait(false))
+            {
+                yield return evt;
+            }
+        }
+        finally
+        {
+            if (request.CloseAfterRun)
+            {
+                await session.CloseAsync(SessionCloseReason.Completed, CancellationToken.None).ConfigureAwait(false);
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(
+        SessionFilter? filter = null,
+        CancellationToken ct = default)
+    {
+        return _registry.ListAsync(filter, ct);
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<WorkerNodeInfo>> ListWorkersAsync(CancellationToken ct = default)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        List<AgentProviderId> providers = [.. _drivers.Keys];
+        providers.Sort(static (a, b) => string.CompareOrdinal(a.Value, b.Value));
+
+        WorkerNodeInfo localNode = new()
+        {
+            WorkerId = new WorkerId("local"),
+            SupportedProviders = providers,
+            ActiveSlots = _sessions.Count,
+            MaxConcurrency = Math.Max(1, Environment.ProcessorCount),
+            LastHeartbeatUtc = _timeProvider.GetUtcNow(),
+        };
+
+        return Task.FromResult<IReadOnlyList<WorkerNodeInfo>>([localNode]);
+    }
+
+    /// <inheritdoc />
+    public async ValueTask DisposeAsync()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        List<SessionRuntime> runtimes = [.. _sessions.Values];
+        _sessions.Clear();
+
+        foreach (SessionRuntime runtime in runtimes)
+        {
+            await runtime.DisposeAsync().ConfigureAwait(false);
+        }
+
+        foreach (string token in _mcpTokensBySession.Values)
+        {
+            _mcpServer?.RevokeSession(token);
+        }
+
+        _mcpTokensBySession.Clear();
+    }
+
+    private AgentPackage ResolveAgentPackage(AgentSessionOptions options)
+    {
+        if (string.IsNullOrWhiteSpace(options.Agent))
+        {
+            return CreateAdHocPackage();
+        }
+
+        AgentPackage? found = _capabilityRegistry.GetAgent(options.Agent);
+        return found ?? throw new InvalidOperationException($"Agent package '{options.Agent}' was not found in the capability registry.");
+    }
+
+    private static AgentPackage CreateAdHocPackage() => new()
+    {
+        Slug = "ad-hoc",
+        Version = "1.0.0",
+        DisplayName = "Ad-Hoc Session",
+        Description = "Direct ad-hoc agent session.",
+        SystemPrompt = string.Empty,
+        Model = new ModelIntent(ModelTier.BalancedCoding),
+        Tools = new ToolPolicySpec
+        {
+            Allowed = AllToolCapabilities,
+        },
+        SdkToolPacks =
+        [
+            WorkerMcpServer.ArtifactsPack,
+            WorkerMcpServer.HumanGatesPack,
+            WorkerMcpServer.SubagentsPack,
+        ],
+    };
+
+    private AgentProviderId SelectProvider(AgentSessionOptions options, AgentPackage package)
+    {
+        if (options.ProviderOverride.HasValue)
+        {
+            return options.ProviderOverride.Value;
+        }
+
+        if (package.Model.PreferredProvider.HasValue)
+        {
+            return package.Model.PreferredProvider.Value;
+        }
+
+        if (package.Model.FallbackOrder is { Count: > 0 })
+        {
+            return package.Model.FallbackOrder[0];
+        }
+
+        foreach (AgentProviderId registered in _drivers.Keys)
+        {
+            return registered;
+        }
+
+        throw new InvalidOperationException("No harness drivers are registered on DirectAgentClient.");
+    }
+
+    private async Task<(SessionMcpBinding? Binding, List<McpServerConfig> McpConfigs, Dictionary<string, Uri> GatewayEndpoints)>
+        BindMcpServerAsync(
+            SessionId sessionId,
+            RunId? runId,
+            AgentPackage package,
+            CancellationToken ct)
+    {
+        List<McpServerConfig> mcpConfigs = [];
+        Dictionary<string, Uri> gatewayEndpoints = new(StringComparer.Ordinal);
+
+        if (_mcpServer is null)
+        {
+            return (null, mcpConfigs, gatewayEndpoints);
+        }
+
+        await _mcpServer.StartAsync(ct).ConfigureAwait(false);
+
+        HashSet<string> toolPacks = ResolveToolPacks(package);
+        List<McpGatewayUpstream> upstreams = BuildGatewayUpstreams(package);
+
+        SessionMcpBinding binding = _mcpServer.RegisterSession(new SessionCapabilityRegistration
+        {
+            SessionId = sessionId,
+            RunId = runId,
+            AgentSlug = package.Slug,
+            GrantedToolPacks = toolPacks,
+            ArtifactStore = _artifactStore,
+            HumanGateHandler = _yieldHandler,
+            SubagentHandler = _yieldHandler,
+            UpstreamServers = upstreams,
+        });
+
+        mcpConfigs.Add(new McpServerConfig
+        {
+            Name = "agentsdk-worker",
+            Transport = McpTransportKind.StreamableHttp,
+            Endpoint = binding.WorkerMcpUri,
+        });
+
+        foreach (KeyValuePair<string, Uri> kvp in binding.GatewayUris)
+        {
+            gatewayEndpoints[kvp.Key] = kvp.Value;
+        }
+
+        return (binding, mcpConfigs, gatewayEndpoints);
+    }
+
+    private static HashSet<string> ResolveToolPacks(AgentPackage package)
+    {
+        HashSet<string> toolPacks = new(StringComparer.Ordinal);
+        if (package.SdkToolPacks.Count > 0)
+        {
+            foreach (string pack in package.SdkToolPacks)
+            {
+                toolPacks.Add(pack);
+            }
+        }
+        else
+        {
+            toolPacks.Add(WorkerMcpServer.ArtifactsPack);
+            toolPacks.Add(WorkerMcpServer.HumanGatesPack);
+            toolPacks.Add(WorkerMcpServer.SubagentsPack);
+        }
+
+        return toolPacks;
+    }
+
+    private List<McpGatewayUpstream> BuildGatewayUpstreams(AgentPackage package)
+    {
+        List<McpGatewayUpstream> upstreams = [];
+        foreach (string serverName in package.McpServers)
+        {
+            CanonicalMcpServer? server = _capabilityRegistry.GetMcpServer(serverName);
+            if (server is null)
+            {
+                continue;
+            }
+
+            McpGatewayFilter? filter = null;
+            if (package.McpToolFilters.TryGetValue(serverName, out McpToolFilter? toolFilter))
+            {
+                filter = new McpGatewayFilter
+                {
+                    AllowTools = toolFilter.AllowedTools is { Count: > 0 }
+                        ? new HashSet<string>(toolFilter.AllowedTools, StringComparer.Ordinal)
+                        : null,
+                    DenyTools = toolFilter.DeniedTools is { Count: > 0 }
+                        ? new HashSet<string>(toolFilter.DeniedTools, StringComparer.Ordinal)
+                        : null,
+                };
+            }
+
+            switch (server)
+            {
+                case StreamableHttpMcpServer http:
+                    upstreams.Add(new McpGatewayUpstream
+                    {
+                        Name = http.Name,
+                        Transport = McpTransportKind.StreamableHttp,
+                        Endpoint = http.Endpoint,
+                        StaticHeaders = http.StaticHeaders,
+                        ToolFilter = filter,
+                    });
+                    break;
+
+                case LegacySseMcpServer sse:
+                    upstreams.Add(new McpGatewayUpstream
+                    {
+                        Name = sse.Name,
+                        Transport = McpTransportKind.LegacySse,
+                        Endpoint = sse.SseEndpoint,
+                        StaticHeaders = sse.StaticHeaders,
+                        ToolFilter = filter,
+                    });
+                    break;
+            }
+        }
+
+        return upstreams;
+    }
+
+    private async Task<BundleMaterializationResult> MaterializeBundleAsync(
+        AgentProviderId provider,
+        AgentPackage package,
+        string configDir,
+        IReadOnlyDictionary<string, Uri> gatewayEndpoints,
+        CancellationToken ct)
+    {
+        List<SkillPackage> skills = [];
+        foreach (string skillName in package.Skills)
+        {
+            SkillPackage? skill = _capabilityRegistry.GetSkill(skillName);
+            if (skill is not null)
+            {
+                skills.Add(skill);
+            }
+        }
+
+        List<CanonicalMcpServer> mcpServers = [];
+        foreach (string serverName in package.McpServers)
+        {
+            CanonicalMcpServer? server = _capabilityRegistry.GetMcpServer(serverName);
+            if (server is not null)
+            {
+                mcpServers.Add(server);
+            }
+        }
+
+        List<AgentPackage> subagents = [];
+        foreach (string subSlug in package.Subagents.AllowedSubagents)
+        {
+            AgentPackage? sub = _capabilityRegistry.GetAgent(subSlug);
+            if (sub is not null)
+            {
+                subagents.Add(sub);
+            }
+        }
+
+        return await _bundleMaterializer.MaterializeAsync(
+            new BundleMaterializationRequest
+            {
+                Provider = provider,
+                Agent = package,
+                Skills = skills,
+                McpServers = mcpServers,
+                Subagents = subagents,
+                GatewayEndpoints = gatewayEndpoints,
+                ConfigDirectory = configDir,
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    private Task RegisterForkedRuntimeAsync(SessionRuntime child)
+    {
+        _sessions[child.Id.Value] = child;
+        return Task.CompletedTask;
+    }
+
+    private Task CleanupSessionBindingsAsync(SessionId sessionId)
+    {
+        if (_mcpTokensBySession.TryRemove(sessionId.Value, out string? token))
+        {
+            _mcpServer?.RevokeSession(token);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private bool TryGetSession(SessionId sessionId, out SessionRuntime? runtime) =>
+        _sessions.TryGetValue(sessionId.Value, out runtime);
+
+    private sealed class DirectYieldHandler(DirectAgentClient owner) : IHumanGateBusHandler, ISubagentBusHandler
+    {
+        public async Task<HumanGateYieldResult> AskHumanAsync(
+            SessionId sessionId,
+            string question,
+            IReadOnlyList<HumanQuestionOption>? options,
+            bool allowFreeText,
+            CancellationToken ct = default)
+        {
+            SessionRuntime runtime = RequireSession(sessionId);
+            List<InteractionOption> mapped = options is { Count: > 0 }
+                ? [.. options.Select(static o => new InteractionOption(o.Id, o.Label, o.Description))]
+                : [];
+            string interactionId = await runtime.RegisterYieldInteractionAsync(
+                "question",
+                question,
+                payloadJson: null,
+                mapped,
+                ct).ConfigureAwait(false);
+
+            return new HumanGateYieldResult(
+                interactionId,
+                string.Concat(WorkerMcpServer.YieldWaitPrefix, " Pending human reply. End turn cleanly now."));
+        }
+
+        public async Task<HumanGateYieldResult> SubmitPlanAsync(
+            SessionId sessionId,
+            string title,
+            string planMarkdown,
+            string? taskDagJson,
+            CancellationToken ct = default)
+        {
+            SessionRuntime runtime = RequireSession(sessionId);
+            string interactionId = await runtime.RegisterYieldInteractionAsync(
+                "plan_approval",
+                title,
+                payloadJson: planMarkdown,
+                options: null,
+                ct).ConfigureAwait(false);
+
+            return new HumanGateYieldResult(
+                interactionId,
+                string.Concat(WorkerMcpServer.YieldWaitPrefix, " Pending plan approval. End turn cleanly now."));
+        }
+
+        public async Task<HumanGateYieldResult> RequestApprovalAsync(
+            SessionId sessionId,
+            string action,
+            string detailsJson,
+            CancellationToken ct = default)
+        {
+            SessionRuntime runtime = RequireSession(sessionId);
+            string interactionId = await runtime.RegisterYieldInteractionAsync(
+                "approval",
+                action,
+                payloadJson: detailsJson,
+                options: null,
+                ct).ConfigureAwait(false);
+
+            return new HumanGateYieldResult(
+                interactionId,
+                string.Concat(WorkerMcpServer.YieldWaitPrefix, " Pending approval. End turn cleanly now."));
+        }
+
+        public async Task<SpawnSubagentResult> SpawnSubagentAsync(
+            SessionId parentSessionId,
+            SpawnSubagentRequest request,
+            CancellationToken ct = default)
+        {
+            SessionRuntime parent = RequireSession(parentSessionId);
+            IAgentSession child = await owner.CreateSessionAsync(
+                new AgentSessionOptions
+                {
+                    Agent = request.Agent,
+                    WorkingDirectory = Directory.GetCurrentDirectory(),
+                    ParentSessionId = parentSessionId,
+                    RunId = parent.CurrentSnapshot.RunId,
+                    Depth = parent.CurrentSnapshot.Depth + 1,
+                },
+                ct).ConfigureAwait(false);
+
+            string childRunId = child.CurrentSnapshot.RunId?.Value ?? string.Concat("run-", Guid.NewGuid().ToString("N"));
+            return new SpawnSubagentResult(childRunId, child.Id.Value);
+        }
+
+        public async Task<ForkSubagentResult> ForkSubagentAsync(
+            SessionId parentSessionId,
+            string branchName,
+            string taskPrompt,
+            CancellationToken ct = default)
+        {
+            SessionRuntime parent = RequireSession(parentSessionId);
+            IAgentSession child = await parent.ForkAsync(
+                new SessionForkOptions { BranchName = branchName },
+                ct).ConfigureAwait(false);
+            return new ForkSubagentResult(child.Id.Value);
+        }
+
+        public Task<ParallelSpawnResult> SpawnParallelAsync(
+            SessionId parentSessionId,
+            IReadOnlyList<ParallelTaskSpec> tasks,
+            string joinPolicy,
+            int? quorum,
+            CancellationToken ct = default)
+        {
+            string groupId = string.Concat("grp-", Guid.NewGuid().ToString("N"));
+            return Task.FromResult(new ParallelSpawnResult(groupId, []));
+        }
+
+        public async Task<string> AwaitSubagentsAsync(
+            SessionId parentSessionId,
+            IReadOnlyList<string> childIds,
+            CancellationToken ct = default)
+        {
+            SessionRuntime runtime = RequireSession(parentSessionId);
+            string payloadJson = SerializeStringArray(childIds);
+            _ = await runtime.RegisterYieldInteractionAsync(
+                "subagent_wait",
+                "Waiting for subagents",
+                payloadJson,
+                options: null,
+                ct).ConfigureAwait(false);
+
+            return string.Concat(WorkerMcpServer.YieldWaitPrefix, " Pending subagent completion. End turn cleanly now.");
+        }
+
+        private SessionRuntime RequireSession(SessionId sessionId)
+        {
+            if (owner.TryGetSession(sessionId, out SessionRuntime? runtime) && runtime is not null)
+            {
+                return runtime;
+            }
+
+            throw new SessionNotFoundException(sessionId);
+        }
+
+        private static string SerializeStringArray(IReadOnlyList<string> values)
+        {
+            using MemoryStream ms = new();
+            using (Utf8JsonWriter writer = new(ms))
+            {
+                writer.WriteStartArray();
+                foreach (string value in values)
+                {
+                    writer.WriteStringValue(value);
+                }
+
+                writer.WriteEndArray();
+            }
+
+            return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+        }
+    }
+}

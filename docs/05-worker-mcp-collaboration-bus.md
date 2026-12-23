@@ -1,0 +1,106 @@
+# 05 · Worker HTTP MCP Collaboration Bus
+
+This document specifies **`AgentSdk.Mcp`** (Ring 1, zero NATS) — the embedded loopback HTTP MCP server that provides cross-model collaboration, fabric subagents, human-in-the-loop gates, guarded statechart decisions, shared artifacts, and the `McpGateway` proxy identically across **Claude Code**, **Antigravity (`agy`)**, and **Grok Build (`grok`)**.
+
+For canonical `AgentPackage`, `SkillPackage`, `CanonicalMcpServer`, and `ToolPolicySpec` definitions, see [04-universal-agents-skills-mcp-and-tooling.md](04-universal-agents-skills-mcp-and-tooling.md).
+
+---
+
+## 1. Embedded Loopback Endpoint Architecture
+
+Instead of binding to vendor-specific SDK-MCP bridges (`mcp_message`, `_x.ai/mcp/sdk`) or incompatible vendor question/plan/hook RPCs, each host/worker runs **one lightweight `MCP 2026-07-28` stateless Streamable HTTP listener** (`Stateless = true`, built on the official `ModelContextProtocol` C# SDK `v2.5+`) bound strictly to loopback:
+
+```text
+Built-in & Custom SDK Tool Packs:
+  http://127.0.0.1:<ephemeral-port>/mcp/<session-capability-token>
+
+External Upstream MCP Gateway Proxy (auth injection, SSE->HTTP bridge, tool filters):
+  http://127.0.0.1:<ephemeral-port>/mcp-gateway/<session-capability-token>/<server-name>
+```
+
+### Key Properties
+1. **Zero secrets in agent configs:** The opaque per-session capability token identifies `(SessionId, RunId, AgentSlug, GrantedToolPacks, McpToolFilters)` strictly inside the worker process. It grants zero external credentials.
+2. **Scoped tool surface:** A read-only `pr-reviewer` sees only `read_artifact`, `write_artifact`, and `choose_transition` — never `spawn_subagent` or mutating host tools.
+3. **Deterministic sorted schemas (prompt-cache invariant):** Tool names, descriptions, and JSON Schema property keys are emitted in **strictly sorted lexicographic order** on every reconnect so `Resume` and `Fork` never invalidate vendor prompt caches.
+4. **Universal across all 3 harnesses:** Standard Streamable HTTP MCP (`Stateless = true`, requiring no sticky `Mcp-Session-Id` across `Sleep`/`Resume` cycles) is `[CONFIRMED]` supported on Claude (`--mcp-config --strict-mcp-config`), Antigravity (`mcpCapabilities.http: true`), and Grok (`mcpCapabilities.http: true`).
+5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`), the exact same handlers publish over NATS + Governor.
+
+---
+
+## 2. Built-In Cross-Model Tool Packs
+
+### Pack 1 · Governed Messaging (`collaboration`)
+Replaces single-vendor messaging (like Claude-only `SendMessage`) with cross-model, cross-host peer messaging:
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `send_message` | `(to: string, content: string, urgent?: bool) -> { status, messageId, hopRemaining }` | Routes through `IAgentGovernor` (checks roster ACL, stamps unforgeable sender identity, increments hop count, rejects cycles/over-budget sends). Delivers to target session's durable inbox — waking it via `Resume` if asleep. |
+| `read_inbox` | `() -> { messages: [{ id, from, sentAtUtc, hopCount, content }] }` | Drains unread governed messages delivered to this session. |
+
+### Pack 2 · Fabric Subagents (`subagents`)
+Enables controlled multi-host, cross-model delegation using any canonical `AgentPackage` slug (details & bounds in [06-orchestration-gates-and-queues.md](06-orchestration-gates-and-queues.md)):
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `spawn_subagent` | `(agent: string, brief: string, artifactRefs?: string[], branch?: string) -> { childRunId, sessionId }` | Creates a fresh child session for the named `AgentPackage` on any worker matching its `PlacementTags` and `RequiredToolchains`. |
+| `fork_subagent` | `(branchName: string, taskPrompt: string) -> { childSessionId }` | Uses parent's native **`Fork`** (same vendor, same `AccountId`, shared prompt cache) on a new isolated git branch. |
+| `spawn_parallel` | `(tasks: [{ agent, brief, artifactRefs?, fork? }], joinPolicy: "all" \| "quorum", quorum?: int) -> { groupId, childIds }` | Enqueues N children simultaneously onto `IWorkQueue`. |
+| `await_subagents` | `(childIds: string[]) -> YieldDirective` | Records durable wait and triggers **Yield-and-Hibernate** (`0 MB RAM`). Wakes parent via `Resume` when join condition completes. |
+
+### Pack 3 · Human-in-the-Loop Gates (`human_gates`)
+Unifies questions, plan approvals, and sensitive action confirmations across all models:
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `ask_human` | `(question: string, options?: [{ id, label, description }], allowFreeText?: bool) -> YieldDirective` | Records durable `InteractionRequestedEvent(kind: "question")` and yields the turn cleanly so the CLI exits (`0 MB RAM`). |
+| `submit_plan` | `(title: string, planMarkdown: string, taskDagJson?: string) -> YieldDirective` | Stores plan as a versioned run artifact, raises `InteractionRequestedEvent(kind: "plan_approval")`, and yields cleanly until approved or revised. |
+| `request_approval` | `(action: string, detailsJson: string) -> YieldDirective` | Raises `InteractionRequestedEvent(kind: "approval")` and yields cleanly until a human approves or rejects. |
+
+### Pack 4 · Statechart Guarded Decision (`statechart`)
+Implements the XState Agent decide-and-retry loop natively across every harness:
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `choose_transition` | `(transitionEvent: string, payloadJson?: string) -> { accepted, nextState?, guardError?, legalEvents? }` | Runs code guards **synchronously inside the MCP handler**. If a guard fails (missing artifact, illegal target, budget breach), returns `{ accepted: false, guardError, legalEvents }` immediately so the model self-corrects inside the same turn. |
+
+### Pack 5 · Shared Run Artifacts (`artifacts`)
+Prevents dragging 150k-token raw transcripts between different models/hosts:
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `write_artifact` | `(name: string, contentType: string, content: string) -> { artifactId, sha256, bytes }` | Persists structured handoff docs (`BRIEF.md`, `PLAN.md`, `FINDINGS.json`, `REVIEW.json`) to `IArtifactStore`. |
+| `read_artifact` | `(name: string) -> { contentType, content, sha256 }` | Reads a named artifact from the current run scope. |
+| `list_artifacts` | `() -> { items: [{ name, contentType, bytes, sha256, createdBy }] }` | Lists all artifacts attached to the current run. |
+
+### Pack 6 · Host Application Tools (`custom`)
+Applications register strongly-typed C# tool handlers scoped to a session or agent (for example, chat/ticket adapters such as `channel_respond`, `channel_respond_with_files`, and `channel_react` for Slack, Mattermost, Discord, or GitHub apps). Because the MCP server runs in the gateway or worker proxy, **external bot tokens never enter the agent subprocess environment**.
+
+---
+
+## 3. Yield-and-Hibernate Execution Flow (`0 MB RAM` While Waiting)
+
+Holding a ~600 MB–1 GB CLI process open while waiting 3 hours for a human reply or 15 minutes for child subagents wastes worker RAM and risks CLI tool-call timeouts. **Yield-and-Hibernate** solves both cleanly:
+
+```mermaid
+sequenceDiagram
+    participant CLI as Agent CLI (Claude / Agy / Grok)
+    participant MCP as Worker HTTP MCP Endpoint
+    participant RT as SessionRuntime Actor
+    participant Store as Journal / NATS Fabric
+    participant Ext as Human UI (Web / Chat / CLI) or Child Runs
+
+    CLI->>MCP: Tool call: ask_human("Approve migration 042?")
+    MCP->>RT: RecordPendingWait(interactionId, "question", payload)
+    RT->>Store: Append InteractionRequestedEvent (durable)
+    RT->>Store: Publish SessionStateChangedEvent(WaitingExternal)
+    MCP-->>CLI: Tool result: "__YIELD_WAIT__: Pending human reply. End turn cleanly now."
+    CLI-->>RT: Turn completes (Outcome = Yielded)
+    RT->>CLI: Close process cleanly (0 MB RAM while parked)
+    RT->>Store: Append SessionStateChangedEvent(AsleepIdle, sleepReason: "yield")
+
+    Note over Store,Ext: Hours or days may pass · worker restarts survive cleanly
+    Ext->>Store: ResolveInteraction(interactionId, "approved", feedback: "Ship with backup")
+    Store-->>RT: Deliver resolution + durable wake command
+    RT->>CLI: Wake via Resume(vendorSessionId) (cache preserved!)
+    CLI->>RT: Continues seamlessly with "[Interaction Resolved: approved] Ship with backup"
+```

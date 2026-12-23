@@ -1,0 +1,256 @@
+{
+  "createdFiles": [
+    "grok-home/.config-init.lock",
+    "grok-home/.metadata_version",
+    "grok-home/README.md",
+    "grok-home/agent_id",
+    "grok-home/config.toml",
+    "grok-home/docs/user-guide/01-getting-started.md",
+    "grok-home/docs/user-guide/02-authentication.md",
+    "grok-home/docs/user-guide/03-keyboard-shortcuts.md",
+    "grok-home/docs/user-guide/04-slash-commands.md",
+    "grok-home/docs/user-guide/05-configuration.md",
+    "grok-home/docs/user-guide/06-theming.md",
+    "grok-home/docs/user-guide/07-mcp-servers.md",
+    "grok-home/docs/user-guide/08-skills.md",
+    "grok-home/docs/user-guide/09-plugins.md",
+    "grok-home/docs/user-guide/10-hooks.md",
+    "grok-home/docs/user-guide/11-custom-models.md",
+    "grok-home/docs/user-guide/12-project-rules.md",
+    "grok-home/docs/user-guide/13-memory.md",
+    "grok-home/docs/user-guide/14-headless-mode.md",
+    "grok-home/docs/user-guide/15-agent-mode.md",
+    "grok-home/docs/user-guide/16-subagents.md",
+    "grok-home/docs/user-guide/17-sessions.md",
+    "grok-home/docs/user-guide/18-sandbox.md",
+    "grok-home/docs/user-guide/19-plan-mode.md",
+    "grok-home/docs/user-guide/20-background-tasks.md",
+    "grok-home/docs/user-guide/21-terminal-support.md",
+    "grok-home/docs/user-guide/22-permissions-and-safety.md",
+    "grok-home/docs/user-guide/23-dashboard.md",
+    "grok-home/docs/user-guide/24-monitoring-usage.md",
+    "grok-home/docs/user-guide/25-status-line.md",
+    "grok-home/docs/user-guide/26-config-reference.md",
+    "grok-home/docs/user-guide/27-grok-clone.md",
+    "grok-home/docs/user-guide/28-moving-from-rhai-workflows.md",
+    "grok-home/installed-plugins/registry.lock",
+    "grok-home/logs/unified.jsonl",
+    "grok-home/managed_config.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/summary.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/summary.json.lock",
+    "grok-home/sessions/session_search.sqlite"
+  ],
+  "initializeResult": {
+    "_meta": {
+      "agentId": "00000000-0000-0000-0000-000000000000",
+      "agentInstanceId": "00000000-0000-0000-0000-000000000000",
+      "agentVersion": "1.0.116",
+      "availableCommands": [
+        {
+          "description": "Compress conversation history to save context window",
+          "input": null,
+          "name": "compact"
+        },
+        {
+          "description": "Toggle always-approve mode (skip all permission prompts)",
+          "input": {
+            "hint": "on|off"
+          },
+          "name": "always-approve"
+        },
+        {
+          "description": "Show context window usage and session stats",
+          "input": null,
+          "name": "context"
+        },
+        {
+          "description": "Show session details (model, turns, context usage)",
+          "input": null,
+          "name": "session-info"
+        },
+        {
+          "description": "Research with bounded parallel agents, cross-check evidence, and write a cited report",
+          "input": {
+            "hint": "<query>"
+          },
+          "name": "deep-research"
+        },
+        {
+          "description": "Launch a saved workflow, list runs, or manage a run (pause, resume, stop, save)",
+          "input": {
+            "hint": "<name> [--agent-budget N] [--effort LEVEL] [args] | runs | pause|resume|stop|save [name]"
+          },
+          "name": "workflow"
+        },
+        {
+          "description": "Set, manage, or check an autonomous goal",
+          "input": {
+            "hint": "<objective> [--budget <tokens>] | status | pause | resume | clear"
+          },
+          "name": "goal"
+        }
+      ],
+      "cancelRewind": true,
+      "currentWorkingDirectory": "/workspace/probe",
+      "defaultAuthMethodId": null,
+      "feedbackTraceOffer": false,
+      "grokShell": true,
+      "hostname": "scrubbed-host",
+      "mcpApps": false,
+      "mcpServers": [],
+      "metadata": null,
+      "modelState": {
+        "availableModels": [
+          {
+            "_meta": {
+              "agentType": "grok-build-plan",
+              "reasoningEffort": "high",
+              "reasoningEfforts": [
+                {
+                  "default": false,
+                  "description": "Highest effort and reasoning level",
+                  "id": "xhigh",
+                  "label": "Extra High Effort",
+                  "value": "xhigh"
+                },
+                {
+                  "default": true,
+                  "description": "Higher implementation quality with extensive reasoning",
+                  "id": "high",
+                  "label": "High Effort",
+                  "value": "high"
+                },
+                {
+                  "default": false,
+                  "description": "Balanced effort with standard implementation and testing",
+                  "id": "medium",
+                  "label": "Medium Effort",
+                  "value": "medium"
+                },
+                {
+                  "default": false,
+                  "description": "Quick, fast implementations",
+                  "id": "low",
+                  "label": "Low Effort",
+                  "value": "low"
+                }
+              ],
+              "supportsReasoningEffort": true,
+              "totalContextTokens": 500000
+            },
+            "description": "SpaceXSI's latest frontier model",
+            "modelId": "grok-4.6",
+            "name": "Grok 4.6"
+          },
+          {
+            "_meta": {
+              "agentType": "grok-build-plan",
+              "reasoningEffort": "high",
+              "reasoningEfforts": [
+                {
+                  "default": true,
+                  "description": "Highest implementation quality with extensive reasoning",
+                  "id": "high",
+                  "label": "High Effort",
+                  "value": "high"
+                },
+                {
+                  "default": false,
+                  "description": "Balanced effort with standard implementation and testing",
+                  "id": "medium",
+                  "label": "Medium Effort",
+                  "value": "medium"
+                },
+                {
+                  "default": false,
+                  "description": "Quick, fast implementations",
+                  "id": "low",
+                  "label": "Low Effort",
+                  "value": "low"
+                }
+              ],
+              "supportsReasoningEffort": true,
+              "totalContextTokens": 500000
+            },
+            "modelId": "grok-4.5",
+            "name": "Grok 4.5"
+          }
+        ],
+        "currentModelId": "grok-4.6"
+      },
+      "sessionRecap": true,
+      "voiceMode": true,
+      "x.ai/mcp/sdk": true,
+      "x.ai/pluginDirs": true
+    },
+    "agentCapabilities": {
+      "_meta": {
+        "x.ai/capabilities": {
+          "toolOverrides": {
+            "x_keyword_search": true,
+            "x_semantic_search": true,
+            "x_thread_fetch": false,
+            "x_user_search": false
+          }
+        },
+        "x.ai/fs_notify": true,
+        "x.ai/hooks": {
+          "blockingEvents": [
+            "pre_tool_use",
+            "stop",
+            "subagent_stop"
+          ],
+          "decisions": [
+            "deny",
+            "block"
+          ],
+          "stopSignals": [
+            "continue",
+            "stopReason",
+            "additionalContext"
+          ]
+        }
+      },
+      "auth": {},
+      "loadSession": true,
+      "mcpCapabilities": {
+        "http": true,
+        "sse": true
+      },
+      "promptCapabilities": {
+        "audio": false,
+        "embeddedContext": true,
+        "image": true
+      },
+      "sessionCapabilities": {
+        "close": {},
+        "list": {},
+        "resume": {}
+      }
+    },
+    "authMethods": [
+      {
+        "description": "Sign in with Grok",
+        "id": "grok.com",
+        "name": "Grok"
+      }
+    ],
+    "protocolVersion": 1
+  },
+  "isolated": true,
+  "isolationRule": "HOME=<sessionHomeDir> and GROK_HOME=<sessionGrokHome>",
+  "probe": "grok-acp-handshake",
+  "sessionSetupSteps": [
+    "auth",
+    "resolve_workspace",
+    "folder_trust",
+    "plugin_registry",
+    "mcp_merge",
+    "persistence_init"
+  ],
+  "unauthenticatedSessionNewError": {
+    "code": -32000,
+    "data": "no auth method id provided",
+    "message": "Authentication required"
+  }
+}

@@ -1,0 +1,101 @@
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Session.Permissions;
+using AgentSdk.Session.Storage;
+
+namespace AgentSdk.Session.Runtime;
+
+/// <summary>
+/// Configuration bundle required to construct a <see cref="SessionRuntime"/> actor.
+/// </summary>
+public sealed record SessionRuntimeOptions
+{
+    /// <summary>Gets the initial immutable session snapshot.</summary>
+    public required SessionSnapshot InitialSnapshot { get; init; }
+
+    /// <summary>Gets the harness driver backing this session.</summary>
+    public required IHarnessDriver Driver { get; init; }
+
+    /// <summary>Gets the process host responsible for launching and signaling the agent CLI.</summary>
+    public required IProcessHost ProcessHost { get; init; }
+
+    /// <summary>Gets the durable session event journal.</summary>
+    public required ISessionJournal Journal { get; init; }
+
+    /// <summary>Gets the session snapshot registry.</summary>
+    public required ISessionRegistry Registry { get; init; }
+
+    /// <summary>Gets the compiled runtime permission policy callback.</summary>
+    public required IPermissionPolicy PermissionPolicy { get; init; }
+
+    /// <summary>Gets the working directory for agent execution.</summary>
+    public required string WorkingDirectory { get; init; }
+
+    /// <summary>Gets the isolated per-session configuration directory.</summary>
+    public required string ConfigDirectory { get; init; }
+
+    /// <summary>Gets the isolated per-session temporary directory.</summary>
+    public required string TempDirectory { get; init; }
+
+    /// <summary>Gets the frozen system prompt snapshot rendered at session creation.</summary>
+    public required string SystemPromptSnapshot { get; init; }
+
+    /// <summary>Gets the initial start mode when spawning the first process for this runtime.</summary>
+    public StartMode InitialStartMode { get; init; } = StartMode.New;
+
+    /// <summary>Gets the source vendor session identifier when <see cref="InitialStartMode"/> is <see cref="StartMode.Fork"/>.</summary>
+    public string? SourceVendorSessionId { get; init; }
+
+    /// <summary>Gets the parent's completed turn count when forked, used for prompt-cache regression checks.</summary>
+    public int SourceCompletedTurns { get; init; }
+
+    /// <summary>Gets the optional model override identifier.</summary>
+    public string? Model { get; init; }
+
+    /// <summary>Gets the optional reasoning effort value.</summary>
+    public AgentSdk.Abstractions.Prompts.ReasoningEffort? Effort { get; init; }
+
+    /// <summary>Gets the optional sticky account identifier.</summary>
+    public AccountId? AccountId { get; init; }
+
+    /// <summary>Gets the optional materialized session capability bundle.</summary>
+    public MaterializedBundle? Bundle { get; init; }
+
+    /// <summary>Gets a value indicating whether in-harness background tasks are disabled.</summary>
+    public bool DisableBackgroundTasks { get; init; } = true;
+
+    /// <summary>Gets the compiled allowed tool names passed to the harness driver.</summary>
+    public IReadOnlyList<string> AllowedTools { get; init; } = [];
+
+    /// <summary>Gets the compiled disallowed tool names passed to the harness driver.</summary>
+    public IReadOnlyList<string> DisallowedTools { get; init; } = [];
+
+    /// <summary>Gets the MCP server configurations attached to this session.</summary>
+    public IReadOnlyList<McpServerConfig> McpServers { get; init; } = [];
+
+    /// <summary>Gets the optional JSON schema for structured output.</summary>
+    public string? OutputJsonSchema { get; init; }
+
+    /// <summary>Gets the optional idle sleep timeout before exiting the warm CLI process.</summary>
+    public TimeSpan? IdleSleepTimeout { get; init; }
+
+    /// <summary>Gets the optional maximum completed turns budget.</summary>
+    public int? MaxTurns { get; init; }
+
+    /// <summary>Gets the optional maximum USD spend budget.</summary>
+    public decimal? MaxCostUsd { get; init; }
+
+    /// <summary>Gets the time provider used for timestamps and idle sleep timers.</summary>
+    public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
+
+    /// <summary>Gets the root directory used to allocate isolated child directories on fork.</summary>
+    public string? SessionStateRootDirectory { get; init; }
+
+    /// <summary>Gets an optional callback invoked when this runtime creates a forked child runtime.</summary>
+    public Func<SessionRuntime, Task>? OnForked { get; init; }
+
+    /// <summary>Gets an optional callback invoked when this runtime closes or disposes to clean up external bindings.</summary>
+    public Func<SessionId, Task>? OnClosed { get; init; }
+}

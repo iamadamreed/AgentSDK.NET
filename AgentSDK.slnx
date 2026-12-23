@@ -1,0 +1,32 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <Project Path="src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <Project Path="src/AgentSdk.Extensions.AI/AgentSdk.Extensions.AI.csproj" />
+    <Project Path="src/AgentSdk.Extensions.DependencyInjection/AgentSdk.Extensions.DependencyInjection.csproj" />
+    <Project Path="src/AgentSdk.Harness.Acp/AgentSdk.Harness.Acp.csproj" />
+    <Project Path="src/AgentSdk.Harness.Antigravity/AgentSdk.Harness.Antigravity.csproj" />
+    <Project Path="src/AgentSdk.Harness.Claude/AgentSdk.Harness.Claude.csproj" />
+    <Project Path="src/AgentSdk.Harness.Grok/AgentSdk.Harness.Grok.csproj" />
+    <Project Path="src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <Project Path="src/AgentSdk.Mcp/AgentSdk.Mcp.csproj" />
+    <Project Path="src/AgentSdk.Nats/AgentSdk.Nats.csproj" />
+    <Project Path="src/AgentSdk.Serialization.Protobuf/AgentSdk.Serialization.Protobuf.csproj" />
+    <Project Path="src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <Project Path="src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
+    <Project Path="src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <Project Path="src/AgentSdk.Worker/AgentSdk.Worker.csproj" />
+    <Project Path="src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/AgentSdk.Sample.Cli/AgentSdk.Sample.Cli.csproj" />
+    <Project Path="samples/AgentSdk.Worker.Host/AgentSdk.Worker.Host.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentSdk.Architecture.Tests/AgentSdk.Architecture.Tests.csproj" />
+    <Project Path="tests/AgentSdk.Harness.Tests/AgentSdk.Harness.Tests.csproj" />
+    <Project Path="tests/AgentSdk.LiveProbes.Tests/AgentSdk.LiveProbes.Tests.csproj" />
+    <Project Path="tests/AgentSdk.Session.Tests/AgentSdk.Session.Tests.csproj" />
+    <Project Path="tests/AgentSdk.Statechart.Tests/AgentSdk.Statechart.Tests.csproj" />
+  </Folder>
+</Solution>

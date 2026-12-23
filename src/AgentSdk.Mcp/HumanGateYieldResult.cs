@@ -1,0 +1,10 @@
+namespace AgentSdk.Mcp;
+
+/// <summary>
+/// Result returned when a human-in-the-loop gate records a durable wait and yields the turn.
+/// </summary>
+/// <param name="InteractionId">Durable interaction identifier.</param>
+/// <param name="Message">Human- or model-facing yield message.</param>
+public sealed record HumanGateYieldResult(
+    string InteractionId,
+    string Message);

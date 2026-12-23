@@ -1,0 +1,39 @@
+changelog:
+  exclude:
+    labels:
+      - epic
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking
+    - title: New Features & Primitives
+      labels:
+        - feature
+    - title: Harness Drivers
+      labels:
+        - harness:claude
+        - harness:antigravity
+        - harness:grok
+    - title: Security & Isolation
+      labels:
+        - security
+    - title: Performance & Token Efficiency
+      labels:
+        - perf
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: Testing & Probes
+      labels:
+        - testing
+        - probe
+    - title: Documentation & CI/CD
+      labels:
+        - docs
+        - ci-cd
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Other Changes
+      labels:
+        - '*'
