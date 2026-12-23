@@ -2,8 +2,9 @@
 
 Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.NET`](https://github.com/iamadamreed/AgentSDK.NET).
 
+- **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`404/404` passing** (`0` failed, `0` skipped) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform`
+- **Test Baseline:** **`404/404` passing** (`0` failed, `0` skipped) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.7%` line / `84.3%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
 - **Next Active Milestone:** **M4 · NATS Distributed Fabric & Worker Fleet** (plus remaining authenticated M0 probes)
@@ -18,8 +19,8 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M1 · Core Foundations, Capabilities, MCP & Session](https://github.com/iamadamreed/AgentSDK.NET/milestone/2) | [#26](https://github.com/iamadamreed/AgentSDK.NET/issues/26) | 6 / 6 | **Closed** |
 | [M2 · Lean Harnesses & Cross-Provider Parity](https://github.com/iamadamreed/AgentSDK.NET/milestone/3) | [#27](https://github.com/iamadamreed/AgentSDK.NET/issues/27) | 3 / 3 | **Closed** |
 | [M3 · Stage Gates, Statechart, WorkQueue & In-Memory Factory](https://github.com/iamadamreed/AgentSDK.NET/milestone/4) | [#28](https://github.com/iamadamreed/AgentSDK.NET/issues/28) | 4 / 4 | **Closed** |
-| [M4 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open** |
-| [M5 · Production Hardening, Sandboxing & Polyglot Interop](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 3 | **Open** |
+| [M4 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 5 | **Open** |
+| [M5 · Production Hardening, Sandboxing & Polyglot Interop](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
 
 ---
 
@@ -108,6 +109,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [#19](https://github.com/iamadamreed/AgentSDK.NET/issues/19) | M4.2: Implement NATS WorkQueue, 10s AckProgress loop, MAX_DELIVERIES advisory Term, W3C baggage & NatsAgentClient | `feature`, `ring-2`, `nats`, `priority:p0` | **Open** |
 | [#20](https://github.com/iamadamreed/AgentSDK.NET/issues/20) | M4.3: Implement AgentSdk.Worker daemon, on-demand capability bundle cache, AddAgentNats/AddAgentWorker & Worker.Host | `feature`, `ring-2`, `nats`, `priority:p0` | **Open** |
 | [#21](https://github.com/iamadamreed/AgentSDK.NET/issues/21) | M4.4: Add tests/AgentSdk.Nats.Tests integration suite (Testcontainers.Nats + ephemeral nats-server -js) | `testing`, `ring-2`, `nats`, `priority:p0` | **Open** |
+| [#32](https://github.com/iamadamreed/AgentSDK.NET/issues/32) | M4.5: Refactor WorkerMcpServer onto official ModelContextProtocol.AspNetCore SDK (2.5.0) | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
 
 ### M5 · Production Hardening, Sandboxing & Polyglot Interop (Epic [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30))
 
@@ -116,3 +118,4 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [#22](https://github.com/iamadamreed/AgentSDK.NET/issues/22) | M5.1: Implement AgentSdk.Serialization.Protobuf (agentsdk.session.v1 & agentsdk.effect.v1) | `feature`, `ring-2`, `priority:p1` | **Open** |
 | [#23](https://github.com/iamadamreed/AgentSDK.NET/issues/23) | M5.2: Implement HolderProcessHost crash-survival & SandboxedProcessHost (bwrap/pasta/Seatbelt) | `feature`, `ring-0`, `security`, `priority:p1` | **Open** |
 | [#24](https://github.com/iamadamreed/AgentSDK.NET/issues/24) | M5.3: Reference templates for GitHub Issue-to-PR automation, Chat MCP bridges & OpenTelemetry dashboards | `docs`, `ring-2`, `priority:p2` | **Open** |
+| [#33](https://github.com/iamadamreed/AgentSDK.NET/issues/33) | M5.4: Add BenchmarkDotNet suite (framing, fold, path checker) & close remaining skill-audit gaps | `testing`, `perf`, `ring-0`, `ring-1`, `priority:p2`, `status:ready-for-agent` | **Open** |
