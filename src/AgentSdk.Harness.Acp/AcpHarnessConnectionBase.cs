@@ -377,6 +377,48 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     }
 
     /// <summary>
+    /// Writes the JSON-RPC <c>params</c> object for a <see cref="StartMode.Fork"/> request.
+    /// </summary>
+    /// <param name="writer">JSON writer positioned at the start of the <c>params</c> object.</param>
+    /// <param name="spec">The session start specification.</param>
+    protected virtual void WriteForkSessionParams(Utf8JsonWriter writer, HarnessStartSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(spec);
+        WriteSessionOpenParams(writer, spec.SourceVendorSessionId, includeMeta: false);
+    }
+
+    /// <summary>
+    /// Extracts the newly opened vendor session identifier from a session-open or fork RPC result.
+    /// </summary>
+    /// <param name="result">The JSON-RPC <c>result</c> payload.</param>
+    /// <returns>The vendor session identifier, or <see langword="null"/> if absent.</returns>
+    protected virtual string? ExtractOpenedSessionId(JsonElement result) =>
+        result.ValueKind == JsonValueKind.Object ? GetString(result, "sessionId"u8) : null;
+
+    /// <summary>
+    /// Extracts the canonical raw tool name from an ACP <c>tool_call</c> or permission <c>toolCall</c> object.
+    /// </summary>
+    /// <param name="toolCall">The ACP tool call JSON object.</param>
+    /// <returns>The extracted tool name, or <see langword="null"/> if none is present.</returns>
+    protected virtual string? ExtractToolCallName(JsonElement toolCall) =>
+        toolCall.ValueKind == JsonValueKind.Object
+            ? GetString(toolCall, "name"u8)
+                ?? GetString(toolCall, "title"u8)
+                ?? GetString(toolCall, "toolName"u8)
+                ?? GetString(toolCall, "kind"u8)
+            : null;
+
+    /// <summary>
+    /// Classifies a permission request's <c>toolCall</c> payload into a <see cref="CanonicalToolKind"/>.
+    /// </summary>
+    /// <param name="toolCall">The ACP <c>toolCall</c> JSON object, or <c>default</c> when absent.</param>
+    /// <param name="rawToolName">The extracted raw tool name.</param>
+    /// <returns>The classified canonical tool kind.</returns>
+    protected virtual CanonicalToolKind ClassifyPermissionToolCall(JsonElement toolCall, string rawToolName) =>
+        MapCanonicalToolKind(rawToolName);
+
+    /// <summary>
     /// Maps a vendor-specific raw tool name to a <see cref="CanonicalToolKind"/> for permission policy evaluation.
     /// </summary>
     /// <param name="rawToolName">The raw tool name or title supplied by the harness.</param>
@@ -537,7 +579,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string rawToolName = ExtractPermissionToolName(parameters);
         string requestId = ExtractPermissionRequestId(parameters);
         string inputJson = ExtractPermissionInputJson(parameters);
-        CanonicalToolKind canonicalKind = MapCanonicalToolKind(rawToolName);
+        JsonElement toolCall = parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty("toolCall"u8, out JsonElement tc)
+            && tc.ValueKind == JsonValueKind.Object
+            ? tc
+            : default;
+        CanonicalToolKind canonicalKind = ClassifyPermissionToolCall(toolCall, rawToolName);
 
         ToolPermissionDecision decision = await _permissionCallback
             .EvaluateAsync(new ToolPermissionRequest(requestId, rawToolName, canonicalKind, inputJson), ct)
@@ -624,15 +671,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        if (result.ValueKind == JsonValueKind.Object
-            && result.TryGetProperty("sessionId"u8, out JsonElement sessionIdElement)
-            && sessionIdElement.ValueKind == JsonValueKind.String)
+        string? sessionId = ExtractOpenedSessionId(result);
+        if (!string.IsNullOrWhiteSpace(sessionId))
         {
-            string? sessionId = sessionIdElement.GetString();
-            if (!string.IsNullOrWhiteSpace(sessionId))
-            {
-                _vendorSessionId = sessionId;
-            }
+            _vendorSessionId = sessionId;
         }
 
         _hasOpenedSession = true;
@@ -844,11 +886,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private void EmitToolCall(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
     {
         string toolCallId = GetString(update, "toolCallId"u8) ?? GetString(update, "id"u8) ?? "unknown";
-        string toolName = GetString(update, "title"u8)
-            ?? GetString(update, "name"u8)
-            ?? GetString(update, "toolName"u8)
-            ?? GetString(update, "kind"u8)
-            ?? "unknown";
+        string toolName = ExtractToolCallName(update) ?? "unknown";
         _toolNamesByCallId[toolCallId] = toolName;
         string? inputJson = update.TryGetProperty("rawInput"u8, out JsonElement rawInput)
             ? rawInput.GetRawText()
@@ -883,8 +921,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         string toolCallId = GetString(update, "toolCallId"u8) ?? GetString(update, "id"u8) ?? "unknown";
-        string? toolName = GetString(update, "title"u8)
-            ?? GetString(update, "name"u8)
+        string? toolName = GetString(update, "name"u8)
+            ?? GetString(update, "title"u8)
             ?? (_toolNamesByCallId.TryGetValue(toolCallId, out string? cached) ? cached : null);
         string? outputText = ExtractToolOutputText(update);
         if (outputText is not null && outputText.Contains(YieldWaitMarker, StringComparison.Ordinal))
@@ -916,7 +954,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         return _spec.Mode switch
         {
             StartMode.Resume => ("session/resume", writer => WriteSessionOpenParams(writer, _spec.VendorSessionId, includeMeta: false)),
-            StartMode.Fork => (ForkRpcMethod, writer => WriteSessionOpenParams(writer, _spec.SourceVendorSessionId, includeMeta: false)),
+            StartMode.Fork => (ForkRpcMethod, writer => WriteForkSessionParams(writer, _spec)),
             _ => ("session/new", writer => WriteSessionOpenParams(writer, sessionId: null, includeMeta: true)),
         };
     }
@@ -1213,6 +1251,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         ulong cacheWrite5m = GetOptionalUInt64(usage, "cacheWrite5mTokens"u8)
             ?? GetOptionalUInt64(usage, "cacheWriteTokens"u8)
             ?? GetOptionalUInt64(usage, "cachedWriteTokens"u8)
+            ?? GetOptionalUInt64(usage, "cacheCreationTokens"u8)
             ?? GetOptionalUInt64(usage, "cache_creation_input_tokens"u8)
             ?? 0;
         ulong contextWindow = GetOptionalUInt64(usage, "contextWindowTokens"u8)
@@ -1311,18 +1350,14 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         return string.Create(CultureInfo.InvariantCulture, $"perm-{id}");
     }
 
-    private static string ExtractPermissionToolName(JsonElement parameters)
+    private string ExtractPermissionToolName(JsonElement parameters)
     {
         if (parameters.ValueKind == JsonValueKind.Object)
         {
             if (parameters.TryGetProperty("toolCall"u8, out JsonElement toolCall)
                 && toolCall.ValueKind == JsonValueKind.Object)
             {
-                return GetString(toolCall, "title"u8)
-                    ?? GetString(toolCall, "name"u8)
-                    ?? GetString(toolCall, "toolName"u8)
-                    ?? GetString(toolCall, "kind"u8)
-                    ?? "unknown";
+                return ExtractToolCallName(toolCall) ?? "unknown";
             }
 
             return GetString(parameters, "toolName"u8) ?? GetString(parameters, "title"u8) ?? "unknown";

@@ -35,9 +35,11 @@ public sealed class ToolClassificationAndAcpMappingTests
         IReadOnlyList<AgentEvent> callEvents = await FeedLineAsync(
             conn,
             3,
-            """{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"vendor-acp-1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","title":"read_file","rawInput":{"path":"a.txt"}}}}""",
+            """{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"vendor-acp-1","update":{"sessionUpdate":"tool_call","toolCallId":"tc-1","name":"read_file","title":"File probe.txt","rawInput":{"path":"a.txt"}}}}""",
             time).ConfigureAwait(false);
-        await Assert.That(callEvents.OfType<TranscriptItemEvent>().Any(static e => string.Equals(e.Kind, "tool_call", StringComparison.Ordinal) && string.Equals(e.ToolCallId, "tc-1", StringComparison.Ordinal))).IsTrue();
+        TranscriptItemEvent? toolCallItem = callEvents.OfType<TranscriptItemEvent>().SingleOrDefault(static e => string.Equals(e.Kind, "tool_call", StringComparison.Ordinal) && string.Equals(e.ToolCallId, "tc-1", StringComparison.Ordinal));
+        await Assert.That(toolCallItem).IsNotNull();
+        await Assert.That(toolCallItem!.ToolName).IsEqualTo("read_file");
 
         IReadOnlyList<AgentEvent> updateEvents = await FeedLineAsync(
             conn,
@@ -116,6 +118,7 @@ public sealed class ToolClassificationAndAcpMappingTests
             ("run_command", CanonicalToolKind.ShellExec),
             ("web_fetch", CanonicalToolKind.WebFetch),
             ("web_search", CanonicalToolKind.WebSearch),
+            ("call_mcp_tool", CanonicalToolKind.McpTool),
             ("mcp__github__list_issues", CanonicalToolKind.McpTool),
             ("custom_unknown_tool", CanonicalToolKind.Unknown),
         ];

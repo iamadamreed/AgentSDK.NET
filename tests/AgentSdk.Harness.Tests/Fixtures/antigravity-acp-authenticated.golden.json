@@ -1,0 +1,689 @@
+{
+  "cliVersion": "1.6.3",
+  "createdFilesSample": [
+    "home/.gemini/antigravity-cli/annotations/00000000-0000-0000-0000-000000000000.pbtxt",
+    "home/.gemini/antigravity-cli/antigravity-oauth-token",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript/00000000.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript/00000000.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript_full/00000000.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript_full/00000000.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "home/.gemini/antigravity-cli/brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "home/.gemini/antigravity-cli/cache/onboarding.json",
+    "home/.gemini/antigravity-cli/conversation_summaries.db",
+    "home/.gemini/antigravity-cli/conversations/00000000-0000-0000-0000-000000000000.db",
+    "home/.gemini/antigravity-cli/conversations/00000000-0000-0000-0000-000000000000.db",
+    "home/.gemini/antigravity-cli/implicit/00000000-0000-0000-0000-000000000000.pb",
+    "home/.gemini/antigravity-cli/implicit/00000000-0000-0000-0000-000000000000.pb",
+    "home/.gemini/antigravity-cli/installation_id",
+    "home/.gemini/antigravity-cli/jetski_state.pbtxt",
+    "home/.gemini/antigravity-cli/log/acp-server-00000000_000000-00000.log",
+    "home/.gemini/config/.migrated",
+    "home/.gemini/config/config.json",
+    "home/.gemini/config/mcp_config.json",
+    "repo/probe.txt"
+  ],
+  "exitCode": 0,
+  "p02HeadlessAuth": {
+    "advertisedAuthMethods": [
+      {
+        "description": "Log in with your Google account",
+        "id": "oauth-personal",
+        "name": "Continue with Google"
+      },
+      {
+        "description": "Use an API key with Gemini Developer API",
+        "id": "gemini-api-key",
+        "name": "Gemini API key"
+      },
+      {
+        "description": "Use Gemini Enterprise Agent Platform (formerly Vertex AI) with Application Default Credentials",
+        "id": "agent-platform",
+        "name": "Gemini Enterprise Agent Platform"
+      }
+    ],
+    "authenticate:agent-platform": {
+      "error": {
+        "code": -32602,
+        "message": "A project and location from GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION or from settings.json gcp.project and gcp.location (with Application Default Credentials) must be set for Agent Platform authentication."
+      },
+      "id": 3,
+      "jsonrpc": "2.0"
+    },
+    "authenticate:gemini-api-key": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {}
+    }
+  },
+  "probe": "antigravity-acp-authenticated",
+  "sessionCancel": {
+    "response": {
+      "id": 6,
+      "jsonrpc": "2.0",
+      "result": {
+        "stopReason": "cancelled"
+      }
+    },
+    "updates": {
+      "counts": {
+        "session/update:available_commands_update": 1
+      },
+      "samples": {
+        "session/update:available_commands_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "availableCommands": [
+                {
+                  "description": "Run until the specified goal is completely finished.",
+                  "name": "goal"
+                },
+                {
+                  "description": "Compact the conversation now (summarize history to free up the context window).",
+                  "name": "compact"
+                },
+                {
+                  "description": "Run an instruction on a recurring schedule or as a one-time timer.",
+                  "name": "schedule"
+                },
+                {
+                  "description": "Invoke a browser agent for web tasks.",
+                  "name": "browser"
+                },
+                {
+                  "description": "Plan carefully before executing a task.",
+                  "name": "plan"
+                },
+                "<...9 more items>"
+              ],
+              "sessionUpdate": "available_commands_update"
+            }
+          }
+        }
+      }
+    }
+  },
+  "sessionClose": {
+    "id": 7,
+    "jsonrpc": "2.0",
+    "result": {}
+  },
+  "sessionFork": {
+    "distinctSessionId": true,
+    "response": {
+      "id": 5,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "antigravity": {
+            "tier": {
+              "id": "g1-ultra-tier",
+              "name": "Google AI Ultra",
+              "upgradeUri": ""
+            }
+          }
+        },
+        "configOptions": [
+          {
+            "category": "model",
+            "currentValue": "gemini-4-neon",
+            "id": "model",
+            "name": "Model",
+            "options": [
+              {
+                "name": "Gemini Neon",
+                "value": "gemini-4-neon"
+              },
+              {
+                "name": "Gemini Carbon",
+                "value": "gemini-4-carbon"
+              },
+              {
+                "name": "Gemini Helium",
+                "value": "gemini-helium"
+              },
+              {
+                "name": "Gemini Hydrogen",
+                "value": "gemini-4-hydrogen"
+              },
+              {
+                "name": "Orchestrator (Neon)",
+                "value": "gemini-pro-orchestrator-neon"
+              },
+              {
+                "name": "Orchestrator (Carbon)",
+                "value": "gemini-pro-orchestrator"
+              },
+              {
+                "name": "Claude Opus 5.5",
+                "value": "claude-opus-5-5"
+              },
+              {
+                "name": "Claude Sonnet 5.5",
+                "value": "claude-sonnet-5-5"
+              }
+            ],
+            "type": "select"
+          },
+          {
+            "category": "thought_level",
+            "currentValue": "high",
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "options": [
+              {
+                "name": "Low",
+                "value": "low"
+              },
+              {
+                "name": "Medium",
+                "value": "medium"
+              },
+              {
+                "name": "High",
+                "value": "high"
+              },
+              {
+                "name": "Extra",
+                "value": "xhigh"
+              }
+            ],
+            "type": "select"
+          },
+          {
+            "category": "mode",
+            "currentValue": "default",
+            "id": "mode",
+            "name": "Mode",
+            "options": [
+              {
+                "description": "Ask before edits and commands, per your permission settings.",
+                "name": "Default",
+                "value": "default"
+              },
+              {
+                "description": "Approve file edits in the workspace without asking.",
+                "name": "Accept edits",
+                "value": "accept-edits"
+              },
+              {
+                "description": "Approve edits and safe commands; ask before irreversible actions.",
+                "name": "Auto",
+                "value": "auto"
+              },
+              {
+                "description": "Plan carefully before executing a task.",
+                "name": "Plan",
+                "value": "plan"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "models": {
+          "availableModels": [
+            {
+              "modelId": "gemini-4-neon-high",
+              "name": "Gemini Neon (High)"
+            },
+            {
+              "modelId": "gemini-4-neon-xhigh",
+              "name": "Gemini Neon (XHigh)"
+            },
+            {
+              "modelId": "gemini-4-neon-medium",
+              "name": "Gemini Neon (Medium)"
+            },
+            {
+              "modelId": "gemini-4-neon-low",
+              "name": "Gemini Neon (Low)"
+            },
+            {
+              "modelId": "gemini-4-carbon-medium",
+              "name": "Gemini Carbon (Medium)"
+            },
+            "<...18 more items>"
+          ],
+          "currentModelId": "gemini-4-neon-high"
+        },
+        "modes": {
+          "availableModes": [
+            {
+              "description": "Ask before edits and commands, per your permission settings.",
+              "id": "default",
+              "name": "Default"
+            },
+            {
+              "description": "Approve file edits in the workspace without asking.",
+              "id": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "description": "Approve edits and safe commands; ask before irreversible actions.",
+              "id": "auto",
+              "name": "Auto"
+            },
+            {
+              "description": "Plan carefully before executing a task.",
+              "id": "plan",
+              "name": "Plan"
+            }
+          ],
+          "currentModeId": "default"
+        },
+        "sessionId": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "succeeded": true,
+    "updates": {
+      "counts": {},
+      "samples": {}
+    }
+  },
+  "sessionNew": {
+    "response": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "antigravity": {
+            "tier": {
+              "id": "g1-ultra-tier",
+              "name": "Google AI Ultra",
+              "upgradeUri": ""
+            }
+          }
+        },
+        "configOptions": [
+          {
+            "category": "model",
+            "currentValue": "gemini-4-neon",
+            "id": "model",
+            "name": "Model",
+            "options": [
+              {
+                "name": "Gemini Neon",
+                "value": "gemini-4-neon"
+              },
+              {
+                "name": "Gemini Carbon",
+                "value": "gemini-4-carbon"
+              },
+              {
+                "name": "Gemini Helium",
+                "value": "gemini-helium"
+              },
+              {
+                "name": "Gemini Hydrogen",
+                "value": "gemini-4-hydrogen"
+              },
+              {
+                "name": "Orchestrator (Neon)",
+                "value": "gemini-pro-orchestrator-neon"
+              },
+              {
+                "name": "Orchestrator (Carbon)",
+                "value": "gemini-pro-orchestrator"
+              },
+              {
+                "name": "Claude Opus 5.5",
+                "value": "claude-opus-5-5"
+              },
+              {
+                "name": "Claude Sonnet 5.5",
+                "value": "claude-sonnet-5-5"
+              }
+            ],
+            "type": "select"
+          },
+          {
+            "category": "thought_level",
+            "currentValue": "high",
+            "id": "thought_level",
+            "name": "Thinking Level",
+            "options": [
+              {
+                "name": "Low",
+                "value": "low"
+              },
+              {
+                "name": "Medium",
+                "value": "medium"
+              },
+              {
+                "name": "High",
+                "value": "high"
+              },
+              {
+                "name": "Extra",
+                "value": "xhigh"
+              }
+            ],
+            "type": "select"
+          },
+          {
+            "category": "mode",
+            "currentValue": "default",
+            "id": "mode",
+            "name": "Mode",
+            "options": [
+              {
+                "description": "Ask before edits and commands, per your permission settings.",
+                "name": "Default",
+                "value": "default"
+              },
+              {
+                "description": "Approve file edits in the workspace without asking.",
+                "name": "Accept edits",
+                "value": "accept-edits"
+              },
+              {
+                "description": "Approve edits and safe commands; ask before irreversible actions.",
+                "name": "Auto",
+                "value": "auto"
+              },
+              {
+                "description": "Plan carefully before executing a task.",
+                "name": "Plan",
+                "value": "plan"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "models": {
+          "availableModels": [
+            {
+              "modelId": "gemini-4-neon-high",
+              "name": "Gemini Neon (High)"
+            },
+            {
+              "modelId": "gemini-4-neon-xhigh",
+              "name": "Gemini Neon (XHigh)"
+            },
+            {
+              "modelId": "gemini-4-neon-medium",
+              "name": "Gemini Neon (Medium)"
+            },
+            {
+              "modelId": "gemini-4-neon-low",
+              "name": "Gemini Neon (Low)"
+            },
+            {
+              "modelId": "gemini-4-carbon-medium",
+              "name": "Gemini Carbon (Medium)"
+            },
+            "<...18 more items>"
+          ],
+          "currentModelId": "gemini-4-neon-high"
+        },
+        "modes": {
+          "availableModes": [
+            {
+              "description": "Ask before edits and commands, per your permission settings.",
+              "id": "default",
+              "name": "Default"
+            },
+            {
+              "description": "Approve file edits in the workspace without asking.",
+              "id": "accept-edits",
+              "name": "Accept edits"
+            },
+            {
+              "description": "Approve edits and safe commands; ask before irreversible actions.",
+              "id": "auto",
+              "name": "Auto"
+            },
+            {
+              "description": "Plan carefully before executing a task.",
+              "id": "plan",
+              "name": "Plan"
+            }
+          ],
+          "currentModeId": "default"
+        },
+        "sessionId": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "updates": {
+      "counts": {},
+      "samples": {}
+    }
+  },
+  "systemPromptAppendObserved": true,
+  "turn1": {
+    "permissionRequestsCount": 0,
+    "replyContainsM0PROBE": true,
+    "response": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "cachedReadTokens": 0,
+          "cachedWriteTokens": 0,
+          "inputTokens": 12060,
+          "outputTokens": 62,
+          "thoughtTokens": 50,
+          "totalTokens": 12122
+        }
+      }
+    },
+    "updates": {
+      "counts": {
+        "session/update:agent_message_chunk": 1,
+        "session/update:available_commands_update": 1,
+        "session/update:session_info_update": 1,
+        "session/update:usage_update": 2
+      },
+      "samples": {
+        "session/update:agent_message_chunk": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "content": {
+                "text": "Confirmed: system prompt marker M0PROBE is active.",
+                "type": "text"
+              },
+              "messageId": "step-1",
+              "sessionUpdate": "agent_message_chunk"
+            }
+          }
+        },
+        "session/update:available_commands_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "availableCommands": [
+                {
+                  "description": "Run until the specified goal is completely finished.",
+                  "name": "goal"
+                },
+                {
+                  "description": "Compact the conversation now (summarize history to free up the context window).",
+                  "name": "compact"
+                },
+                {
+                  "description": "Run an instruction on a recurring schedule or as a one-time timer.",
+                  "name": "schedule"
+                },
+                {
+                  "description": "Invoke a browser agent for web tasks.",
+                  "name": "browser"
+                },
+                {
+                  "description": "Plan carefully before executing a task.",
+                  "name": "plan"
+                },
+                "<...9 more items>"
+              ],
+              "sessionUpdate": "available_commands_update"
+            }
+          }
+        },
+        "session/update:session_info_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "sessionUpdate": "session_info_update",
+              "title": "Confirm system prompt marker"
+            }
+          }
+        },
+        "session/update:usage_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "sessionUpdate": "usage_update",
+              "size": 1048576,
+              "used": 0
+            }
+          }
+        }
+      }
+    }
+  },
+  "turn2ToolRead": {
+    "permissionRequests": [],
+    "replyContainsFileContent": true,
+    "response": {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "result": {
+        "stopReason": "end_turn",
+        "usage": {
+          "cachedReadTokens": 20019,
+          "cachedWriteTokens": 0,
+          "inputTokens": 4677,
+          "outputTokens": 404,
+          "thoughtTokens": 248,
+          "totalTokens": 25100
+        }
+      }
+    },
+    "updates": {
+      "counts": {
+        "session/update:agent_message_chunk": 3,
+        "session/update:tool_call": 1,
+        "session/update:tool_call_update": 1,
+        "session/update:usage_update": 2
+      },
+      "samples": {
+        "session/update:agent_message_chunk": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "content": {
+                "text": "[probe.txt](file:///workspace/probe",
+                "type": "text"
+              },
+              "messageId": "step-5",
+              "sessionUpdate": "agent_message_chunk"
+            }
+          }
+        },
+        "session/update:tool_call": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "args": {
+                "Path": "/workspace/probe/repo/probe.txt"
+              },
+              "kind": "read",
+              "locations": [
+                {
+                  "path": "/workspace/probe/repo/probe.txt"
+                }
+              ],
+              "name": "read_file",
+              "rawInput": {
+                "Path": "/workspace/probe/repo/probe.txt"
+              },
+              "sessionUpdate": "tool_call",
+              "status": "in_progress",
+              "title": "File probe.txt",
+              "toolCallId": "call_16921910862049976982"
+            }
+          }
+        },
+        "session/update:tool_call_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "args": {
+                "Path": "/workspace/probe/repo/probe.txt"
+              },
+              "content": [
+                {
+                  "content": {
+                    "text": "Showing lines 1-1 of 1\nAGY_FILE_CONTENT_55",
+                    "type": "text"
+                  },
+                  "type": "content"
+                }
+              ],
+              "kind": "read",
+              "locations": [
+                {
+                  "path": "/workspace/probe/repo/probe.txt"
+                }
+              ],
+              "name": "read_file",
+              "rawInput": {
+                "Path": "/workspace/probe/repo/probe.txt"
+              },
+              "rawOutput": "Showing lines 1-1 of 1\nAGY_FILE_CONTENT_55",
+              "sessionUpdate": "tool_call_update",
+              "status": "completed",
+              "title": "File probe.txt",
+              "toolCallId": "call_16921910862049976982"
+            }
+          }
+        },
+        "session/update:usage_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "_meta": {
+                "antigravity": {
+                  "turnUsage": {
+                    "cachedReadTokens": 9860,
+                    "cachedWriteTokens": 0,
+                    "inputTokens": 2348,
+                    "outputTokens": 241,
+                    "thoughtTokens": 166,
+                    "totalTokens": 12449
+                  }
+                }
+              },
+              "sessionUpdate": "usage_update",
+              "size": 1048576,
+              "used": 12449
+            }
+          }
+        }
+      }
+    }
+  }
+}

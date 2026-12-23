@@ -193,10 +193,27 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
 
         AgentLaunchPlan plan = driver.PlanLaunch(spec);
 
-        await Assert.That(plan.Arguments.Contains("--plugin-dir", StringComparer.Ordinal)).IsTrue();
-        await Assert.That(plan.Arguments.Contains(bundle.PluginDirectory!, StringComparer.Ordinal)).IsTrue();
-        await Assert.That(plan.Arguments.Contains("--disable-web-search", StringComparer.Ordinal)).IsTrue();
-        await Assert.That(plan.Arguments.Contains("grok-4.6", StringComparer.Ordinal)).IsTrue();
+        List<string> args = [.. plan.Arguments];
+        int noMemoryIdx = args.IndexOf("--no-memory");
+        int disableWebIdx = args.IndexOf("--disable-web-search");
+        int agentIdx = args.IndexOf("agent");
+        int noLeaderIdx = args.IndexOf("--no-leader");
+        int modelIdx = args.IndexOf("--model");
+        int pluginDirIdx = args.IndexOf("--plugin-dir");
+        int stdioIdx = args.IndexOf("stdio");
+
+        await Assert.That(noMemoryIdx).IsGreaterThanOrEqualTo(0);
+        await Assert.That(disableWebIdx).IsGreaterThanOrEqualTo(0);
+        await Assert.That(agentIdx).IsGreaterThan(noMemoryIdx);
+        await Assert.That(agentIdx).IsGreaterThan(disableWebIdx);
+        await Assert.That(noLeaderIdx).IsGreaterThan(agentIdx);
+        await Assert.That(modelIdx).IsGreaterThan(agentIdx);
+        await Assert.That(pluginDirIdx).IsGreaterThan(agentIdx);
+        await Assert.That(stdioIdx).IsGreaterThan(noLeaderIdx);
+        await Assert.That(stdioIdx).IsGreaterThan(modelIdx);
+        await Assert.That(stdioIdx).IsGreaterThan(pluginDirIdx);
+        await Assert.That(args[modelIdx + 1]).IsEqualTo("grok-4.6");
+        await Assert.That(args[pluginDirIdx + 1]).IsEqualTo(bundle.PluginDirectory!);
     }
 
     [Test]
@@ -231,7 +248,14 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         {
             await newConn.CloseAsync().ConfigureAwait(false);
         }
+    }
 
+    [Test]
+    public async Task Fork_Uses_Xai_Method_Source_Fields_And_Extracts_NewSessionId()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
         RecordingLineWriter forkStdin = new();
         HarnessStartSpec forkSpec = sandbox.CreateSpec(StartMode.Fork, sourceVendorSessionId: "src-grok-session");
         IHarnessConnection forkConn = await driver
@@ -248,11 +272,78 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
             await forkConn.OnLineAsync(1, Encoding.UTF8.GetBytes(initResponse), timeProvider.GetUtcNow()).ConfigureAwait(false);
 
             await Assert.That(ReadJsonRpcMethod(forkStdin.Frames[^1])).IsEqualTo("_x.ai/session/fork");
+            using JsonDocument forkReq = JsonDocument.Parse(forkStdin.Frames[^1]);
+            JsonElement forkParams = forkReq.RootElement.GetProperty("params");
+            await Assert.That(forkParams.GetProperty("sourceSessionId").GetString()).IsEqualTo("src-grok-session");
+            await Assert.That(forkParams.GetProperty("sourceCwd").GetString()).IsEqualTo(forkSpec.WorkingDirectory);
+            await Assert.That(forkParams.GetProperty("newCwd").GetString()).IsEqualTo(forkSpec.WorkingDirectory);
+            await Assert.That(forkParams.TryGetProperty("sessionId", out _)).IsFalse();
+
+            long forkId = ReadJsonRpcId(forkStdin.Frames[^1]);
+            string forkResponse = $$"""{"jsonrpc":"2.0","id":{{forkId}},"result":{"newSessionId":"forked-grok-session","parentSessionId":"src-grok-session","chatMessagesCopied":4,"updatesCopied":2,"planStateCopied":false} }""";
+            await forkConn.OnLineAsync(2, Encoding.UTF8.GetBytes(forkResponse), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            await Assert.That(forkConn.VendorSessionId).IsEqualTo("forked-grok-session");
         }
         finally
         {
             await forkConn.CloseAsync().ConfigureAwait(false);
         }
+    }
+
+    [Test]
+    public async Task Permission_Requests_And_Usage_Match_Live_Grok_Wire_Schema()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        List<ToolPermissionRequest> captured = [];
+        IHarnessConnection conn = await driver
+            .OpenConnectionAsync(
+                sandbox.CreateSpec(StartMode.New),
+                stdin,
+                new DelegatePermissionCallback((req, _) =>
+                {
+                    captured.Add(req);
+                    return ValueTask.FromResult(new ToolPermissionDecision(true));
+                }))
+            .ConfigureAwait(false);
+
+        try
+        {
+            _ = await CompleteHandshakeAsync(conn, stdin, CreateCounter(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            string shellPerm = """{"jsonrpc":"2.0","id":10,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"allow-once"}],"toolCall":{"toolCallId":"c1","kind":"execute","title":"Execute `vault-check`","_meta":{"x.ai/tool":{"name":"run_terminal_command"}},"rawInput":{"command":"vault-check"} } } }""";
+            string mcpPerm = """{"jsonrpc":"2.0","id":11,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"allow-once"}],"toolCall":{"toolCallId":"c2","kind":"other","title":"probe_bus__probe_ping","_meta":{"x.ai/tool":{"name":"use_tool"}},"rawInput":{"tool_name":"probe_bus__probe_ping","tool_input":{}} } } }""";
+            await conn.OnLineAsync(10, Encoding.UTF8.GetBytes(shellPerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            await conn.OnLineAsync(11, Encoding.UTF8.GetBytes(mcpPerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            await Assert.That(captured.Count).IsEqualTo(2);
+            await Assert.That(captured[0].RawToolName).IsEqualTo("run_terminal_command");
+            await Assert.That(captured[0].CanonicalKind).IsEqualTo(CanonicalToolKind.ShellExec);
+            await Assert.That(captured[1].RawToolName).IsEqualTo("probe_bus__probe_ping");
+            await Assert.That(captured[1].CanonicalKind).IsEqualTo(CanonicalToolKind.McpTool);
+
+            await conn.SendPromptAsync(PromptInput.FromText("hi"), "u1").ConfigureAwait(false);
+            long promptId = ReadJsonRpcId(stdin.Frames[^1]);
+            string usageResp = $$"""{"jsonrpc":"2.0","id":{{promptId}},"result":{"stopReason":"end_turn","_meta":{"usage":{"inputTokens":120,"outputTokens":15,"cachedReadTokens":40,"cacheCreationTokens":9} } } }""";
+            IReadOnlyList<AgentEvent> events = await conn.OnLineAsync(12, Encoding.UTF8.GetBytes(usageResp), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            UsageObservedEvent usage = events.OfType<UsageObservedEvent>().Single();
+            await Assert.That(usage.InputTokens).IsEqualTo((ulong)120);
+            await Assert.That(usage.OutputTokens).IsEqualTo((ulong)15);
+            await Assert.That(usage.CacheReadTokens).IsEqualTo((ulong)40);
+            await Assert.That(usage.CacheWrite5mTokens).IsEqualTo((ulong)9);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static Func<ulong> CreateCounter()
+    {
+        ulong current = 0;
+        return () => ++current;
     }
 
     [Test]

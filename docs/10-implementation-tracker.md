@@ -4,11 +4,11 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 - **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`404/404` passing** (`0` failed, `0` skipped) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.7%` line / `84.3%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
+- **Test Baseline:** **`416/416` passing** (`0` failed, `8` opt-in live auth probe tests skipped unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.7%` line / `84.3%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
 - **CI Status:** **Green** — Run [`51351907486`](https://github.com/iamadamreed/AgentSDK.NET/actions/runs/51351907486) (`3a14419`): `Hygiene, Secrets & Formatting`, `ubuntu-24.04`, and `macos-15` all **success**
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M4 · NATS Distributed Fabric & Worker Fleet** (plus remaining authenticated M0 probes)
+- **Next Active Milestone:** **M4 · NATS Distributed Fabric & Worker Fleet**
 
 ---
 
@@ -16,7 +16,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 | Milestone | Epic | Done / Total | Status |
 |---|---|---|---|
-| [M0 · Live Protocol & Bundle Probes](https://github.com/iamadamreed/AgentSDK.NET/milestone/1) | [#25](https://github.com/iamadamreed/AgentSDK.NET/issues/25) | 1 / 4 | **In Progress** |
+| [M0 · Live Protocol & Bundle Probes](https://github.com/iamadamreed/AgentSDK.NET/milestone/1) | [#25](https://github.com/iamadamreed/AgentSDK.NET/issues/25) | 4 / 4 | **Closed** |
 | [M1 · Core Foundations, Capabilities, MCP & Session](https://github.com/iamadamreed/AgentSDK.NET/milestone/2) | [#26](https://github.com/iamadamreed/AgentSDK.NET/issues/26) | 6 / 6 | **Closed** |
 | [M2 · Lean Harnesses & Cross-Provider Parity](https://github.com/iamadamreed/AgentSDK.NET/milestone/3) | [#27](https://github.com/iamadamreed/AgentSDK.NET/issues/27) | 3 / 3 | **Closed** |
 | [M3 · Stage Gates, Statechart, WorkQueue & In-Memory Factory](https://github.com/iamadamreed/AgentSDK.NET/milestone/4) | [#28](https://github.com/iamadamreed/AgentSDK.NET/issues/28) | 4 / 4 | **Closed** |
@@ -50,16 +50,16 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 ---
 
-## Verified Test Suite Breakdown (`404/404` Passing)
+## Verified Test Suite Breakdown (`416` Passing, `8` Opt-In Skipped)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
 | `AgentSdk.Architecture.Tests` | `9/9` | `9/9` | `ArchUnitNET` + `.csproj` XML dependency-matrix & cycle guards |
 | `AgentSdk.Extensions.Tests` | `21/21` | `21/21` | `AgentClientChatClient` (`IChatClient`), `AddAgentSdk` DI, `ProcessHostCommandProbeRunner`, `AgentSdk.Testing` kit |
-| `AgentSdk.Harness.Tests` | `94/94` | `94/94` | Identifiers, `FakeTimeProvider`, golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, tool classification & ACP mapping |
+| `AgentSdk.Harness.Tests` | `100/100` | `100/100` | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, tool classification & ACP mapping |
 | `AgentSdk.Session.Tests` | `39/39` | `39/39` | `bitwarden` import, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, store/policy hotspots, seeded `SessionRuntime` MBT |
 | `AgentSdk.Statechart.Tests` | `32/32` | `32/32` | Stage gates, statechart engine, shallow/deep history, BFS path checker, governor, work queue chaos, anti-deadlock, full E2E in-memory factory |
-| `AgentSdk.LiveProbes.Tests` | `7/7` | `7/7` | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes |
+| `AgentSdk.LiveProbes.Tests` | `7/7` (`4` skipped) | `7/7` (`4` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) |
 
 ---
 
@@ -70,9 +70,9 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | Issue | Title | Labels | Status |
 |---|---|---|---|
 | [#1](https://github.com/iamadamreed/AgentSDK.NET/issues/1) | M0.1: Scratch-isolated unauthenticated handshakes & scrubbed golden fixtures (claude, agy, grok) | `probe`, `ring-0`, `testing` | **Done** |
-| [#2](https://github.com/iamadamreed/AgentSDK.NET/issues/2) | M0.2: Live authenticated ACP turn, fork, permission & turnUsage wire probe (P-01 / P-02) | `probe`, `ring-0`, `harness:antigravity`, `priority:p1` | **Open** |
-| [#3](https://github.com/iamadamreed/AgentSDK.NET/issues/3) | M0.3: Live authenticated Grok isolation & cross-host checkpoint restore probe (P-03 / P-04) | `probe`, `ring-0`, `harness:grok`, `harness:antigravity`, `priority:p1` | **Open** |
-| [#4](https://github.com/iamadamreed/AgentSDK.NET/issues/4) | M0.4: End-to-end universal capability bundle parity probe across all 3 CLIs (P-05) | `probe`, `ring-1`, `capabilities`, `mcp`, `priority:p1` | **Open** |
+| [#2](https://github.com/iamadamreed/AgentSDK.NET/issues/2) | M0.2: Live authenticated ACP turn, fork, permission & turnUsage wire probe (P-01 / P-02) | `probe`, `ring-0`, `harness:antigravity`, `priority:p1` | **Done** |
+| [#3](https://github.com/iamadamreed/AgentSDK.NET/issues/3) | M0.3: Live authenticated Grok isolation & cross-host checkpoint restore probe (P-03 / P-04) | `probe`, `ring-0`, `harness:grok`, `harness:antigravity`, `priority:p1` | **Done** |
+| [#4](https://github.com/iamadamreed/AgentSDK.NET/issues/4) | M0.4: End-to-end universal capability bundle parity probe across all 3 CLIs (P-05) | `probe`, `ring-1`, `capabilities`, `mcp`, `priority:p1` | **Done** |
 
 ### M1 · Core Foundations, Capabilities, MCP & Session (Epic [#26](https://github.com/iamadamreed/AgentSDK.NET/issues/26))
 

@@ -1,0 +1,380 @@
+{
+  "harnesses": {
+    "antigravity": {
+      "allowedTools": [
+        "vault-check",
+        "MCP Tool probe_ping"
+      ],
+      "deniedTools": [],
+      "gitStatusClean": true,
+      "mcpOutputObserved": true,
+      "mcpServerEvents": [
+        {
+          "hasId": true,
+          "method": "server/discover"
+        },
+        {
+          "hasId": true,
+          "method": "initialize"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/initialized"
+        },
+        {
+          "hasId": true,
+          "method": "tools/list"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/roots/list_changed"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/roots/list_changed"
+        },
+        {
+          "hasId": true,
+          "method": "server/discover"
+        },
+        {
+          "hasId": true,
+          "method": "initialize"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/initialized"
+        },
+        {
+          "hasId": true,
+          "method": "tools/list"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/roots/list_changed"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/roots/list_changed"
+        },
+        {
+          "hasId": true,
+          "method": "tools/call"
+        }
+      ],
+      "mcpToolInvokedOnServer": true,
+      "permissionRequests": [
+        {
+          "id": "1",
+          "jsonrpc": "2.0",
+          "method": "session/request_permission",
+          "params": {
+            "options": [
+              {
+                "kind": "allow_once",
+                "name": "Allow",
+                "optionId": "allow"
+              },
+              {
+                "kind": "reject_once",
+                "name": "Deny",
+                "optionId": "deny"
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "toolCall": {
+              "args": {
+                "CommandLine": "vault-check",
+                "WaitMsBeforeAsync": 5000,
+                "toolSummary": "Run vault-check executable"
+              },
+              "kind": "execute",
+              "name": "run_command",
+              "rawInput": {
+                "CommandLine": "vault-check",
+                "WaitMsBeforeAsync": 5000,
+                "toolSummary": "Run vault-check executable"
+              },
+              "sessionUpdate": "tool_call",
+              "status": "pending",
+              "title": "vault-check",
+              "toolCallId": "call_14988274058967875224"
+            }
+          }
+        },
+        {
+          "id": "2",
+          "jsonrpc": "2.0",
+          "method": "session/request_permission",
+          "params": {
+            "options": [
+              {
+                "kind": "allow_once",
+                "name": "Allow",
+                "optionId": "allow"
+              },
+              {
+                "kind": "reject_once",
+                "name": "Deny",
+                "optionId": "deny"
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "toolCall": {
+              "args": {
+                "Arguments": {},
+                "ServerName": "probe_bus",
+                "ToolName": "probe_ping"
+              },
+              "kind": "execute",
+              "name": "call_mcp_tool",
+              "rawInput": {
+                "Arguments": {},
+                "ServerName": "probe_bus",
+                "ToolName": "probe_ping"
+              },
+              "sessionUpdate": "tool_call",
+              "status": "pending",
+              "title": "MCP Tool probe_ping",
+              "toolCallId": "call_14988274058967874419"
+            }
+          }
+        }
+      ],
+      "skillBinOutputObserved": true,
+      "stopReason": "end_turn"
+    },
+    "claude": {
+      "authFailedHint": false,
+      "exitCode": 1,
+      "gitStatusClean": true,
+      "initMcpServers": [
+        {
+          "name": "probe_bus",
+          "source": "dynamic",
+          "status": "connected"
+        }
+      ],
+      "isError": true,
+      "mcpOutputObserved": false,
+      "mcpServerEvents": [
+        {
+          "hasId": true,
+          "method": "server/discover"
+        },
+        {
+          "hasId": true,
+          "method": "initialize"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/initialized"
+        },
+        {
+          "hasId": true,
+          "method": "tools/list"
+        }
+      ],
+      "mcpToolInvokedOnServer": false,
+      "resultMeta": {
+        "has_usage": true,
+        "is_error": true,
+        "num_turns": 1,
+        "subtype": "success"
+      },
+      "skillBinOutputObserved": false,
+      "skillListedInInit": true
+    },
+    "grok": {
+      "allowedTools": [
+        "Execute `vault-check`",
+        "probe_bus__probe_ping"
+      ],
+      "deniedTools": [
+        "Fetch: https://example.com"
+      ],
+      "gitStatusClean": true,
+      "mcpOutputObserved": false,
+      "mcpServerEvents": [
+        {
+          "hasId": true,
+          "method": "server/discover"
+        },
+        {
+          "hasId": true,
+          "method": "initialize"
+        },
+        {
+          "hasId": false,
+          "method": "notifications/initialized"
+        },
+        {
+          "hasId": true,
+          "method": "tools/list"
+        },
+        {
+          "hasId": true,
+          "method": "tools/call"
+        }
+      ],
+      "mcpToolInvokedOnServer": true,
+      "permissionRequests": [
+        {
+          "id": 0,
+          "jsonrpc": "2.0",
+          "method": "session/request_permission",
+          "params": {
+            "options": [
+              {
+                "kind": "allow_always",
+                "name": "Yes, and don't ask again for bash commands",
+                "optionId": "always-allow"
+              },
+              {
+                "kind": "allow_once",
+                "name": "Yes, proceed",
+                "optionId": "allow-once"
+              },
+              {
+                "kind": "reject_once",
+                "name": "No, and tell Grok what to do differently",
+                "optionId": "reject-once"
+              },
+              {
+                "kind": "reject_always",
+                "name": "No, and don't ask again for this command",
+                "optionId": "reject-always"
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "toolCall": {
+              "_meta": {
+                "x.ai/requestingSessionId": "00000000-0000-0000-0000-000000000000",
+                "x.ai/tool": {
+                  "input": {
+                    "command": "vault-check",
+                    "description": "Run vault-check and capture output"
+                  },
+                  "kind": "execute",
+                  "label": "Run Command",
+                  "name": "run_terminal_command",
+                  "namespace": "grok_build",
+                  "read_only": false,
+                  "version": 1
+                }
+              },
+              "kind": "execute",
+              "rawInput": {
+                "command": "vault-check",
+                "description": "Run vault-check and capture output",
+                "is_background": false,
+                "variant": "Bash"
+              },
+              "title": "Execute `vault-check`",
+              "toolCallId": "call-00000000-0000-0000-0000-000000000000-2"
+            }
+          }
+        },
+        {
+          "id": 1,
+          "jsonrpc": "2.0",
+          "method": "session/request_permission",
+          "params": {
+            "options": [
+              {
+                "kind": "allow_always",
+                "name": "always allow",
+                "optionId": "always-allow"
+              },
+              {
+                "kind": "allow_once",
+                "name": "allow once",
+                "optionId": "allow-once"
+              },
+              {
+                "kind": "reject_once",
+                "name": "reject once",
+                "optionId": "reject-once"
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "toolCall": {
+              "_meta": {
+                "x.ai/requestingSessionId": "00000000-0000-0000-0000-000000000000",
+                "x.ai/tool": {
+                  "kind": "use_tool",
+                  "label": "Use Tool",
+                  "name": "use_tool",
+                  "namespace": "grok_build",
+                  "read_only": false,
+                  "version": 1
+                }
+              },
+              "kind": "other",
+              "rawInput": {
+                "tool_input": {},
+                "tool_name": "probe_bus__probe_ping",
+                "variant": "UseTool"
+              },
+              "title": "probe_bus__probe_ping",
+              "toolCallId": "call-00000000-0000-0000-0000-000000000000-3"
+            }
+          }
+        },
+        {
+          "id": 2,
+          "jsonrpc": "2.0",
+          "method": "session/request_permission",
+          "params": {
+            "options": [
+              {
+                "kind": "allow_always",
+                "name": "Yes, always allow example.com for this project",
+                "optionId": "allow-always-domain"
+              },
+              {
+                "kind": "allow_once",
+                "name": "Yes, allow once",
+                "optionId": "allow-once"
+              },
+              {
+                "kind": "reject_once",
+                "name": "No, and tell Grok what to do differently",
+                "optionId": "reject-once"
+              },
+              {
+                "kind": "reject_always",
+                "name": "No, never allow example.com for this project",
+                "optionId": "reject-always-domain"
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "toolCall": {
+              "_meta": {
+                "x.ai/requestingSessionId": "00000000-0000-0000-0000-000000000000",
+                "x.ai/tool": {
+                  "kind": "web_fetch",
+                  "label": "Web Fetch",
+                  "name": "web_fetch",
+                  "namespace": "grok_build",
+                  "read_only": true,
+                  "version": 1
+                }
+              },
+              "kind": "fetch",
+              "rawInput": {
+                "url": "https://example.com",
+                "variant": "WebFetch"
+              },
+              "title": "Fetch: https://example.com",
+              "toolCallId": "call-00000000-0000-0000-0000-000000000000-4"
+            }
+          }
+        }
+      ],
+      "skillBinOutputObserved": false,
+      "stopReason": "cancelled"
+    }
+  },
+  "probe": "universal-bundle-parity"
+}

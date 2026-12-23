@@ -164,6 +164,11 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHa
             return CanonicalToolKind.WebSearch;
         }
 
+        if (string.Equals(rawToolName, "call_mcp_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            return CanonicalToolKind.McpTool;
+        }
+
         return base.MapCanonicalToolKind(rawToolName);
     }
 

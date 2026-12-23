@@ -1,0 +1,365 @@
+{
+  "attempts": [
+    {
+      "files": [
+        "conversations/00000000-0000-0000-0000-000000000000.db"
+      ],
+      "label": "conversations-only",
+      "sessionLoad": {
+        "loadUpdatesCount": 2,
+        "method": "session/load",
+        "promptStopReason": "end_turn",
+        "recalledCodeWord": true,
+        "response": {
+          "id": 2,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "antigravity": {
+                "tier": {
+                  "id": "g1-ultra-tier",
+                  "name": "Google AI Ultra",
+                  "upgradeUri": ""
+                }
+              }
+            },
+            "configOptions": [
+              {
+                "category": "model",
+                "currentValue": "gemini-4-neon",
+                "id": "model",
+                "name": "Model",
+                "options": [
+                  {
+                    "name": "Gemini Neon",
+                    "value": "gemini-4-neon"
+                  },
+                  {
+                    "name": "Gemini Carbon",
+                    "value": "gemini-4-carbon"
+                  },
+                  {
+                    "name": "Gemini Helium",
+                    "value": "gemini-helium"
+                  },
+                  {
+                    "name": "Gemini Hydrogen",
+                    "value": "gemini-4-hydrogen"
+                  },
+                  {
+                    "name": "Orchestrator (Neon)",
+                    "value": "gemini-pro-orchestrator-neon"
+                  },
+                  {
+                    "name": "Orchestrator (Carbon)",
+                    "value": "gemini-pro-orchestrator"
+                  },
+                  {
+                    "name": "Claude Opus 5.5",
+                    "value": "claude-opus-5-5"
+                  },
+                  {
+                    "name": "Claude Sonnet 5.5",
+                    "value": "claude-sonnet-5-5"
+                  }
+                ],
+                "type": "select"
+              },
+              {
+                "category": "thought_level",
+                "currentValue": "high",
+                "id": "thought_level",
+                "name": "Thinking Level",
+                "options": [
+                  {
+                    "name": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "name": "Medium",
+                    "value": "medium"
+                  },
+                  {
+                    "name": "High",
+                    "value": "high"
+                  },
+                  {
+                    "name": "Extra",
+                    "value": "xhigh"
+                  }
+                ],
+                "type": "select"
+              },
+              {
+                "category": "mode",
+                "currentValue": "default",
+                "id": "mode",
+                "name": "Mode",
+                "options": [
+                  {
+                    "description": "Ask before edits and commands, per your permission settings.",
+                    "name": "Default",
+                    "value": "default"
+                  },
+                  {
+                    "description": "Approve file edits in the workspace without asking.",
+                    "name": "Accept edits",
+                    "value": "accept-edits"
+                  },
+                  {
+                    "description": "Approve edits and safe commands; ask before irreversible actions.",
+                    "name": "Auto",
+                    "value": "auto"
+                  },
+                  {
+                    "description": "Plan carefully before executing a task.",
+                    "name": "Plan",
+                    "value": "plan"
+                  }
+                ],
+                "type": "select"
+              }
+            ],
+            "models": {
+              "availableModels": [
+                {
+                  "modelId": "gemini-4-neon-high",
+                  "name": "Gemini Neon (High)"
+                },
+                {
+                  "modelId": "gemini-4-neon-xhigh",
+                  "name": "Gemini Neon (XHigh)"
+                },
+                {
+                  "modelId": "gemini-4-neon-medium",
+                  "name": "Gemini Neon (Medium)"
+                },
+                {
+                  "modelId": "gemini-4-neon-low",
+                  "name": "Gemini Neon (Low)"
+                },
+                {
+                  "modelId": "gemini-4-carbon-medium",
+                  "name": "Gemini Carbon (Medium)"
+                },
+                "<...18 more items>"
+              ],
+              "currentModelId": "gemini-4-neon-high"
+            },
+            "modes": {
+              "availableModes": [
+                {
+                  "description": "Ask before edits and commands, per your permission settings.",
+                  "id": "default",
+                  "name": "Default"
+                },
+                {
+                  "description": "Approve file edits in the workspace without asking.",
+                  "id": "accept-edits",
+                  "name": "Accept edits"
+                },
+                {
+                  "description": "Approve edits and safe commands; ask before irreversible actions.",
+                  "id": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "description": "Plan carefully before executing a task.",
+                  "id": "plan",
+                  "name": "Plan"
+                }
+              ],
+              "currentModeId": "default"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "restored": true
+      },
+      "sessionResume": {
+        "loadUpdatesCount": 0,
+        "method": "session/resume",
+        "promptStopReason": "end_turn",
+        "recalledCodeWord": true,
+        "response": {
+          "id": 2,
+          "jsonrpc": "2.0",
+          "result": {
+            "_meta": {
+              "antigravity": {
+                "tier": {
+                  "id": "g1-ultra-tier",
+                  "name": "Google AI Ultra",
+                  "upgradeUri": ""
+                }
+              }
+            },
+            "configOptions": [
+              {
+                "category": "model",
+                "currentValue": "gemini-4-neon",
+                "id": "model",
+                "name": "Model",
+                "options": [
+                  {
+                    "name": "Gemini Neon",
+                    "value": "gemini-4-neon"
+                  },
+                  {
+                    "name": "Gemini Carbon",
+                    "value": "gemini-4-carbon"
+                  },
+                  {
+                    "name": "Gemini Helium",
+                    "value": "gemini-helium"
+                  },
+                  {
+                    "name": "Gemini Hydrogen",
+                    "value": "gemini-4-hydrogen"
+                  },
+                  {
+                    "name": "Orchestrator (Neon)",
+                    "value": "gemini-pro-orchestrator-neon"
+                  },
+                  {
+                    "name": "Orchestrator (Carbon)",
+                    "value": "gemini-pro-orchestrator"
+                  },
+                  {
+                    "name": "Claude Opus 5.5",
+                    "value": "claude-opus-5-5"
+                  },
+                  {
+                    "name": "Claude Sonnet 5.5",
+                    "value": "claude-sonnet-5-5"
+                  }
+                ],
+                "type": "select"
+              },
+              {
+                "category": "thought_level",
+                "currentValue": "high",
+                "id": "thought_level",
+                "name": "Thinking Level",
+                "options": [
+                  {
+                    "name": "Low",
+                    "value": "low"
+                  },
+                  {
+                    "name": "Medium",
+                    "value": "medium"
+                  },
+                  {
+                    "name": "High",
+                    "value": "high"
+                  },
+                  {
+                    "name": "Extra",
+                    "value": "xhigh"
+                  }
+                ],
+                "type": "select"
+              },
+              {
+                "category": "mode",
+                "currentValue": "default",
+                "id": "mode",
+                "name": "Mode",
+                "options": [
+                  {
+                    "description": "Ask before edits and commands, per your permission settings.",
+                    "name": "Default",
+                    "value": "default"
+                  },
+                  {
+                    "description": "Approve file edits in the workspace without asking.",
+                    "name": "Accept edits",
+                    "value": "accept-edits"
+                  },
+                  {
+                    "description": "Approve edits and safe commands; ask before irreversible actions.",
+                    "name": "Auto",
+                    "value": "auto"
+                  },
+                  {
+                    "description": "Plan carefully before executing a task.",
+                    "name": "Plan",
+                    "value": "plan"
+                  }
+                ],
+                "type": "select"
+              }
+            ],
+            "models": {
+              "availableModels": [
+                {
+                  "modelId": "gemini-4-neon-high",
+                  "name": "Gemini Neon (High)"
+                },
+                {
+                  "modelId": "gemini-4-neon-xhigh",
+                  "name": "Gemini Neon (XHigh)"
+                },
+                {
+                  "modelId": "gemini-4-neon-medium",
+                  "name": "Gemini Neon (Medium)"
+                },
+                {
+                  "modelId": "gemini-4-neon-low",
+                  "name": "Gemini Neon (Low)"
+                },
+                {
+                  "modelId": "gemini-4-carbon-medium",
+                  "name": "Gemini Carbon (Medium)"
+                },
+                "<...18 more items>"
+              ],
+              "currentModelId": "gemini-4-neon-high"
+            },
+            "modes": {
+              "availableModes": [
+                {
+                  "description": "Ask before edits and commands, per your permission settings.",
+                  "id": "default",
+                  "name": "Default"
+                },
+                {
+                  "description": "Approve file edits in the workspace without asking.",
+                  "id": "accept-edits",
+                  "name": "Accept edits"
+                },
+                {
+                  "description": "Approve edits and safe commands; ask before irreversible actions.",
+                  "id": "auto",
+                  "name": "Auto"
+                },
+                {
+                  "description": "Plan carefully before executing a task.",
+                  "id": "plan",
+                  "name": "Plan"
+                }
+              ],
+              "currentModeId": "default"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "restored": true
+      }
+    }
+  ],
+  "probe": "antigravity-checkpoint-restore",
+  "sourceAppFiles": [
+    "brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript/00000000.jsonl",
+    "brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/chunks/transcript_full/00000000.jsonl",
+    "brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript.jsonl",
+    "brain/00000000-0000-0000-0000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "conversation_summaries.db",
+    "conversations/00000000-0000-0000-0000-000000000000.db",
+    "implicit/00000000-0000-0000-0000-000000000000.pb",
+    "implicit/00000000-0000-0000-0000-000000000000.pb",
+    "installation_id",
+    "jetski_state.pbtxt"
+  ]
+}

@@ -316,7 +316,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             || name.Equals("grep_search", StringComparison.OrdinalIgnoreCase)
             || name.Equals("glob", StringComparison.OrdinalIgnoreCase)
             || name.Equals("find_by_name", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("list_files", StringComparison.OrdinalIgnoreCase))
+            || name.Equals("list_files", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("list_dir", StringComparison.OrdinalIgnoreCase))
         {
             return CanonicalToolKind.FileSearch;
         }
@@ -324,16 +325,23 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         if (name.Equals("edit_file", StringComparison.OrdinalIgnoreCase)
             || name.Equals("write_file", StringComparison.OrdinalIgnoreCase)
             || name.Equals("edit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("write", StringComparison.OrdinalIgnoreCase))
+            || name.Equals("write", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("search_replace", StringComparison.OrdinalIgnoreCase))
         {
             return CanonicalToolKind.FileWrite;
         }
 
         if (name.Equals("bash", StringComparison.OrdinalIgnoreCase)
             || name.Equals("shell", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("run_command", StringComparison.OrdinalIgnoreCase))
+            || name.Equals("run_command", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("run_terminal_command", StringComparison.OrdinalIgnoreCase))
         {
             return CanonicalToolKind.ShellExec;
+        }
+
+        if (name.Equals("use_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            return CanonicalToolKind.McpTool;
         }
 
         if (name.Equals("web_fetch", StringComparison.OrdinalIgnoreCase)

@@ -37,10 +37,14 @@ public sealed class CapabilitiesAndStoreHotspotTests
 
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "read_file")).IsEqualTo(CanonicalToolKind.FileRead);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "list_files")).IsEqualTo(CanonicalToolKind.FileSearch);
+        await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "list_dir")).IsEqualTo(CanonicalToolKind.FileSearch);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "write_file")).IsEqualTo(CanonicalToolKind.FileWrite);
+        await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "search_replace")).IsEqualTo(CanonicalToolKind.FileWrite);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "bash")).IsEqualTo(CanonicalToolKind.ShellExec);
+        await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "run_terminal_command")).IsEqualTo(CanonicalToolKind.ShellExec);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "fetch_url")).IsEqualTo(CanonicalToolKind.WebFetch);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "web_search")).IsEqualTo(CanonicalToolKind.WebSearch);
+        await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "use_tool")).IsEqualTo(CanonicalToolKind.McpTool);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "mcp__srv__op")).IsEqualTo(CanonicalToolKind.McpTool);
         await Assert.That(compiler.MapRawToolName(AgentProviderId.Grok, "unknown_grok")).IsEqualTo(CanonicalToolKind.Unknown);
 

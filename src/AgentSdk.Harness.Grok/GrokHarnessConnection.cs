@@ -47,7 +47,9 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
             ["execute"] = CanonicalToolKind.ShellExec,
             ["run_command"] = CanonicalToolKind.ShellExec,
             ["run_shell"] = CanonicalToolKind.ShellExec,
+            ["run_terminal_command"] = CanonicalToolKind.ShellExec,
             ["terminal"] = CanonicalToolKind.ShellExec,
+            ["use_tool"] = CanonicalToolKind.McpTool,
             ["web_fetch"] = CanonicalToolKind.WebFetch,
             ["webfetch"] = CanonicalToolKind.WebFetch,
             ["x_thread_fetch"] = CanonicalToolKind.WebFetch,
@@ -78,6 +80,66 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
 
     /// <inheritdoc />
     protected override string ForkRpcMethod => "_x.ai/session/fork";
+
+    /// <inheritdoc />
+    protected override void WriteForkSessionParams(Utf8JsonWriter writer, HarnessStartSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(spec);
+
+        // Verified against grok 1.0.116: _x.ai/session/fork requires sourceSessionId, sourceCwd, and newCwd.
+        writer.WriteStartObject();
+        if (!string.IsNullOrWhiteSpace(spec.SourceVendorSessionId))
+        {
+            writer.WriteString("sourceSessionId"u8, spec.SourceVendorSessionId);
+        }
+
+        writer.WriteString("sourceCwd"u8, spec.WorkingDirectory);
+        writer.WriteString("newCwd"u8, spec.WorkingDirectory);
+        writer.WriteEndObject();
+    }
+
+    /// <inheritdoc />
+    protected override string? ExtractOpenedSessionId(JsonElement result) =>
+        result.ValueKind == JsonValueKind.Object
+            ? GetStringProperty(result, "newSessionId"u8) ?? GetStringProperty(result, "sessionId"u8)
+            : null;
+
+    /// <inheritdoc />
+    protected override string? ExtractToolCallName(JsonElement toolCall)
+    {
+        if (toolCall.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        // Grok MCP calls arrive as use_tool with the real MCP tool name in rawInput.tool_name.
+        string? xaiToolName = GetXaiToolProperty(toolCall, "name"u8);
+        if (string.Equals(xaiToolName, "use_tool", StringComparison.OrdinalIgnoreCase)
+            && toolCall.TryGetProperty("rawInput"u8, out JsonElement rawInput)
+            && rawInput.ValueKind == JsonValueKind.Object)
+        {
+            string? mcpToolName = GetStringProperty(rawInput, "tool_name"u8);
+            if (!string.IsNullOrWhiteSpace(mcpToolName))
+            {
+                return mcpToolName;
+            }
+        }
+
+        return xaiToolName ?? base.ExtractToolCallName(toolCall);
+    }
+
+    /// <inheritdoc />
+    protected override CanonicalToolKind ClassifyPermissionToolCall(JsonElement toolCall, string rawToolName)
+    {
+        string? xaiToolName = GetXaiToolProperty(toolCall, "name"u8);
+        if (string.Equals(xaiToolName, "use_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            return CanonicalToolKind.McpTool;
+        }
+
+        return base.ClassifyPermissionToolCall(toolCall, rawToolName);
+    }
 
     /// <summary>
     /// Maps a canonical <see cref="ReasoningEffort"/> level to Grok's ACP reasoning effort value.
@@ -211,6 +273,20 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
         }
 
         return "Grok session setup update.";
+    }
+
+    private static string? GetXaiToolProperty(JsonElement toolCall, ReadOnlySpan<byte> propertyName)
+    {
+        if (toolCall.ValueKind == JsonValueKind.Object
+            && toolCall.TryGetProperty("_meta"u8, out JsonElement meta)
+            && meta.ValueKind == JsonValueKind.Object
+            && meta.TryGetProperty("x.ai/tool"u8, out JsonElement xaiTool)
+            && xaiTool.ValueKind == JsonValueKind.Object)
+        {
+            return GetStringProperty(xaiTool, propertyName);
+        }
+
+        return null;
     }
 
     private static string? GetStringProperty(JsonElement obj, ReadOnlySpan<byte> propertyName) =>

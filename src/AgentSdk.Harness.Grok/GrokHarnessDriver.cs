@@ -127,6 +127,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
         List<string> candidates = [];
         if (!string.IsNullOrWhiteSpace(hostHome))
         {
+            candidates.Add(Path.Combine(hostHome, ".grok", "bin", DefaultExecutableName));
             candidates.Add(Path.Combine(hostHome, ".local", "bin", DefaultExecutableName));
         }
 
@@ -141,7 +142,16 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
 
     private static List<string> BuildArguments(HarnessStartSpec spec)
     {
-        List<string> args = ["agent", "stdio", "--no-memory"];
+        // Grok 1.0.116 CLI grammar: top-level flags precede 'agent'; agent flags precede 'stdio'.
+        List<string> args = ["--no-memory"];
+
+        if (IsWebSearchDisallowed(spec.DisallowedTools))
+        {
+            args.Add("--disable-web-search");
+        }
+
+        args.Add("agent");
+        args.Add("--no-leader");
 
         if (!string.IsNullOrWhiteSpace(spec.Model))
         {
@@ -155,11 +165,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
             args.Add(spec.Bundle.PluginDirectory);
         }
 
-        if (IsWebSearchDisallowed(spec.DisallowedTools))
-        {
-            args.Add("--disable-web-search");
-        }
-
+        args.Add("stdio");
         return args;
     }
 

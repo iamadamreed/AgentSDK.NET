@@ -20,11 +20,15 @@ AgentSdk.Harness.Acp.AcpHarnessDriverBase.TimeProvider.get -> System.TimeProvide
 abstract AgentSdk.Harness.Acp.AcpHarnessDriverBase.CreateAcpConnection(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection! rpc, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback) -> AgentSdk.Harness.Acp.AcpHarnessConnectionBase!
 override AgentSdk.Harness.Acp.AcpHarnessDriverBase.OpenConnectionAsync(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Abstractions.Hosting.ILineWriter! stdin, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Harness.IHarnessConnection!>!
 override AgentSdk.Harness.Acp.AcpHarnessDriverBase.ValidateSpec(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ClassifyPermissionToolCall(System.Text.Json.JsonElement toolCall, string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.Dispose(bool disposing) -> void
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ExtractOpenedSessionId(System.Text.Json.JsonElement result) -> string?
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ExtractToolCallName(System.Text.Json.JsonElement toolCall) -> string?
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ForkRpcMethod.get -> string!
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.MapCanonicalToolKind(string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.NegotiateCapabilities(System.Text.Json.JsonElement initializeResult) -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.TryExtractProviderEvents(string! method, System.Text.Json.JsonElement parameters, ulong sourceLine, System.DateTimeOffset readAtUtc, System.Collections.Generic.IList<AgentSdk.Abstractions.Events.AgentEvent!>! events) -> bool
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteForkSessionParams(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteSessionOpenMeta(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
 virtual AgentSdk.Harness.Acp.AcpHarnessDriverBase.SupportsLegacySseMcp.get -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessDriverBase.SupportsStdioMcp.get -> bool

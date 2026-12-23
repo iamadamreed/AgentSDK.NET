@@ -1,0 +1,1439 @@
+{
+  "cliVersion": "1.0.116",
+  "createdFilesSample": [
+    "grok-home/.config-init.lock",
+    "grok-home/.metadata_version",
+    "grok-home/README.md",
+    "grok-home/agent_id",
+    "grok-home/auth.json",
+    "grok-home/config.toml",
+    "grok-home/experiments_remote.json",
+    "grok-home/installed-plugins/registry.lock",
+    "grok-home/logs/unified.jsonl",
+    "grok-home/managed_config.lock",
+    "grok-home/models_cache.json",
+    "grok-home/models_cache.json.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/chat_history.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/chat_history.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/chat_history.jsonl.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/events.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/fork_status.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/prompt_context.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/rewind_points.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/rewind_points.jsonl.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/signals.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/signals.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/summary.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/summary.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/summary.json.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/system_prompt.txt",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/title_refresh_idx",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/title_refresh_idx",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/tool_definitions.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/updates.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/updates.jsonl",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/updates.jsonl.lock",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/usage.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/usage.json",
+    "grok-home/sessions/encoded-probe-cwd/00000000-0000-0000-0000-000000000000/usage.json.lock",
+    "grok-home/sessions/encoded-probe-cwd/prompt_history.jsonl",
+    "grok-home/sessions/session_search.sqlite",
+    "grok-home/settings_cache.json",
+    "grok-home/worktrees.db",
+    "home/.claude/CLAUDE.md"
+  ],
+  "exitCode": 143,
+  "headlessAuth": {
+    "authProviderAuthenticate": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "auth_mode": "External",
+          "backend_billed": false,
+          "can_administer_team": null,
+          "coding_data_retention_opt_out": true,
+          "coding_data_team": null,
+          "feedback_trace_offer": false,
+          "gate": null,
+          "is_organization_principal": false,
+          "is_team_principal": false,
+          "is_zdr": false,
+          "show_resolved_model": null,
+          "subscription_tier": null,
+          "team_id": null,
+          "team_name": null,
+          "team_role": null
+        }
+      }
+    },
+    "authProviderCommandInvoked": true,
+    "authProviderInitAuthMethods": [
+      {
+        "_meta": {
+          "external_provider": true
+        },
+        "description": "Sign in with Grok",
+        "id": "grok.com",
+        "name": "Grok"
+      }
+    ],
+    "authProviderSessionNew": {
+      "error": {
+        "code": -32000,
+        "data": "no auth method id provided",
+        "message": "Authentication required"
+      },
+      "id": 2,
+      "jsonrpc": "2.0"
+    },
+    "xaiApiKeyAuthenticate": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "auth_mode": "Oidc",
+          "backend_billed": false,
+          "can_administer_team": null,
+          "coding_data_retention_opt_out": true,
+          "coding_data_team": "personal",
+          "feedback_trace_offer": false,
+          "gate": null,
+          "is_organization_principal": false,
+          "is_team_principal": false,
+          "is_zdr": false,
+          "show_resolved_model": null,
+          "subscription_tier": "supergrok_plus",
+          "team_id": "00000000-0000-0000-0000-000000000000",
+          "team_name": null,
+          "team_role": null
+        }
+      }
+    },
+    "xaiApiKeySessionNew": {
+      "error": {
+        "code": -32000,
+        "data": "no auth method id provided",
+        "message": "Authentication required"
+      },
+      "id": 2,
+      "jsonrpc": "2.0"
+    }
+  },
+  "isolationChecks": {
+    "decoyClaudeReferenced": false,
+    "hostHomeLeakedInInspect": false,
+    "inspectExitCode": 0,
+    "inspectKeys": [
+      "agents",
+      "channel",
+      "configSources",
+      "cwd",
+      "experiments",
+      "externalCompat",
+      "grokVersion",
+      "hooks",
+      "loginPolicy",
+      "lspServers",
+      "marketplaces",
+      "mcpServers",
+      "permissions",
+      "plugins",
+      "projectInstructions",
+      "projectRoot",
+      "projectTrusted",
+      "skills",
+      "updateChannel"
+    ]
+  },
+  "probe": "grok-acp-authenticated",
+  "sessionClose": {
+    "id": 7,
+    "jsonrpc": "2.0",
+    "result": {
+      "_meta": {
+        "x.ai/closeOutcome": "closed"
+      }
+    }
+  },
+  "sessionNew": {
+    "response": {
+      "id": 2,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "codebaseIndexed": [],
+          "currentWorkingDirectory": "/workspace/probe/repo",
+          "feedbackEnabled": true,
+          "gitRoot": null,
+          "isGitRepo": false,
+          "showNonGitWarning": false,
+          "x.ai/memoryNotesWritable": false,
+          "x.ai/sessionConfig": {
+            "options": [
+              {
+                "category": "model",
+                "id": "grok-4.7",
+                "label": "Grok 4.7",
+                "selected": true
+              },
+              {
+                "category": "model",
+                "id": "grok-4.7-build-fast",
+                "label": "Grok 4.7 Fast",
+                "selected": false
+              },
+              {
+                "category": "model",
+                "id": "grok-4.6",
+                "label": "Grok 4.6",
+                "selected": false
+              },
+              {
+                "category": "model",
+                "id": "grok-4.5",
+                "label": "Grok 4.5",
+                "selected": false
+              },
+              {
+                "category": "mode",
+                "description": "Maximum reasoning for the hardest tasks.",
+                "id": "xhigh",
+                "label": "Extra High",
+                "selected": false
+              },
+              {
+                "category": "mode",
+                "description": "Thorough reasoning and quality. Recommended.",
+                "id": "high",
+                "label": "High",
+                "selected": true
+              },
+              {
+                "category": "mode",
+                "description": "Strong quality with a faster turnaround.",
+                "id": "medium",
+                "label": "Medium",
+                "selected": false
+              },
+              {
+                "category": "mode",
+                "description": "Fastest responses. Best for simple tasks.",
+                "id": "low",
+                "label": "Low",
+                "selected": false
+              }
+            ]
+          },
+          "x.ai/sessionDetail": {
+            "currentModelId": "grok-4.7",
+            "cwd": "/workspace/probe/repo",
+            "kind": "build",
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "configOptions": [
+          {
+            "category": "model",
+            "currentValue": "grok-4.7",
+            "id": "model",
+            "name": "Model",
+            "options": [
+              {
+                "name": "Grok 4.7",
+                "value": "grok-4.7"
+              },
+              {
+                "name": "Grok 4.7 Fast",
+                "value": "grok-4.7-build-fast"
+              },
+              {
+                "name": "Grok 4.6",
+                "value": "grok-4.6"
+              },
+              {
+                "name": "Grok 4.5",
+                "value": "grok-4.5"
+              }
+            ],
+            "type": "select"
+          },
+          {
+            "category": "thought_level",
+            "currentValue": "high",
+            "id": "reasoning_effort",
+            "name": "Reasoning Effort",
+            "options": [
+              {
+                "description": "Maximum reasoning for the hardest tasks.",
+                "name": "Extra High",
+                "value": "xhigh"
+              },
+              {
+                "description": "Thorough reasoning and quality. Recommended.",
+                "name": "High",
+                "value": "high"
+              },
+              {
+                "description": "Strong quality with a faster turnaround.",
+                "name": "Medium",
+                "value": "medium"
+              },
+              {
+                "description": "Fastest responses. Best for simple tasks.",
+                "name": "Low",
+                "value": "low"
+              }
+            ],
+            "type": "select"
+          }
+        ],
+        "models": {
+          "availableModels": [
+            {
+              "_meta": {
+                "agentType": "grok-build-plan",
+                "contextWindows": [
+                  256000,
+                  500000
+                ],
+                "reasoningEffort": "high",
+                "reasoningEfforts": [
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  }
+                ],
+                "supportsReasoningEffort": true,
+                "totalContextTokens": 256000
+              },
+              "description": "SpaceXAI's latest frontier model",
+              "modelId": "grok-4.7",
+              "name": "Grok 4.7"
+            },
+            {
+              "_meta": {
+                "agentType": "grok-build-plan",
+                "contextWindows": [
+                  256000,
+                  500000
+                ],
+                "reasoningEffort": "high",
+                "reasoningEfforts": [
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  }
+                ],
+                "supportsReasoningEffort": true,
+                "totalContextTokens": 256000
+              },
+              "description": "Fast variant. 2x the price.",
+              "modelId": "grok-4.7-build-fast",
+              "name": "Grok 4.7 Fast"
+            },
+            {
+              "_meta": {
+                "agentType": "grok-build-plan",
+                "contextWindows": [
+                  256000,
+                  500000
+                ],
+                "reasoningEffort": "high",
+                "reasoningEfforts": [
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  }
+                ],
+                "supportsReasoningEffort": true,
+                "totalContextTokens": 256000
+              },
+              "modelId": "grok-4.6",
+              "name": "Grok 4.6"
+            },
+            {
+              "_meta": {
+                "agentType": "grok-build-plan",
+                "contextWindows": [
+                  256000,
+                  500000
+                ],
+                "reasoningEffort": "high",
+                "reasoningEfforts": [
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  },
+                  {
+                    "default": "<depth-limit>",
+                    "description": "<depth-limit>",
+                    "id": "<depth-limit>",
+                    "label": "<depth-limit>",
+                    "value": "<depth-limit>"
+                  }
+                ],
+                "supportsReasoningEffort": true,
+                "totalContextTokens": 256000
+              },
+              "modelId": "grok-4.5",
+              "name": "Grok 4.5"
+            }
+          ],
+          "currentModelId": "grok-4.7"
+        },
+        "sessionId": "00000000-0000-0000-0000-000000000000"
+      }
+    },
+    "updates": {
+      "counts": {
+        "_x.ai/mcp/servers_updated": 1,
+        "_x.ai/mcp_initialized": 1,
+        "_x.ai/session/setup": 12,
+        "_x.ai/session_notification": 1,
+        "session/update:available_commands_update": 2
+      },
+      "samples": {
+        "_x.ai/mcp/servers_updated": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/mcp/servers_updated",
+          "params": {
+            "mcpServers": []
+          }
+        },
+        "_x.ai/mcp_initialized": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/mcp_initialized",
+          "params": {
+            "elapsedMs": 0,
+            "mcpToolCount": 0,
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "_x.ai/session/setup": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/session/setup",
+          "params": {
+            "method": "session/new",
+            "phase": "auth",
+            "sessionId": null
+          }
+        },
+        "_x.ai/session_notification": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/session_notification",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "model_id": "grok-4.7",
+              "reasoning_effort": "high",
+              "sessionUpdate": "model_changed"
+            }
+          }
+        },
+        "session/update:available_commands_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "_meta": {
+              "agentTimestampMs": 1798036241850,
+              "eventId": "00000000-0000-0000-0000-000000000000-0",
+              "requestTrimmedTokens": 0,
+              "totalTokens": 1343,
+              "updateParams": {
+                "commandsCount": 9
+              },
+              "updateType": "AvailableCommandsUpdate"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "_meta": {
+                "tools": [
+                  "run_terminal_command",
+                  "read_file",
+                  "search_replace",
+                  "list_dir",
+                  "grep",
+                  "<...22 more items>"
+                ]
+              },
+              "availableCommands": [
+                {
+                  "description": "Compress conversation history to save context window",
+                  "input": null,
+                  "name": "compact"
+                },
+                {
+                  "description": "Toggle always-approve mode (skip all permission prompts)",
+                  "input": {
+                    "hint": "on|off"
+                  },
+                  "name": "always-approve"
+                },
+                {
+                  "description": "Show context window usage and session stats",
+                  "input": null,
+                  "name": "context"
+                },
+                {
+                  "description": "Show session details (model, turns, context usage)",
+                  "input": null,
+                  "name": "session-info"
+                },
+                {
+                  "description": "Send feedback about the current session",
+                  "input": {
+                    "hint": "feedback text"
+                  },
+                  "name": "feedback"
+                },
+                {
+                  "_meta": {
+                    "workflowPath": "/workspace/probe-home/buildkite/builds/shared/xai/crates/codegen/scrubbed-secret/src/session/workflows/deep_research.rhai",
+                    "workflowSource": "builtin"
+                  },
+                  "description": "Research with bounded parallel agents, cross-check evidence, and write a cited report",
+                  "input": {
+                    "hint": "<query>"
+                  },
+                  "name": "deep-research"
+                },
+                {
+                  "description": "Launch a saved workflow, list runs, or manage a run (pause, resume, stop, save)",
+                  "input": {
+                    "hint": "<name> [--agent-budget N] [--effort LEVEL] [args] | runs | pause|resume|stop|save [name]"
+                  },
+                  "name": "workflow"
+                },
+                {
+                  "description": "Set, manage, or check an autonomous goal",
+                  "input": {
+                    "hint": "<objective> [--budget <tokens>] | status | pause | resume | clear"
+                  },
+                  "name": "goal"
+                },
+                {
+                  "description": "Run a prompt on a recurring interval",
+                  "input": {
+                    "hint": "[interval] <prompt>"
+                  },
+                  "name": "loop"
+                }
+              ],
+              "sessionUpdate": "available_commands_update"
+            }
+          }
+        }
+      }
+    }
+  },
+  "standardSessionFork": {
+    "error": {
+      "code": -32601,
+      "message": "Method not found"
+    },
+    "id": 6,
+    "jsonrpc": "2.0"
+  },
+  "turn1": {
+    "permissionRequestsCount": 0,
+    "replyContainsPONG": true,
+    "response": {
+      "id": 3,
+      "jsonrpc": "2.0",
+      "result": {
+        "_meta": {
+          "cachedReadTokens": 2176,
+          "inputTokens": 14621,
+          "modelId": "grok-4.7",
+          "outputTokens": 35,
+          "promptId": "00000000-0000-0000-0000-000000000000",
+          "reasoningTokens": 33,
+          "requestId": "00000000-0000-0000-0000-000000000000",
+          "sessionId": "00000000-0000-0000-0000-000000000000",
+          "totalTokens": 14663,
+          "usage": {
+            "apiDurationMs": 1121,
+            "cacheCreationTokens": 0,
+            "cachedReadTokens": 2176,
+            "costUsdTicks": 261880000,
+            "inputTokens": 14621,
+            "modelCalls": 1,
+            "modelUsage": {
+              "grok-4.7-build": {
+                "apiDurationMs": 1121,
+                "cacheCreationTokens": 0,
+                "cachedReadTokens": 2176,
+                "costUsdTicks": 261880000,
+                "inputTokens": 14621,
+                "modelCalls": 1,
+                "outputTokens": 35,
+                "reasoningTokens": 33,
+                "totalTokens": 14656
+              }
+            },
+            "numTurns": 1,
+            "outputTokens": 35,
+            "reasoningTokens": 33,
+            "totalTokens": 14656
+          }
+        },
+        "stopReason": "end_turn"
+      }
+    },
+    "updates": {
+      "counts": {
+        "_x.ai/announcements/update": 2,
+        "_x.ai/models/update": 1,
+        "_x.ai/queue/changed": 3,
+        "_x.ai/session/prompt_complete": 1,
+        "_x.ai/session/setup": 1,
+        "_x.ai/session_notification": 2,
+        "_x.ai/sessions/changed": 2,
+        "_x.ai/settings/update": 1,
+        "session/update:agent_message_chunk": 2,
+        "session/update:agent_thought_chunk": 1,
+        "session/update:available_commands_update": 1
+      },
+      "samples": {
+        "_x.ai/announcements/update": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/announcements/update",
+          "params": {
+            "announcements": [
+              {
+                "cta": null,
+                "dismissible": true,
+                "expires_at": null,
+                "id": "unified-cli-opt-in-2026-11",
+                "message": "Run: grok update --channel unified",
+                "persistent": null,
+                "severity": "info",
+                "title": "The new Grok Build CLI is here!",
+                "updated_at": null
+              },
+              {
+                "cta": null,
+                "dismissible": null,
+                "expires_at": null,
+                "id": "grok-4.7",
+                "message": "Select 'Grok 4.7' under /model.",
+                "persistent": null,
+                "severity": "info",
+                "title": "Grok 4.7 is here!",
+                "updated_at": null
+              },
+              {
+                "cta": null,
+                "dismissible": null,
+                "expires_at": null,
+                "id": "learn-skill",
+                "message": "Ask Grok to /learn from your past traces and tune Grok Build to how you work.",
+                "persistent": null,
+                "severity": "info",
+                "title": "New /learn skill!",
+                "updated_at": null
+              }
+            ],
+            "gen": 1798036241
+          }
+        },
+        "_x.ai/models/update": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/models/update",
+          "params": {
+            "availableModels": [
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Maximum reasoning for the hardest tasks.",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Thorough reasoning and quality. Recommended.",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Strong quality with a faster turnaround.",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Fastest responses. Best for simple tasks.",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "description": "SpaceXAI's latest frontier model",
+                "modelId": "grok-4.7",
+                "name": "Grok 4.7"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Maximum reasoning for the hardest tasks.",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Thorough reasoning and quality. Recommended.",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Strong quality with a faster turnaround.",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Fastest responses. Best for simple tasks.",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "description": "Fast variant. 2x the price.",
+                "modelId": "grok-4.7-build-fast",
+                "name": "Grok 4.7 Fast"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Highest effort and reasoning level",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Higher implementation quality with extensive reasoning",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Balanced effort with standard implementation and testing",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Quick, fast implementations",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "modelId": "grok-4.6",
+                "name": "Grok 4.6"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": true,
+                      "description": "Highest implementation quality with extensive reasoning",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Balanced effort with standard implementation and testing",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Quick, fast implementations",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "modelId": "grok-4.5",
+                "name": "Grok 4.5"
+              }
+            ],
+            "currentModelId": "grok-4.7"
+          }
+        },
+        "_x.ai/queue/changed": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/queue/changed",
+          "params": {
+            "entries": [
+              {
+                "id": "00000000-0000-0000-0000-000000000000",
+                "kind": "prompt",
+                "position": 0,
+                "text": "Reply with one word only: PONG",
+                "version": 0
+              }
+            ],
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "_x.ai/session/prompt_complete": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/session/prompt_complete",
+          "params": {
+            "agentResult": null,
+            "promptId": "00000000-0000-0000-0000-000000000000",
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "stopReason": "end_turn"
+          }
+        },
+        "_x.ai/session/setup": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/session/setup",
+          "params": {
+            "method": "session/new",
+            "phase": "response_ready",
+            "sessionId": "00000000-0000-0000-0000-000000000000"
+          }
+        },
+        "_x.ai/session_notification": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/session_notification",
+          "params": {
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "sessionUpdate": "response_completed",
+              "usage": {
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 2176,
+                "input_tokens": 12445,
+                "output_tokens": 35,
+                "reasoning_tokens": 33
+              }
+            }
+          }
+        },
+        "_x.ai/sessions/changed": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/sessions/changed",
+          "params": {
+            "removed": [],
+            "upserted": [
+              {
+                "activity": "working",
+                "cwd": "/workspace/probe/repo",
+                "isWorktree": false,
+                "lastChangeUnixMs": 1798036241870,
+                "modelId": "grok-4.7",
+                "origin": {
+                  "kind": "local"
+                },
+                "reasoningEffort": "high",
+                "resident": true,
+                "sessionId": "00000000-0000-0000-0000-000000000000",
+                "title": null,
+                "yolo": false
+              }
+            ]
+          }
+        },
+        "_x.ai/settings/update": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/settings/update",
+          "params": {
+            "allow_access": true,
+            "announcements": [
+              {
+                "cta": null,
+                "dismissible": true,
+                "expires_at": null,
+                "id": "unified-cli-opt-in-2026-11",
+                "message": "Run: grok update --channel unified",
+                "persistent": null,
+                "severity": "info",
+                "title": "The new Grok Build CLI is here!",
+                "updated_at": null
+              },
+              {
+                "cta": null,
+                "dismissible": true,
+                "expires_at": "2026-01-01T00:00:00.000Z",
+                "id": "grok-1.0.52-tool-call-density",
+                "message": "Choose how much of each tool call you see with /density. Don't see it? Run grok update!",
+                "persistent": null,
+                "severity": "info",
+                "title": "Tool Call Density (v1.0.52)",
+                "updated_at": "2026-01-01T00:00:00.000Z"
+              },
+              {
+                "cta": null,
+                "dismissible": null,
+                "expires_at": null,
+                "id": "grok-4.7",
+                "message": "Select 'Grok 4.7' under /model.",
+                "persistent": null,
+                "severity": "info",
+                "title": "Grok 4.7 is here!",
+                "updated_at": null
+              },
+              {
+                "cta": null,
+                "dismissible": null,
+                "expires_at": null,
+                "id": "learn-skill",
+                "message": "Ask Grok to /learn from your past traces and tune Grok Build to how you work.",
+                "persistent": null,
+                "severity": "info",
+                "title": "New /learn skill!",
+                "updated_at": null
+              }
+            ],
+            "ask_answer_rows_enabled": null,
+            "auto_permission_mode_enabled": null,
+            "campaigns": [
+              {
+                "id": "grok-4.7-launch",
+                "models": {
+                  "default": "grok-4.7"
+                }
+              }
+            ],
+            "consent_gate": null,
+            "dock_enabled": true,
+            "gate_label": null,
+            "gate_message": null,
+            "gate_url": null,
+            "link_url_hiding_enabled": true,
+            "permission_mode": null,
+            "privacy_banner_reshow_days": 0,
+            "privacy_notice_rollout": true,
+            "prompt_suggestions_enabled": null,
+            "session_picker_grouped": null,
+            "sharing_enabled": false,
+            "show_resolved_model": false,
+            "show_thinking_blocks": true,
+            "slash_command_tags": {
+              "learn": "new",
+              "memory": "new"
+            },
+            "subagent_model_inheritance_enabled": true,
+            "subscription_tier_display": "SuperGrok Plus",
+            "subscription_watch_interval_secs": 60,
+            "terminal_theme_enabled": null,
+            "tips": [
+              "Use @ to attach files like @src/main.rs.",
+              "Use @! for hidden or ignored files: @!.github/workflows.",
+              "Press Ctrl+O to toggle auto-approve mode.",
+              "Use Shift+Tab to cycle between modes like Plan mode.",
+              "Run /compact [context] when chat gets long.",
+              "Press Ctrl+B to background a running terminal command.",
+              "Start Grok in a fresh worktree with `-w`; add `-r <session-id>` to resume an existing session there.",
+              "Use Ctrl+Enter to interject messages. Or just Enter to queue messages.",
+              "Run /dashboard (or Ctrl+\\) to see and manage all your agents in one place.",
+              "Try out workflows using /workflows."
+            ],
+            "ui_defaults": null
+          }
+        },
+        "session/update:agent_message_chunk": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "_meta": {
+              "agentTimestampMs": 1798036243074,
+              "chunkId": 2,
+              "eventId": "00000000-0000-0000-0000-000000000000-5",
+              "promptId": "00000000-0000-0000-0000-000000000000",
+              "requestTrimmedTokens": 0,
+              "streamStartMs": 1798036243033,
+              "totalTokens": 1357,
+              "turnStartMs": 1798036241874,
+              "updateType": "AgentMessageChunk"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "content": {
+                "text": "P",
+                "type": "text"
+              },
+              "sessionUpdate": "agent_message_chunk"
+            }
+          }
+        },
+        "session/update:agent_thought_chunk": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "_meta": {
+              "agentTimestampMs": 1798036243074,
+              "chunkId": 1,
+              "eventId": "00000000-0000-0000-0000-000000000000-4",
+              "promptId": "00000000-0000-0000-0000-000000000000",
+              "requestTrimmedTokens": 0,
+              "streamStartMs": 1798036243033,
+              "totalTokens": 1357,
+              "turnStartMs": 1798036241874,
+              "updateType": "AgentThoughtChunk"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "content": {
+                "text": "The user requested a single-word reply: PONG.",
+                "type": "text"
+              },
+              "sessionUpdate": "agent_thought_chunk"
+            }
+          }
+        },
+        "session/update:available_commands_update": {
+          "jsonrpc": "2.0",
+          "method": "session/update",
+          "params": {
+            "_meta": {
+              "agentTimestampMs": 1798036243090,
+              "eventId": "00000000-0000-0000-0000-000000000000-7",
+              "promptId": "00000000-0000-0000-0000-000000000000",
+              "requestTrimmedTokens": 0,
+              "streamStartMs": 1798036243033,
+              "totalTokens": 14663,
+              "turnStartMs": 1798036241874,
+              "updateParams": {
+                "commandsCount": 10
+              },
+              "updateType": "AvailableCommandsUpdate"
+            },
+            "sessionId": "00000000-0000-0000-0000-000000000000",
+            "update": {
+              "_meta": {
+                "tools": [
+                  "run_terminal_command",
+                  "read_file",
+                  "search_replace",
+                  "list_dir",
+                  "grep",
+                  "<...22 more items>"
+                ]
+              },
+              "availableCommands": [
+                {
+                  "description": "Compress conversation history to save context window",
+                  "input": null,
+                  "name": "compact"
+                },
+                {
+                  "description": "Toggle always-approve mode (skip all permission prompts)",
+                  "input": {
+                    "hint": "on|off"
+                  },
+                  "name": "always-approve"
+                },
+                {
+                  "description": "Show context window usage and session stats",
+                  "input": null,
+                  "name": "context"
+                },
+                {
+                  "description": "Show session details (model, turns, context usage)",
+                  "input": null,
+                  "name": "session-info"
+                },
+                {
+                  "description": "Send feedback about the current session",
+                  "input": {
+                    "hint": "feedback text"
+                  },
+                  "name": "feedback"
+                },
+                {
+                  "_meta": {
+                    "workflowPath": "/workspace/probe/grok-home/bundled/workflows/deep-research.rhai",
+                    "workflowSource": "builtin"
+                  },
+                  "description": "Research with bounded parallel agents, cross-check evidence, and write a cited report",
+                  "input": {
+                    "hint": "<query>"
+                  },
+                  "name": "deep-research"
+                },
+                {
+                  "description": "Launch a saved workflow, list runs, or manage a run (pause, resume, stop, save)",
+                  "input": {
+                    "hint": "<name> [--agent-budget N] [--effort LEVEL] [args] | runs | pause|resume|stop|save [name]"
+                  },
+                  "name": "workflow"
+                },
+                {
+                  "description": "Set, manage, or check an autonomous goal",
+                  "input": {
+                    "hint": "<objective> [--budget <tokens>] | status | pause | resume | clear"
+                  },
+                  "name": "goal"
+                },
+                {
+                  "description": "Run a prompt on a recurring interval",
+                  "input": {
+                    "hint": "[interval] <prompt>"
+                  },
+                  "name": "loop"
+                },
+                {
+                  "_meta": {
+                    "workflowPath": "/workspace/probe/grok-home/bundled/workflows/learn-traces.rhai",
+                    "workflowSource": "bundled"
+                  },
+                  "description": "Workflow: Map-reduce a collected set of Grok Build sessions into a curated list of harness changes: new or edited skills, plugin enables, deletes",
+                  "input": {
+                    "hint": "[--agent-budget N] [--effort LEVEL] [args]"
+                  },
+                  "name": "learn-traces"
+                }
+              ],
+              "sessionUpdate": "available_commands_update"
+            }
+          }
+        }
+      }
+    }
+  },
+  "xaiSessionFork": {
+    "response": {
+      "id": 4,
+      "jsonrpc": "2.0",
+      "result": {
+        "chatMessagesCopied": 6,
+        "newCwd": "/workspace/probe/repo",
+        "newSessionId": "00000000-0000-0000-0000-000000000000",
+        "parentSessionId": "00000000-0000-0000-0000-000000000000",
+        "planStateCopied": false,
+        "updatesCopied": 4
+      }
+    },
+    "succeeded": true,
+    "updates": {
+      "counts": {
+        "_x.ai/models/update": 1
+      },
+      "samples": {
+        "_x.ai/models/update": {
+          "jsonrpc": "2.0",
+          "method": "_x.ai/models/update",
+          "params": {
+            "availableModels": [
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Maximum reasoning for the hardest tasks.",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Thorough reasoning and quality. Recommended.",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Strong quality with a faster turnaround.",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Fastest responses. Best for simple tasks.",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "description": "SpaceXAI's latest frontier model",
+                "modelId": "grok-4.7",
+                "name": "Grok 4.7"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Maximum reasoning for the hardest tasks.",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Thorough reasoning and quality. Recommended.",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Strong quality with a faster turnaround.",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Fastest responses. Best for simple tasks.",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "description": "Fast variant. 2x the price.",
+                "modelId": "grok-4.7-build-fast",
+                "name": "Grok 4.7 Fast"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": false,
+                      "description": "Highest effort and reasoning level",
+                      "id": "xhigh",
+                      "label": "Extra High",
+                      "value": "xhigh"
+                    },
+                    {
+                      "default": true,
+                      "description": "Higher implementation quality with extensive reasoning",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Balanced effort with standard implementation and testing",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Quick, fast implementations",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "modelId": "grok-4.6",
+                "name": "Grok 4.6"
+              },
+              {
+                "_meta": {
+                  "agentType": "grok-build-plan",
+                  "contextWindows": [
+                    256000,
+                    500000
+                  ],
+                  "reasoningEffort": "high",
+                  "reasoningEfforts": [
+                    {
+                      "default": true,
+                      "description": "Highest implementation quality with extensive reasoning",
+                      "id": "high",
+                      "label": "High",
+                      "value": "high"
+                    },
+                    {
+                      "default": false,
+                      "description": "Balanced effort with standard implementation and testing",
+                      "id": "medium",
+                      "label": "Medium",
+                      "value": "medium"
+                    },
+                    {
+                      "default": false,
+                      "description": "Quick, fast implementations",
+                      "id": "low",
+                      "label": "Low",
+                      "value": "low"
+                    }
+                  ],
+                  "supportsReasoningEffort": true,
+                  "totalContextTokens": 256000
+                },
+                "modelId": "grok-4.5",
+                "name": "Grok 4.5"
+              }
+            ],
+            "currentModelId": "grok-4.7"
+          }
+        }
+      }
+    }
+  }
+}
