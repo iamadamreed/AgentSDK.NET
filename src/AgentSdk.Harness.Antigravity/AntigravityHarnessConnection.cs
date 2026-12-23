@@ -11,6 +11,13 @@ namespace AgentSdk.Harness.Antigravity;
 /// Antigravity-specific ACP v1 connection that configures <c>systemPrompt.append</c>,
 /// classifies built-in Antigravity tool names, and extracts <c>_meta.antigravity.turnUsage</c> metrics.
 /// </summary>
+/// <remarks>
+/// Appends <see cref="HarnessStartSpec.SystemPromptSnapshot"/> via <c>_meta.antigravity.systemPrompt.append</c>
+/// on <c>session/new</c>, maps <c>call_mcp_tool</c> to <see cref="CanonicalToolKind.McpTool"/>, and inspects
+/// both notifications and <c>session/prompt</c> responses for <c>_meta.antigravity.turnUsage</c> — inserting the
+/// resulting <see cref="UsageObservedEvent"/> immediately before the completing <see cref="TurnEvent"/> when the
+/// base connection did not already emit usage for that line.
+/// </remarks>
 public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHarnessConnection
 {
     private const string DefaultJournalEpoch = "acp";

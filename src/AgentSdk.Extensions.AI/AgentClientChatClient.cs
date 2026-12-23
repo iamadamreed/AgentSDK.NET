@@ -15,6 +15,51 @@ namespace AgentSdk.Extensions.AI;
 /// <summary>
 /// Adapts an <see cref="IAgentClient"/> to the <see cref="IChatClient"/> abstraction.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <strong>Request mapping:</strong> For each call, the session options factory produces a base
+/// <see cref="AgentSessionOptions"/> instance. System prompts are concatenated in order with
+/// <c>"\n\n"</c>: <see cref="AgentSessionOptions.SystemPromptOverride"/>,
+/// <see cref="ChatOptions.Instructions"/>, and any non-blank <see cref="ChatRole.System"/> messages.
+/// Non-system messages are prefixed with <c>[role]</c> or <c>[role:author]</c> when multiple non-system
+/// messages are supplied or when a single non-system message is not from <see cref="ChatRole.User"/>.
+/// </para>
+/// <para>
+/// <strong>Content &amp; option mapping:</strong>
+/// <see cref="TextContent"/>, <see cref="TextReasoningContent"/>, <see cref="FunctionCallContent"/>,
+/// and <see cref="FunctionResultContent"/> map to text prompt blocks; image and audio
+/// <see cref="DataContent"/> map to <see cref="ImageContentBlock"/> and <see cref="AudioContentBlock"/>;
+/// text/JSON <see cref="DataContent"/>, URI-referenced <see cref="DataContent"/>, and
+/// <see cref="UriContent"/> map to <see cref="EmbeddedContextBlock"/>; other binary attachments emit a
+/// concise summary block. When specified, <see cref="ChatOptions.ConversationId"/>,
+/// <see cref="ChatOptions.ModelId"/>, <see cref="ChatOptions.Reasoning"/>, and
+/// <see cref="ChatResponseFormatJson.Schema"/> override <see cref="AgentSessionOptions.SessionId"/>,
+/// <see cref="AgentSessionOptions.ModelOverride"/>, <see cref="AgentSessionOptions.EffortOverride"/>,
+/// and <see cref="AgentSessionOptions.OutputJsonSchema"/>, respectively.
+/// </para>
+/// <para>
+/// <strong>Response &amp; streaming mapping:</strong> Non-streaming calls fall back to
+/// <see cref="TurnResult.StructuredOutputJson"/> when <see cref="TurnResult.ResponseText"/> is empty,
+/// and expose any non-empty structured output under
+/// <c>AdditionalProperties["structured_output_json"]</c> on both <see cref="ChatResponse"/> and the
+/// terminal streaming <see cref="ChatResponseUpdate"/>. Streaming calls emit
+/// <see cref="ContentDeltaEvent"/> chunks and suppress duplicate completed <c>assistant_text</c>
+/// <see cref="TranscriptItemEvent"/> items matching an already-streamed <c>ItemId</c>.
+/// Tool call/result transcript items are emitted with <see cref="FunctionCallContent.InformationalOnly"/>
+/// set to <see langword="true"/> on calls. <see cref="TurnOutcome.Success"/> maps to
+/// <see cref="ChatFinishReason.Stop"/>; <see cref="TurnOutcome.MaxTurns"/>,
+/// <see cref="TurnOutcome.BudgetExceeded"/>, and <see cref="TurnOutcome.QuotaLimit"/> map to
+/// <see cref="ChatFinishReason.Length"/>; <see cref="TurnOutcome.Yielded"/> maps to
+/// <see cref="ChatFinishReason.ToolCalls"/>; other outcomes yield <see langword="null"/>.
+/// Token counts in <see cref="UsageDetails"/> are clamped/saturated to <see cref="long"/>.
+/// </para>
+/// <para>
+/// <strong>Service lookup &amp; lifetime:</strong> <see cref="GetService"/> returns
+/// <see cref="ChatClientMetadata"/>, this adapter, or the underlying <see cref="IAgentClient"/> when
+/// <c>serviceKey</c> is <see langword="null"/>. <see cref="Dispose"/> is a no-op because the caller owns
+/// the underlying <see cref="IAgentClient"/>.
+/// </para>
+/// </remarks>
 public sealed class AgentClientChatClient : IChatClient
 {
     private const string DefaultProviderName = "AgentSdk";

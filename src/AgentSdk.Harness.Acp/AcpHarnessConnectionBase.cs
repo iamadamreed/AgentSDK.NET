@@ -14,6 +14,21 @@ namespace AgentSdk.Harness.Acp;
 /// Stateful ACP v1 protocol connection implementing <see cref="IHarnessConnection"/>
 /// over <see cref="JsonRpcConnection"/> with non-blocking handshake initialization.
 /// </summary>
+/// <remarks>
+/// <para>
+/// The handshake state machine advances purely as inbound frames arrive via <see cref="OnLineAsync"/>:
+/// <c>Uninitialized</c> -&gt; <c>Initializing</c> (<c>initialize</c>) -&gt; <c>OpeningSession</c>
+/// (<c>session/new</c>, <c>session/resume</c>, or <see cref="ForkRpcMethod"/>) -&gt; <c>Ready</c>,
+/// transitioning to <c>Failed</c> or <c>Closed</c> on handshake error, close, or process exit.
+/// Prompts submitted before <c>Ready</c> are queued and flushed once the session opens.
+/// </para>
+/// <para>
+/// Providers customize wire differences through virtual hooks including <see cref="ForkRpcMethod"/>,
+/// <see cref="WriteForkSessionParams"/>, <see cref="ExtractOpenedSessionId"/>, <see cref="ExtractToolCallName"/>,
+/// <see cref="ClassifyPermissionToolCall"/>, <see cref="WriteSessionOpenMeta"/>, <see cref="NegotiateCapabilities"/>,
+/// and <see cref="TryExtractProviderEvents"/>.
+/// </para>
+/// </remarks>
 public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 {
     private const int ProtocolVersion = 1;
@@ -379,6 +394,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <summary>
     /// Writes the JSON-RPC <c>params</c> object for a <see cref="StartMode.Fork"/> request.
     /// </summary>
+    /// <remarks>
+    /// Defaults to standard ACP session-open params carrying <see cref="HarnessStartSpec.SourceVendorSessionId"/>.
+    /// Providers with non-standard fork schemas override both <see cref="ForkRpcMethod"/> and this method.
+    /// </remarks>
     /// <param name="writer">JSON writer positioned at the start of the <c>params</c> object.</param>
     /// <param name="spec">The session start specification.</param>
     protected virtual void WriteForkSessionParams(Utf8JsonWriter writer, HarnessStartSpec spec)
@@ -391,6 +410,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <summary>
     /// Extracts the newly opened vendor session identifier from a session-open or fork RPC result.
     /// </summary>
+    /// <remarks>
+    /// Defaults to reading <c>sessionId</c>. Override when a provider returns a different field (for example <c>newSessionId</c>).
+    /// </remarks>
     /// <param name="result">The JSON-RPC <c>result</c> payload.</param>
     /// <returns>The vendor session identifier, or <see langword="null"/> if absent.</returns>
     protected virtual string? ExtractOpenedSessionId(JsonElement result) =>
@@ -399,6 +421,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <summary>
     /// Extracts the canonical raw tool name from an ACP <c>tool_call</c> or permission <c>toolCall</c> object.
     /// </summary>
+    /// <remarks>
+    /// Defaults to checking <c>name</c>, <c>title</c>, <c>toolName</c>, and <c>kind</c> in order.
+    /// Override for wrapper tools that nest the real tool name inside provider metadata or <c>rawInput</c>.
+    /// </remarks>
     /// <param name="toolCall">The ACP tool call JSON object.</param>
     /// <returns>The extracted tool name, or <see langword="null"/> if none is present.</returns>
     protected virtual string? ExtractToolCallName(JsonElement toolCall) =>
@@ -412,6 +438,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <summary>
     /// Classifies a permission request's <c>toolCall</c> payload into a <see cref="CanonicalToolKind"/>.
     /// </summary>
+    /// <remarks>
+    /// Defaults to delegating to <see cref="MapCanonicalToolKind"/> using <paramref name="rawToolName"/>.
+    /// Override when wrapper metadata on <paramref name="toolCall"/> determines the true kind (for example MCP dispatchers).
+    /// </remarks>
     /// <param name="toolCall">The ACP <c>toolCall</c> JSON object, or <c>default</c> when absent.</param>
     /// <param name="rawToolName">The extracted raw tool name.</param>
     /// <returns>The classified canonical tool kind.</returns>
@@ -1221,6 +1251,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _turnCancelled = false;
     }
 
+    // Maps cacheWrite5mTokens/cacheWriteTokens/cachedWriteTokens/cacheCreationTokens/cache_creation_input_tokens
+    // into CacheWrite5mTokens because generic ACP payloads rarely distinguish 5m vs 1h cache-creation TTLs.
     private bool TryExtractUsage(
         JsonElement container,
         string turnId,

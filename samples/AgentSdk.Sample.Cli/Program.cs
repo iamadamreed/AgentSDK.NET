@@ -1,3 +1,14 @@
+// AgentSdk.Sample.Cli — local, broker-free end-to-end sample demonstrating:
+//   1. Core DI registration via AddAgentSdk(...) with sample agents and skills.
+//   2. Registering all three concrete harness drivers (Claude, Antigravity, Grok).
+//   3. Validating the built-in Issue-to-PR workflow statechart with StatechartPathChecker.
+//   4. Probing local toolchains (dotnet >=10.0.0, git) via WorkerToolchainProbe.
+//   5. Materializing isolated scratch bundles for each provider in a temporary directory
+//      and removing the scratch directory on exit (without touching user config directories).
+//
+// This sample does not spawn live agent sessions or require API keys or a NATS server.
+// Run with: dotnet run --project samples/AgentSdk.Sample.Cli
+
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
@@ -15,6 +26,7 @@ using AgentSdk.Harness.Grok;
 using AgentSdk.Statechart;
 using Microsoft.Extensions.DependencyInjection;
 
+// 1. Register core AgentSDK.NET services and in-memory sample capabilities.
 ServiceCollection services = new();
 services.AddAgentSdk(static options =>
 {
@@ -22,6 +34,7 @@ services.AddAgentSdk(static options =>
     options.ConfigureCapabilities = RegisterSampleCapabilities;
 });
 
+// 2. Register concrete harness drivers using the DI-managed TimeProvider singleton.
 services.AddHarnessDriver(static sp => new ClaudeHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
 services.AddHarnessDriver(static sp => new AntigravityHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
 services.AddHarnessDriver(static sp => new GrokHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
@@ -46,6 +59,7 @@ Console.WriteLine(string.Create(
     CultureInfo.InvariantCulture,
     $"Registered {registry.ListAgents().Count} agents and {registry.ListSkills().Count} skills."));
 
+// 3. Statically verify the built-in Issue-to-PR workflow statechart for reachability and invariants.
 MachineDefinition workflow = SoftwareFactoryMachines.CreateIssueToPrMachine();
 StatechartPathChecker pathChecker = new();
 PathCheckReport pathReport = pathChecker.Check(workflow);
@@ -59,6 +73,7 @@ Console.WriteLine(string.Create(
     CultureInfo.InvariantCulture,
     $"Statechart '{workflow.Id}' v{workflow.Version} verified valid ({pathReport.ExploredStates} explored states, {pathReport.Violations.Count} violations)."));
 
+// 4. Probe local toolchains required by the sample agent definition.
 WorkerToolchainProbe toolchainProbe = serviceProvider.GetRequiredService<WorkerToolchainProbe>();
 ToolchainSpec[] requiredToolchains =
 [
@@ -91,6 +106,7 @@ else
     Console.WriteLine($"Missing required toolchains: {missingList}");
 }
 
+// 5. Materialize isolated provider bundles under a disposable temp directory and clean up in finally.
 IBundleMaterializer materializer = serviceProvider.GetRequiredService<IBundleMaterializer>();
 string scratchRoot = Path.Combine(Path.GetTempPath(), $"agentsdk-sample-{Guid.NewGuid():N}");
 Directory.CreateDirectory(scratchRoot);
@@ -140,6 +156,7 @@ finally
 
 Console.WriteLine("Scratch bundle directory cleaned up. Sample completed successfully.");
 
+// Registers the sample agents and skill into the default in-memory capability registry.
 static void RegisterSampleCapabilities(ICapabilityRegistry registry)
 {
     registry.RegisterAgent(CreateDotnetExpertAgent());

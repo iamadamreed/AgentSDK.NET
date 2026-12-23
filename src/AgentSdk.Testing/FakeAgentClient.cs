@@ -9,6 +9,39 @@ namespace AgentSdk.Testing;
 /// <summary>
 /// Deterministic in-memory <see cref="IAgentClient"/> for unit and integration testing without spawning CLI processes.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Queue canned responses for <see cref="RunAsync"/> via <see cref="EnqueueRunResult"/> or
+/// <see cref="EnqueueRunHandler"/>, and script <see cref="StreamRunAsync"/> sequences via
+/// <see cref="EnqueueStreamEvents"/>. Both queues are FIFO and throw
+/// <see cref="InvalidOperationException"/> when drained by an unexpected call.
+/// </para>
+/// <para>
+/// Configure <see cref="OpenSessionHandler"/>, <see cref="AttachSessionHandler"/>, and
+/// <see cref="ForkSessionHandler"/> to test session-lifecycle flows (unset handlers throw
+/// <see cref="NotSupportedException"/>). <see cref="ListSessionsAsync"/> and
+/// <see cref="ListWorkersAsync"/> default to empty collections unless their handlers are assigned.
+/// </para>
+/// <para>
+/// Inspection properties (<see cref="RunRequests"/>, <see cref="StreamRequests"/>, and
+/// <see cref="CreatedSessionOptions"/>) return thread-safe defensive snapshot copies, and
+/// <see cref="IsDisposed"/> is updated atomically when <see cref="DisposeAsync"/> is called.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// FakeAgentClient client = new();
+/// client.EnqueueRunResult(SessionTestFixtures.CreateRunResult(responseText: "done"));
+///
+/// AgentRunResult result = await client.RunAsync(new AgentRunRequest
+/// {
+///     Session = SessionTestFixtures.CreateSessionOptions(),
+///     Prompt = new PromptInput([new TextContentBlock("Summarize the diff.")]),
+/// });
+///
+/// // Assert result.Turn.ResponseText == "done" and client.RunRequests.Count == 1
+/// </code>
+/// </example>
 public sealed class FakeAgentClient : IAgentClient
 {
     private readonly Lock _gate = new();

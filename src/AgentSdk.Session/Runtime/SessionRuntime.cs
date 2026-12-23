@@ -21,6 +21,25 @@ namespace AgentSdk.Session.Runtime;
 /// yield-and-hibernate, lock-free snapshot reads, zero-wake forks, idempotency, budgets,
 /// quota parking, and <c>gen_ai.*</c> observability for one agent session.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Single-writer serialization:</b> all mutable session state, process lifecycle transitions,
+/// inbound harness lines, and idle timers execute sequentially on a single bounded-channel reader
+/// loop (<c>SingleReader = true</c>). External callers read <see cref="CurrentSnapshot"/> lock-free
+/// via <c>Volatile.Read</c> (allowing forks without waking parked parents).
+/// </para>
+/// <para>
+/// <b>Yield-and-Hibernate (0 MB parked RAM):</b> on <see cref="TurnOutcome.Yielded"/>,
+/// <see cref="TurnOutcome.QuotaLimit"/>, or idle timeout, the child harness process and pipes are
+/// torn down while preserving <see cref="SessionSnapshot.VendorSessionId"/> and pending interactions
+/// durably; the next prompt or interaction resolution wakes the session via <see cref="StartMode.Resume"/>.
+/// </para>
+/// <para>
+/// <b>Prompt-cache preservation:</b> resuming or forking a session with prior completed turns sets
+/// a one-shot check that emits a <c>cache.miss_on_resume</c> warning <see cref="NoticeEvent"/> if the
+/// provider reports <c>CacheReadRatio == 0</c>.
+/// </para>
+/// </remarks>
 public sealed class SessionRuntime : IAgentSession
 {
     private const int CommandChannelCapacity = 256;
@@ -498,6 +517,7 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         string turnId = string.Concat("turn-", Guid.NewGuid().ToString("N"));
+        // One-shot check: only the first turn after Resume/Fork verifies prompt-cache reuse.
         bool checkCacheMiss = _hasPriorHistoryForNextTurn;
         _hasPriorHistoryForNextTurn = false;
 
@@ -806,6 +826,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         if (outcome == TurnOutcome.Yielded)
         {
+            // Tear down child process immediately so parked sessions consume 0 MB of harness RAM.
             await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
             await AppendStateEventAsync(
                 SessionState.AsleepIdle,

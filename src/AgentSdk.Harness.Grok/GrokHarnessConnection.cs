@@ -11,6 +11,12 @@ namespace AgentSdk.Harness.Grok;
 /// <summary>
 /// ACP v1 connection adapter for Grok Build (<c>grok agent stdio</c>).
 /// </summary>
+/// <remarks>
+/// Adapts Grok's ACP extensions: forking via <c>_x.ai/session/fork</c> (<c>sourceSessionId</c>/<c>sourceCwd</c>/<c>newCwd</c>
+/// returning <c>newSessionId</c>), unwrapping <c>use_tool</c> MCP calls via <c>rawInput.tool_name</c> while keeping
+/// permission classification as <see cref="CanonicalToolKind.McpTool"/>, sending <c>_meta.reasoningEffort</c> on
+/// session open, and surfacing <c>_x.ai/session/setup</c> notifications as <see cref="NoticeEvent"/> records.
+/// </remarks>
 public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
 {
     private const string DefaultJournalEpoch = "acp";

@@ -5,6 +5,25 @@ namespace AgentSdk.Statechart;
 /// Supports hierarchical compound states, parallel regions with join completion,
 /// shallow/deep history pseudo-states, global park/resume, and declarative plus custom guards.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Pure microstep semantics:</b> <see cref="Step"/> evaluates
+/// <c>(State, Input) -&gt; (NextState, Effects)</c> with zero side effects, returning immutable
+/// <see cref="MachineState"/> snapshots without mutating inputs or executing emitted effects.
+/// </para>
+/// <para>
+/// <b>Hierarchy and join completion:</b> transitions match innermost active ancestors first, exit
+/// only descendants beneath the lowest common ancestor (LCA), and then run automatic parallel join
+/// completion microsteps (<c>@done.&lt;parallelId&gt;</c>, falling back to <c>done</c>).
+/// </para>
+/// <para>
+/// <b>History restoration:</b> exiting a compound/parallel region records each ancestor's direct
+/// child in <see cref="MachineState.ShallowHistory"/> and exited leaf set in
+/// <see cref="MachineState.DeepHistory"/> (stopping at the LCA). Re-entering a deep history node
+/// restores exact leaf IDs; re-entering a shallow history node recursively enters the saved direct
+/// child. Global park/resume persists and restores the exact active leaf set via deep history.
+/// </para>
+/// </remarks>
 public sealed class StatechartEngine : IStatechartEngine
 {
     private readonly Dictionary<string, Func<MachineContext, MachineInput, bool>> _customGuards;
@@ -591,6 +610,7 @@ public sealed class StatechartEngine : IStatechartEngine
             map.TryGetValue(node.ParentId, out IReadOnlySet<string>? targets) &&
             targets.Count > 0)
         {
+            // Deep history restores exact saved leaves; shallow history re-enters each saved direct child.
             foreach (string target in targets)
             {
                 if (isDeep)
@@ -690,6 +710,7 @@ public sealed class StatechartEngine : IStatechartEngine
             exitedLeaves.Add(transition.SourceStateId);
         }
 
+        // Record shallow/deep history only for ancestors strictly below the LCA.
         RecordHistoryForAncestors(definition, exitedLeaves, lca, shallowHistory, deepHistory);
 
         foreach (string exited in exitedLeaves)

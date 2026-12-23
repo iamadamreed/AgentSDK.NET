@@ -271,10 +271,17 @@ Instead of pointing agent CLIs straight at remote MCP endpoints with plaintext t
 
 | Canonical Asset | Claude Code (`Harness.Claude`) | Antigravity (`Harness.Antigravity`) | Grok Build (`Harness.Grok`) |
 |---|---|---|---|
-| **Skill Bundle** | `<sessionConfigDir>/claude/skills/<name>/SKILL.md` (isolated `CLAUDE_CONFIG_DIR` — avoids `--plugin-dir` permission override in `2.1.292+`) | `<sessionConfigDir>/gemini/config/skills.json` pointing to staged `skills/` (isolated `--gemini-dir`) | `<sessionConfigDir>/plugin/skills/<name>/SKILL.md` loaded via `--plugin-dir` |
-| **Agent Definition** | `--agents <file.json>` (or `--system-prompt` for primary session) | Primary: system prompt append `[NEEDS-PROBE P-01]`; Subagents: Fabric MCP `spawn_subagent` | `--agents <json>` / `<sessionConfigDir>/grok/agents/<slug>.md` (isolated `GROK_HOME`) |
+| **Skill Bundle** | `<sessionConfigDir>/claude/skills/<name>/SKILL.md` (isolated `CLAUDE_CONFIG_DIR` — avoids `--plugin-dir` permission override in `2.1.292+`) | `<sessionConfigDir>/gemini/config/skills.json` pointing to staged `skills/` (isolated `--gemini-dir`) | `<sessionConfigDir>/plugin/skills/<name>/SKILL.md` loaded via `--plugin-dir` *(between `agent` and `stdio`)* |
+| **Agent Definition** | `--agents <file.json>` (or `--system-prompt` for primary session) | Primary: `_meta.antigravity.systemPrompt.append` `[CONFIRMED]` (`model`/`thought_level` via `session/set_config_option` tracked in **M4.1 / `#39`**); Subagents: Fabric MCP `spawn_subagent` | `--agents <json>` / `<sessionConfigDir>/grok/agents/<slug>.md` (isolated `GROK_HOME`) |
 | **MCP Servers** | `--mcp-config <file.json> --strict-mcp-config` (points to Worker MCP + `McpGateway`) | Isolated `mcp_config.json` / ACP `session/new.mcpServers` (Streamable `http` → Worker MCP + `McpGateway`) | Isolated `GROK_HOME` config / ACP `session/new.mcpServers` (`http` → Worker MCP + `McpGateway`) |
-| **Host Hook Isolation** | `CLAUDE_CONFIG_DIR` isolated; no host `~/.claude` leakage | Isolated `HOME` + `--gemini-dir` + `--app-data-dir` `[NEEDS-PROBE P-02]` | Isolated `HOME` + `GROK_HOME` (prevents `externalCompat` from pulling host `~/.claude`/`~/.grok` hooks `[CONFIRMED]`) |
+| **Host Hook Isolation** | `CLAUDE_CONFIG_DIR` isolated; no host `~/.claude` leakage | `HOME`-relative isolation via `--gemini-dir` + `--app-data-dir` `[CONFIRMED]` | Isolated `HOME` + `GROK_HOME` (`hostHomeLeakedInInspect: false`, `decoyClaudeReferenced: false` `[CONFIRMED]`) |
+
+> **Verified M0 Skill & MCP Parity (`P-05`, 2026-12-23):**
+> - **`claude 2.1.357`:** Listed `vault-helper` in `system:init.skills`, connected HTTP MCP `probe_bus` (`tools/list`), and kept `git status` clean. *(Run `claude /login` before live turns if `~/.claude/.credentials.json` is expired.)*
+> - **`agy 1.6.3`:** Discovered `vault-helper`, ran `vault-check` (`run_command`, `VAULT_BIN_OK_77`), invoked `probe_bus/probe_ping` (`call_mcp_tool`, `MCP_PING_OK_88`), and kept `git status` clean.
+> - **`grok 1.0.116`:** Invoked `probe_bus/probe_ping` (`use_tool` with `rawInput.tool_name`), denied `web_fetch` (`Fetch: https://example.com` → `cancelled`), and kept `git status` clean.
+>
+> **OSS library adoption note:** Replacing hand-rolled YAML frontmatter / SemVer parsing in `AgentSdk.Capabilities` with `VYaml` / `Semver` is tracked in **M6.4 (`#36`)**.
 
 ---
 
@@ -302,14 +309,14 @@ public enum ToolCapability
 | `FileRead` | `Read` | `read_file` | Read tools (`--tools`) |
 | `FileSearch` | `Grep`, `Glob` | `grep_search`, `find_by_name` | Search/list tools (`--tools`) |
 | `FileWrite` | `Edit`, `Write`, `NotebookEdit` | `edit_file`, `write_file` | Edit/write tools (`--tools`) |
-| `ShellExec` | `Bash` | `run_command` | Shell tools (`--tools`) |
-| `WebFetch` | `WebFetch` | Fetch tool (`[NEEDS-PROBE P-05]`) | Web fetch (`--disable-web-search` when off) |
-| `WebSearch` | `WebSearch` | `search_web` | Web search (`--disable-web-search` when off) |
-| `McpAccess` | `mcp__<server>__*` | MCP tools (filtered via `McpGateway`) | MCP tools (filtered via `McpGateway`) |
+| `ShellExec` | `Bash` | `run_command` `[CONFIRMED]` | `run_terminal_command` `[CONFIRMED]` |
+| `WebFetch` | `WebFetch` | URL fetch tool *(canonical `name` emitted separately from display `title` `[CONFIRMED]`)* | `web_fetch` (`--disable-web-search` before `agent` when off) `[CONFIRMED]` |
+| `WebSearch` | `WebSearch` | `search_web` | Web search (`--disable-web-search` before `agent` when off) |
+| `McpAccess` | `mcp__<server>__*` | `call_mcp_tool` *(filtered via `McpGateway`)* `[CONFIRMED]` | `use_tool` with `rawInput.tool_name` *(filtered via `McpGateway`)* `[CONFIRMED]` |
 
 ### 5.2 Double Enforcement Invariant
 1. **Launch-time pruning:** `IToolPolicyCompiler` emits each provider's native allow/deny CLI flags (`--tools` / `--disallowedTools` / `--allow` / `--deny`), saving tool-schema tokens and removing forbidden tools from the model's prompt entirely.
-2. **Runtime permission callback:** Every runtime approval callback (`can_use_tool` on Claude, ACP `session/request_permission` on Antigravity & Grok) routes into the **exact same C# `IPermissionPolicy` chain** inside `SessionRuntime` — enforcing `AllowedShellPrefixes`, `DeniedShellPatterns`, `ProtectedPaths`, and `ReadOnlyWorkspace` consistently across every provider.
+2. **Runtime permission callback:** Every runtime approval callback (`can_use_tool` on Claude, ACP `session/request_permission` on Antigravity & Grok) routes into the **exact same C# `IPermissionPolicy` chain** inside `SessionRuntime` — enforcing `AllowedShellPrefixes`, `DeniedShellPatterns`, `ProtectedPaths`, and `ReadOnlyWorkspace` consistently across every provider. Antigravity emits canonical `tool_call` `name` separately from display `title`, while Grok supplies the real tool name in `_meta["x.ai/tool"].name` (with `rawInput.tool_name` for `use_tool` MCP calls) `[CONFIRMED]`.
 
 ### 5.3 Host Toolchain Discovery (`ToolchainSpec` & `WorkerToolchainProbe`)
 

@@ -6,6 +6,13 @@ namespace AgentSdk.StageGates;
 /// Runs a sequence of child <see cref="IStageGate"/> instances, aggregates all findings,
 /// and returns the worst observed <see cref="GateStatus"/>.
 /// </summary>
+/// <remarks>
+/// Evaluates every child gate without short-circuiting so callers receive the complete finding set
+/// in a single pass. Severity precedence is <see cref="GateStatus.Passed"/> &lt;
+/// <see cref="GateStatus.AwaitingHuman"/> &lt; <see cref="GateStatus.FailedRetryable"/> &lt;
+/// <see cref="GateStatus.FailedTerminal"/>; unrecognized status values fail closed to
+/// <see cref="GateStatus.FailedTerminal"/> rank.
+/// </remarks>
 public sealed class CompositeStageGate : IStageGate
 {
     private readonly IStageGate[] _gates;
@@ -97,6 +104,7 @@ public sealed class CompositeStageGate : IStageGate
         GateStatus.AwaitingHuman => 1,
         GateStatus.FailedRetryable => 2,
         GateStatus.FailedTerminal => 3,
+        // Unknown GateStatus values fail closed to the highest terminal severity rank.
         _ => 3,
     };
 }

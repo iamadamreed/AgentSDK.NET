@@ -15,7 +15,7 @@ Thank you for contributing to **AgentSDK.NET**! Please review these conventions 
 ```bash
 dotnet tool restore
 dotnet build AgentSDK.slnx --configuration Release
-dotnet test --solution AgentSDK.slnx --configuration Release --no-build
+dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml
 dotnet pack AgentSDK.slnx --configuration Release --no-build
 ./scripts/verify-packages.sh artifacts/package/release
 python3 eng/scripts/verify-skills-lock.py
@@ -37,7 +37,7 @@ Releases use **`MinVer`** SemVer tags:
 - Pre-release: `v0.1.0-alpha.1`, `v0.1.0-beta.1`, `v0.1.0-rc.1`
 - Stable release: `v0.1.0`, `v1.0.0`
 
-Pushing a `v*` tag triggers [`.github/workflows/publish.yml`](.github/workflows/publish.yml) to verify, pack, attest build provenance, publish `.nupkg` artifacts to **GitHub Packages**, and create a GitHub Release with both `.nupkg` and `.snupkg` attached.
+Pushing a `v*` tag triggers [`.github/workflows/publish.yml`](.github/workflows/publish.yml) to verify, pack all 18 packages (`18 .nupkg` + `18 .snupkg`), attest build provenance, publish `.nupkg` artifacts to **GitHub Packages** (`https://nuget.pkg.github.com/iamadamreed/index.json`), and create a GitHub Release with both `.nupkg` and `.snupkg` attached.
 
 ## Pull Requests
 

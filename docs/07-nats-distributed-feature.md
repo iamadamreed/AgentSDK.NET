@@ -1,22 +1,24 @@
 # 07 · NATS Distributed Feature Library (`AgentSdk.Nats`)
 
-**NATS is strictly an optional Ring 2 feature library.** Every Ring 0 and Ring 1 primitive operates against narrow abstract interfaces (`ISessionJournal`, `ISessionRegistry`, `IWorkQueue`, `ICapabilityRegistry`, `IArtifactStore`, `IRealtimeBus`, `IAgentGovernor`). Installing `AgentSdk.Nats` + `AgentSdk.Worker` plugs the entire distributed fleet underneath those exact interfaces without changing a line of consumer, capability, gate, or statechart code.
+**NATS is strictly an optional Ring 2 feature library.** Every Ring 0 and Ring 1 primitive operates against narrow abstract interfaces (`ISessionJournal`, `ISessionRegistry`, `IWorkQueue`, `ICapabilityRegistry`, `IArtifactStore`, `IAgentGovernor`). Installing `AgentSdk.Nats` + `AgentSdk.Worker` plugs the entire distributed fleet underneath those exact interfaces without changing a line of consumer, capability, gate, or statechart code.
+
+> **Current implementation status (M5, `#18`–`#21`):** `src/AgentSdk.Nats/` currently contains project scaffolding (`AgentSdk.Nats.csproj` referencing `NATS.Net 3.4.1`). The JetStream, KV, Object Store, and `AgentSdk.Worker` implementations described below are scheduled for **M5 (`#18`–`#21`)**.
 
 ---
 
 ## 1. Modular Interface Mapping
 
-| Ring 1 Interface | In-Memory Default (Tests / Local) | `AgentSdk.Nats` Distributed Implementation |
+| Ring 1 Interface | In-Memory Default (Tests / Local) | `AgentSdk.Nats` Distributed Implementation *(M5)* |
 |---|---|---|
-| `ISessionJournal` | `InMemorySessionJournal` | JetStream per-session stream `<P>_EV_<sid>` (`ExpectLastSequence` CAS + `Nats-Msg-Id`) |
-| `ISessionRegistry` | `InMemoryKeyValueRegistry` | JetStream KV `<P>_SESSIONS` (CAS revision updates) |
-| `ISendInbox` | `InMemorySendInbox` | JetStream stream `<P>_SENDS` (client-idempotent admission) |
-| `IWorkQueue` | `InMemoryWorkQueue` | JetStream `WorkQueue` stream `<P>_FX` (`30s AckWait` + `10s AckProgress` heartbeats) |
-| `IRunInputLog` | `InMemoryRunInputLog` | JetStream stream `<P>_RUN_IN` (durable statechart inputs & effect results) |
-| `ICapabilityRegistry` | `InMemoryCapabilityRegistry` | JetStream KV `<P>_CAPABILITIES` (watchable hot-reload of `AgentPackage`, `SkillManifest`, and `CanonicalMcpServer` records) |
-| `IArtifactStore` | `FileArtifactStore` / `InMemoryArtifactStore` | JetStream Object Store `<P>_ARTIFACTS` (SHA-256 verified skill archives, checkpoints, run artifacts) |
-| `IRealtimeBus` | `InMemoryRealtimeBus` | Core NATS Pub/Sub + Request/Reply (`ag.session.*`, `ag.dev.<cid>.live`) |
-| `WorkerRegistry` | Local single-node | JetStream KV `<P>_WORKERS` (TTL heartbeat presence, probed `InstalledToolchain[]`, `HostCapabilities[]`, load, accounts) |
+| `ISessionJournal` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream per-session stream `<P>_EV_<sid>` (`ExpectLastSequence` CAS + `Nats-Msg-Id`) |
+| `ISessionRegistry` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream KV `<P>_SESSIONS` (CAS revision updates) |
+| `ISendInbox` *(planned, M5)* | — *(in-runtime channel)* | JetStream stream `<P>_SENDS` (client-idempotent admission) |
+| `IWorkQueue` | `InMemoryWorkQueue` (`AgentSdk.WorkQueue`) | JetStream `WorkQueue` stream `<P>_FX` (`30s AckWait` + `10s AckProgress` heartbeats) |
+| `IRunInputLog` *(planned, M5)* | — *(in-memory driver)* | JetStream stream `<P>_RUN_IN` (durable statechart inputs & effect results) |
+| `ICapabilityRegistry` | `InMemoryCapabilityRegistry` (`AgentSdk.Capabilities`) | JetStream KV `<P>_CAPABILITIES` (watchable hot-reload of `AgentPackage`, `SkillManifest`, and `CanonicalMcpServer` records) |
+| `IArtifactStore` | `InMemoryArtifactStore` (`AgentSdk.Session`) | JetStream Object Store `<P>_ARTIFACTS` (SHA-256 verified skill archives, checkpoints, run artifacts) |
+| `IRealtimeBus` *(planned, M5)* | — *(local event stream)* | Core NATS Pub/Sub + Request/Reply (`ag.session.*`, `ag.dev.<cid>.live`) |
+| `WorkerRegistry` *(planned, M5)* | Local single-node | JetStream KV `<P>_WORKERS` (TTL heartbeat presence, probed `InstalledToolchain[]`, `HostCapabilities[]`, load, accounts) |
 
 ---
 
@@ -47,7 +49,7 @@ Because JetStream evaluates `ExpectLastSequence` **before** checking the `Nats-M
 1. **Explicit `DuplicatesWindow` everywhere:** JetStream defaults `duplicate_window` to `0` on sourced/aggregated streams — always set `DuplicatesWindow > 0` explicitly on every `StreamSpec`.
 2. **Explicit `10s AckProgress` timer loop:** No major NATS SDK (`nats.go`, `NATS.Net`, `async-nats`) automatically sends `AckProgress` heartbeats for long-running handlers. `AgentSdk.Worker` runs a dedicated timer extending the `30s AckWait` lease every `10s` while the child CLI process is alive.
 3. **Poison-message advisory handling (no stalled ack floor):** Messages exhausting `MaxDeliver` remain in the stream unless explicitly handled. Workers subscribe to `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES`, emit an escalation event, and `Term` the poison item so healthy queues never stall.
-4. **W3C `traceparent` + `baggage` propagation:** `NATS.Net 2.7.x` does not automatically propagate W3C `baggage` or instrument JetStream pull-consumer `FetchAsync` spans — `AgentSdk.Nats` ships a `CompositeTextMapPropagator` helper and manual pull-span instrumentation.
+4. **W3C `traceparent` + `baggage` propagation:** The repo pins `NATS.Net 3.4.1`; during **M5 (`#18`–`#21`)**, verify whether W3C `baggage` propagation and JetStream pull-consumer `FetchAsync` spans are built in, and ship a `CompositeTextMapPropagator` helper plus manual pull-span instrumentation wherever needed.
 5. **Auth Callout best practice:** Pair Operator Mode JWT/NKeys with a standard framework such as `Synadia.AuthCallout` (avoiding hand-rolled server-key audience and XKey bugs). Drop unauthorized auth-callout requests silently rather than replying.
 
 ### On-Demand Universal Bundle Distribution
@@ -102,7 +104,7 @@ public interface IAgentSerializer
 ```
 
 - **Default:** `SystemTextJsonAgentSerializer` using `[JsonSerializable]` source-generated `JsonSerializerContext` (AOT/trim-safe, zero reflection, unknown-field tolerant for rolling upgrades).
-- **Optional Interop:** `AgentSdk.Serialization.Protobuf` implements `IAgentSerializer` for **`agentsdk.session.v1`** and **`agentsdk.effect.v1`**, allowing `.NET` clients and workers to interoperate directly with Go, Rust, Swift, or TypeScript services over NATS.
+- **Optional Interop *(M8)*:** `AgentSdk.Serialization.Protobuf` implements `IAgentSerializer` for **`agentsdk.session.v1`** and **`agentsdk.effect.v1`**, allowing `.NET` clients and workers to interoperate directly with Go, Rust, Swift, or TypeScript services over NATS.
 - Every NATS message carries `Content-Type` and `X-AgentSdk-Schema` headers so mixed-version readers fail gracefully or skip unknown variants.
 
 ---
@@ -123,7 +125,7 @@ public interface IAgentSerializer
 - **Cross-host handoff (`Implement` on Host A → `Review` / macOS build on Host B):**
   - Tracked code moves via git branch (`factory/<run-id>`) or compressed git bundles uploaded to `<P>_ARTIFACTS`.
   - Non-git context (`BRIEF.md`, `PLAN.md`, `FINDINGS.json`, review reports) moves exclusively via `<P>_ARTIFACTS`.
-  - Session transcript checkpoints (for deliberate cross-host migration) are compressed and SHA-256 verified in `<P>_ARTIFACTS`.
+  - Session transcript checkpoints (for deliberate cross-host migration) are compressed and SHA-256 verified in `<P>_ARTIFACTS`. For Antigravity (`agy 1.6.3`), M0 `P-04` `[CONFIRMED]` that the minimal cross-host checkpoint is the single SQLite file **`conversations/<sessionId>.db`** (restores via `session/load` with 2 replay updates or `session/resume` with 0 replay updates).
 
 ### 5.4 End-to-End Multi-Host Software Factory Sequence
 

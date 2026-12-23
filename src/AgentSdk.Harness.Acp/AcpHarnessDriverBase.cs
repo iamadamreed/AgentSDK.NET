@@ -11,6 +11,11 @@ namespace AgentSdk.Harness.Acp;
 /// Shared base class for Agent Client Protocol (ACP v1) harness drivers.
 /// Validates MCP transport support and initiates a non-blocking ACP JSON-RPC 2.0 handshake.
 /// </summary>
+/// <remarks>
+/// <see cref="OpenConnectionAsync"/> uses a signaling writer wrapper to wait only until the initial
+/// <c>initialize</c> frame is written to stdin — not until the agent responds on stdout — preventing
+/// deadlocks when the caller starts reading stdout only after <see cref="OpenConnectionAsync"/> returns.
+/// </remarks>
 public abstract class AcpHarnessDriverBase : HarnessDriverBase
 {
     /// <summary>

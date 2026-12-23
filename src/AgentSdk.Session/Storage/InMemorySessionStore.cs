@@ -12,6 +12,14 @@ namespace AgentSdk.Session.Storage;
 /// In-memory thread-safe implementation of <see cref="ISessionJournal"/> and <see cref="ISessionRegistry"/>
 /// with optimistic CAS sequence enforcement and replay-to-live streaming.
 /// </summary>
+/// <remarks>
+/// <see cref="WatchAsync"/> subscribes to the live broadcast list and snapshots existing durable
+/// events atomically under <c>SessionLog._gate</c> before yielding any replayed events, then
+/// deduplicates durable events using the <c>lastDurableSeq</c> high-water mark so no live event is
+/// missed or duplicated across the snapshot-to-live handoff. Volatile live-only events use
+/// <c>Sequence == 0</c> and bounded <see cref="BoundedChannelFullMode.DropOldest"/> delivery so
+/// slow watchers cannot stall writers.
+/// </remarks>
 public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
 {
     private const int WatcherChannelCapacity = 256;
@@ -89,6 +97,8 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
             AllowSynchronousContinuations = false,
         });
 
+        // Subscribe before reading the replay snapshot under _gate so zero live events are missed
+        // in the gap between replay and tailing; lastDurableSeq deduplicates any overlap below.
         List<AgentEvent> replay = log.SubscribeAndSnapshot(afterSequence, liveChannel.Writer);
         ulong lastDurableSeq = afterSequence;
 

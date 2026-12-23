@@ -6,6 +6,11 @@ namespace AgentSdk.Abstractions.Harness;
 /// <summary>
 /// Inputs used by an <see cref="IHarnessDriver"/> to plan and open a session process.
 /// </summary>
+/// <remarks>
+/// <see cref="SystemPromptSnapshot"/> is frozen at session creation to preserve prompt-cache prefixes across turns and forks.
+/// <see cref="WorkingDirectory"/>, <see cref="ConfigDirectory"/>, and <see cref="TempDirectory"/> must be rooted absolute paths;
+/// drivers isolate provider state inside <see cref="ConfigDirectory"/> rather than reading the host user's home directory.
+/// </remarks>
 public sealed record HarnessStartSpec
 {
     /// <summary>Gets the SDK session identifier.</summary>

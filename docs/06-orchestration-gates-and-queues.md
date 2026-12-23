@@ -1,6 +1,6 @@
 # 06 · Orchestration, Stage Gates, Subagents & Work Queues
 
-These four primitives form the spine of the distributed software factory. All four are **100% NATS-free** in Ring 1 (verified in-memory in milliseconds) and scale across arbitrary hosts when `AgentSdk.Nats` is plugged in.
+These four primitives form the spine of the distributed software factory. All four are **100% NATS-free** in Ring 1 (verified in-memory in milliseconds) and scale across arbitrary hosts when `AgentSdk.Nats` (**M5, `#18`–`#21`**) is plugged in.
 
 For canonical `AgentPackage`, `SkillPackage`, and `ToolchainSpec` definitions used by subagents and work-queue placement, see [04-universal-agents-skills-mcp-and-tooling.md](04-universal-agents-skills-mcp-and-tooling.md). For the MCP tools agents call to interact with these primitives, see [05-worker-mcp-collaboration-bus.md](05-worker-mcp-collaboration-bus.md).
 
@@ -49,7 +49,7 @@ public interface IAgentGovernor
 }
 ```
 
-Every worker enforces:
+Every worker enforces (implemented by `AgentGovernor` and `RunTreeCoordinator` in `AgentSdk.WorkQueue.Governance`):
 1. **`MaxDepth` & `MaxFanOut`:** Stops runaway recursion and fork explosions.
 2. **Hop budgets:** Only a human reply or an explicit statechart stage transition resets `HopCount`.
 3. **Unforgeable provenance:** Sender identity (`FromSession`, `FromAgentSlug`) is stamped by the worker/NATS identity — never parsed from LLM-generated `[from @...]` text.
@@ -67,10 +67,24 @@ namespace AgentSdk.Statechart;
 
 public interface IStatechartEngine
 {
+    MachineState CreateInitialState(
+        MachineDefinition definition,
+        decimal initialBudgetUsd = 0m,
+        IReadOnlyDictionary<string, string>? initialVariables = null);
+
     MachineTransitionResult Step(
         MachineDefinition definition,
         MachineState currentState,
         MachineInput input);
+
+    ChoiceEvaluationResult EvaluateChoice(
+        MachineDefinition definition,
+        MachineState currentState,
+        MachineInput input);
+
+    IReadOnlyList<string> GetLegalEvents(
+        MachineDefinition definition,
+        MachineState currentState);
 }
 
 public sealed record MachineTransitionResult(
@@ -79,6 +93,8 @@ public sealed record MachineTransitionResult(
     bool WasRejected = false,
     string? RejectionReason = null);
 ```
+
+> **Current implementation:** `StatechartEngine`, `MachineBuilder`, `MachineJsonSerializer`, `SoftwareFactoryMachines`, `MermaidStatechartExporter`, and `StatechartPathChecker` are implemented in `src/AgentSdk.Statechart/`.
 
 ### Why Build Our Own Compact Pure Engine (Not Wrapping Alpha JS Engines)
 Informed by Harel statechart semantics, SCXML, and public multi-agent failure studies (*MAST*: 41–86.7% multi-agent failures; *IAL-Scan*: unbounded loops; *ImpossibleBench*: test tampering):
@@ -173,6 +189,8 @@ public interface IStageGate
    - `UndoWindow(TimeSpan)` — delays irreversible `Ship` actions so a human can cancel within e.g. 60 seconds.
    - `AutoApprove` — enabled explicitly only after a workflow earns measured confidence.
 
+> **Current implementation:** `CommandStageGate`, `DiffRatchetStageGate`, `ArtifactSchemaStageGate`, `CrossModelReviewStageGate`, `HumanApprovalStageGate`, and `CompositeStageGate` are implemented in `src/AgentSdk.StageGates/`. Adopting `Corvus` for JSON Schema validation (`#35`) and an OSS globbing library to replace `GlobMatcher` (`#37`) are tracked in **M6**.
+
 ### Circuit-Broken Retry Loop
 - `FailedRetryable(findings)` wakes/continues the **same builder session** (`Warm` or `Resume` → warm prompt cache) with exact structured `GateFinding[]` — never raw 5,000-line log dumps.
 - Once `RetryCount >= MaxGateRetries` or `RemainingBudget <= 0`, the statechart circuit breaker transitions deterministically to **`EscalatedToHuman`** instead of looping silently.
@@ -181,13 +199,13 @@ public interface IStageGate
 
 ## 4. Work Queues (`AgentSdk.WorkQueue`)
 
-Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` (unit tests) or JetStream `WorkQueue` (`AgentSdk.Nats`).
+Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` (implemented in `src/AgentSdk.WorkQueue/`) or JetStream `WorkQueue` (`AgentSdk.Nats`, **M5 `#18`–`#21`**).
 
 ### 4.1 Two-Tier Routing: Affinity vs. Capability Pool
 
 | Routing Tier | Subject / Queue Pattern | Used For | Failover Behavior |
 |---|---|---|---|
-| **Host-Affinity Queue** | `fx.host.<workerId>.<lane>` | `Resume`, `Verify`-after-`Implement`, same-host `Fork` (where local git clone + warm vendor cache live) | If target worker's KV heartbeat expires, dispatcher restores checkpoint from `IArtifactStore` and re-routes to matching pool queue. |
+| **Host-Affinity Queue** | `fx.host.<workerId>.<lane>` | `Resume`, `Verify`-after-`Implement`, same-host `Fork` (where local git clone + warm vendor cache live) | If target worker's KV heartbeat expires, dispatcher restores checkpoint from `IArtifactStore` (for Antigravity `agy 1.6.3`, the single SQLite file `conversations/<sessionId>.db` verified in `P-04`) and re-routes to matching pool queue. |
 | **Capability-Pool Queue** | `fx.pool.<profile>.<os>.<harness>.<lane>` | New tasks, fresh subagents, cross-model reviews | Any healthy worker matching `PlacementTags`, **`RequiredToolchains`**, **`RequiredHostCapabilities`** (e.g., `bw-daemon-socket`), free concurrency slots, and un-throttled `AccountId` pulls the item. |
 
 ### 4.2 Priority, Anti-Deadlock & `<5m` Fork Cache Lanes

@@ -6,6 +6,11 @@ namespace AgentSdk.WorkQueue.Governance;
 /// Thread-safe in-memory <see cref="IRunTreeCoordinator"/> maintaining linked
 /// <see cref="CancellationTokenSource"/> instances across parent-child session trees.
 /// </summary>
+/// <remarks>
+/// Child sessions inherit cancellation from their parent via linked tokens.
+/// <see cref="CancelSubtree"/> snapshots targets under lock and invokes <c>Cancel()</c> outside
+/// the lock to prevent deadlocks if cancellation callbacks re-enter the coordinator.
+/// </remarks>
 public sealed class RunTreeCoordinator : IRunTreeCoordinator, IDisposable
 {
     private readonly Lock _gate = new();
@@ -127,6 +132,7 @@ public sealed class RunTreeCoordinator : IRunTreeCoordinator, IDisposable
             }
         }
 
+        // Invoke Cancel outside _gate so synchronous cancellation callbacks cannot deadlock on re-entry.
         foreach (CancellationTokenSource cts in toCancel)
         {
             cts.Cancel();

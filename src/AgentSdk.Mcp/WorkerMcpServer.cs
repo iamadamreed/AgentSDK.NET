@@ -22,6 +22,25 @@ namespace AgentSdk.Mcp;
 /// Embedded loopback stateless Streamable HTTP MCP server (<c>2026-07-28</c>) hosting scoped
 /// cross-model collaboration tool packs and the upstream <see cref="McpGateway"/> proxy.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Stateless Streamable HTTP (<c>2026-07-28</c>):</b> no server-side HTTP session state is kept.
+/// Every request authenticates strictly via its per-session 256-bit base64url route token
+/// (<c>/mcp/{token}</c> or <c>/mcp-gateway/{token}/{serverName}</c>). <c>DELETE</c> returns
+/// <c>204 No Content</c> and <c>GET</c> returns <c>405 Method Not Allowed</c> because unsolicited
+/// server-initiated SSE streams are not used.
+/// </para>
+/// <para>
+/// <b>Fast minimal host startup:</b> uses <see cref="WebApplication.CreateEmptyBuilder(WebApplicationOptions)"/> with only
+/// <c>AddRoutingCore</c> and <c>UseKestrelCore</c>, avoiding the slow slim-builder and full-host
+/// middleware/configuration overhead on macOS <c>net10.0</c>.
+/// </para>
+/// <para>
+/// <b>Connection pooling:</b> the default gateway <see cref="HttpClient"/> configures
+/// <see cref="SocketsHttpHandler.PooledConnectionLifetime"/> to 5 minutes so pooled upstream
+/// connections periodically recycle to observe DNS changes without sacrificing keep-alive reuse.
+/// </para>
+/// </remarks>
 public sealed class WorkerMcpServer : IAsyncDisposable
 {
     /// <summary>Tool pack name for governed messaging tools.</summary>
@@ -129,6 +148,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         _statechartHandler = statechartHandler;
         _ownsHttpClient = gatewayHttpClient is null;
         _gatewayHttpClient = gatewayHttpClient ?? new HttpClient(
+            // Recycle pooled connections periodically so upstream DNS changes are picked up.
             new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) },
             disposeHandler: true);
         _gateway = new McpGateway(_gatewayHttpClient, credentialResolver);
@@ -167,6 +187,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
                 return;
             }
 
+            // Empty builder avoids slow slim-builder/full-host startup overhead on macOS net10.0.
             WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
             builder.Services.AddRoutingCore();
             builder.WebHost.UseKestrelCore();
@@ -284,6 +305,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
             return Task.CompletedTask;
         }
 
+        // Stateless 2026-07-28 transport: no server-side SSE GET stream or session state to delete.
         if (HttpMethods.IsDelete(context.Request.Method))
         {
             context.Response.StatusCode = StatusCodes.Status204NoContent;

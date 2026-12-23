@@ -8,6 +8,29 @@ namespace AgentSdk.WorkQueue;
 /// <summary>
 /// Deterministic, thread-safe, <see cref="TimeProvider"/>-driven in-memory implementation of <see cref="IWorkQueue"/>.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Anti-deadlock priority scheduling:</b> lanes are ordered strictly
+/// <see cref="WorkPriorityLane.P0Interactive"/> (0) &lt;
+/// <see cref="WorkPriorityLane.P1InFlightAndWarmForks"/> (1) &lt;
+/// <see cref="WorkPriorityLane.P2BatchFactory"/> (2). Within
+/// <see cref="WorkPriorityLane.P1InFlightAndWarmForks"/>, items with an active warm prompt-cache
+/// window (<see cref="WorkItem.CacheWarmUntilUtc"/> &gt; now, e.g. forked subagents within their
+/// 5-minute cache TTL) preempt cold items, earliest-expiry-first, before FIFO sequence order.
+/// </para>
+/// <para>
+/// <b>Leases and extensions:</b> leased items expire at <c>now + AckWait</c>;
+/// <see cref="AckProgressAsync"/> extends the lease relative to <c>now</c> by
+/// <c>extension ?? AckWait</c>. Expired leases are lazily reaped on queue operations.
+/// </para>
+/// <para>
+/// <b>Quota backoff and DLQ:</b> <see cref="ReportAccountQuotaAsync"/> records the latest reset
+/// timestamp per <c>(Provider, AccountId)</c> and steers work away (or across
+/// <see cref="WorkItem.FallbackProviders"/>) until expiry. Reaching <see cref="WorkItem.MaxDeliver"/>
+/// via <see cref="NackAsync"/> or lease expiry moves the item to the dead-letter list and invokes
+/// the advisory callback outside the queue lock.
+/// </para>
+/// </remarks>
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Matches the canonical InMemoryWorkQueue contract name.")]
 public sealed class InMemoryWorkQueue : IWorkQueue
 {
@@ -226,6 +249,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             {
                 _accountQuotaResetUtc.Remove(key);
             }
+            // Monotonic max: never let a shorter quota report overwrite a later known reset time.
             else if (!_accountQuotaResetUtc.TryGetValue(key, out DateTimeOffset existing) || resetsAtUtc > existing)
             {
                 _accountQuotaResetUtc[key] = resetsAtUtc;
@@ -265,6 +289,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             snapshot = [.. _deadLetters];
         }
 
+        // Invoke callbacks outside _gate to avoid re-entrancy deadlocks if handlers call back into the queue.
         InvokeDeadLetterCallbacks(advisories);
         return Task.FromResult(snapshot);
     }
@@ -608,6 +633,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             return laneCmp;
         }
 
+        // Warm P1 forks (e.g. <5m prompt-cache window) jump ahead of cold P1 items, earliest expiry first.
         if (left.Item.Lane == WorkPriorityLane.P1InFlightAndWarmForks)
         {
             bool leftWarm = left.Item.CacheWarmUntilUtc is { } lw && lw > now;

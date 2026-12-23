@@ -8,6 +8,11 @@ namespace AgentSdk.Abstractions.Sessions;
 /// <summary>
 /// Transport-agnostic handle to a live, warm, or hibernated agent session.
 /// </summary>
+/// <remarks>
+/// Sleeping a session terminates the underlying CLI process (0 MB RAM) while preserving durable resume state.
+/// Subsequent calls to <see cref="SendAsync"/>, <see cref="ResolveInteractionAsync"/>, or <see cref="ForkAsync"/>
+/// transparently wake or branch from the persisted vendor session and cached prompt prefix.
+/// </remarks>
 public interface IAgentSession : IAsyncDisposable
 {
     /// <summary>Gets the session identifier.</summary>

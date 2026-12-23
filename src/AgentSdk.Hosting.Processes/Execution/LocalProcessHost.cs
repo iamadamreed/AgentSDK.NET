@@ -11,8 +11,14 @@ namespace AgentSdk.Hosting.Processes.Execution;
 /// delivers credentials via restricted <c>0600</c> files inside a <c>0700</c> <c>.secrets</c> directory,
 /// and spawns processes with a completely clean environment.
 /// </summary>
+/// <remarks>
+/// All redirected stdio streams use BOM-free UTF-8 so child JSON/NDJSON parsers never receive a leading U+FEFF.
+/// On .NET 11+, <c>ProcessStartInfo.InheritedHandles</c> is cleared to prevent leaking host file descriptors.
+/// Credential files are overwritten with zeros and deleted on launch failure, process exit, or handle disposal.
+/// </remarks>
 public sealed partial class LocalProcessHost : IProcessHost
 {
+    // Emit no UTF-8 BOM so redirected stdin/stdout/stderr never prepend U+FEFF to JSON/NDJSON frames.
     private static readonly Encoding s_utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<LocalProcessHost>? _logger;
@@ -106,6 +112,7 @@ public sealed partial class LocalProcessHost : IProcessHost
 #pragma warning restore MA0163
 
 #if NET11_0_OR_GREATER
+        // .NET 11+: prevent leaking arbitrary host file descriptors or pipes into the child process.
         startInfo.InheritedHandles = [];
 #endif
 

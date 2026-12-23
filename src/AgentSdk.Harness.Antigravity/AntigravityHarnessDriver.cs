@@ -13,6 +13,12 @@ namespace AgentSdk.Harness.Antigravity;
 /// <summary>
 /// Harness driver for Antigravity (<c>agy acp</c>) speaking ACP v1 JSON-RPC 2.0 over stdio.
 /// </summary>
+/// <remarks>
+/// Isolates <c>HOME</c> under <see cref="HarnessStartSpec.ConfigDirectory"/> and stages MCP servers at the
+/// <c>HOME</c>-relative path <c>.gemini/config/mcp_config.json</c>. Only Streamable HTTP MCP servers are supported;
+/// stdio and legacy SSE transports are rejected with <see cref="CapabilityNotSupportedException"/>.
+/// Launches with <c>acp --stdio --disable-telemetry</c>.
+/// </remarks>
 public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
 {
     private const string DefaultExecutableName = "agy";
@@ -87,6 +93,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
 
         string executablePath = ResolveExecutablePath();
         string homeDir = Path.Combine(spec.ConfigDirectory, "home");
+        // Antigravity resolves mcp_config.json relative to HOME.
         string mcpConfigPath = Path.Combine(homeDir, ".gemini", "config", McpConfigFileName);
 
         Dictionary<string, string> environment = new(cleanEnvironment, StringComparer.Ordinal)

@@ -3,6 +3,10 @@ namespace AgentSdk.Abstractions.Hosting;
 /// <summary>
 /// Represents a running supervised child process owned by an <see cref="IProcessHost"/>.
 /// </summary>
+/// <remarks>
+/// Hosts must drain stdout and stderr concurrently with process execution so full OS pipes cannot deadlock the child.
+/// Stdout line numbers are monotonic and 1-based to support idempotent replay via <c>afterLine</c>.
+/// </remarks>
 public interface IProcessHandle : ILineWriter, IAsyncDisposable
 {
     /// <summary>Gets the operating-system process identifier.</summary>

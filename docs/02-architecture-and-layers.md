@@ -30,7 +30,12 @@ AgentSDK.NET/
 │   ├── 06-orchestration-gates-and-queues.md
 │   ├── 07-nats-distributed-feature.md
 │   ├── 08-integration-patterns-and-roadmap.md
-│   └── 09-dev-tooling-skills-and-best-practices.md
+│   ├── 09-dev-tooling-skills-and-best-practices.md
+│   └── 10-implementation-tracker.md
+├── eng/
+│   ├── coverage.settings.xml                # Merged hand-written Cobertura coverage filter
+│   ├── probes/                              # Milestone 0 live CLI probe harnesses
+│   └── scripts/                             # Dev skills sync/lock & GitHub label sync scripts
 ├── src/
 │   ├── AgentSdk.Abstractions/               # Ring 0: ZERO external deps (contracts, events, value objects, errors)
 │   ├── AgentSdk.Hosting.Processes/          # Ring 0: IProcessHost, LocalProcessHost, LineTransport, JsonRpcConnection
@@ -55,11 +60,12 @@ AgentSDK.NET/
 │   └── AgentSdk.Sample.Cli/                 # Local & distributed smoke CLI across all 3 harnesses
 └── tests/
     ├── AgentSdk.Architecture.Tests/         # Automated layer-dependency & boundary guard tests
-    ├── AgentSdk.Harness.Tests/              # Shared HarnessConformanceSuite + golden wire fixtures
+    ├── AgentSdk.Extensions.Tests/           # Extensions.AI & Extensions.DependencyInjection tests
+    ├── AgentSdk.Harness.Tests/              # Shared HarnessConformanceSuite + 7 golden wire fixtures
     ├── AgentSdk.Session.Tests/              # SessionFold, actor, Yield-and-Hibernate, MCP & cache tests
     ├── AgentSdk.Statechart.Tests/           # Engine, parallel/history, gates, BFS Path Checker, in-memory factory
-    ├── AgentSdk.Nats.Tests/                 # Ephemeral nats-server -js integration tests
-    └── AgentSdk.LiveProbes.Tests/           # Opt-in scratch-isolated live CLI conformance tests
+    ├── AgentSdk.LiveProbes.Tests/           # Opt-in scratch-isolated live CLI conformance tests
+    └── AgentSdk.Nats.Tests/                 # Planned (M5): ephemeral nats-server -js integration tests
 ```
 
 ---
@@ -83,6 +89,8 @@ flowchart BT
     Nats["AgentSdk.Nats (Feature)"]
     Worker["AgentSdk.Worker (Feature)"]
     Proto["AgentSdk.Serialization.Protobuf (Feature)"]
+    ExtAi["AgentSdk.Extensions.AI (Feature)"]
+    Testing["AgentSdk.Testing (Feature)"]
     DI["AgentSdk.Extensions.DI"]
 
     Proc --> Abs
@@ -99,6 +107,8 @@ flowchart BT
     Nats --> Abs & Session & Caps & Queue & Chart
     Worker --> Nats & Proc & Mcp & Gates
     Proto --> Abs
+    ExtAi --> Abs
+    Testing --> Proc & Session
     DI --> Session & Mcp & Caps & Gates & Chart & Queue
 ```
 
@@ -119,6 +129,7 @@ flowchart BT
 | `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `StageGates`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
 | `AgentSdk.Serialization.Protobuf` | `Abstractions`, `Google.Protobuf` | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Extensions.AI` | `Abstractions`, `Microsoft.Extensions.AI.Abstractions` | `NATS.*`, concrete harnesses, `Worker` |
+| `AgentSdk.Extensions.DependencyInjection` | `Abstractions`, `Hosting.Processes`, `Session`, `Mcp`, `Capabilities`, `StageGates`, `Statechart`, `WorkQueue` (+ `Microsoft.Extensions.DependencyInjection.Abstractions` on `net10.0`) | `NATS.*`, `Protobuf`, concrete harnesses, `Worker` |
 | `AgentSdk.Testing` | `Abstractions`, `Hosting.Processes`, `Session` | `NATS.*`, concrete harnesses, test frameworks |
 
 ---

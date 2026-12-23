@@ -76,7 +76,7 @@ All entries below were verified against public specifications, official reposito
 
 ## 5. Milestone 0 Protocol Probes (`[CONFIRMED]`, 2026-12-23)
 
-All five Milestone 0 probes were executed via [`eng/probes/run-milestone0-live-probes.py`](../eng/probes/run-milestone0-live-probes.py) (re-runnable via `AGENTSDK_RUN_LIVE_AUTH_PROBES=1`), with scrubbed golden captures committed under `tests/AgentSdk.Harness.Tests/Fixtures/` and asserted by `Milestone0GoldenFixtureTests`:
+All five Milestone 0 probes were executed via [`eng/probes/run-milestone0-live-probes.py`](../eng/probes/run-milestone0-live-probes.py) (re-runnable via `AGENTSDK_RUN_LIVE_AUTH_PROBES=1`), with 7 scrubbed golden captures committed under `tests/AgentSdk.Harness.Tests/Fixtures/` and asserted by `Milestone0GoldenFixtureTests`:
 
 | Probe ID | Harness | Status | Verified Result & Golden Fixture |
 |---|---|---|---|

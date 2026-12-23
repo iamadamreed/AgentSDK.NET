@@ -7,6 +7,18 @@ namespace AgentSdk.StageGates;
 /// Inspects changed paths and unified diff text to block protected-path edits, high-confidence
 /// secret literals, suppression/skip ratchet growth, and deleted test files.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Fail-closed severity classification:</b> protected-path violations return
+/// <see cref="GateStatus.FailedTerminal"/>; leaked secret literals, deleted <c>*Tests.cs</c> files,
+/// and net positive suppression/skip growth (<c>added - removed &gt; 0</c>) return
+/// <see cref="GateStatus.FailedRetryable"/> so a builder can remediate them.
+/// </para>
+/// <para>
+/// Secret scanning runs exclusively on added (<c>+</c>) diff lines so removing a previously leaked
+/// secret does not trip the gate.
+/// </para>
+/// </remarks>
 public sealed partial class DiffRatchetStageGate : IStageGate
 {
     private readonly string[] _protectedPaths;
@@ -180,6 +192,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         string? activePath = state.CurrentNewPath ?? state.CurrentOldPath;
         int? activeLine = state.CurrentNewLine > 0 ? state.CurrentNewLine : null;
 
+        // Scan only added lines so deleting a previously leaked secret is allowed.
         if (_rejectSecrets)
         {
             CheckSecrets(content, activePath, activeLine, state.Findings);

@@ -12,6 +12,18 @@ namespace AgentSdk.Harness.Claude;
 /// <summary>
 /// Harness driver for Claude Code using native bidirectional <c>stream-json</c> NDJSON over stdio.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Host <c>PATH</c> and <c>HOME</c> are captured at construction so <see cref="ExecutableResolver.Resolve"/>
+/// resolves the CLI's real symlink target path before overriding <c>HOME</c> and <c>CLAUDE_CONFIG_DIR</c> in the
+/// isolated child environment.
+/// </para>
+/// <para>
+/// Pure skills are staged under <c>$CLAUDE_CONFIG_DIR/skills</c>; this driver intentionally never passes
+/// <c>--plugin-dir</c>. Launches disable nonessential traffic, telemetry, auto-updates, and claude.ai MCP servers,
+/// and set <c>CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1</c> when <see cref="HarnessStartSpec.DisableBackgroundTasks"/> is enabled.
+/// </para>
+/// </remarks>
 public sealed class ClaudeHarnessDriver : HarnessDriverBase
 {
     private const string DefaultExecutableName = "claude";

@@ -29,11 +29,38 @@ public static class AgentSdkServiceCollectionExtensions
     /// Registers core AgentSDK.NET singletons using in-memory defaults and local process execution.
     /// </summary>
     /// <remarks>
-    /// This package intentionally does not reference concrete harness driver assemblies.
-    /// Host applications should register concrete drivers (for example <c>ClaudeHarnessDriver</c>,
+    /// <para>
+    /// Every default registration uses <c>TryAddSingleton</c>, so pre-registered services (such as a custom
+    /// <see cref="TimeProvider"/>, <see cref="IProcessHost"/>, <see cref="ISessionJournal"/>, or
+    /// <see cref="IAgentClient"/>) take precedence, and calling this method multiple times keeps the first
+    /// registered <see cref="AgentSdkOptions"/> instance.
+    /// </para>
+    /// <para>
+    /// Singleton registrations include: <see cref="AgentSdkOptions"/>, <see cref="TimeProvider"/>
+    /// (<see cref="TimeProvider.System"/>), <see cref="IProcessHost"/> (<see cref="LocalProcessHost"/>
+    /// when <see cref="AgentSdkOptions.RegisterLocalProcessHost"/> is <see langword="true"/>),
+    /// <see cref="ICapabilityRegistry"/> (<see cref="InMemoryCapabilityRegistry"/> configured via
+    /// <see cref="AgentSdkOptions.ConfigureCapabilities"/>), <see cref="IToolPolicyCompiler"/>,
+    /// <see cref="IBundleMaterializer"/>, <see cref="ICommandProbeRunner"/>,
+    /// <see cref="WorkerToolchainProbe"/>, <see cref="InMemorySessionStore"/> (forwarded as both
+    /// <see cref="ISessionJournal"/> and <see cref="ISessionRegistry"/>), <see cref="IArtifactStore"/>
+    /// (<see cref="InMemoryArtifactStore"/>), <see cref="WorkerMcpServer"/>,
+    /// <see cref="IAgentClient"/> (<see cref="DirectAgentClient"/> customized via
+    /// <see cref="AgentSdkOptions.ConfigureClient"/>), <see cref="IStatechartEngine"/>,
+    /// <see cref="IAgentGovernor"/> (using <see cref="AgentSdkOptions.DefaultGovernorPolicy"/>),
+    /// <see cref="IRunTreeCoordinator"/>, and <see cref="IWorkQueue"/>
+    /// (<see cref="InMemoryWorkQueue"/>).
+    /// </para>
+    /// <para>
+    /// This package intentionally does not reference concrete harness driver assemblies. Host
+    /// applications should register concrete drivers (for example <c>ClaudeHarnessDriver</c>,
     /// <c>AntigravityHarnessDriver</c>, or <c>GrokHarnessDriver</c>) via
-    /// <see cref="AddHarnessDriver{TDriver}"/> or <see cref="AddHarnessDriver(IServiceCollection, Func{IServiceProvider, IHarnessDriver})"/>.
-    /// Calling this method multiple times keeps the first registered <see cref="AgentSdkOptions"/> instance.
+    /// <see cref="AddHarnessDriver{TDriver}"/> or
+    /// <see cref="AddHarnessDriver(IServiceCollection, Func{IServiceProvider, IHarnessDriver})"/>.
+    /// <see cref="WorkerMcpServer"/> optionally resolves <see cref="ICollaborationBusHandler"/>,
+    /// <see cref="ISubagentBusHandler"/>, <see cref="IHumanGateBusHandler"/>,
+    /// <see cref="IStatechartDecisionHandler"/>, and <see cref="ICredentialResolver"/> when registered.
+    /// </para>
     /// </remarks>
     /// <param name="services">The target service collection.</param>
     /// <param name="configure">Optional callback to configure <see cref="AgentSdkOptions"/>.</param>
@@ -136,6 +163,11 @@ public static class AgentSdkServiceCollectionExtensions
     /// <summary>
     /// Registers a concrete <see cref="IHarnessDriver"/> implementation as a singleton.
     /// </summary>
+    /// <remarks>
+    /// Uses <c>AddSingleton</c> rather than <c>TryAddSingleton</c> so multiple providers can be
+    /// registered side-by-side and resolved as <see cref="IEnumerable{T}"/> by
+    /// <see cref="DirectAgentClient"/>.
+    /// </remarks>
     /// <typeparam name="TDriver">The concrete harness driver type supplied by the host application.</typeparam>
     /// <param name="services">The target service collection.</param>
     /// <returns>The updated <paramref name="services"/> instance.</returns>
@@ -151,6 +183,11 @@ public static class AgentSdkServiceCollectionExtensions
     /// <summary>
     /// Registers a concrete <see cref="IHarnessDriver"/> singleton constructed by <paramref name="factory"/>.
     /// </summary>
+    /// <remarks>
+    /// Uses <c>AddSingleton</c> rather than <c>TryAddSingleton</c> so multiple providers can be
+    /// registered side-by-side and resolved as <see cref="IEnumerable{T}"/> by
+    /// <see cref="DirectAgentClient"/>.
+    /// </remarks>
     /// <param name="services">The target service collection.</param>
     /// <param name="factory">Factory delegate creating the harness driver instance.</param>
     /// <returns>The updated <paramref name="services"/> instance.</returns>

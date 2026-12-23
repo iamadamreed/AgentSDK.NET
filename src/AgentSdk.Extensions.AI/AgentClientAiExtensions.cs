@@ -7,6 +7,11 @@ namespace AgentSdk.Extensions.AI;
 /// <summary>
 /// Extension methods adapting <see cref="IAgentClient"/> to <c>Microsoft.Extensions.AI</c> abstractions.
 /// </summary>
+/// <remarks>
+/// All overloads return an <see cref="AgentClientChatClient"/> wrapper that leaves ownership of the
+/// underlying <see cref="IAgentClient"/> with the caller; disposing the returned <see cref="IChatClient"/>
+/// does not dispose <see cref="IAgentClient"/>.
+/// </remarks>
 public static class AgentClientAiExtensions
 {
     /// <summary>

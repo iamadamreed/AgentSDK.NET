@@ -7,6 +7,33 @@ namespace AgentSdk.Testing;
 /// <summary>
 /// Reusable in-memory <see cref="IHarnessDriver"/> producing configurable <see cref="InMemoryHarnessConnection"/> instances.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Register this driver in place of a real CLI harness to test session orchestration, capability
+/// gating, launch planning, and permission callbacks in-memory. When <c>capabilities</c> is
+/// omitted, <see cref="StaticCapabilities"/> enables all nine capability flags; pass a custom
+/// <see cref="AgentCapabilities"/> instance to verify fallback behavior for constrained providers.
+/// </para>
+/// <para>
+/// Assign <see cref="ConnectionOpened"/> to wire handlers onto each newly created
+/// <see cref="InMemoryHarnessConnection"/> before the runtime starts reading or sending prompts.
+/// Assign <see cref="LaunchPlanFactory"/> to customize generated <see cref="AgentLaunchPlan"/>
+/// values beyond the default plan using <see cref="ExecutablePath"/>.
+/// <see cref="PlannedSpecs"/> and <see cref="Connections"/> return thread-safe defensive snapshot
+/// copies for assertions.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// InMemoryHarnessDriver driver = new(AgentProviderId.Claude)
+/// {
+///     ConnectionOpened = (connection, _, _) =&gt;
+///     {
+///         connection.SendPromptHandler = (prompt, key, ct) =&gt; ValueTask.CompletedTask;
+///     },
+/// };
+/// </code>
+/// </example>
 public sealed class InMemoryHarnessDriver : IHarnessDriver
 {
     private readonly List<InMemoryHarnessConnection> _connections = [];

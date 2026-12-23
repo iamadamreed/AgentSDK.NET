@@ -15,6 +15,22 @@ namespace AgentSdk.Capabilities.Materialization;
 /// isolated session bundles for Claude Code, Antigravity, and Grok Build without polluting
 /// the target working directory.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Zero-repo-pollution staging:</b> all generated files, skill trees, agent definitions, and
+/// <c>mcp_config.json</c> manifests are written strictly under <see cref="BundleMaterializationRequest.ConfigDirectory"/>,
+/// leaving the target repository working tree untouched.
+/// </para>
+/// <para>
+/// <b>Determinism:</b> skills, MCP servers, subagents, and JSON/YAML object keys are sorted with
+/// <see cref="StringComparer.Ordinal"/>, written with LF line endings and a trailing newline, and
+/// emit no timestamps or volatile metadata so harness prompt caches remain stable across restarts.
+/// </para>
+/// <para>
+/// <b>Symlink handling:</b> executable <c>bin/*</c> wrappers declared by skills are symlinked into
+/// <c>&lt;configRoot&gt;/skill-bin</c> by <see cref="SkillMaterializer"/>.
+/// </para>
+/// </remarks>
 public sealed class BundleMaterializer : IBundleMaterializer
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -210,6 +226,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         if (resolvedMcpConfigs.Count > 0)
         {
             mcpConfigPath = Path.Combine(geminiConfigDir, "mcp_config.json");
+            // Antigravity omits the "type" field in mcp_config.json, unlike Claude and Grok.
             byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: false);
             await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
         }
@@ -298,6 +315,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         {
             if (gatewayEndpoints.TryGetValue(server.Name, out Uri? gatewayUri))
             {
+                // Intentionally omit auth headers: gateway injects credentials strictly in-memory.
                 result.Add(new McpServerConfig
                 {
                     Name = server.Name,
@@ -531,6 +549,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
 
     private static SortedDictionary<string, string> ToSortedDictionary(IReadOnlyDictionary<string, string> source)
     {
+        // Ordinal sorting guarantees byte-identical config output regardless of caller map order.
         SortedDictionary<string, string> sorted = new(StringComparer.Ordinal);
         foreach (KeyValuePair<string, string> kvp in source)
         {

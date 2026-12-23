@@ -11,6 +11,11 @@ namespace AgentSdk.StageGates;
 /// Executes a pinned executable via <see cref="IProcessHost"/> in the candidate working directory
 /// and parses compiler/MSBuild diagnostics into structured <see cref="GateFinding"/> records.
 /// </summary>
+/// <remarks>
+/// Drains stdout and stderr concurrently to avoid pipe deadlocks. If the command exits non-zero
+/// without emitting any <c>error</c> diagnostic line, a synthetic <c>command.exit</c> error finding
+/// is appended so failure verdicts always explain why the gate failed.
+/// </remarks>
 public sealed partial class CommandStageGate : IStageGate
 {
     private readonly IProcessHost _processHost;
@@ -81,6 +86,7 @@ public sealed partial class CommandStageGate : IStageGate
         StringBuilder stdoutBuilder = new();
         StringBuilder stderrBuilder = new();
 
+        // Drain stdout and stderr concurrently before waiting on completion to prevent pipe deadlocks.
         Task stdoutTask = DrainStdoutAsync(handle, stdoutBuilder, ct);
         Task stderrTask = DrainStderrAsync(handle, stderrBuilder, ct);
 

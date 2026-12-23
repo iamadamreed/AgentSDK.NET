@@ -8,6 +8,12 @@ namespace AgentSdk.Hosting.Processes.Git;
 /// Executes host-side <c>git</c> operations safely through an <see cref="IProcessHost"/>,
 /// disabling hooks and filesystem monitors and cloning isolated workspaces with <c>--no-local</c>.
 /// </summary>
+/// <remarks>
+/// Safety invariants: every invocation prepends <c>-c core.hooksPath=/dev/null -c core.fsmonitor=false</c> to block
+/// repository-controlled code execution, passes <c>--no-local</c> and a <c>--</c> option terminator on clones to prevent
+/// hard-link sharing and flag injection, disables interactive prompts (<c>GIT_TERMINAL_PROMPT=0</c>) with a minimal
+/// <c>PATH</c>, and drains stdout/stderr concurrently so pipe buffers cannot deadlock before exit.
+/// </remarks>
 public sealed class SafeGitWorkspaceCloner
 {
     private static readonly SessionId s_gitSessionId = new("git-host");

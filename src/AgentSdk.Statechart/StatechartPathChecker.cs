@@ -6,6 +6,21 @@ namespace AgentSdk.Statechart;
 /// Static breadth-first statechart verifier proving absence of dead-end traps,
 /// boundedness of retry cycles, and gate-ordering safety invariants.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Finite BFS state key:</b> deduplication clamps each retry counter at its maximum declared
+/// <see cref="TransitionGuardSpec.MaxRetries"/> bound and collapses any remaining budget below
+/// the lowest <see cref="TransitionGuardSpec.MinRemainingBudgetUsd"/> threshold into a single
+/// sentinel bucket, keeping symbolic exploration finite without hiding guard transitions.
+/// </para>
+/// <para>
+/// <b>Violations:</b> reports <c>DeadEnd</c> (exempting <c>Parked</c> when
+/// <see cref="MachineDefinition.GlobalResumeEvent"/> is set), <c>MissingRequiredGate</c>,
+/// <c>UnboundedCycle</c> (unless a retry key guarded by <c>MaxRetries</c> is incremented or
+/// positive <c>BudgetCostUsd</c> is deducted for a <c>MinRemainingBudgetUsd</c> guard), and
+/// <c>StateSpaceExceeded</c>.
+/// </para>
+/// </remarks>
 public sealed class StatechartPathChecker
 {
     private readonly StatechartEngine _engine;
@@ -563,6 +578,7 @@ public sealed class StatechartPathChecker
 
         if (tracksBudget)
         {
+            // Clamp below the minimum threshold so budget exhaustion collapses into one BFS bucket.
             decimal clampedBudget = state.Context.RemainingBudgetUsd < minBudgetThreshold
                 ? minBudgetThreshold - 1m
                 : state.Context.RemainingBudgetUsd;

@@ -7,6 +7,10 @@ namespace AgentSdk.Hosting.Processes.Execution;
 /// Resolves harness CLI executables against explicit candidate paths and the host <c>PATH</c>,
 /// returning the final symlink target path.
 /// </summary>
+/// <remarks>
+/// Following symlinks to their final real path ensures drivers can launch versioned or shim-installed CLIs
+/// reliably even after isolating <c>HOME</c> and clearing the child environment's inherited <c>PATH</c>.
+/// </remarks>
 public static class ExecutableResolver
 {
     private static readonly string[] s_defaultWindowsExtensions = [".exe", ".cmd", ".bat", ".com"];

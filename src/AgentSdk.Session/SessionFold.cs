@@ -6,6 +6,19 @@ namespace AgentSdk.Session;
 /// <summary>
 /// Pure, deterministic event reducer producing immutable <see cref="SessionSnapshot"/> projections.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Idempotency and ordering:</b> durable events must carry strictly monotonic journal-assigned
+/// <see cref="AgentEvent.Sequence"/> values. Events with <c>Sequence &gt; 0</c> and
+/// <c>Sequence &lt;= state.LastSequence</c> are ignored so replaying overlapping ranges cannot
+/// double-count token usage, cost, or completed turns. Events with <c>Sequence == 0</c> are not
+/// deduplicated by sequence.
+/// </para>
+/// <para>
+/// <b>Replay equivalence:</b> volatile live-only events (<see cref="ContentDeltaEvent"/> and
+/// <see cref="FlowControlEvent"/>) are no-ops so live folding matches journal replay.
+/// </para>
+/// </remarks>
 public static class SessionFold
 {
     /// <summary>
@@ -25,7 +38,7 @@ public static class SessionFold
             return state;
         }
 
-        // Skip duplicate durable events during replay.
+        // Skip duplicate durable events during replay (requires monotonic journal sequences > 0).
         if (evt.Sequence > 0 && evt.Sequence <= state.LastSequence)
         {
             return state;

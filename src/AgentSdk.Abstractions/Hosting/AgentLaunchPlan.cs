@@ -3,6 +3,10 @@ namespace AgentSdk.Abstractions.Hosting;
 /// <summary>
 /// Complete, self-contained specification for launching an isolated agent CLI process.
 /// </summary>
+/// <remarks>
+/// <see cref="Environment"/> represents the entire child environment (hosts must clear inherited variables before applying it).
+/// <see cref="PreLaunchFiles"/> are staged atomically before spawning so the child never observes partial configuration.
+/// </remarks>
 public sealed record AgentLaunchPlan
 {
     /// <summary>Gets the resolved absolute executable path.</summary>

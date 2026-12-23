@@ -6,6 +6,11 @@ namespace AgentSdk.StageGates;
 /// Evaluates whether a candidate change requires human sign-off or an undo window based on
 /// the configured <see cref="HumanApprovalMode"/> and <see cref="RiskTriggerPolicy"/>.
 /// </summary>
+/// <remarks>
+/// Unrecognized <see cref="HumanApprovalMode"/> values fail closed with
+/// <see cref="GateStatus.FailedTerminal"/>. <see cref="HumanApprovalMode.UndoWindow"/> returns
+/// <see cref="GateStatus.AwaitingHuman"/> carrying the calculated UTC release timestamp.
+/// </remarks>
 public sealed class HumanApprovalStageGate : IStageGate
 {
     private readonly HumanApprovalMode _mode;

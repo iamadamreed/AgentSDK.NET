@@ -86,7 +86,7 @@ When building and maintaining **AgentSDK.NET** with coding agents (**Claude Code
 | **Deterministic Time & Timers** | **`Microsoft.Extensions.TimeProvider.Testing`** (`10.11.1` / `11.1.0`) | Inject `TimeProvider` everywhere (enforced by `BannedSymbols.txt`). Use `FakeTimeProvider` to test idle `Sleep` timers, `10s AckProgress` loops, and `<5m` fork cache windows in 1ms. Start SUT, verify `!task.IsCompleted`, then step `Advance()` one interval at a time with `Task.Yield()`. |
 | **Golden Wire/State Fixtures** | **`JsonNode.DeepEquals` + deterministic scrubbers** | License-clean, zero-reflection, AOT-friendly golden NDJSON/ACP frame assertions. *(Avoid `Verify` v33+ in permissive MIT repos because post-Sep-2026 builds include a `SponsorCheck` OSMF fee for revenue-generating organizations.)* |
 | **NATS Integration Tests** | **`Testcontainers.Nats` (`4.17.0`)** + local `nats-server` fallback | `NatsBuilder` gives dynamic ports and Linux container parity; support ephemeral local `nats-server -js` when Docker is absent. |
-| **Code Coverage** | **`Microsoft.Testing.Extensions.CodeCoverage` (`18.12.0`)** | Native MTP v2 coverage (`dotnet test --coverage`, Cobertura export). |
+| **Code Coverage** | **`Microsoft.Testing.Extensions.CodeCoverage` (`18.12.0`)** | Native MTP v2 coverage (`dotnet test -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml`, excluding generated code and `[ExcludeFromCodeCoverage]`). |
 | **Mutation Testing** | **`dotnet-stryker` (`5.2.0`)** | Run with **`--test-runner mtp`** (keeps MTP runner alive across mutants with internal filtering). |
 | **Micro-Benchmarks** | **`BenchmarkDotNet` (`0.15.8` / `0.16.0-preview`)** | Benchmark `SessionFold`, `System.IO.Pipelines` NDJSON framing, and `Statechart` BFS path checking. |
 
@@ -111,7 +111,7 @@ When building and maintaining **AgentSDK.NET** with coding agents (**Claude Code
 ### 6.3 2026 OSS GitHub Actions, Pre-Commit & NuGet Publishing
 - **Node 24 runner baseline** (GitHub removed Node 20 runners on September 16, 2026): use **`actions/checkout@v6`** (`fetch-depth: 0` for `MinVer` + Gitleaks), **`actions/setup-dotnet@v6`**, and **`gitleaks/gitleaks-action@v3`**.
 - **CI matrix:** `ubuntu-24.04` and `macos-15` running restore → build (`TreatWarningsAsErrors`) → `TUnit` (`--coverage`) → `ArchitectureTests` → `dotnet pack` (`EnablePackageValidation`).
-- **NuGet.org Trusted Publishing (OIDC):** Use **`NuGet/login@v1`** (`permissions: id-token: write`, NuGet profile username, exact repo/workflow/environment policy) to exchange short-lived (~1h) credentials and push both `.nupkg` and `.snupkg` — **zero long-lived NuGet API keys** in repository secrets.
+- **Publishing:** Current releases in [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) push `.nupkg` artifacts to **GitHub Packages** (`https://nuget.pkg.github.com/iamadamreed/index.json`) with build provenance attestations (`actions/attest-build-provenance@v2`) and attach both `.nupkg` and `.snupkg` to the GitHub Release. When also publishing to **NuGet.org**, use Trusted Publishing (OIDC) via **`NuGet/login@v1`** (`permissions: id-token: write`, NuGet profile username, exact repo/workflow/environment policy) — **zero long-lived NuGet API keys** in repository secrets.
 - **Local Pre-Commit (`lefthook` `v2.3+`):**
   - `gitleaks git --pre-commit --staged` *(avoid deprecated `gitleaks protect` / `detect` flags)*
   - `dotnet format --verify-no-changes`

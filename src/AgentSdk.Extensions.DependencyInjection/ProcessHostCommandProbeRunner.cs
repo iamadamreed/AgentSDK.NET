@@ -6,6 +6,11 @@ using AgentSdk.Capabilities.Tools;
 
 namespace AgentSdk.Extensions.DependencyInjection;
 
+/// <summary>
+/// Default <see cref="ICommandProbeRunner"/> backed by <see cref="IProcessHost"/>.
+/// Runs probe commands with a minimal environment and drains stdout and stderr concurrently
+/// to prevent pipe-buffer deadlocks.
+/// </summary>
 internal sealed class ProcessHostCommandProbeRunner : ICommandProbeRunner
 {
     private readonly IProcessHost _processHost;

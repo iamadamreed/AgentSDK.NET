@@ -8,6 +8,12 @@ namespace AgentSdk.StageGates;
 /// Validates required artifact existence in <see cref="IArtifactStore"/> and evaluates
 /// AOT-safe declarative JSON Schema rules using <see cref="JsonDocument"/>.
 /// </summary>
+/// <remarks>
+/// Fails closed with <see cref="GateStatus.FailedTerminal"/> if rules are configured without both
+/// <see cref="StageGateContext.ArtifactStore"/> and <see cref="StageGateContext.ArtifactScope"/>.
+/// Missing required artifacts, malformed JSON or schemas, and schema constraint violations return
+/// <see cref="GateStatus.FailedRetryable"/>.
+/// </remarks>
 public sealed class ArtifactSchemaStageGate : IStageGate
 {
     private readonly ArtifactSchemaRule[] _rules;

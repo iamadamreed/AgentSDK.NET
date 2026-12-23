@@ -8,7 +8,7 @@ For canonical `AgentPackage`, `SkillPackage`, `CanonicalMcpServer`, and `ToolPol
 
 ## 1. Embedded Loopback Endpoint Architecture
 
-Instead of binding to vendor-specific SDK-MCP bridges (`mcp_message`, `_x.ai/mcp/sdk`) or incompatible vendor question/plan/hook RPCs, each host/worker runs **one lightweight `MCP 2026-07-28` stateless Streamable HTTP listener** (`Stateless = true`, built on the official `ModelContextProtocol` C# SDK `v2.5+`) bound strictly to loopback:
+Instead of binding to vendor-specific SDK-MCP bridges (`mcp_message`, `_x.ai/mcp/sdk`) or incompatible vendor question/plan/hook RPCs, each host/worker runs **one lightweight `MCP 2026-07-28` stateless Streamable HTTP listener** (`Stateless = true`) bound strictly to loopback:
 
 ```text
 Built-in & Custom SDK Tool Packs:
@@ -18,12 +18,14 @@ External Upstream MCP Gateway Proxy (auth injection, SSE->HTTP bridge, tool filt
   http://127.0.0.1:<ephemeral-port>/mcp-gateway/<session-capability-token>/<server-name>
 ```
 
+> **Current implementation status:** `AgentSdk.Mcp.csproj` references `ModelContextProtocol.AspNetCore` and `ModelContextProtocol.Extensions.Skills` (`2.5.0`), but `WorkerMcpServer` currently hosts `/mcp/{token}` and `/mcp-gateway/{token}/{serverName}` directly via `WebApplication.CreateEmptyBuilder` + `AddRoutingCore()` + `UseKestrelCore()`, and `McpGateway` parses legacy SSE frames manually with `StreamReader`. Migrating `WorkerMcpServer` onto `ModelContextProtocol.AspNetCore` is tracked in **M6.1 (`#32`)**, and adopting BCL `SseParser` in `McpGateway` is tracked in **M6.2 (`#34`)**.
+
 ### Key Properties
 1. **Zero secrets in agent configs:** The opaque per-session capability token identifies `(SessionId, RunId, AgentSlug, GrantedToolPacks, McpToolFilters)` strictly inside the worker process. It grants zero external credentials.
 2. **Scoped tool surface:** A read-only `pr-reviewer` sees only `read_artifact`, `write_artifact`, and `choose_transition` — never `spawn_subagent` or mutating host tools.
 3. **Deterministic sorted schemas (prompt-cache invariant):** Tool names, descriptions, and JSON Schema property keys are emitted in **strictly sorted lexicographic order** on every reconnect so `Resume` and `Fork` never invalidate vendor prompt caches.
-4. **Universal across all 3 harnesses:** Standard Streamable HTTP MCP (`Stateless = true`, requiring no sticky `Mcp-Session-Id` across `Sleep`/`Resume` cycles) is `[CONFIRMED]` supported on Claude (`--mcp-config --strict-mcp-config`), Antigravity (`mcpCapabilities.http: true`), and Grok (`mcpCapabilities.http: true`).
-5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`), the exact same handlers publish over NATS + Governor.
+4. **Universal across all 3 harnesses:** Standard Streamable HTTP MCP (`Stateless = true`, requiring no sticky `Mcp-Session-Id` across `Sleep`/`Resume` cycles) is `[CONFIRMED]` across all three harnesses in M0 `P-05` (`claude 2.1.357` `--mcp-config --strict-mcp-config` `tools/list`, `agy 1.6.3` `call_mcp_tool` → `probe_bus/probe_ping`, and `grok 1.0.116` `use_tool` with `rawInput.tool_name` → `probe_bus/probe_ping`).
+5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`, **M5 `#18`–`#21`**), the exact same handlers publish over NATS + Governor.
 
 ---
 

@@ -13,6 +13,12 @@ namespace AgentSdk.StageGates;
 /// <c>BRIEF.md</c>, <c>PLAN.md</c>, and the candidate diff. Enforces in code that the reviewer
 /// provider differs from the builder provider, failing closed with <see cref="GateStatus.FailedTerminal"/>.
 /// </summary>
+/// <remarks>
+/// Both missing <see cref="StageGateContext.BuilderProvider"/> and same-provider matches
+/// (case-insensitive) terminate immediately with <see cref="GateStatus.FailedTerminal"/>.
+/// Any <c>error</c>-severity finding overrides <see cref="ReviewVerdict.Approved"/> to
+/// <see cref="GateStatus.FailedRetryable"/>.
+/// </remarks>
 public sealed class CrossModelReviewStageGate : IStageGate
 {
     private const string ReviewVerdictSchemaJson = """

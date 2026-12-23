@@ -5,8 +5,12 @@ using AgentSdk.Abstractions.Prompts;
 namespace AgentSdk.Abstractions.Harness;
 
 /// <summary>
-/// Stateful protocol translator mapping numbered wire lines and normalized <see cref="AgentEvent"/> instances.
+/// Stateful protocol translator mapping between numbered wire lines and normalized <see cref="AgentEvent"/> instances.
 /// </summary>
+/// <remarks>
+/// Implementations ignore duplicate or already-processed <c>lineNumber</c> values to support idempotent replay,
+/// and drive protocol handshakes incrementally from <see cref="OnLineAsync"/> rather than blocking connection open.
+/// </remarks>
 public interface IHarnessConnection
 {
     /// <summary>Gets capabilities negotiated during the provider handshake.</summary>

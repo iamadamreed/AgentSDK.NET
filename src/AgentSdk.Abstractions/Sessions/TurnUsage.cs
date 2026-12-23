@@ -3,6 +3,10 @@ namespace AgentSdk.Abstractions.Sessions;
 /// <summary>
 /// Aggregated token usage and prompt-cache reuse summary for a turn.
 /// </summary>
+/// <remarks>
+/// <see cref="CacheWriteTokens"/> combines both 5-minute and 1-hour cache-creation buckets reported on
+/// <see cref="AgentSdk.Abstractions.Events.UsageObservedEvent"/>.
+/// </remarks>
 public sealed record TurnUsage
 {
     /// <summary>Gets total uncached input tokens.</summary>

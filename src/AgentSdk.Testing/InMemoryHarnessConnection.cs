@@ -9,6 +9,24 @@ namespace AgentSdk.Testing;
 /// <summary>
 /// Reusable in-memory <see cref="IHarnessConnection"/> for testing session runtime logic without raw wire JSON-RPC plumbing.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Attach delegates to <see cref="LineHandler"/>, <see cref="SendPromptHandler"/>,
+/// <see cref="ProcessExitHandler"/>, <see cref="CancelHandler"/>, and <see cref="CloseHandler"/>
+/// to script provider behavior for a session. Unset <see cref="LineHandler"/> and
+/// <see cref="ProcessExitHandler"/> return empty event arrays; unset async handlers complete
+/// immediately.
+/// </para>
+/// <para>
+/// Quiet-state tracking mirrors typical multi-turn harnesses: a new connection starts with
+/// <see cref="IsQuiet"/> set to <see langword="true"/>; <see cref="SendPromptAsync"/> records the
+/// prompt in <see cref="SentPrompts"/> and sets <see cref="IsQuiet"/> to <see langword="false"/>;
+/// <see cref="OnProcessExit"/>, <see cref="CancelTurnAsync"/>, and <see cref="CloseAsync"/> reset
+/// <see cref="IsQuiet"/> to <see langword="true"/>. Use <see cref="SetQuiet"/> to override this state
+/// directly in multi-step scripts. <see cref="VendorSessionId"/> defaults to
+/// <c>inmem-{spec.SessionId.Value}</c> and is mutable for resume/fork tests.
+/// </para>
+/// </remarks>
 public sealed class InMemoryHarnessConnection : IHarnessConnection
 {
     private readonly List<PromptInput> _sentPrompts = [];

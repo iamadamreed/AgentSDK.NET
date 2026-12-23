@@ -15,6 +15,11 @@ namespace AgentSdk.Harness.Claude;
 /// Live protocol connection translating Claude Code <c>stream-json</c> NDJSON frames to and from
 /// normalized <see cref="AgentEvent"/> records.
 /// </summary>
+/// <remarks>
+/// On <c>result</c> frames, <c>usage.cache_creation.ephemeral_5m_input_tokens</c> and
+/// <c>ephemeral_1h_input_tokens</c> populate separate TTL buckets on <see cref="UsageObservedEvent"/>;
+/// if the breakdown object is absent, <c>cache_creation_input_tokens</c> falls back to the 5-minute bucket.
+/// </remarks>
 public sealed class ClaudeHarnessConnection : IHarnessConnection
 {
     private const string InitRequestId = "init-1";

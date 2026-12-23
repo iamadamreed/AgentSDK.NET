@@ -13,6 +13,24 @@ namespace AgentSdk.Mcp;
 /// Loopback HTTP gateway proxy that forwards MCP traffic to upstream Streamable HTTP or Legacy SSE servers,
 /// injecting credentials strictly in-memory, enforcing tool filters, and emitting deterministically sorted JSON.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>In-memory credential injection:</b> secret headers configured in <see cref="McpGatewayUpstream.CredentialHeaders"/>
+/// are resolved via <see cref="ICredentialResolver"/> solely when constructing outbound HTTP requests;
+/// secret values are never written to disk configs or exposed to the model/agent process.
+/// </para>
+/// <para>
+/// <b>SSE-to-HTTP bridging:</b> for <see cref="McpTransportKind.LegacySse"/> upstreams, each POST opens
+/// a GET SSE stream, validates that the announced <c>endpoint</c> event shares the upstream authority
+/// (preventing cross-origin SSRF redirects), posts the JSON-RPC body, and returns the matching response
+/// as a single <c>application/json</c> payload.
+/// </para>
+/// <para>
+/// <b>Tool-filter enforcement:</b> when <see cref="McpGatewayUpstream.ToolFilter"/> is present,
+/// disallowed <c>tools/call</c> requests are rejected locally with JSON-RPC <c>-32601</c> and
+/// <c>tools/list</c> responses strip disallowed entries prior to canonical sorting.
+/// </para>
+/// </remarks>
 public sealed class McpGateway
 {
     private readonly HttpClient _httpClient;
@@ -298,6 +316,7 @@ public sealed class McpGateway
 
         foreach (KeyValuePair<string, string> mapping in upstream.CredentialHeaders)
         {
+            // Secrets are resolved strictly in-memory on outbound requests and never exposed to the model.
             string? secret = await _credentialResolver.ResolveSecretAsync(mapping.Value, ct).ConfigureAwait(false);
             if (!string.IsNullOrEmpty(secret))
             {
@@ -401,6 +420,7 @@ public sealed class McpGateway
             }
 
             string candidate = sseEvent.Data.Trim();
+            // Require same scheme and authority as baseEndpoint to block cross-origin SSRF redirects.
             if (Uri.TryCreate(baseEndpoint, candidate, out Uri? resolved) &&
                 (string.Equals(resolved.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
                  string.Equals(resolved.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) &&

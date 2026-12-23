@@ -7,7 +7,7 @@ Standing engineering rules for contributors and coding agents working in **Agent
 ## 1. First Principles — Assume Nothing, Prove Everything
 
 - Every load-bearing claim about a CLI binary (`claude`, `agy`, `grok`), protocol frame, flag, or NATS server behavior must be grounded in a primary source or a reproducible local probe with recorded evidence.
-- Any unverified assumption or protocol detail **must** be tagged `[NEEDS-PROBE]` (see `P-01`..`P-05` in [docs/01-charter-and-first-principles.md](docs/01-charter-and-first-principles.md)). Never build production code silently on top of an unverified CLI behavior.
+- All initial Milestone 0 protocol probes (`P-01`–`P-05`) are **`[CONFIRMED]`** in [docs/01-charter-and-first-principles.md](docs/01-charter-and-first-principles.md) (with 7 scrubbed golden fixtures committed under `tests/AgentSdk.Harness.Tests/Fixtures/`). For any **future** unverified assumption or protocol detail, tag it `[NEEDS-PROBE]` and never build production code silently on top of unverified CLI behavior.
 - Never conflate design proposals with verified vendor behavior.
 
 ## 1b. Open-Source (OSS) Purity — Zero Internal or Personal References
@@ -33,6 +33,7 @@ Standing engineering rules for contributors and coding agents working in **Agent
 ## 3. Strict Modular Boundaries (NATS Is a Feature Library)
 
 - Core Ring 0 and Ring 1 packages — `AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`, `AgentSdk.Harness.*`, `AgentSdk.Mcp`, `AgentSdk.Capabilities`, `AgentSdk.Session`, `AgentSdk.StageGates`, `AgentSdk.Statechart`, and `AgentSdk.WorkQueue` — must **NEVER** reference `NATS.Net` (or any `NATS.*` package), database drivers, or sibling concrete harness drivers.
+- Ring 2 `AgentSdk.Testing` (reusable test doubles, `InMemoryHarnessDriver`, fault-injecting process hosts, and fixtures) must similarly **never** reference `NATS.*`, concrete harnesses, or test frameworks.
 - All Rings 0–1 behaviors must be 100% unit- and integration-testable in-memory with zero external broker or daemon running.
 - Layer dependency rules are enforced automatically by `ArchitectureTests` (see [docs/02-architecture-and-layers.md](docs/02-architecture-and-layers.md)). Any PR that weakens an architectural boundary check must explain why in review.
 
@@ -62,6 +63,7 @@ Standing engineering rules for contributors and coding agents working in **Agent
 - **Zero secrets in `argv`, logs, or commits:** Pass credentials via file descriptors (Unix) or `0600` restricted temporary files inside the isolated session directory. Never log, print, or embed tokens, keys, or credential paths containing secrets.
 - **Case-insensitive filename hazard:** Never create files named `AGENTS.md`, `CLAUDE.md`, or `GEMINI.md` (in any letter case) inside `docs/` or subdirectories — case-insensitive filesystems cause coding CLIs to auto-load them as live instructions. Use numbered descriptive names (`docs/01-...md`).
 - **Telemetry & remote sessions stay off by default:** Every harness driver must pass explicit vendor opt-out flags/env vars so tests and workers never phone home or start vendor-hosted cloud sessions.
+- **Cheapest-model subscription guardrails for live tests:** Opt-in authenticated live probes (`AuthenticatedLiveProbeTests`) are gated on `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` and skipped by default. Always run live smoke/probe checks against the cheapest supported model per provider (`haiku` for Claude, `gemini-helium` / `gemini-4-hydrogen` for Antigravity, `grok-4.5` @ `low` reasoning effort for Grok) — **never** `grok-4.7-build-fast`.
 
 ## 7. Build, Runtime & Tooling Conventions
 
@@ -70,6 +72,6 @@ See [docs/09-dev-tooling-skills-and-best-practices.md](docs/09-dev-tooling-skill
 - **Solution & targets:** `AgentSDK.slnx` multi-targeting `net10.0;net11.0` with `UseArtifactsOutput=true`, `Nullable=enable`, `TreatWarningsAsErrors=true`, `EnforceCodeStyleInBuild=true`, `AnalysisLevel=10.0-recommended` (not unpinned `latest-all`), `IsAotCompatible=true`, `Directory.Packages.props` (`CentralPackageTransitivePinningEnabled=true`, `NuGetAuditMode=all`), built-in SDK SourceLink (`.snupkg`, no `Microsoft.SourceLink.GitHub`), and `.NET 11` `NU1510`-safe conditional `PackageReference`s (`Condition="'$(TargetFramework)' != 'net11.0'"`).
 - **Serialization & API governance:** Use `[JsonSerializable]` source-generated `System.Text.Json` contexts (`JsonSerializerIsReflectionEnabledByDefault=false`), `PublicApiAnalyzers` (`PublicAPI.Shipped.txt`), `EnablePackageValidation=true`, and `BannedApiAnalyzers` (`BannedSymbols.txt` banning `DateTime.Now`/`DateTimeOffset.Now`, `Thread.Sleep`, reflection `JsonSerializer`, and `Process.Start` outside `AgentSdk.Hosting.Processes`).
 - **High-perf I/O & concurrency:** Prefer `System.IO.Pipelines` + `SequenceReader<byte>` + `Utf8JsonReader`/`Utf8JsonWriter` over `StreamReader.ReadLineAsync()`, bounded `Channel<T>` single-writer actors, `System.Threading.Lock`, `Interlocked.Exchange`/`Volatile.Read` immutable snapshots, and `TimeProvider` everywhere (`FakeTimeProvider` in tests).
-- **Testing & architecture checks:** `TUnit` on `Microsoft.Testing.Platform` v2 (`<OutputType>Exe</OutputType>`, `[InheritsTests]` for generic conformance suites), `JsonNode.DeepEquals` golden wire fixtures (avoid commercial-fee `Verify` v33+), `TngTech.ArchUnitNET` **plus** `.csproj`/`project.assets.json` dependency-graph checks.
+- **Testing, coverage & architecture checks:** `TUnit` on `Microsoft.Testing.Platform` v2 (`<OutputType>Exe</OutputType>`, `[InheritsTests]` for generic conformance suites), `AgentSdk.Testing` for reusable fakes/in-memory harness drivers, `eng/coverage.settings.xml` (`--coverage-settings eng/coverage.settings.xml`) for merged hand-written Cobertura coverage (excluding generated code and `[ExcludeFromCodeCoverage]`), `JsonNode.DeepEquals` golden wire fixtures (avoid commercial-fee `Verify` v33+), `TngTech.ArchUnitNET` **plus** `.csproj`/`project.assets.json` dependency-graph checks.
 - **Official dev skills & supply-chain hygiene:** Vendor pinned MIT skills from verified official orgs (`dotnet/skills`, `thomhurst/TUnit`, `statelyai/skills`, `github/awesome-copilot`) under `.agents/skills/` with `.claude/skills -> ../.agents/skills`; never install unverified `skills.sh` listings.
 - **Identifiers & git policy:** Validate all NATS-safe value objects (`SessionId`, `RunId`, `WorkerId`, `ClientId`, `AccountId`, `AgentProviderId`) with `^[A-Za-z0-9_-]{1,64}$`. Do not commit or push unless explicitly requested by the maintainer.

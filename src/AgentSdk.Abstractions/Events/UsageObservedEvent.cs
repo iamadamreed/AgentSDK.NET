@@ -5,6 +5,11 @@ namespace AgentSdk.Abstractions.Events;
 /// <summary>
 /// Records token usage, prompt-cache reuse metrics, and estimated USD cost for a turn or step.
 /// </summary>
+/// <remarks>
+/// Prompt-cache writes are split by TTL tier (<see cref="CacheWrite5mTokens"/> for 5-minute ephemeral writes and
+/// <see cref="CacheWrite1hTokens"/> for 1-hour writes) because providers price those tiers differently.
+/// Providers that report only a combined cache-creation count populate <see cref="CacheWrite5mTokens"/>.
+/// </remarks>
 public sealed record UsageObservedEvent : AgentEvent
 {
     /// <summary>Gets the turn identifier.</summary>

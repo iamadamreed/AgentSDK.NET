@@ -12,6 +12,12 @@ namespace AgentSdk.Hosting.Processes.Execution;
 /// Supervises a local OS child process with concurrent stdout/stderr draining,
 /// bounded stderr tail capture, signal delivery, and secret file zeroing/cleanup.
 /// </summary>
+/// <remarks>
+/// Dedicated stdout and stderr pump tasks start immediately in the constructor to prevent OS pipe-buffer deadlocks.
+/// On .NET 11+, <see cref="SignalAsync"/> sends exact POSIX signals via <c>SafeProcessHandle.Signal</c> and
+/// exit monitoring uses <c>WaitForExitStatusAsync</c> to detect signal termination directly; earlier TFMs fall back
+/// to <c>Process.Kill(entireProcessTree: true)</c> and <c>WaitForExitAsync</c>.
+/// </remarks>
 public sealed class LocalProcessHandle : IProcessHandle
 {
     private const int DefaultMaxStderrTailLines = 64;

@@ -2,7 +2,7 @@
 
 Modular `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives for multi-harness agent sessions (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) and distributed software factories, with **NATS** as an optional composable feature library.
 
-> **Status:** Rings 0 & 1 Core + `Extensions.AI` + `Extensions.DependencyInjection` + CI/CD implemented and verified (`342/342` tests passing across `net10.0;net11.0`, `17 .nupkg` + `17 .snupkg`). Next active milestone: **M4 · NATS Distributed Fabric & Worker Fleet**. See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
+> **Status:** Rings 0 & 1 Core + `Extensions.AI` + `Extensions.DependencyInjection` + `AgentSdk.Testing` + CI/CD implemented and verified (`416` passing, `8` opt-in skipped, `0` failed across 6 `TUnit` suites × `net10.0;net11.0`; **`84.7%` line / `84.3%` branch** merged coverage; `18 .nupkg` + `18 .snupkg`; CI run `51359687321`). Next active milestone: **M4 · Verification, Live Harness Parity & Benchmarks** (Epic `#46`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
 
 ---
 
@@ -27,6 +27,7 @@ flowchart TB
         Worker["AgentSdk.Worker\n(Distributed Host Daemon · Drain · Placement)"]
         Proto["AgentSdk.Serialization.Protobuf\n(Protobuf v3 Wire Contracts · Polyglot Interop)"]
         ExtAi["AgentSdk.Extensions.AI\n(Optional IChatClient / AIFunction Bridge)"]
+        Testing["AgentSdk.Testing\n(Fakes · InMemoryHarnessDriver · Fault Injection)"]
         HostAdv["Holder & Sandbox ProcessHosts\n(Crash Survival · bwrap / Seatbelt)"]
         Otel["Telemetry & Cost Accounting\n(BCL gen_ai.* OTel · CacheReadRatio)"]
     end
@@ -72,14 +73,14 @@ flowchart TB
 ## Documentation Index
 
 - [CLAUDE.md](CLAUDE.md) — Standing engineering rules, OSS purity policy, modular boundaries, universal capability parity, cache/RAM discipline, and CLI probe hygiene.
-- [docs/01-charter-and-first-principles.md](docs/01-charter-and-first-principles.md) — Mission, agnostic parity spectrum, `.NET 10 / .NET 11` runtime rationale, verified CLI/SDK ground truth (`[CONFIRMED]`), `[NEEDS-PROBE]` register (`P-01`..`P-05`), and explicit non-goals.
+- [docs/01-charter-and-first-principles.md](docs/01-charter-and-first-principles.md) — Mission, agnostic parity spectrum, `.NET 10 / .NET 11` runtime rationale, verified CLI/SDK ground truth (`[CONFIRMED]`), resolved Milestone 0 probes (`P-01`–`P-05`, `[CONFIRMED]`), and explicit non-goals.
 - [docs/02-architecture-and-layers.md](docs/02-architecture-and-layers.md) — Solution topology (`AgentSDK.slnx`), dependency matrix enforced by `ArchitectureTests`, value objects, exception hierarchy, and top-level `IAgentClient`/`IAgentSession` contracts.
 - [docs/03-harness-and-session-engine.md](docs/03-harness-and-session-engine.md) — Minimal `IHarnessDriver`/`IHarnessConnection` contracts, safe workspace cloning, `MaterializedBundle` + runtime permission callback, shared ACP v1 reuse, `Warm -> Sleep -> Resume -> Fork` lifecycle, prompt-cache preservation invariants, `AgentEvent` hierarchy, and `SessionFold` actor design.
 - [docs/04-universal-agents-skills-mcp-and-tooling.md](docs/04-universal-agents-skills-mcp-and-tooling.md) — **`AgentSdk.Capabilities`**: universal **Agents** (`dotnet-expert`, `pr-reviewer`), **Skills** (worked `bitwarden` CLI case study & `agentskills.io` portability), **MCP** (`CanonicalMcpServer` + `McpGateway`), and **Tooling** (`ToolCapability`, double enforcement, `WorkerToolchainProbe`) across all 3 harnesses.
 - [docs/05-worker-mcp-collaboration-bus.md](docs/05-worker-mcp-collaboration-bus.md) — Embedded stateless Streamable HTTP (`2026-07-28`) Worker MCP server, `McpGateway` loopback routing, all 6 built-in cross-model tool packs, and Yield-and-Hibernate execution flow.
 - [docs/06-orchestration-gates-and-queues.md](docs/06-orchestration-gates-and-queues.md) — Two-tier subagent governance (`IAgentGovernor`), two-level Harel/XState-style orchestration and static BFS Path Checker, composable `StageGate` pipeline, and anti-deadlock affinity/pool `WorkQueue` with `<5m` fork scheduling.
 - [docs/07-nats-distributed-feature.md](docs/07-nats-distributed-feature.md) — How `AgentSdk.Nats` plugs into Rings 0–1, complete subject/stream/KV/Object Store topology (`<P>_CAPABILITIES`, `<P>_WORKERS`, `<P>_ARTIFACTS`), strict limit validation, `10s AckProgress` leases, advisory DLQ handling, W3C `baggage` tracing, pluggable `IAgentSerializer`, Operator Mode profiles, and leaf nodes.
-- [docs/08-integration-patterns-and-roadmap.md](docs/08-integration-patterns-and-roadmap.md) — Three canonical OSS integration patterns (embedded local SDK, stateless gateway + distributed worker fleet, event-driven issue-to-PR software factory) and Milestone 0–5 implementation & verification roadmap.
+- [docs/08-integration-patterns-and-roadmap.md](docs/08-integration-patterns-and-roadmap.md) — Three canonical OSS integration patterns (embedded local SDK, stateless gateway + distributed worker fleet, event-driven issue-to-PR software factory) and M0–M8 implementation & verification roadmap.
 - [docs/09-dev-tooling-skills-and-best-practices.md](docs/09-dev-tooling-skills-and-best-practices.md) — Official `.NET` team Agent Skills (`dotnet/skills`, `TUnit`), `.slnx`/`global.json`/CPM/AOT/SourceLink packaging, 4-plane Roslyn & `ArchUnitNET` gates, `System.IO.Pipelines` & `Channel<T>` runtime patterns, `TUnit` + `FakeTimeProvider` testing, `gen_ai.*` OTel, and NuGet OIDC Trusted Publishing.
 - [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md) — Live milestone, epic, issue, package maturity, and test-baseline tracker synced with GitHub Issues.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Architecture rules, local setup, 5-axis label taxonomy, `MinVer` release tag conventions, and PR workflow.

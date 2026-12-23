@@ -3,6 +3,10 @@ namespace AgentSdk.Abstractions.Errors;
 /// <summary>
 /// Base exception type for all errors surfaced by AgentSDK.NET.
 /// </summary>
+/// <remarks>
+/// Callers can inspect <see cref="Code"/> for structured categorization and <see cref="IsTransient"/> to distinguish
+/// retryable infrastructure or quota failures from terminal configuration or policy errors.
+/// </remarks>
 /// <param name="code">The structured error code.</param>
 /// <param name="isTransient">Whether retrying the operation may succeed.</param>
 /// <param name="message">The human-readable error message.</param>

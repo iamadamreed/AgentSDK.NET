@@ -10,6 +10,11 @@ namespace AgentSdk.Hosting.Processes.Framing;
 /// Reads newline-delimited UTF-8 frames from a <see cref="Stream"/> using <see cref="PipeReader"/>,
 /// stripping trailing carriage returns and assigning monotonic 1-based line numbers.
 /// </summary>
+/// <remarks>
+/// Framing enforces a hard ceiling of <see cref="DefaultMaxLineBytes"/> (or the configured <c>maxLineBytes</c>)
+/// excluding line terminators so a peer that omits newlines cannot trigger unbounded buffer growth.
+/// A final unterminated chunk at EOF is flushed as the last line with the next sequential line number.
+/// </remarks>
 public sealed class Utf8LinePipeReader
 {
     /// <summary>
@@ -111,11 +116,13 @@ public sealed class Utf8LinePipeReader
 
         if (isCompleted && !buffer.IsEmpty)
         {
+            // Flush a final unterminated frame at EOF so trailing diagnostics or protocol lines are not dropped.
             ReadOnlyMemory<byte> tail = CopyAndValidateLine(buffer, maxLineBytes);
             AppendLine(tail, ref singleLine, ref lines, ref lineCount);
             buffer = buffer.Slice(buffer.End);
         }
 
+        // Allow +1 byte before a newline arrives to accommodate a trailing '\r' in CRLF frames.
         if (!isCompleted && buffer.Length > maxLineBytes + 1)
         {
             throw new AgentProtocolException(

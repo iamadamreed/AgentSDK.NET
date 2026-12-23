@@ -7,6 +7,13 @@ namespace AgentSdk.Testing;
 /// <summary>
 /// Convenience factory methods for creating valid test fixtures with minimal boilerplate.
 /// </summary>
+/// <remarks>
+/// All helpers default to <see cref="DefaultTimestampUtc"/> (<c>2026-12-23T12:00:00Z</c>), session
+/// ID <c>sess-test</c>, provider <see cref="AgentProviderId.Claude"/>, and journal epoch
+/// <c>j1</c> so assertions remain deterministic across test runs. Volatile events such as
+/// <see cref="CreateContentDelta"/> default to <c>Sequence = 0</c>, whereas durable events such as
+/// <see cref="CreateTurnCompleted"/> default to <c>Sequence = 1</c>.
+/// </remarks>
 public static class SessionTestFixtures
 {
     /// <summary>Gets the canonical deterministic UTC anchor timestamp used by default fixtures.</summary>
@@ -20,6 +27,7 @@ public static class SessionTestFixtures
     /// <param name="provider">Optional provider identifier override.</param>
     /// <param name="agent">Optional agent slug.</param>
     /// <param name="model">Optional model override.</param>
+    /// <returns>A valid <see cref="AgentSessionOptions"/> fixture.</returns>
     public static AgentSessionOptions CreateSessionOptions(
         string workingDirectory = "/tmp/agentsdk-test",
         SessionId? sessionId = null,
@@ -45,6 +53,7 @@ public static class SessionTestFixtures
     /// <param name="state">Lifecycle state for the snapshot.</param>
     /// <param name="updatedAtUtc">Optional UTC timestamp.</param>
     /// <param name="lastSequence">Optional last durable sequence number.</param>
+    /// <returns>A valid <see cref="SessionSnapshot"/> fixture.</returns>
     public static SessionSnapshot CreateSnapshot(
         SessionId? sessionId = null,
         AgentProviderId? provider = null,
@@ -72,6 +81,7 @@ public static class SessionTestFixtures
     /// <param name="responseText">Assistant response text.</param>
     /// <param name="structuredOutputJson">Optional structured JSON output.</param>
     /// <param name="usage">Optional token usage totals.</param>
+    /// <returns>A valid <see cref="TurnResult"/> fixture.</returns>
     public static TurnResult CreateTurnResult(
         SessionId? sessionId = null,
         string turnId = "turn-1",
@@ -103,6 +113,7 @@ public static class SessionTestFixtures
     /// <param name="structuredOutputJson">Optional structured JSON output.</param>
     /// <param name="usage">Optional token usage totals.</param>
     /// <param name="updatedAtUtc">Optional snapshot timestamp.</param>
+    /// <returns>A valid <see cref="AgentRunResult"/> fixture.</returns>
     public static AgentRunResult CreateRunResult(
         SessionId? sessionId = null,
         AgentProviderId? provider = null,
@@ -127,6 +138,7 @@ public static class SessionTestFixtures
     /// <param name="byteOffset">Byte offset.</param>
     /// <param name="eventId">Event identifier.</param>
     /// <param name="timestampUtc">Optional event timestamp.</param>
+    /// <returns>A volatile <see cref="ContentDeltaEvent"/> with <c>Sequence = 0</c>.</returns>
     public static ContentDeltaEvent CreateContentDelta(
         SessionId sessionId,
         string itemId,
@@ -160,6 +172,7 @@ public static class SessionTestFixtures
     /// <param name="structuredOutputJson">Optional structured JSON output.</param>
     /// <param name="eventId">Event identifier.</param>
     /// <param name="timestampUtc">Optional event timestamp.</param>
+    /// <returns>A completed durable <see cref="TurnEvent"/> fixture.</returns>
     public static TurnEvent CreateTurnCompleted(
         SessionId sessionId,
         string turnId = "turn-1",

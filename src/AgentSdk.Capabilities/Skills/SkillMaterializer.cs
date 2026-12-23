@@ -6,6 +6,10 @@ namespace AgentSdk.Capabilities.Skills;
 /// Stages canonical <see cref="SkillPackage"/> bundles into an isolated per-session directory,
 /// sets executable permissions on Unix, and symlinks <c>bin/*</c> wrappers into <c>skill-bin</c>.
 /// </summary>
+/// <remarks>
+/// All destination paths are validated to remain inside their target root to prevent path traversal.
+/// Existing files or dangling symlinks in <c>skill-bin</c> are replaced before creating each symlink.
+/// </remarks>
 public static class SkillMaterializer
 {
     /// <summary>
@@ -109,6 +113,7 @@ public static class SkillMaterializer
         foreach (string target in binTargets)
         {
             string linkPath = Path.Combine(skillBinDir, Path.GetFileName(target));
+            // Check LinkTarget too so broken symlinks (where File.Exists is false) are replaced cleanly.
             FileInfo linkInfo = new(linkPath);
             if (File.Exists(linkPath) || Directory.Exists(linkPath) || linkInfo.LinkTarget is not null)
             {
@@ -203,6 +208,7 @@ public static class SkillMaterializer
             throw new ArgumentException($"Skill file path must be relative: '{relativePath}'.", nameof(relativePath));
         }
 
+        // Reject path-traversal segments before joining with the isolated root directory.
         string[] parts = normalized.Split('/');
         foreach (string part in parts)
         {

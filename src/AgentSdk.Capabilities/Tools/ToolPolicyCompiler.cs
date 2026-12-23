@@ -7,6 +7,19 @@ namespace AgentSdk.Capabilities.Tools;
 /// Default deterministic compiler translating between canonical tool policies and
 /// Claude Code, Antigravity, and Grok Build tool names.
 /// </summary>
+/// <remarks>
+/// <para>
+/// <b>Fail-closed compilation:</b> any <see cref="ToolCapability"/> not explicitly allowed (or removed
+/// by <see cref="ToolPolicySpec.ReadOnlyWorkspace"/>) is expanded into <see cref="CompiledLaunchToolPolicy.DisallowedTools"/>.
+/// Denied <see cref="ToolCapability.McpAccess"/> without explicit server names emits the wildcard <c>mcp__*</c>.
+/// </para>
+/// <para>
+/// <b>Cross-provider normalization:</b> <see cref="MapRawToolName"/> maps <c>mcp__*</c> prefixes and
+/// Antigravity's (<c>agy</c>) <c>call_mcp_tool</c> wrapper to <see cref="CanonicalToolKind.McpTool"/>,
+/// and accepts <c>grok 1.0.116</c> native aliases (<c>run_terminal_command</c>, <c>search_replace</c>,
+/// <c>list_dir</c>, and <c>use_tool</c>) in addition to standard Grok tool names.
+/// </para>
+/// </remarks>
 public sealed class ToolPolicyCompiler : IToolPolicyCompiler
 {
     private static readonly ToolCapability[] AllCapabilities =
@@ -109,6 +122,10 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Recognizes <c>mcp__*</c> prefixes across providers and Antigravity's <c>call_mcp_tool</c>
+    /// dispatch tool before delegating to provider-specific alias tables.
+    /// </remarks>
     public CanonicalToolKind MapRawToolName(AgentProviderId provider, string rawToolName)
     {
         if (string.IsNullOrWhiteSpace(rawToolName))
@@ -304,6 +321,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         return CanonicalToolKind.Unknown;
     }
 
+    // Includes grok 1.0.116 native aliases: run_terminal_command, search_replace, list_dir, use_tool.
     private static CanonicalToolKind MapGrokTool(string name)
     {
         if (name.Equals("read_file", StringComparison.OrdinalIgnoreCase)

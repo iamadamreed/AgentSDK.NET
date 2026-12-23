@@ -6,6 +6,28 @@ namespace AgentSdk.Testing;
 /// <summary>
 /// Decorates an <see cref="IProcessHost"/> to inject deterministic launch faults and delays for chaos and retry tests.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Wrap any <see cref="IProcessHost"/> (for example <c>LocalProcessHost</c> or an in-memory host)
+/// to simulate transient startup errors, slow process spawns, and retry exhaustion. On each
+/// <see cref="LaunchAsync"/> call, cancellation is checked first, <see cref="LaunchCount"/> is
+/// incremented atomically (producing a 1-based attempt number), any positive
+/// <see cref="LaunchDelay"/> is awaited through the supplied <see cref="TimeProvider"/>, and
+/// <see cref="LaunchFaultFactory"/> is evaluated before delegating to the inner host.
+/// </para>
+/// <para>
+/// Pass a deterministic <see cref="TimeProvider"/> (such as <c>FakeTimeProvider</c>) to exercise
+/// launch delays and timeouts without wall-clock sleeps. <see cref="TryReattachAsync"/> delegates
+/// directly to the inner host without incrementing <see cref="LaunchCount"/> or injecting faults.
+/// </para>
+/// </remarks>
+/// <example>
+/// <code>
+/// FaultInjectingProcessHost host = new(
+///     innerHost,
+///     launchFaultFactory: (_, attempt) =&gt; attempt == 1 ? new IOException("transient failure") : null);
+/// </code>
+/// </example>
 public sealed class FaultInjectingProcessHost : IProcessHost
 {
     private readonly IProcessHost _inner;

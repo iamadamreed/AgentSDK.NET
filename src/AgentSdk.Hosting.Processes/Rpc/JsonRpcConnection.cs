@@ -10,6 +10,13 @@ namespace AgentSdk.Hosting.Processes.Rpc;
 /// <summary>
 /// NativeAOT-safe JSON-RPC 2.0 bidirectional multiplexer over an <see cref="ILineWriter"/>.
 /// </summary>
+/// <remarks>
+/// Pending outbound requests are tracked in a concurrent dictionary keyed by monotonic integer ID.
+/// Each entry is inserted before writing the frame (eliminating response-before-registration races) and removed on
+/// write failure, caller cancellation, inbound response arrival, <see cref="FailAllPending"/>, or <see cref="Dispose"/>.
+/// Connections must invoke <see cref="FailAllPending"/> when the child process exits so in-flight waiters fail fast
+/// instead of hanging indefinitely.
+/// </remarks>
 public sealed class JsonRpcConnection : IDisposable
 {
     private const int MethodNotFoundCode = -32601;
@@ -50,6 +57,11 @@ public sealed class JsonRpcConnection : IDisposable
     /// <summary>
     /// Sends a JSON-RPC 2.0 request and awaits the peer's cloned <c>result</c> element.
     /// </summary>
+    /// <remarks>
+    /// The returned <see cref="JsonElement"/> is cloned so it remains valid after the inbound
+    /// <see cref="JsonDocument"/> is disposed. Canceling <paramref name="ct"/> removes the pending entry
+    /// and transitions the returned task to canceled without waiting for a peer response.
+    /// </remarks>
     /// <param name="method">The RPC method name.</param>
     /// <param name="writeParams">Optional callback writing the <c>params</c> value via <see cref="Utf8JsonWriter"/>.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -212,6 +224,10 @@ public sealed class JsonRpcConnection : IDisposable
     /// <summary>
     /// Fails all currently pending outbound requests with the supplied exception.
     /// </summary>
+    /// <remarks>
+    /// Called on child process exit and during <see cref="Dispose"/> so every in-flight
+    /// <see cref="SendRequestAsync"/> waiter observes a terminal failure immediately.
+    /// </remarks>
     /// <param name="exception">The exception describing why pending requests cannot complete.</param>
     public void FailAllPending(Exception exception)
     {

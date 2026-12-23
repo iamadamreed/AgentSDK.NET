@@ -10,6 +10,17 @@ namespace AgentSdk.Harness.Grok;
 /// <summary>
 /// Harness driver for Grok Build (<c>grok agent stdio</c>) using ACP v1 JSON-RPC 2.0 over stdio.
 /// </summary>
+/// <remarks>
+/// <para>
+/// Isolates both <c>HOME</c> and <c>GROK_HOME</c> under <see cref="HarnessStartSpec.ConfigDirectory"/> so Grok's
+/// default external compatibility discovery cannot load host configuration files.
+/// </para>
+/// <para>
+/// CLI flag ordering follows the <c>grok agent stdio</c> grammar: top-level flags (<c>--no-memory</c>,
+/// optional <c>--disable-web-search</c>) precede <c>agent</c>; agent flags (<c>--no-leader</c>, optional
+/// <c>--model</c>, optional <c>--plugin-dir</c>) sit between <c>agent</c> and <c>stdio</c>.
+/// </para>
+/// </remarks>
 public sealed class GrokHarnessDriver : AcpHarnessDriverBase
 {
     private const string DefaultExecutableName = "grok";

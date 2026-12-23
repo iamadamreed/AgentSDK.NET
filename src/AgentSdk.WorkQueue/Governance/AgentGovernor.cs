@@ -8,6 +8,13 @@ namespace AgentSdk.WorkQueue.Governance;
 /// Default <see cref="IAgentGovernor"/> enforcing depth, fan-out, hop budgets,
 /// roster ACLs, unforgeable provenance, and positive budget carving.
 /// </summary>
+/// <remarks>
+/// <see cref="AuthorizeMessage"/> verifies that <see cref="GovernedEnvelope.FromAgentSlug"/>
+/// matches the authenticated sender slug so agents cannot spoof provenance. Hop counts accumulate
+/// monotonically and are reset to <c>0</c> exclusively via <see cref="ResetHopCountForStageOrHuman"/>.
+/// <see cref="AuthorizeSpawn"/> denies zero/negative budgets and budgets exceeding the parent's
+/// <see cref="BudgetSpec.MaxCostUsd"/>.
+/// </remarks>
 public sealed class AgentGovernor : IAgentGovernor
 {
     private readonly GovernorPolicy _policy;
@@ -32,6 +39,7 @@ public sealed class AgentGovernor : IAgentGovernor
         ArgumentNullException.ThrowIfNull(envelope);
         ArgumentNullException.ThrowIfNull(sender);
 
+        // Prevent sender spoofing by binding envelope provenance to the authenticated AgentPackage.
         if (!string.Equals(envelope.FromAgentSlug, sender.Slug, StringComparison.Ordinal))
         {
             return GovernanceDecision.Deny(
