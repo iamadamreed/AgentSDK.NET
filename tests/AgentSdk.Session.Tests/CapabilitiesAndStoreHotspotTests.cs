@@ -144,19 +144,11 @@ public sealed class CapabilitiesAndStoreHotspotTests
 
         using CancellationTokenSource cts = new();
         List<AgentEvent> observed = [];
-        Task watchTask = Task.Run(async () =>
-        {
-            await foreach (AgentEvent evt in store.WatchAsync(streamSession, afterSequence: 0, cts.Token).ConfigureAwait(false))
-            {
-                observed.Add(evt);
-                if (observed.Count == 3)
-                {
-                    await cts.CancelAsync().ConfigureAwait(false);
-                }
-            }
-        });
+        TaskCompletionSource replayComplete = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task watchTask = CollectThreeEventsAsync(store, streamSession, observed, replayComplete, cts);
 
-        await Task.Delay(50).ConfigureAwait(false);
+        // WatchAsync subscribes to live events before yielding replay items, so waiting for replay avoids races.
+        await replayComplete.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
         store.PublishLive(SessionTestFixtures.CreateContentDelta(streamSession, "item-live", "hi", eventId: "w3"));
 
         try
@@ -173,6 +165,27 @@ public sealed class CapabilitiesAndStoreHotspotTests
         await Assert.That(observed[1].Sequence).IsEqualTo(2UL);
         await Assert.That(observed[2].Sequence).IsEqualTo(0UL);
         await Assert.That(await store.DeleteAsync(new SessionId("s2")).ConfigureAwait(false)).IsTrue();
+    }
+
+    private static async Task CollectThreeEventsAsync(
+        InMemorySessionStore store,
+        SessionId sessionId,
+        List<AgentEvent> observed,
+        TaskCompletionSource replayComplete,
+        CancellationTokenSource cts)
+    {
+        await foreach (AgentEvent evt in store.WatchAsync(sessionId, afterSequence: 0, cts.Token).ConfigureAwait(false))
+        {
+            observed.Add(evt);
+            if (observed.Count == 2)
+            {
+                replayComplete.TrySetResult();
+            }
+            else if (observed.Count == 3)
+            {
+                await cts.CancelAsync().ConfigureAwait(false);
+            }
+        }
     }
 
     [Test]
