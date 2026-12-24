@@ -32,6 +32,7 @@
     <Project Path="tests/AgentSdk.Extensions.Tests/AgentSdk.Extensions.Tests.csproj" />
     <Project Path="tests/AgentSdk.Harness.Tests/AgentSdk.Harness.Tests.csproj" />
     <Project Path="tests/AgentSdk.LiveProbes.Tests/AgentSdk.LiveProbes.Tests.csproj" />
+    <Project Path="tests/AgentSdk.Nats.Tests/AgentSdk.Nats.Tests.csproj" />
     <Project Path="tests/AgentSdk.Session.Tests/AgentSdk.Session.Tests.csproj" />
     <Project Path="tests/AgentSdk.Statechart.Tests/AgentSdk.Statechart.Tests.csproj" />
   </Folder>

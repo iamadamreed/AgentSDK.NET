@@ -2,7 +2,7 @@
 
 **NATS is strictly an optional Ring 2 feature library.** Every Ring 0 and Ring 1 primitive operates against narrow abstract interfaces (`ISessionJournal`, `ISessionRegistry`, `IWorkQueue`, `ICapabilityRegistry`, `IArtifactStore`, `IAgentGovernor`). Installing `AgentSdk.Nats` + `AgentSdk.Worker` plugs the entire distributed fleet underneath those exact interfaces without changing a line of consumer, capability, gate, or statechart code.
 
-> **Current implementation status (M7, `#18`–`#21`):** `src/AgentSdk.Nats/` currently contains project scaffolding (`AgentSdk.Nats.csproj` referencing `NATS.Net 3.4.1`). The JetStream, KV, Object Store, and `AgentSdk.Worker` implementations described below are scheduled for **M7 (`#18`–`#21`)**, after process control/resilience (M5) and OS sandboxing/holders (M6).
+> **Current implementation status (M7, `#18`–`#21` — Implemented & Tested):** `AgentSdk.Nats`, `AgentSdk.Worker`, `samples/AgentSdk.Worker.Host`, and `tests/AgentSdk.Nats.Tests` are implemented and verified (`28/28` tests passing on both `net10.0` and `net11.0` against ephemeral `nats-server -js` and `Testcontainers.Nats`). `NatsWorkQueue` uses three disjoint per-lane pull consumers (`fx_workers_p0`, `fx_workers_p1`, `fx_workers_p2`) with actual lease-attempt tracking in `<P>_META` (`fxlease.<seq>`) so candidate priority skips never consume `WorkItem.MaxDeliver`.
 
 ---
 

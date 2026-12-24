@@ -1077,6 +1077,20 @@ AgentSdk.Abstractions.Security.SecretRedactor
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext(System.Text.Json.JsonSerializerOptions! options) -> void
+AgentSdk.Abstractions.Serialization.IAgentSerializer
+AgentSdk.Abstractions.Serialization.IAgentSerializer.ContentType.get -> string!
+AgentSdk.Abstractions.Serialization.IAgentSerializer.Deserialize<T>(System.ReadOnlySpan<byte> payload) -> T
+AgentSdk.Abstractions.Serialization.IAgentSerializer.SchemaVersion.get -> string!
+AgentSdk.Abstractions.Serialization.IAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.ContentType.get -> string!
+const AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.DefaultContentType = "application/json" -> string!
+const AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.DefaultSchemaVersion = "1.0" -> string!
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.Deserialize<T>(System.ReadOnlySpan<byte> payload) -> T
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SchemaVersion.get -> string!
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SystemTextJsonAgentSerializer(params System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver![]! additionalResolvers) -> void
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SystemTextJsonAgentSerializer(System.Text.Json.JsonSerializerOptions! options) -> void
 AgentSdk.Abstractions.Sessions.AgentRunRequest
 AgentSdk.Abstractions.Sessions.AgentRunRequest.<Clone>$() -> AgentSdk.Abstractions.Sessions.AgentRunRequest!
 AgentSdk.Abstractions.Sessions.AgentRunRequest.AgentRunRequest() -> void

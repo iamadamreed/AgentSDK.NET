@@ -98,7 +98,7 @@ flowchart LR
 
 ## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
 
-Verified baseline at **M6**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`820` passing / `20` skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`84.4%` line / `79.1%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, and M6 holder/sandbox checks).
+Verified baseline at **M7**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`876` passing / `20` skipped / `0` failed** across 7 `TUnit` suites × `net10.0;net11.0`, **`84.0%` line / `78.0%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, M6 holder/sandbox, and M7 NATS/wire JSON checks).
 
 ### M0–M6 · Closed Foundation (`#1`–`#5`, `#8`, `#10`, `#11`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
@@ -123,10 +123,10 @@ Verified baseline at **M6**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`),
   - `#43` — `SandboxedProcessHost` decorator (fail-closed), `LinuxBwrapSandboxBuilder` (AppArmor `kernel.apparmor_restrict_unprivileged_userns` preflight, read-only `.git`), `LinuxSeccompBpfBuilder` (`x86_64` + `aarch64` classic BPF), `MacOsSeatbeltProfileBuilder` (deny-default SBPL, APFS case-insensitive `.git` regex, credential denials), and `HttpConnectAllowlistProxy` (DNS-rebinding/IMDS/RFC-1918/ULA SSRF blocking).
   - `#44` — `SandboxAdversarialTests` (incl. live macOS Seatbelt & Linux `bwrap` checks, SSRF proxy, resource bombs), `HolderCrashRecoveryTests` (torn-write/CRC32, PID-reuse, detach/reattach replay, lease expiry, orphan reaping, detached `AgentSdk.Worker.Host` survival), and `SessionReattachTests`.
 
-### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`, **Next**)
-- `#18`–`#21` — Implement `AgentSdk.Nats` (explicit `DuplicatesWindow`, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory handling, W3C `traceparent` + `baggage` propagation), `AgentSdk.Worker` integrated with M5 admission/breakers and M6 holders/sandboxes, `samples/AgentSdk.Worker.Host`, and ephemeral `nats-server -js` integration tests (`AgentSdk.Nats.Tests`).
+### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`, Closed)
+- `#18`–`#21` — Implemented `AgentSdk.Nats` (`IAgentSerializer` + `SystemTextJsonAgentSerializer`, fail-closed fabric specs, `SubjectRegistry`, CAS `NatsSessionJournal` + lost-ack recovery, KV/ObjectStore registries, per-lane `fx_workers_p0/p1/p2` `NatsWorkQueue` with `<P>_META` lease-attempt tracking, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory DLQ, W3C `traceparent` + `baggage` propagation, `NatsAgentClient`, `AddAgentNats`), `AgentSdk.Worker` (`OnDemandBundleArchiveCache`, `WorkerSessionRpcServer`, `AgentWorkerService`, `AddAgentWorker`), `samples/AgentSdk.Worker.Host` (`--dry-run` + `HolderDaemon`), and `tests/AgentSdk.Nats.Tests` (`28/28` × 2 TFMs against ephemeral `nats-server -js` and `Testcontainers.Nats`).
 
-### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`)
+### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`, **Next**)
 - `#32`, `#34`–`#37` — Adopt official upstream SDKs where they reduce maintenance without weakening agnostic parity or AOT/trim compatibility.
 
 ### M9 · Polyglot Interop, Templates & Ecosystem (Milestone 9, Epic `#30`)

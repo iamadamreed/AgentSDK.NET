@@ -18,5 +18,6 @@
     <ProjectReference Include="../../src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
     <ProjectReference Include="../../src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Nats/AgentSdk.Nats.csproj" />
   </ItemGroup>
 </Project>

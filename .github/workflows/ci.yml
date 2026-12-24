@@ -75,6 +75,43 @@ jobs:
       - name: Restore local .NET tools
         run: dotnet tool restore
 
+      - name: Install nats-server (Unix)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          NATS_VERSION="v2.11.1"
+          OS_NAME="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          ARCH_RAW="$(uname -m)"
+          case "$ARCH_RAW" in
+            x86_64|amd64) ARCH="amd64" ;;
+            arm64|aarch64) ARCH="arm64" ;;
+            *) echo "Unsupported architecture: $ARCH_RAW" >&2; exit 1 ;;
+          esac
+          PKG="nats-server-${NATS_VERSION}-${OS_NAME}-${ARCH}"
+          DEST="${RUNNER_TEMP}/nats-server"
+          mkdir -p "$DEST"
+          curl -fsSL "https://github.com/nats-io/nats-server/releases/download/${NATS_VERSION}/${PKG}.tar.gz" -o "${DEST}/${PKG}.tar.gz"
+          tar -xzf "${DEST}/${PKG}.tar.gz" -C "$DEST"
+          echo "${DEST}/${PKG}" >> "$GITHUB_PATH"
+          "${DEST}/${PKG}/nats-server" --version
+
+      - name: Install nats-server (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $natsVersion = 'v2.11.1'
+          $pkg = "nats-server-$natsVersion-windows-amd64"
+          $dest = Join-Path $env:RUNNER_TEMP 'nats-server'
+          New-Item -ItemType Directory -Force -Path $dest | Out-Null
+          $zipPath = Join-Path $dest "$pkg.zip"
+          Invoke-WebRequest -Uri "https://github.com/nats-io/nats-server/releases/download/$natsVersion/$pkg.zip" -OutFile $zipPath
+          Expand-Archive -Path $zipPath -DestinationPath $dest -Force
+          $binDir = Join-Path $dest $pkg
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+          & (Join-Path $binDir 'nats-server.exe') --version
+
       - name: Build solution
         run: dotnet build AgentSDK.slnx --configuration Release -bl:artifacts/binlogs/build-${{ matrix.os }}.binlog
 

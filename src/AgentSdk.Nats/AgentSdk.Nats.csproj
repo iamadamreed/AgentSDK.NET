@@ -13,5 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="NATS.Net" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Condition="'$(TargetFramework)' != 'net11.0'" />
   </ItemGroup>
 </Project>

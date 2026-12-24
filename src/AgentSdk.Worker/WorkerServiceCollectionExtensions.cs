@@ -1,0 +1,148 @@
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Resilience;
+using AgentSdk.Abstractions.Serialization;
+using AgentSdk.Capabilities.Tools;
+using AgentSdk.Hosting.Processes.Execution;
+using AgentSdk.Hosting.Processes.Holder;
+using AgentSdk.Hosting.Processes.Sandbox;
+using AgentSdk.Mcp;
+using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Queue;
+using AgentSdk.Nats.Registries;
+using AgentSdk.Nats.Storage;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using NATS.Client.Core;
+
+namespace AgentSdk.Worker;
+
+/// <summary>
+/// Dependency-injection registration helpers for the optional <c>AgentSdk.Worker</c> host daemon.
+/// </summary>
+public static class WorkerServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers <see cref="AgentWorkerOptions"/>, <see cref="OnDemandBundleArchiveCache"/>,
+    /// <see cref="AgentWorkerService"/> (as singleton and <see cref="IHostedService"/>), and
+    /// optional holder/sandbox <see cref="IProcessHost"/> decoration.
+    /// </summary>
+    /// <param name="services">The target service collection.</param>
+    /// <param name="configure">Optional callback to configure <see cref="AgentWorkerOptions"/>.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddAgentWorker(
+        this IServiceCollection services,
+        Action<AgentWorkerOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+
+        AgentWorkerOptions options = new();
+        configure?.Invoke(options);
+
+        services.AddSingleton(options);
+        RegisterDecoratedProcessHostIfConfigured(services, options);
+
+        services.TryAddSingleton<OnDemandBundleArchiveCache>(static sp =>
+        {
+            AgentWorkerOptions workerOptions = sp.GetRequiredService<AgentWorkerOptions>();
+            string cacheRoot = ResolveBundleCacheRoot(workerOptions);
+            return new OnDemandBundleArchiveCache(
+                sp.GetRequiredService<NatsArtifactStore>(),
+                cacheRoot,
+                sp.GetService<NatsCapabilityRegistry>());
+        });
+
+        services.AddSingleton<AgentWorkerService>(static sp => new AgentWorkerService(
+            sp.GetRequiredService<AgentWorkerOptions>(),
+            sp.GetRequiredService<INatsConnection>(),
+            sp.GetRequiredService<NatsFabricProvisioner>(),
+            sp.GetRequiredService<SubjectRegistry>(),
+            sp.GetRequiredService<NatsSessionJournal>(),
+            sp.GetRequiredService<NatsSessionRegistry>(),
+            sp.GetRequiredService<NatsWorkerRegistry>(),
+            sp.GetRequiredService<NatsCapabilityRegistry>(),
+            sp.GetRequiredService<NatsArtifactStore>(),
+            sp.GetRequiredService<NatsWorkQueue>(),
+            sp.GetRequiredService<IAgentSerializer>(),
+            sp.GetServices<IHarnessDriver>(),
+            sp.GetService<WorkerToolchainProbe>(),
+            sp.GetService<IWorkItemExecutor>(),
+            sp.GetService<IProcessHost>(),
+            sp.GetService<WorkerMcpServer>(),
+            sp.GetService<ICrashLoopBreaker>(),
+            sp.GetService<IHostAdmissionController>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ILogger<AgentWorkerService>>()));
+
+        services.AddSingleton<IHostedService>(static sp => sp.GetRequiredService<AgentWorkerService>());
+        return services;
+    }
+
+    private static void RegisterDecoratedProcessHostIfConfigured(
+        IServiceCollection services,
+        AgentWorkerOptions options)
+    {
+        if (!options.EnableHolderSupervision && options.SandboxPolicy is null)
+        {
+            return;
+        }
+
+        ServiceDescriptor? existingDescriptor = services.LastOrDefault(
+            static descriptor => descriptor.ServiceType == typeof(IProcessHost));
+
+        services.Replace(ServiceDescriptor.Singleton<IProcessHost>(sp =>
+        {
+            AgentWorkerOptions workerOptions = sp.GetRequiredService<AgentWorkerOptions>();
+            TimeProvider? timeProvider = sp.GetService<TimeProvider>();
+
+            IProcessHost innerHost = CreateInnerProcessHost(sp, workerOptions, existingDescriptor, timeProvider);
+            return workerOptions.SandboxPolicy is null
+                ? innerHost
+                : new SandboxedProcessHost(innerHost, workerOptions.SandboxPolicy, timeProvider);
+        }));
+    }
+
+    private static IProcessHost CreateInnerProcessHost(
+        IServiceProvider sp,
+        AgentWorkerOptions workerOptions,
+        ServiceDescriptor? existingDescriptor,
+        TimeProvider? timeProvider)
+    {
+        if (workerOptions.EnableHolderSupervision)
+        {
+            string holderRoot = Path.Combine(
+                Path.GetTempPath(),
+                "agentsdk-workers",
+                SubjectRegistry.SanitizeToken(workerOptions.WorkerId.Value),
+                "holders");
+
+            return new HolderProcessHost(
+                new ProcessSupervisionOptions { StateRootDirectory = holderRoot },
+                timeProvider,
+                sp.GetService<ILogger<HolderProcessHost>>());
+        }
+
+        if (existingDescriptor?.ImplementationInstance is IProcessHost instance)
+        {
+            return instance;
+        }
+
+        if (existingDescriptor?.ImplementationFactory is { } factory)
+        {
+            return (IProcessHost)factory(sp);
+        }
+
+        return new LocalProcessHost(timeProvider, sp.GetService<ILogger<LocalProcessHost>>());
+    }
+
+    private static string ResolveBundleCacheRoot(AgentWorkerOptions options) =>
+        string.IsNullOrWhiteSpace(options.BundleCacheRootDirectory)
+            ? Path.Combine(
+                Path.GetTempPath(),
+                "agentsdk-workers",
+                SubjectRegistry.SanitizeToken(options.WorkerId.Value),
+                "bundles")
+            : Path.GetFullPath(options.BundleCacheRootDirectory);
+}

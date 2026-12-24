@@ -4,12 +4,12 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 - **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`820/820` passing** (`0` failed, `20` skipped: `14` opt-in live probe/smoke tests unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1` + `6` OS-specific tests on macOS) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.4%` line / `79.1%` branch** merged hand-written coverage across all OS-specific containment/holder/sandbox modules; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
-- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`)
+- **Test Baseline:** **`876/876` passing** (`0` failed, `20` skipped: `14` opt-in live probe/smoke tests unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1` + `6` OS-specific tests on macOS) across 7 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.0%` line / `78.0%` branch** merged hand-written coverage across all OS-specific containment/holder/sandbox/NATS modules; `AgentSdk.Nats` `83.7%` line / `74.3%` branch, `AgentSdk.Worker` `75.3%` line / `53.4%` branch; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
+- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`) with `nats-server v2.11.1` installed on all OS test jobs
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
-- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke) (includes M5 resilience/security, M5.5 multi-account, & M6 holder/sandbox checks)
+- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke) (includes M5 resilience/security, M5.5 multi-account, M6 holder/sandbox, & M7 NATS/wire JSON checks)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M7 · NATS Distributed Fabric & Worker Fleet** (Epic [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29)) → **M8 · Official OSS SDK Adoption**
+- **Next Active Milestone:** **M8 · Official OSS SDK Adoption** (Epic [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47)) → **M9 · Polyglot Interop, Templates & Ecosystem**
 
 ---
 
@@ -25,8 +25,8 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M5 · Process Control, Resource Governance, Resilience & Safety](https://github.com/iamadamreed/AgentSDK.NET/milestone/10) | [#53](https://github.com/iamadamreed/AgentSDK.NET/issues/53) | 4 / 4 | **Closed** |
 | [M5.5 · Multi-Account Credentials, Quota Pools & Failover](https://github.com/iamadamreed/AgentSDK.NET/milestone/11) | [#58](https://github.com/iamadamreed/AgentSDK.NET/issues/58) | 4 / 4 | **Closed** |
 | [M6 · OS Kernel Sandboxing & Crash-Surviving Holders](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 3 / 3 | **Closed** |
-| [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open (Next)** |
-| [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open** |
+| [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 4 / 4 | **Closed** |
+| [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open (Next)** |
 | [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
 
 ---
@@ -50,13 +50,13 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | **Ring 2** | `AgentSdk.Extensions.AI` | **Implemented & Tested** | Optional `IChatClient` adapter (`AsIChatClient`) |
 | **Ring 2** | `AgentSdk.Extensions.DependencyInjection` | **Implemented & Tested** | `AddAgentSdk()` & `AddHarnessDriver()` helpers |
 | **Ring 2** | `AgentSdk.Testing` | **Implemented & Tested** | `FakeAgentClient`, `InMemoryHarnessDriver`, `InMemoryHarnessConnection`, `FaultInjectingProcessHost`, `SessionTestFixtures` |
-| **Ring 2** | `AgentSdk.Nats` | **Scaffolded (M7)** | JetStream/KV/ObjectStore fabric & `NatsAgentClient` |
-| **Ring 2** | `AgentSdk.Worker` | **Scaffolded (M7)** | Distributed worker daemon & on-demand bundle cache |
+| **Ring 2** | `AgentSdk.Nats` | **Implemented & Tested** | JetStream/KV/ObjectStore fabric, `SubjectRegistry`, CAS `NatsSessionJournal` + lost-ack recovery, per-lane `fx_workers_p0/p1/p2` `NatsWorkQueue` + `<P>_META` lease tracking, `10s AckProgress`, `MAX_DELIVERIES` advisory DLQ, W3C `traceparent`/`baggage`, `NatsAgentClient`, `AddAgentNats` |
+| **Ring 2** | `AgentSdk.Worker` | **Implemented & Tested** | `AgentWorkerService` daemon, `OnDemandBundleArchiveCache` (SHA-256 + zip-slip/symlink safe), `WorkerSessionRpcServer`, admission/breaker-gated pull loop, `AddAgentWorker`, `AgentSdk.Worker.Host` |
 | **Ring 2** | `AgentSdk.Serialization.Protobuf` | **Scaffolded (M9)** | Optional Protobuf v3 wire interop (`agentsdk.session.v1` / `agentsdk.effect.v1`) |
 
 ---
 
-## Verified Test Suite Breakdown (`820` Passing, `20` Skipped)
+## Verified Test Suite Breakdown (`876` Passing, `20` Skipped)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
@@ -65,6 +65,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | `AgentSdk.Harness.Tests` | `199/199` (`3` skipped) | `199/199` (`3` skipped) | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost` containment/tree-kill/FD-pipe/env fallback, `HolderProcessHost` CRC32 torn-write recovery/PID-reuse/detach-reattach/lease-expiry/orphan-reap/detached daemon, `SandboxedProcessHost` builders/fail-closed/SSRF-proxy/live Seatbelt & `bwrap`, credential stores, `SingleFlightOAuthRefreshCoordinator`, driver auth translation & CLI probes, `SlidingWindowCrashLoopBreaker`, `HostAdmissionController`, `JsonRpcConnection` caps/timeouts, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, OTel `process.*`/breaker tags, mutation/coverage closure |
 | `AgentSdk.Session.Tests` | `101/101` | `101/101` | `bitwarden` import, quoted-comma YAML frontmatter, zero-pollution materialization, SHA-256/symlink checks, loopback MCP + Gateway SSRF/body/Host hardening, `SecretRedactor`, `SessionFold` (incl. `ActiveProcess`/`LastProcessedSourceLine`/`ConsecutiveProcessFailures`), `DirectAgentClient.AttachSessionAsync` reattach hit/miss & OTel metrics, permissions (`.git/**`, APFS case, `WebFetch` SSRF, shell bypasses), 4-tier watchdogs, breaker gating, `InMemoryAccountPool` & sticky/pre-output/resume-cooldown failover, OTel pool metrics, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, MBT, mutation/coverage closure |
 | `AgentSdk.Statechart.Tests` | `52/52` | `52/52` | Stage gates (timeout, caps, symlink refusal, secret redaction), null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue depth/lease-cap/backoff/reaper/admission chaos, anti-deadlock, full E2E in-memory factory, mutation/coverage closure |
+| `AgentSdk.Nats.Tests` | `28/28` | `28/28` | Ephemeral `nats-server -js` & `Testcontainers.Nats` integration: strict fabric specs/provisioning, CAS `NatsSessionJournal` + lost-ack recovery, KV registries (`<P>_SESSIONS`, `<P>_WORKERS`, `<P>_CAPABILITIES`), ObjectStore SHA-256 artifacts, per-lane priority ordering (`p0 > warm p1 > cold p1 > p2`), host-affinity failover, `AckProgress` heartbeat & crash redelivery, `MAX_DELIVERIES` advisory DLQ, quota steering & admission gating, W3C `traceparent`/`baggage` propagation, `NatsAgentClient` RPC & live fanout, `OnDemandBundleArchiveCache` security, `AgentWorkerService` end-to-end |
 | `AgentSdk.LiveProbes.Tests` | `27/27` (`7` skipped) | `27/27` (`7` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, cheapest-model guardrail unit tests, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) & live harness smoke (`AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) |
 
 ### M4 Verification Highlights
@@ -159,10 +160,10 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#18](https://github.com/iamadamreed/AgentSDK.NET/issues/18) | M7.1: Implement AgentSdk.Nats fabric specs, SubjectRegistry, SessionJournal (CAS + lost-ack recovery) & KV registries | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#19](https://github.com/iamadamreed/AgentSDK.NET/issues/19) | M7.2: Implement NATS WorkQueue, 10s AckProgress loop, MAX_DELIVERIES advisory Term, W3C baggage & NatsAgentClient | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#20](https://github.com/iamadamreed/AgentSDK.NET/issues/20) | M7.3: Implement AgentSdk.Worker daemon, on-demand capability bundle cache, AddAgentNats/AddAgentWorker & Worker.Host | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#21](https://github.com/iamadamreed/AgentSDK.NET/issues/21) | M7.4: Add tests/AgentSdk.Nats.Tests integration suite (Testcontainers.Nats + ephemeral nats-server -js) | `testing`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#18](https://github.com/iamadamreed/AgentSDK.NET/issues/18) | M7.1: Implement AgentSdk.Nats fabric specs, SubjectRegistry, SessionJournal (CAS + lost-ack recovery) & KV registries | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#19](https://github.com/iamadamreed/AgentSDK.NET/issues/19) | M7.2: Implement NATS WorkQueue, 10s AckProgress loop, MAX_DELIVERIES advisory Term, W3C baggage & NatsAgentClient | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#20](https://github.com/iamadamreed/AgentSDK.NET/issues/20) | M7.3: Implement AgentSdk.Worker daemon, on-demand capability bundle cache, AddAgentNats/AddAgentWorker & Worker.Host | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#21](https://github.com/iamadamreed/AgentSDK.NET/issues/21) | M7.4: Add tests/AgentSdk.Nats.Tests integration suite (Testcontainers.Nats + ephemeral nats-server -js) | `testing`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Done** |
 
 ### M8 · Official OSS SDK Adoption (Epic [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47))
 

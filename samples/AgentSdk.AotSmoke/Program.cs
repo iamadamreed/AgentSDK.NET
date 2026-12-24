@@ -1,6 +1,7 @@
 // AgentSdk.AotSmoke — NativeAOT smoke executable exercising AOT-sensitive Ring 0-1 APIs
 // with zero reflection and source-generated JSON serialization.
 
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
@@ -16,10 +17,15 @@ using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Holder;
 using AgentSdk.Hosting.Processes.Resilience;
 using AgentSdk.Hosting.Processes.Sandbox;
+using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Serialization;
+using AgentSdk.Nats.Telemetry;
 using AgentSdk.Session;
 using AgentSdk.Session.Accounts;
 using AgentSdk.StageGates;
 using AgentSdk.Statechart;
+using AgentSdk.WorkQueue;
+using NATS.Client.Core;
 
 DateTimeOffset baseTime = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
 SessionId sessionId = new("aot-smoke-session");
@@ -32,6 +38,7 @@ await VerifyDiffRatchetStageGateAsync().ConfigureAwait(false);
 await VerifyM5ResilienceAndSecurityAsync().ConfigureAwait(false);
 await VerifyM55MultiAccountAsync(baseTime).ConfigureAwait(false);
 await VerifyM6HolderAndSandboxAsync(baseTime).ConfigureAwait(false);
+VerifyM7NatsAotSmoke(baseTime);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -388,5 +395,128 @@ static void VerifyM6JsonRoundTrip(DateTimeOffset timestamp)
     if (rtPreflight is null || !rtPreflight.IsAvailable || !string.Equals(rtPreflight.Backend, "bwrap", StringComparison.Ordinal))
     {
         throw new InvalidOperationException("SandboxPreflightResult JSON round-trip failed.");
+    }
+}
+
+static void VerifyM7NatsAotSmoke(DateTimeOffset timestamp)
+{
+    string poolSubject = VerifyM7FabricSpecsAndSubjects();
+    VerifyM7TracePropagation();
+    VerifyM7JsonRoundTrips(poolSubject, timestamp);
+}
+
+static string VerifyM7FabricSpecsAndSubjects()
+{
+    SubjectRegistry subjects = new("aot-pref");
+    StreamSpec streamSpec = new()
+    {
+        Name = subjects.WorkQueueStream,
+        Subjects = [subjects.WorkQueueAllWildcard()],
+        Storage = StreamStorage.Memory,
+        Retention = StreamRetention.WorkQueue,
+        Discard = StreamDiscard.New,
+        MaxAge = FabricLimits.UnlimitedDuration,
+        MaxBytes = 16 * 1024 * 1024,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = 1024 * 1024,
+        DuplicatesWindow = TimeSpan.FromMinutes(2),
+        Replicas = 1,
+    };
+    streamSpec.Validate();
+
+    string poolSubject = subjects.WorkQueuePoolSubject("prod", "linux", "claude", WorkPriorityLane.P0Interactive);
+    if (!poolSubject.StartsWith("aot-pref.fx.pool.", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException($"SubjectRegistry produced unexpected subject: {poolSubject}");
+    }
+
+    return poolSubject;
+}
+
+static void VerifyM7TracePropagation()
+{
+    using ActivityListener listener = new()
+    {
+        ShouldListenTo = static source => string.Equals(source.Name, "AgentSdk", StringComparison.Ordinal),
+        Sample = static (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllDataAndRecorded,
+    };
+    ActivitySource.AddActivityListener(listener);
+    using Activity parent = new("aot-parent");
+    parent.SetIdFormat(ActivityIdFormat.W3C);
+    parent.TraceStateString = "vendor=agentsdk";
+    parent.AddBaggage("tenant", "aot-smoke");
+    parent.Start();
+
+    NatsHeaders headers = new();
+    NatsTracePropagator.Inject(parent, headers);
+    IReadOnlyDictionary<string, string> extractedBaggage = NatsTracePropagator.ExtractBaggage(headers);
+    if (!extractedBaggage.TryGetValue("tenant", out string? tenant)
+        || !string.Equals(tenant, "aot-smoke", StringComparison.Ordinal)
+        || !headers.TryGetLastValue(NatsTracePropagator.TraceParentHeader, out string? tp)
+        || string.IsNullOrWhiteSpace(tp))
+    {
+        throw new InvalidOperationException("NatsTracePropagator failed to inject/extract W3C trace context or baggage.");
+    }
+
+    parent.Stop();
+}
+
+static void VerifyM7JsonRoundTrips(string poolSubject, DateTimeOffset timestamp)
+{
+    WorkItem item = new()
+    {
+        Id = "aot-item-1",
+        IdempotencyKey = "aot-idem-1",
+        RootRunId = new RunId("aot-run-1"),
+        Lane = WorkPriorityLane.P1InFlightAndWarmForks,
+        PayloadType = "turn",
+        PayloadJson = "{\"hello\":\"aot\"}",
+        RequiredProvider = AgentProviderId.Claude,
+    };
+    NatsWorkItemEnvelope envelope = new(item, poolSubject, IsHostAffinity: false, OriginalPreferredWorkerId: null, timestamp);
+    byte[] envelopeBytes = JsonSerializer.SerializeToUtf8Bytes(envelope, NatsJsonContext.Default.NatsWorkItemEnvelope);
+    NatsWorkItemEnvelope? rtEnvelope = JsonSerializer.Deserialize(envelopeBytes, NatsJsonContext.Default.NatsWorkItemEnvelope);
+    if (rtEnvelope is null || !string.Equals(rtEnvelope.Item.Id, item.Id, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("NatsWorkItemEnvelope JSON round-trip failed.");
+    }
+
+    NatsSessionCreateRequest createReq = new()
+    {
+        SessionId = "aot-sess-1",
+        AgentSlug = "dotnet-expert",
+        PreferredProvider = "claude",
+        ClientId = "cli-1",
+    };
+    string reqJson = JsonSerializer.Serialize(createReq, NatsJsonContext.Default.NatsSessionCreateRequest);
+    NatsSessionCreateRequest? rtReq = JsonSerializer.Deserialize(reqJson, NatsJsonContext.Default.NatsSessionCreateRequest);
+    if (rtReq is null || !string.Equals(rtReq.SessionId, "aot-sess-1", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("NatsSessionCreateRequest JSON round-trip failed.");
+    }
+
+    NatsQuotaRecord quota = new("claude", "acct-1", timestamp.AddMinutes(5), timestamp);
+    string quotaJson = JsonSerializer.Serialize(quota, NatsJsonContext.Default.NatsQuotaRecord);
+    NatsQuotaRecord? rtQuota = JsonSerializer.Deserialize(quotaJson, NatsJsonContext.Default.NatsQuotaRecord);
+    if (rtQuota is null || !string.Equals(rtQuota.AccountId, "acct-1", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("NatsQuotaRecord JSON round-trip failed.");
+    }
+
+    NatsWorkerHeartbeatRecord hb = new(
+        new WorkerCapabilityAdvertisement
+        {
+            WorkerId = new WorkerId("w-aot"),
+            SupportedProviders = [AgentProviderId.Claude],
+            HeartbeatExpiresAtUtc = timestamp.AddSeconds(30),
+        },
+        timestamp,
+        Os: "linux",
+        Profile: "prod");
+    string hbJson = JsonSerializer.Serialize(hb, NatsJsonContext.Default.NatsWorkerHeartbeatRecord);
+    NatsWorkerHeartbeatRecord? rtHb = JsonSerializer.Deserialize(hbJson, NatsJsonContext.Default.NatsWorkerHeartbeatRecord);
+    if (rtHb is null || !string.Equals(rtHb.Advertisement.WorkerId.Value, "w-aot", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("NatsWorkerHeartbeatRecord JSON round-trip failed.");
     }
 }

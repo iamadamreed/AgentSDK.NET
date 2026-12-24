@@ -1,0 +1,73 @@
+using System.Text.Json.Serialization;
+using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Mcp;
+using AgentSdk.Capabilities.Skills;
+using AgentSdk.Capabilities.Tools;
+using AgentSdk.WorkQueue;
+
+namespace AgentSdk.Nats.Serialization;
+
+/// <summary>
+/// AOT-safe source-generated JSON serialization context for all <c>AgentSdk.Nats</c> wire DTOs,
+/// capability definitions, and work-queue contracts.
+/// </summary>
+[JsonSourceGenerationOptions(
+    PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+    UseStringEnumConverter = true,
+    Converters =
+    [
+        typeof(NatsAgentProviderIdJsonConverter),
+        typeof(NatsReadOnlySetStringJsonConverter),
+        typeof(NatsReadOnlySetAccountIdJsonConverter),
+    ])]
+[JsonSerializable(typeof(NatsRpcError))]
+[JsonSerializable(typeof(NatsSessionCreateRequest))]
+[JsonSerializable(typeof(NatsSessionCreateResponse))]
+[JsonSerializable(typeof(NatsSessionSnapshotResponse))]
+[JsonSerializable(typeof(NatsSessionSendRequest))]
+[JsonSerializable(typeof(NatsSessionSendResponse))]
+[JsonSerializable(typeof(SessionForkOptionsDto))]
+[JsonSerializable(typeof(NatsSessionControlRequest))]
+[JsonSerializable(typeof(NatsSessionControlResponse))]
+[JsonSerializable(typeof(NatsClientLiveEnvelope))]
+[JsonSerializable(typeof(NatsWorkerHeartbeatRecord))]
+[JsonSerializable(typeof(NatsArtifactEnvelope))]
+[JsonSerializable(typeof(NatsJsMaxDeliverAdvisory))]
+[JsonSerializable(typeof(NatsQuotaRecord))]
+[JsonSerializable(typeof(NatsWorkItemEnvelope))]
+[JsonSerializable(typeof(SessionSnapshot))]
+[JsonSerializable(typeof(SessionSummary))]
+[JsonSerializable(typeof(List<SessionSummary>))]
+[JsonSerializable(typeof(SessionFilter))]
+[JsonSerializable(typeof(TurnResult))]
+[JsonSerializable(typeof(TurnUsage))]
+[JsonSerializable(typeof(InteractionResolution))]
+[JsonSerializable(typeof(PendingInteraction))]
+[JsonSerializable(typeof(ArtifactMetadata))]
+[JsonSerializable(typeof(List<ArtifactMetadata>))]
+[JsonSerializable(typeof(WorkerNodeInfo))]
+[JsonSerializable(typeof(WorkItem))]
+[JsonSerializable(typeof(WorkResult))]
+[JsonSerializable(typeof(WorkerCapabilityAdvertisement))]
+[JsonSerializable(typeof(DeadLetterAdvisory))]
+[JsonSerializable(typeof(AgentPackage))]
+[JsonSerializable(typeof(SkillPackage))]
+[JsonSerializable(typeof(CanonicalMcpServer))]
+[JsonSerializable(typeof(StdioMcpServer))]
+[JsonSerializable(typeof(StreamableHttpMcpServer))]
+[JsonSerializable(typeof(LegacySseMcpServer))]
+[JsonSerializable(typeof(ModelIntent))]
+[JsonSerializable(typeof(SubagentPolicySpec))]
+[JsonSerializable(typeof(BudgetSpec))]
+[JsonSerializable(typeof(McpToolFilter))]
+[JsonSerializable(typeof(CredentialRef))]
+[JsonSerializable(typeof(SkillStatusProbe))]
+[JsonSerializable(typeof(SkillFileEntry))]
+[JsonSerializable(typeof(ToolCapabilityGrant))]
+[JsonSerializable(typeof(ToolPolicySpec))]
+[JsonSerializable(typeof(ToolchainSpec))]
+[JsonSerializable(typeof(InstalledToolchain))]
+public sealed partial class NatsJsonContext : JsonSerializerContext;

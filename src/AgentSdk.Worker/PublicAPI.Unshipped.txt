@@ -1,1 +1,66 @@
 #nullable enable
+AgentSdk.Worker.AgentWorkerOptions
+AgentSdk.Worker.AgentWorkerOptions.AgentWorkerOptions() -> void
+AgentSdk.Worker.AgentWorkerOptions.BundleCacheRootDirectory.get -> string?
+AgentSdk.Worker.AgentWorkerOptions.BundleCacheRootDirectory.set -> void
+AgentSdk.Worker.AgentWorkerOptions.DefaultIdleSleepTimeout.get -> System.TimeSpan?
+AgentSdk.Worker.AgentWorkerOptions.DefaultIdleSleepTimeout.set -> void
+AgentSdk.Worker.AgentWorkerOptions.DrainTimeout.get -> System.TimeSpan
+AgentSdk.Worker.AgentWorkerOptions.DrainTimeout.set -> void
+AgentSdk.Worker.AgentWorkerOptions.EnableHolderSupervision.get -> bool
+AgentSdk.Worker.AgentWorkerOptions.EnableHolderSupervision.set -> void
+AgentSdk.Worker.AgentWorkerOptions.EnableSessionRpcServer.get -> bool
+AgentSdk.Worker.AgentWorkerOptions.EnableSessionRpcServer.set -> void
+AgentSdk.Worker.AgentWorkerOptions.EnableWorkQueueConsumer.get -> bool
+AgentSdk.Worker.AgentWorkerOptions.EnableWorkQueueConsumer.set -> void
+AgentSdk.Worker.AgentWorkerOptions.HeartbeatInterval.get -> System.TimeSpan
+AgentSdk.Worker.AgentWorkerOptions.HeartbeatInterval.set -> void
+AgentSdk.Worker.AgentWorkerOptions.HeartbeatTtl.get -> System.TimeSpan
+AgentSdk.Worker.AgentWorkerOptions.HeartbeatTtl.set -> void
+AgentSdk.Worker.AgentWorkerOptions.HostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Worker.AgentWorkerOptions.HostCapabilities.set -> void
+AgentSdk.Worker.AgentWorkerOptions.MaxConcurrency.get -> int
+AgentSdk.Worker.AgentWorkerOptions.MaxConcurrency.set -> void
+AgentSdk.Worker.AgentWorkerOptions.Os.get -> string!
+AgentSdk.Worker.AgentWorkerOptions.Os.set -> void
+AgentSdk.Worker.AgentWorkerOptions.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Worker.AgentWorkerOptions.PlacementTags.set -> void
+AgentSdk.Worker.AgentWorkerOptions.PollInterval.get -> System.TimeSpan
+AgentSdk.Worker.AgentWorkerOptions.PollInterval.set -> void
+AgentSdk.Worker.AgentWorkerOptions.Profile.get -> string!
+AgentSdk.Worker.AgentWorkerOptions.Profile.set -> void
+AgentSdk.Worker.AgentWorkerOptions.SandboxPolicy.get -> AgentSdk.Abstractions.Hosting.SandboxPolicy?
+AgentSdk.Worker.AgentWorkerOptions.SandboxPolicy.set -> void
+AgentSdk.Worker.AgentWorkerOptions.ToolchainsToProbe.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Worker.AgentWorkerOptions.ToolchainsToProbe.set -> void
+AgentSdk.Worker.AgentWorkerOptions.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId
+AgentSdk.Worker.AgentWorkerOptions.WorkerId.set -> void
+AgentSdk.Worker.AgentWorkerOptions.WorkingDirectoryRoot.get -> string?
+AgentSdk.Worker.AgentWorkerOptions.WorkingDirectoryRoot.set -> void
+AgentSdk.Worker.AgentWorkerService
+AgentSdk.Worker.AgentWorkerService.ActiveSlots.get -> int
+AgentSdk.Worker.AgentWorkerService.AgentWorkerService(AgentSdk.Worker.AgentWorkerOptions! options, NATS.Client.Core.INatsConnection! connection, AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Nats.Storage.NatsSessionJournal! journal, AgentSdk.Nats.Storage.NatsSessionRegistry! sessionRegistry, AgentSdk.Nats.Registries.NatsWorkerRegistry! workerRegistry, AgentSdk.Nats.Registries.NatsCapabilityRegistry! capabilityRegistry, AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, AgentSdk.Nats.Queue.NatsWorkQueue! workQueue, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, System.Collections.Generic.IEnumerable<AgentSdk.Abstractions.Harness.IHarnessDriver!>! drivers, AgentSdk.Capabilities.Tools.WorkerToolchainProbe? toolchainProbe = null, AgentSdk.Worker.IWorkItemExecutor? workItemExecutor = null, AgentSdk.Abstractions.Hosting.IProcessHost? processHost = null, AgentSdk.Mcp.WorkerMcpServer? mcpServer = null, AgentSdk.Abstractions.Resilience.ICrashLoopBreaker? crashLoopBreaker = null, AgentSdk.Abstractions.Hosting.IHostAdmissionController? admissionController = null, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Worker.AgentWorkerService!>? logger = null) -> void
+AgentSdk.Worker.AgentWorkerService.BundleCache.get -> AgentSdk.Worker.OnDemandBundleArchiveCache!
+AgentSdk.Worker.AgentWorkerService.CurrentAdvertisement.get -> AgentSdk.WorkQueue.WorkerCapabilityAdvertisement!
+AgentSdk.Worker.AgentWorkerService.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Worker.AgentWorkerService.IsDraining.get -> bool
+AgentSdk.Worker.AgentWorkerService.RpcServer.get -> AgentSdk.Worker.WorkerSessionRpcServer!
+AgentSdk.Worker.AgentWorkerService.StartAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AgentSdk.Worker.AgentWorkerService.StopAsync(System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+AgentSdk.Worker.IWorkItemExecutor
+AgentSdk.Worker.IWorkItemExecutor.ExecuteAsync(AgentSdk.WorkQueue.WorkLease! lease, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult!>!
+AgentSdk.Worker.OnDemandBundleArchiveCache
+AgentSdk.Worker.OnDemandBundleArchiveCache.CapabilityRegistry.get -> AgentSdk.Nats.Registries.NatsCapabilityRegistry?
+AgentSdk.Worker.OnDemandBundleArchiveCache.EnsureArchiveExtractedAsync(string! sha256Hex, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Worker.OnDemandBundleArchiveCache.GetCachedHashesAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
+AgentSdk.Worker.OnDemandBundleArchiveCache.IsCached(string! sha256Hex) -> bool
+AgentSdk.Worker.OnDemandBundleArchiveCache.OnDemandBundleArchiveCache(AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, string! cacheRootDirectory, AgentSdk.Nats.Registries.NatsCapabilityRegistry? capabilityRegistry = null) -> void
+AgentSdk.Worker.WorkerServiceCollectionExtensions
+AgentSdk.Worker.WorkerSessionRpcServer
+AgentSdk.Worker.WorkerSessionRpcServer.ActiveTurnCount.get -> int
+AgentSdk.Worker.WorkerSessionRpcServer.BeginDrain() -> void
+AgentSdk.Worker.WorkerSessionRpcServer.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Worker.WorkerSessionRpcServer.OwnedSessionCount.get -> int
+AgentSdk.Worker.WorkerSessionRpcServer.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Worker.WorkerSessionRpcServer.WorkerSessionRpcServer(NATS.Client.Core.INatsConnection! connection, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Nats.Storage.NatsSessionJournal! journal, AgentSdk.Nats.Storage.NatsSessionRegistry! sessionRegistry, AgentSdk.Nats.Registries.NatsWorkerRegistry! workerRegistry, AgentSdk.Nats.Registries.NatsCapabilityRegistry! capabilityRegistry, AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, AgentSdk.Worker.AgentWorkerOptions! workerOptions, System.Collections.Generic.IEnumerable<AgentSdk.Abstractions.Harness.IHarnessDriver!>! drivers, AgentSdk.Abstractions.Hosting.IProcessHost? processHost = null, AgentSdk.Mcp.WorkerMcpServer? mcpServer = null, AgentSdk.Abstractions.Resilience.ICrashLoopBreaker? crashLoopBreaker = null, AgentSdk.Abstractions.Hosting.IHostAdmissionController? admissionController = null, System.TimeProvider? timeProvider = null) -> void
+static AgentSdk.Worker.WorkerServiceCollectionExtensions.AddAgentWorker(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<AgentSdk.Worker.AgentWorkerOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
