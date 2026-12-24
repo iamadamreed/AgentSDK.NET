@@ -84,7 +84,7 @@ public sealed class MultiAccountCredentialAndDriverTests
                 """
                 printf 'FD=%s\n' "${TEST_TOKEN_FILE_DESCRIPTOR:-}"
                 printf 'FALLBACK=%s\n' "${TEST_TOKEN_FALLBACK:-}"
-                printf 'PIPE_DATA=%s\n' "$(eval "cat <&${TEST_TOKEN_FILE_DESCRIPTOR}")"
+                printf 'PIPE_DATA=%s\n' "$(cat "/dev/fd/${TEST_TOKEN_FILE_DESCRIPTOR}")"
                 if [ -d "$TMPDIR/.secrets" ]; then echo 'HAS_SECRETS=true'; else echo 'HAS_SECRETS=false'; fi
                 """;
 
