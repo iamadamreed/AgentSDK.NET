@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
@@ -272,9 +273,7 @@ public sealed class BundleMaterializerTests
         if (!OperatingSystem.IsWindows())
         {
             UnixFileMode mode = File.GetUnixFileMode(binPath);
-            UnixFileMode expected = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
-                                    | UnixFileMode.GroupRead | UnixFileMode.GroupExecute
-                                    | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
+            UnixFileMode expected = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
             await Assert.That(mode).IsEqualTo(expected);
         }
     }
@@ -300,6 +299,8 @@ public sealed class BundleMaterializerTests
     {
         byte[] scriptBytes = Encoding.UTF8.GetBytes("#!/bin/sh\necho ok\n");
         byte[] refBytes = Encoding.UTF8.GetBytes("# Reference\n");
+        string scriptSha = Convert.ToHexStringLower(SHA256.HashData(scriptBytes));
+        string refSha = Convert.ToHexStringLower(SHA256.HashData(refBytes));
         return new SkillPackage
         {
             Name = "bitwarden",
@@ -312,8 +313,8 @@ public sealed class BundleMaterializerTests
             ],
             Files =
             [
-                new SkillFileEntry("bin/bw-run", IsExecutable: true, Sha256: "00", SizeBytes: scriptBytes.Length),
-                new SkillFileEntry("references/usage.md", IsExecutable: false, Sha256: "01", SizeBytes: refBytes.Length),
+                new SkillFileEntry("bin/bw-run", IsExecutable: true, Sha256: scriptSha, SizeBytes: scriptBytes.Length),
+                new SkillFileEntry("references/usage.md", IsExecutable: false, Sha256: refSha, SizeBytes: refBytes.Length),
             ],
             FileContents = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal)
             {

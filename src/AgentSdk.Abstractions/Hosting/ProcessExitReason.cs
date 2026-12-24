@@ -17,4 +17,14 @@ public enum ProcessExitReason
     Crash = 4,
     /// <summary>Terminated by out-of-memory enforcement.</summary>
     Oom = 5,
+    /// <summary>Terminated by the runtime watchdog due to inactivity or health checks.</summary>
+    WatchdogKilled = 6,
+    /// <summary>Terminated because its supervising lease expired.</summary>
+    LeaseExpired = 7,
+    /// <summary>Terminated or orphaned because its supervising holder process exited unexpectedly.</summary>
+    HolderLost = 8,
+    /// <summary>Terminated for exceeding its configured memory limit.</summary>
+    MemoryLimitExceeded = 9,
+    /// <summary>Terminated for exceeding its configured stdout or turn output limit.</summary>
+    OutputLimitExceeded = 10,
 }

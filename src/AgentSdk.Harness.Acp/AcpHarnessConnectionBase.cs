@@ -40,6 +40,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private const string DefaultJournalEpoch = "acp";
     private const int AuthOrQuotaErrorCode = -32000;
     private const int MethodNotFoundErrorCode = -32601;
+    private const int MaxQueuedPrompts = 16;
+    private const int DefaultMaxTurnOutputBytes = 8 * 1024 * 1024;
 
     private readonly HarnessStartSpec _spec;
     private readonly JsonRpcConnection _rpc;
@@ -47,6 +49,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private readonly AgentCapabilities _staticCapabilities;
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _connectionCts = new();
+    private CancellationTokenSource? _handshakeTimeoutCts;
+    private CancellationTokenSource? _handshakeLinkedCts;
     private readonly List<Task<JsonElement>> _pendingConfigTasks = [];
     private readonly Queue<QueuedPrompt> _pendingPrompts = new();
     private readonly Dictionary<string, string> _toolNamesByCallId = new(StringComparer.Ordinal);
@@ -71,6 +75,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private ulong _assistantByteOffset;
     private bool _turnYielded;
     private bool _turnCancelled;
+    private bool _assistantOutputTruncated;
+    private bool _thinkingOutputTruncated;
     private long _turnCounter;
     private long _permissionCounter;
     private int _closed;
@@ -129,6 +135,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
     /// <summary>Gets the time provider associated with this connection.</summary>
     protected TimeProvider TimeProvider => _timeProvider;
+
+    /// <summary>Gets the timeout applied to each ACP handshake RPC (<c>initialize</c>, session open, and initial config options).</summary>
+    protected TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets the maximum buffered assistant or thinking output size per turn in characters/bytes.</summary>
+    protected int MaxTurnOutputBytes { get; init; } = DefaultMaxTurnOutputBytes;
 
     /// <inheritdoc />
     public async ValueTask<IReadOnlyList<AgentEvent>> OnLineAsync(
@@ -198,6 +210,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _activePromptTask = null;
         _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
+        _toolNamesByCallId.Clear();
         if (Volatile.Read(ref _disposed) == 0)
         {
             try
@@ -208,6 +221,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             {
             }
         }
+        DisposeHandshakeTimeout();
         _rpc.FailAllPending(new IOException($"ACP agent process exited ({exitInfo.Reason})."));
 
         if (hadActiveTurn && turnId is not null)
@@ -276,6 +290,11 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         if (_phase != ConnectionPhase.Ready || _activePromptTask is not null)
         {
+            if (_pendingPrompts.Count >= MaxQueuedPrompts)
+            {
+                throw new InvalidOperationException($"Cannot queue more than {MaxQueuedPrompts} pending prompts on an ACP connection.");
+            }
+
             _pendingPrompts.Enqueue(new QueuedPrompt(prompt, sendKey));
             return ValueTask.CompletedTask;
         }
@@ -388,6 +407,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _phase = ConnectionPhase.Closed;
         _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
+        _toolNamesByCallId.Clear();
+        DisposeHandshakeTimeout();
         _rpc.Dispose();
         _connectionCts.Dispose();
     }
@@ -607,7 +628,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     internal void StartInitialize()
     {
         _phase = ConnectionPhase.Initializing;
-        Task<JsonElement> initTask = _rpc.SendRequestAsync("initialize", WriteInitializeParams, _connectionCts.Token);
+        CancellationToken initToken = ReplaceHandshakeTimeout();
+        Task<JsonElement> initTask = _rpc.SendRequestAsync("initialize", WriteInitializeParams, initToken);
         ObserveFaults(initTask);
         _initializeTask = initTask;
     }
@@ -686,6 +708,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
         catch (Exception ex)
         {
+            DisposeHandshakeTimeout();
             _phase = ConnectionPhase.Failed;
             EmitErrorNotice(events, lineNumber, readAtUtc, "initialize", ex);
             return;
@@ -696,7 +719,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _phase = ConnectionPhase.OpeningSession;
 
         (string method, Action<Utf8JsonWriter> writeParams) = BuildSessionOpenRequest();
-        Task<JsonElement> openTask = _rpc.SendRequestAsync(method, writeParams, _connectionCts.Token);
+        CancellationToken openToken = ReplaceHandshakeTimeout();
+        Task<JsonElement> openTask = _rpc.SendRequestAsync(method, writeParams, openToken);
         ObserveFaults(openTask);
         _sessionOpenTask = openTask;
     }
@@ -714,6 +738,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
         catch (Exception ex)
         {
+            DisposeHandshakeTimeout();
             _phase = ConnectionPhase.Failed;
             EmitErrorNotice(events, lineNumber, readAtUtc, "session_open", ex);
             return;
@@ -729,11 +754,13 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         IReadOnlyList<KeyValuePair<string, string>> configOptions = GetInitialSessionConfigOptions(_spec);
         if (configOptions.Count == 0)
         {
+            DisposeHandshakeTimeout();
             TransitionToReady(lineNumber, readAtUtc, events);
             return;
         }
 
         _phase = ConnectionPhase.ConfiguringSession;
+        CancellationToken configToken = ReplaceHandshakeTimeout();
         foreach (KeyValuePair<string, string> kvp in configOptions)
         {
             string configId = kvp.Key;
@@ -741,7 +768,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             Task<JsonElement> configTask = _rpc.SendRequestAsync(
                 "session/set_config_option",
                 writer => WriteSetConfigOptionParams(writer, _vendorSessionId, configId, value),
-                _connectionCts.Token);
+                configToken);
             ObserveFaults(configTask);
             _pendingConfigTasks.Add(configTask);
         }
@@ -767,6 +794,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
         catch (Exception ex)
         {
+            DisposeHandshakeTimeout();
             _phase = ConnectionPhase.Failed;
             _pendingConfigTasks.Clear();
             events.Add(new NoticeEvent
@@ -787,6 +815,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         if (_pendingConfigTasks.Count == 0)
         {
+            DisposeHandshakeTimeout();
             TransitionToReady(lineNumber, readAtUtc, events);
         }
     }
@@ -955,6 +984,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
+        string accepted = AppendBounded(_assistantTextBuilder, text, ref _assistantOutputTruncated, "assistant", lineNumber, readAtUtc, events);
+        if (accepted.Length == 0)
+        {
+            return;
+        }
+
         events.Add(new ContentDeltaEvent
         {
             SessionId = _spec.SessionId,
@@ -967,10 +1002,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             EventId = NextEventId(lineNumber, events.Count),
             ItemId = $"{turnId}:assistant",
             ByteOffset = _assistantByteOffset,
-            DeltaText = text,
+            DeltaText = accepted,
         });
-        _assistantByteOffset += (ulong)Encoding.UTF8.GetByteCount(text);
-        _assistantTextBuilder.Append(text);
+        _assistantByteOffset += (ulong)Encoding.UTF8.GetByteCount(accepted);
     }
 
     private void EmitThoughtChunk(JsonElement update, string turnId, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
@@ -981,7 +1015,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        _thinkingTextBuilder.Append(text);
+        string accepted = AppendBounded(_thinkingTextBuilder, text, ref _thinkingOutputTruncated, "thinking", lineNumber, readAtUtc, events);
+        if (accepted.Length == 0)
+        {
+            return;
+        }
+
         events.Add(new TranscriptItemEvent
         {
             SessionId = _spec.SessionId,
@@ -994,7 +1033,68 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             ItemId = $"{turnId}:thinking",
             Kind = "thinking",
             IsCompleted = false,
-            Text = text,
+            Text = accepted,
+        });
+    }
+
+    private string AppendBounded(
+        StringBuilder builder,
+        string text,
+        ref bool truncated,
+        string streamName,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        List<AgentEvent> events)
+    {
+        if (truncated)
+        {
+            return string.Empty;
+        }
+
+        int limit = MaxTurnOutputBytes > 0 ? MaxTurnOutputBytes : DefaultMaxTurnOutputBytes;
+        int remaining = limit - builder.Length;
+        if (remaining <= 0)
+        {
+            truncated = true;
+            EmitOutputLimitNotice(events, lineNumber, readAtUtc, streamName, limit);
+            return string.Empty;
+        }
+
+        if (text.Length <= remaining)
+        {
+            builder.Append(text);
+            return text;
+        }
+
+        int safeLength = remaining < text.Length && char.IsHighSurrogate(text[remaining - 1])
+            ? remaining - 1
+            : remaining;
+        string slice = safeLength > 0 ? text[..safeLength] : string.Empty;
+        builder.Append(slice);
+        truncated = true;
+        EmitOutputLimitNotice(events, lineNumber, readAtUtc, streamName, limit);
+        return slice;
+    }
+
+    private void EmitOutputLimitNotice(
+        List<AgentEvent> events,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        string streamName,
+        int limit)
+    {
+        events.Add(new NoticeEvent
+        {
+            SessionId = _spec.SessionId,
+            JournalEpoch = DefaultJournalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = _timeProvider.GetUtcNow(),
+            EventId = NextEventId(lineNumber, events.Count),
+            Level = "warning",
+            Code = "acp.output_limit_exceeded",
+            Message = $"ACP {streamName} output exceeded limit ({limit} characters) and was truncated.",
         });
     }
 
@@ -1030,7 +1130,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string? status = GetString(update, "status"u8);
         bool isCompleted = string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase);
         bool isFailed = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase);
-        if (!isCompleted && !isFailed)
+        bool isCancelled = string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase);
+        if (!isCompleted && !isFailed && !isCancelled)
         {
             return;
         }
@@ -1039,6 +1140,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string? toolName = GetString(update, "name"u8)
             ?? GetString(update, "title"u8)
             ?? (_toolNamesByCallId.TryGetValue(toolCallId, out string? cached) ? cached : null);
+        _toolNamesByCallId.Remove(toolCallId);
         string? outputText = ExtractToolOutputText(update);
         if (outputText is not null && outputText.Contains(YieldWaitMarker, StringComparison.Ordinal))
         {
@@ -1060,7 +1162,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             Text = outputText,
             ToolName = toolName,
             ToolCallId = toolCallId,
-            IsError = isFailed,
+            IsError = isFailed || isCancelled,
         });
     }
 
@@ -1182,6 +1284,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _assistantByteOffset = 0;
         _turnYielded = false;
         _turnCancelled = false;
+        _assistantOutputTruncated = false;
+        _thinkingOutputTruncated = false;
 
         Task<JsonElement> promptTask = _rpc.SendRequestAsync(
             "session/prompt",
@@ -1344,9 +1448,33 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _activePromptKey = null;
         _assistantTextBuilder.Clear();
         _thinkingTextBuilder.Clear();
+        _toolNamesByCallId.Clear();
         _assistantByteOffset = 0;
         _turnYielded = false;
         _turnCancelled = false;
+        _assistantOutputTruncated = false;
+        _thinkingOutputTruncated = false;
+    }
+
+    private CancellationToken ReplaceHandshakeTimeout()
+    {
+        DisposeHandshakeTimeout();
+        if (HandshakeTimeout <= TimeSpan.Zero || HandshakeTimeout == Timeout.InfiniteTimeSpan)
+        {
+            return _connectionCts.Token;
+        }
+
+        CancellationTokenSource timeoutCts = new(HandshakeTimeout, _timeProvider);
+        CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_connectionCts.Token, timeoutCts.Token);
+        _handshakeTimeoutCts = timeoutCts;
+        _handshakeLinkedCts = linkedCts;
+        return linkedCts.Token;
+    }
+
+    private void DisposeHandshakeTimeout()
+    {
+        Interlocked.Exchange(ref _handshakeLinkedCts, null)?.Dispose();
+        Interlocked.Exchange(ref _handshakeTimeoutCts, null)?.Dispose();
     }
 
     // Maps cacheWrite5mTokens/cacheWriteTokens/cachedWriteTokens/cacheCreationTokens/cache_creation_input_tokens

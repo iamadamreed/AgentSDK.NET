@@ -3,10 +3,14 @@
 
 using System.Text.Json;
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Resilience;
+using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Tools;
+using AgentSdk.Hosting.Processes.Resilience;
 using AgentSdk.Session;
 using AgentSdk.StageGates;
 using AgentSdk.Statechart;
@@ -19,6 +23,7 @@ VerifySessionFold(sessionId, baseTime);
 VerifyToolPolicyCompiler();
 VerifyStatechart();
 await VerifyDiffRatchetStageGateAsync().ConfigureAwait(false);
+await VerifyM5ResilienceAndSecurityAsync().ConfigureAwait(false);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -148,5 +153,44 @@ static async Task VerifyDiffRatchetStageGateAsync()
     if (verdict.Status != GateStatus.Passed)
     {
         throw new InvalidOperationException($"DiffRatchetStageGate returned unexpected status: {verdict.Status}");
+    }
+}
+
+static async Task VerifyM5ResilienceAndSecurityAsync()
+{
+    ProcessContainmentPolicy policy = new()
+    {
+        Limits = new ProcessResourceLimits { MemoryMaxBytes = 256L * 1024 * 1024, PidsMax = 32 },
+    };
+    if (!policy.Limits.DisableCoreDumps || !policy.KillOnParentExit)
+    {
+        throw new InvalidOperationException("ProcessContainmentPolicy defaults mismatch.");
+    }
+
+    SlidingWindowCrashLoopBreaker breaker = new(new CrashLoopBreakerOptions { FastCrashTripCount = 1 });
+    if (!breaker.TryAcquireAttempt("aot-key", out CircuitLease? lease, out _) || lease is null)
+    {
+        throw new InvalidOperationException("Expected initial breaker lease.");
+    }
+
+    breaker.RecordOutcome(lease, succeeded: false, isFastCrash: true, countsAsFailure: true);
+    if (breaker.GetState("aot-key") != CircuitState.Open)
+    {
+        throw new InvalidOperationException("Expected breaker to open after fast crash.");
+    }
+
+    HostAdmissionController admission = new(new HostAdmissionOptions { MaxConcurrentProcesses = 4, MinFreeDiskBytes = 0 });
+    AdmissionDecision decision = await admission.TryAdmitProcessAsync(Environment.CurrentDirectory, tempDirectory: null).ConfigureAwait(false);
+    if (!decision.Admitted)
+    {
+        throw new InvalidOperationException($"Expected admission to succeed: {decision.RejectionReason}");
+    }
+
+    admission.ReleaseProcessSlot();
+
+    string scrubbed = SecretRedactor.Redact("Authorization: Bearer supersecretvalue123456 https://alice:hunter2@db.example/app");
+    if (scrubbed.Contains("supersecretvalue123456", StringComparison.Ordinal) || scrubbed.Contains("hunter2", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("SecretRedactor failed to scrub sensitive values.");
     }
 }

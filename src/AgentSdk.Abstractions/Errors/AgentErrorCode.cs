@@ -33,4 +33,8 @@ public enum AgentErrorCode
     FabricUnavailable = 12,
     /// <summary>A deterministic or human stage gate rejected advancement.</summary>
     GateFailed = 13,
+    /// <summary>Launching a process was blocked because the crash-loop circuit breaker is open.</summary>
+    CircuitOpen = 14,
+    /// <summary>The host admission controller rejected the launch due to resource pressure or concurrency limits.</summary>
+    HostOverloaded = 15,
 }

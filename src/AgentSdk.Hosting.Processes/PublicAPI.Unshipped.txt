@@ -5,6 +5,7 @@ AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.HarnessDriverBase() -> vo
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.PlanLaunch(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.LastIoActivityUtc.get -> System.DateTimeOffset?
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ProcessId.get -> int
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.ReadStderrAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
@@ -13,7 +14,7 @@ AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.WaitForExitAsync(System.
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.WriteLineAsync(System.ReadOnlyMemory<byte> line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
-AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LocalProcessHost(System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Execution.LocalProcessHost!>? logger = null) -> void
+AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LocalProcessHost(System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Execution.LocalProcessHost!>? logger = null, AgentSdk.Abstractions.Hosting.IHostAdmissionController? admissionController = null) -> void
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
 AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader
 AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.ReadLinesAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
@@ -22,12 +23,22 @@ AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.CloneIsolatedWorkspaceAsync(string! sourceRepository, string! destinationDirectory, string? referenceMirrorDirectory = null, string? branch = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.RunSafeGitCommandAsync(string! workingDirectory, System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.SafeGitWorkspaceCloner(AgentSdk.Abstractions.Hosting.IProcessHost! processHost, string! gitExecutablePath = "git") -> void
+AgentSdk.Hosting.Processes.Resilience.HostAdmissionController
+AgentSdk.Hosting.Processes.Resilience.HostAdmissionController.ActiveProcessCount.get -> int
+AgentSdk.Hosting.Processes.Resilience.HostAdmissionController.HostAdmissionController(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? options = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Hosting.Processes.Resilience.HostAdmissionController.ReleaseProcessSlot() -> void
+AgentSdk.Hosting.Processes.Resilience.HostAdmissionController.TryAdmitProcessAsync(string! workingDirectory, string? tempDirectory, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Hosting.AdmissionDecision!>
+AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker
+AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.GetState(string! key) -> AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.RecordOutcome(AgentSdk.Abstractions.Resilience.CircuitLease! lease, bool succeeded, bool isFastCrash, bool countsAsFailure) -> void
+AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.SlidingWindowCrashLoopBreaker(AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? options = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.TryAcquireAttempt(string! key, out AgentSdk.Abstractions.Resilience.CircuitLease? lease, out System.DateTimeOffset? retryAfterUtc) -> bool
 AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler
 AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler.HandleRequestAsync(string! method, System.Text.Json.JsonElement parameters, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.ReadOnlyMemory<byte>>
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.Dispose() -> void
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.FailAllPending(System.Exception! exception) -> void
-AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.JsonRpcConnection(AgentSdk.Abstractions.Hosting.ILineWriter! writer, AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler? requestHandler = null, System.Func<string!, System.Text.Json.JsonElement, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>? notificationHandler = null) -> void
+AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.JsonRpcConnection(AgentSdk.Abstractions.Hosting.ILineWriter! writer, AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler? requestHandler = null, System.Func<string!, System.Text.Json.JsonElement, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>? notificationHandler = null, int maxPendingRequests = 128, System.TimeSpan? defaultRequestTimeout = null) -> void
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.PendingRequestCount.get -> int
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.ProcessInboundLineAsync(System.ReadOnlyMemory<byte> utf8Line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection.SendNotificationAsync(string! method, System.Action<System.Text.Json.Utf8JsonWriter!>? writeParams = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask

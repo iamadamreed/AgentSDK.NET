@@ -41,11 +41,68 @@ public static class AgentSdkDiagnostics
     /// <summary>Semantic tag for prompt-cache write input token count.</summary>
     public const string CacheWriteTokensTag = "gen_ai.usage.cache_write.input_tokens";
 
+    /// <summary>Semantic tag for error type classification.</summary>
+    public const string ErrorTypeTag = "error.type";
+
+    /// <summary>Semantic tag for GenAI token type (<c>input</c>, <c>output</c>, etc.).</summary>
+    public const string TokenTypeTag = "gen_ai.token.type";
+
+    /// <summary>Semantic tag for operating-system process identifier.</summary>
+    public const string ProcessPidTag = "process.pid";
+
+    /// <summary>Semantic tag for supervised process exit reason.</summary>
+    public const string ProcessExitReasonTag = "process.exit.reason";
+
+    /// <summary>Semantic tag for process host backend kind.</summary>
+    public const string ProcessHostKindTag = "process.host.kind";
+
+    /// <summary>Semantic tag for CPU execution mode (<c>user</c> or <c>system</c>).</summary>
+    public const string CpuModeTag = "cpu.mode";
+
+    /// <summary>Semantic tag for watchdog termination reason.</summary>
+    public const string WatchdogReasonTag = "watchdog.reason";
+
+    /// <summary>Semantic tag for crash-loop circuit breaker partition name.</summary>
+    public const string CircuitBreakerNameTag = "circuit_breaker.name";
+
+    /// <summary>Semantic tag for crash-loop circuit breaker state.</summary>
+    public const string CircuitBreakerStateTag = "circuit_breaker.state";
+
+    /// <summary>Semantic tag for process reattach attempt outcome.</summary>
+    public const string ReattachOutcomeTag = "reattach.outcome";
+
+    /// <summary>Semantic tag for stream flow-control event kind.</summary>
+    public const string FlowControlKindTag = "flow_control.kind";
+
     /// <summary>Histogram metric name for operation duration in seconds.</summary>
     public const string OperationDurationMetricName = "gen_ai.client.operation.duration";
 
     /// <summary>Histogram metric name for token usage counts.</summary>
     public const string TokenUsageMetricName = "gen_ai.client.token.usage";
+
+    /// <summary>Counter metric name for cumulative process CPU time in seconds.</summary>
+    public const string ProcessCpuTimeMetricName = "process.cpu.time";
+
+    /// <summary>Histogram metric name for process memory usage in bytes.</summary>
+    public const string ProcessMemoryUsageMetricName = "process.memory.usage";
+
+    /// <summary>Counter metric name for supervised process launches.</summary>
+    public const string ProcessLaunchesMetricName = "agentsdk.process.launches";
+
+    /// <summary>Counter metric name for supervised process exits.</summary>
+    public const string ProcessExitsMetricName = "agentsdk.process.exits";
+
+    /// <summary>Counter metric name for watchdog-initiated process terminations.</summary>
+    public const string ProcessWatchdogKillsMetricName = "agentsdk.process.watchdog_kills";
+
+    /// <summary>Counter metric name for process reattach attempts.</summary>
+    public const string ProcessReattachesMetricName = "agentsdk.process.reattaches";
+
+    /// <summary>Counter metric name for circuit breaker state transitions.</summary>
+    public const string CircuitBreakerTransitionsMetricName = "agentsdk.circuit_breaker.transitions";
+
+    /// <summary>Counter metric name for flow-control drops or coalescing events.</summary>
+    public const string FlowControlDropsMetricName = "agentsdk.flow_control.drops";
 
     /// <summary>Shared activity source for tracing agent turns and tool calls.</summary>
     public static readonly ActivitySource ActivitySource = new(InstrumentationName);
@@ -60,4 +117,36 @@ public static class AgentSdkDiagnostics
     /// <summary>Histogram recording input, output, and cache token usage.</summary>
     public static readonly Histogram<long> TokenUsage =
         Meter.CreateHistogram<long>(TokenUsageMetricName, unit: "{token}");
+
+    /// <summary>Counter recording cumulative CPU time consumed by supervised processes in seconds.</summary>
+    public static readonly Counter<double> ProcessCpuTime =
+        Meter.CreateCounter<double>(ProcessCpuTimeMetricName, unit: "s");
+
+    /// <summary>Histogram recording supervised process memory usage in bytes.</summary>
+    public static readonly Histogram<long> ProcessMemoryUsage =
+        Meter.CreateHistogram<long>(ProcessMemoryUsageMetricName, unit: "By");
+
+    /// <summary>Counter recording supervised process launches.</summary>
+    public static readonly Counter<long> ProcessLaunches =
+        Meter.CreateCounter<long>(ProcessLaunchesMetricName, unit: "{process}");
+
+    /// <summary>Counter recording supervised process exits.</summary>
+    public static readonly Counter<long> ProcessExits =
+        Meter.CreateCounter<long>(ProcessExitsMetricName, unit: "{process}");
+
+    /// <summary>Counter recording watchdog-initiated process terminations.</summary>
+    public static readonly Counter<long> ProcessWatchdogKills =
+        Meter.CreateCounter<long>(ProcessWatchdogKillsMetricName, unit: "{kill}");
+
+    /// <summary>Counter recording supervised process reattach attempts.</summary>
+    public static readonly Counter<long> ProcessReattaches =
+        Meter.CreateCounter<long>(ProcessReattachesMetricName, unit: "{reattach}");
+
+    /// <summary>Counter recording crash-loop circuit breaker state transitions.</summary>
+    public static readonly Counter<long> CircuitBreakerTransitions =
+        Meter.CreateCounter<long>(CircuitBreakerTransitionsMetricName, unit: "{transition}");
+
+    /// <summary>Counter recording flow-control dropped or throttled events.</summary>
+    public static readonly Counter<long> FlowControlDrops =
+        Meter.CreateCounter<long>(FlowControlDropsMetricName, unit: "{event}");
 }

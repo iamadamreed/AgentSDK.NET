@@ -20,6 +20,13 @@ public sealed record ToolPolicySpec
     /// <summary>Gets workspace-relative glob patterns for protected paths that cannot be modified.</summary>
     public IReadOnlyList<string> ProtectedPaths { get; init; } = [];
 
+    /// <summary>
+    /// Gets a value indicating whether default protected paths
+    /// (<c>.git/**</c>, <c>.claude/**</c>, <c>.gemini/**</c>, <c>.vscode/**</c>) are enforced.
+    /// Defaults to <see langword="true"/>.
+    /// </summary>
+    public bool IncludeDefaultProtectedPaths { get; init; } = true;
+
     /// <summary>Gets a value indicating whether the workspace must remain read-only.</summary>
     public bool ReadOnlyWorkspace { get; init; }
 }

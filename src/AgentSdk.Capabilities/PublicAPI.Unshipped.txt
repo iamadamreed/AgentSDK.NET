@@ -312,6 +312,8 @@ AgentSdk.Capabilities.Tools.ToolPolicySpec.Denied.init -> void
 AgentSdk.Capabilities.Tools.ToolPolicySpec.DeniedShellPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Capabilities.Tools.ToolPolicySpec.DeniedShellPatterns.init -> void
 AgentSdk.Capabilities.Tools.ToolPolicySpec.Equals(AgentSdk.Capabilities.Tools.ToolPolicySpec? other) -> bool
+AgentSdk.Capabilities.Tools.ToolPolicySpec.IncludeDefaultProtectedPaths.get -> bool
+AgentSdk.Capabilities.Tools.ToolPolicySpec.IncludeDefaultProtectedPaths.init -> void
 AgentSdk.Capabilities.Tools.ToolPolicySpec.ProtectedPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Capabilities.Tools.ToolPolicySpec.ProtectedPaths.init -> void
 AgentSdk.Capabilities.Tools.ToolPolicySpec.ReadOnlyWorkspace.get -> bool

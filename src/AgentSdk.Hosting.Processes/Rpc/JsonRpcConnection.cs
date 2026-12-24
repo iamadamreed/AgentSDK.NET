@@ -11,16 +11,17 @@ namespace AgentSdk.Hosting.Processes.Rpc;
 /// NativeAOT-safe JSON-RPC 2.0 bidirectional multiplexer over an <see cref="ILineWriter"/>.
 /// </summary>
 /// <remarks>
-/// Pending outbound requests are tracked in a concurrent dictionary keyed by monotonic integer ID.
-/// Each entry is inserted before writing the frame (eliminating response-before-registration races) and removed on
-/// write failure, caller cancellation, inbound response arrival, <see cref="FailAllPending"/>, or <see cref="Dispose"/>.
-/// Connections must invoke <see cref="FailAllPending"/> when the child process exits so in-flight waiters fail fast
-/// instead of hanging indefinitely.
+/// Pending outbound requests are tracked in a concurrent dictionary keyed by monotonic integer ID and bounded by
+/// <c>maxPendingRequests</c>. Each entry is inserted before writing the frame (eliminating response-before-registration
+/// races) and removed on write failure, caller cancellation, timeout, inbound response arrival,
+/// <see cref="FailAllPending"/>, or <see cref="Dispose"/>. Connections must invoke <see cref="FailAllPending"/> when
+/// the child process exits so in-flight waiters fail fast instead of hanging indefinitely.
 /// </remarks>
 public sealed class JsonRpcConnection : IDisposable
 {
     private const int MethodNotFoundCode = -32601;
     private const int InternalErrorCode = -32603;
+    private const int DefaultMaxPendingRequests = 128;
 
     private static readonly JsonElement s_emptyObject = ParseStaticElement("{}"u8);
     private static readonly ReadOnlyMemory<byte> s_nullJson = "null"u8.ToArray();
@@ -28,10 +29,13 @@ public sealed class JsonRpcConnection : IDisposable
     private readonly ILineWriter _writer;
     private readonly IJsonRpcRequestHandler? _requestHandler;
     private readonly Func<string, JsonElement, CancellationToken, ValueTask>? _notificationHandler;
+    private readonly int _maxPendingRequests;
+    private readonly TimeSpan? _defaultRequestTimeout;
     private readonly ConcurrentDictionary<long, PendingRequest> _pending = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
     private long _nextId;
+    private int _pendingCount;
     private int _disposed;
 
     /// <summary>Gets the number of outbound JSON-RPC requests currently awaiting a response.</summary>
@@ -43,15 +47,30 @@ public sealed class JsonRpcConnection : IDisposable
     /// <param name="writer">The line writer used to transmit outbound JSON-RPC frames.</param>
     /// <param name="requestHandler">Optional handler invoked for inbound JSON-RPC requests.</param>
     /// <param name="notificationHandler">Optional callback invoked for inbound JSON-RPC notifications.</param>
+    /// <param name="maxPendingRequests">Maximum number of concurrent in-flight outbound requests permitted.</param>
+    /// <param name="defaultRequestTimeout">Optional default timeout applied to each outbound request.</param>
     public JsonRpcConnection(
         ILineWriter writer,
         IJsonRpcRequestHandler? requestHandler = null,
-        Func<string, JsonElement, CancellationToken, ValueTask>? notificationHandler = null)
+        Func<string, JsonElement, CancellationToken, ValueTask>? notificationHandler = null,
+        int maxPendingRequests = DefaultMaxPendingRequests,
+        TimeSpan? defaultRequestTimeout = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingRequests);
+        if (defaultRequestTimeout is TimeSpan timeout && timeout <= TimeSpan.Zero)
+        {
+            throw new ArgumentOutOfRangeException(
+                nameof(defaultRequestTimeout),
+                defaultRequestTimeout,
+                "Default request timeout must be strictly positive.");
+        }
+
         _writer = writer;
         _requestHandler = requestHandler;
         _notificationHandler = notificationHandler;
+        _maxPendingRequests = maxPendingRequests;
+        _defaultRequestTimeout = defaultRequestTimeout;
     }
 
     /// <summary>
@@ -74,51 +93,30 @@ public sealed class JsonRpcConnection : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
-        long id = Interlocked.Increment(ref _nextId);
-        TaskCompletionSource<JsonElement> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!_pending.TryAdd(id, new PendingRequest(method, tcs)))
-        {
-            throw new InvalidOperationException($"Duplicate JSON-RPC request identifier '{id}'.");
-        }
+        long id = ReservePendingRequest(method, out TaskCompletionSource<JsonElement> tcs);
+        ReadOnlyMemory<byte> payload = SerializeRequest(id, method, writeParams);
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter json = new(buffer))
-        {
-            json.WriteStartObject();
-            json.WriteString("jsonrpc"u8, "2.0"u8);
-            json.WriteNumber("id"u8, id);
-            json.WriteString("method"u8, method);
-            if (writeParams is not null)
-            {
-                json.WritePropertyName("params"u8);
-                writeParams(json);
-            }
-
-            json.WriteEndObject();
-        }
+        using CancellationTokenSource? timeoutCts = _defaultRequestTimeout is TimeSpan timeout
+            ? CreateTimeoutTokenSource(timeout, ct)
+            : null;
+        CancellationToken effectiveCt = timeoutCts?.Token ?? ct;
 
         try
         {
-            await WriteFrameAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+            await WriteFrameAsync(payload, effectiveCt).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException ex) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            TryRemovePending(id, out _);
+            throw new TimeoutException($"JSON-RPC request '{method}' timed out after {_defaultRequestTimeout}.", ex);
         }
         catch
         {
-            _pending.TryRemove(id, out _);
+            TryRemovePending(id, out _);
             throw;
         }
 
-        using CancellationTokenRegistration registration = ct.Register(
-            static state =>
-            {
-                var (connection, requestId, token) = ((JsonRpcConnection, long, CancellationToken))state!;
-                if (connection._pending.TryRemove(requestId, out PendingRequest? pending))
-                {
-                    pending.Completion.TrySetCanceled(token);
-                }
-            },
-            (this, id, ct));
-
-        return await tcs.Task.ConfigureAwait(false);
+        return await AwaitPendingResponseAsync(id, method, tcs, timeoutCts, effectiveCt, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -188,26 +186,7 @@ public sealed class JsonRpcConnection : IDisposable
 
             if (hasMethod)
             {
-                if (methodElement.ValueKind != JsonValueKind.String)
-                {
-                    throw new AgentProtocolException("Inbound JSON-RPC 'method' property must be a string.");
-                }
-
-                string method = methodElement.GetString() ?? string.Empty;
-                JsonElement parameters = root.TryGetProperty("params"u8, out JsonElement paramsElement)
-                    ? paramsElement.Clone()
-                    : s_emptyObject;
-
-                if (hasId)
-                {
-                    JsonElement clonedId = idElement.Clone();
-                    await HandleInboundRequestAsync(clonedId, method, parameters, ct).ConfigureAwait(false);
-                }
-                else if (_notificationHandler is not null)
-                {
-                    await _notificationHandler(method, parameters, ct).ConfigureAwait(false);
-                }
-
+                await DispatchInboundMethodAsync(root, methodElement, hasId, idElement, ct).ConfigureAwait(false);
                 return;
             }
 
@@ -235,9 +214,9 @@ public sealed class JsonRpcConnection : IDisposable
 
         foreach (long id in _pending.Keys)
         {
-            if (_pending.TryRemove(id, out PendingRequest? pending))
+            if (TryRemovePending(id, out PendingRequest? pending))
             {
-                pending.Completion.TrySetException(exception);
+                pending!.Completion.TrySetException(exception);
             }
         }
     }
@@ -252,6 +231,125 @@ public sealed class JsonRpcConnection : IDisposable
 
         FailAllPending(new ObjectDisposedException(nameof(JsonRpcConnection)));
         _writeLock.Dispose();
+    }
+
+    private long ReservePendingRequest(string method, out TaskCompletionSource<JsonElement> tcs)
+    {
+        if (Interlocked.Increment(ref _pendingCount) > _maxPendingRequests)
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            throw new AgentProtocolException(
+                $"JSON-RPC connection reached maximum pending request limit of {_maxPendingRequests}.");
+        }
+
+        long id = Interlocked.Increment(ref _nextId);
+        tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_pending.TryAdd(id, new PendingRequest(method, tcs)))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            throw new InvalidOperationException($"Duplicate JSON-RPC request identifier '{id}'.");
+        }
+
+        return id;
+    }
+
+    private bool TryRemovePending(long id, out PendingRequest? pending)
+    {
+        if (_pending.TryRemove(id, out pending))
+        {
+            Interlocked.Decrement(ref _pendingCount);
+            return true;
+        }
+
+        return false;
+    }
+
+    private async Task<JsonElement> AwaitPendingResponseAsync(
+        long id,
+        string method,
+        TaskCompletionSource<JsonElement> tcs,
+        CancellationTokenSource? timeoutCts,
+        CancellationToken effectiveCt,
+        CancellationToken callerCt)
+    {
+        using CancellationTokenRegistration registration = effectiveCt.Register(
+            static state =>
+            {
+                var (connection, requestId, token) = ((JsonRpcConnection, long, CancellationToken))state!;
+                if (connection.TryRemovePending(requestId, out PendingRequest? pending))
+                {
+                    pending!.Completion.TrySetCanceled(token);
+                }
+            },
+            (this, id, effectiveCt));
+
+        try
+        {
+            // PendingRequest completion TCS is created and completed within this JsonRpcConnection instance.
+#pragma warning disable VSTHRD003
+            return await tcs.Task.ConfigureAwait(false);
+#pragma warning restore VSTHRD003
+        }
+        catch (OperationCanceledException ex) when (timeoutCts is not null && timeoutCts.IsCancellationRequested && !callerCt.IsCancellationRequested)
+        {
+            throw new TimeoutException($"JSON-RPC request '{method}' timed out after {_defaultRequestTimeout}.", ex);
+        }
+    }
+
+    private async ValueTask DispatchInboundMethodAsync(
+        JsonElement root,
+        JsonElement methodElement,
+        bool hasId,
+        JsonElement idElement,
+        CancellationToken ct)
+    {
+        if (methodElement.ValueKind != JsonValueKind.String)
+        {
+            throw new AgentProtocolException("Inbound JSON-RPC 'method' property must be a string.");
+        }
+
+        string method = methodElement.GetString() ?? string.Empty;
+        JsonElement parameters = root.TryGetProperty("params"u8, out JsonElement paramsElement)
+            ? paramsElement.Clone()
+            : s_emptyObject;
+
+        if (hasId)
+        {
+            JsonElement clonedId = idElement.Clone();
+            await HandleInboundRequestAsync(clonedId, method, parameters, ct).ConfigureAwait(false);
+        }
+        else if (_notificationHandler is not null)
+        {
+            await _notificationHandler(method, parameters, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static ReadOnlyMemory<byte> SerializeRequest(long id, string method, Action<Utf8JsonWriter>? writeParams)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter json = new(buffer))
+        {
+            json.WriteStartObject();
+            json.WriteString("jsonrpc"u8, "2.0"u8);
+            json.WriteNumber("id"u8, id);
+            json.WriteString("method"u8, method);
+            if (writeParams is not null)
+            {
+                json.WritePropertyName("params"u8);
+                writeParams(json);
+            }
+
+            json.WriteEndObject();
+        }
+
+        return buffer.WrittenMemory;
+    }
+
+    private static CancellationTokenSource CreateTimeoutTokenSource(TimeSpan timeout, CancellationToken callerCt)
+    {
+        CancellationTokenSource cts = CancellationTokenSource.CreateLinkedTokenSource(callerCt);
+        cts.CancelAfter(timeout);
+        return cts;
     }
 
     private async ValueTask HandleInboundRequestAsync(
@@ -300,7 +398,7 @@ public sealed class JsonRpcConnection : IDisposable
             return;
         }
 
-        if (!_pending.TryRemove(requestId, out PendingRequest? pending))
+        if (!TryRemovePending(requestId, out PendingRequest? pending))
         {
             return;
         }
@@ -319,17 +417,17 @@ public sealed class JsonRpcConnection : IDisposable
                 ? dataElement.GetRawText()
                 : null;
 
-            pending.Completion.TrySetException(new JsonRpcException(new JsonRpcError(code, message, dataJson), pending.Method));
+            pending!.Completion.TrySetException(new JsonRpcException(new JsonRpcError(code, message, dataJson), pending.Method));
             return;
         }
 
         if (root.TryGetProperty("result"u8, out JsonElement resultElement))
         {
-            pending.Completion.TrySetResult(resultElement.Clone());
+            pending!.Completion.TrySetResult(resultElement.Clone());
             return;
         }
 
-        pending.Completion.TrySetException(
+        pending!.Completion.TrySetException(
             new AgentProtocolException($"JSON-RPC response for '{pending.Method}' contained neither 'result' nor 'error'."));
     }
 

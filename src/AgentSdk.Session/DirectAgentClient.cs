@@ -8,6 +8,7 @@ using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
+using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Materialization;
@@ -53,6 +54,8 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly string _sessionStateRoot;
     private readonly string _defaultWorkingDirectory;
     private readonly TimeSpan? _defaultIdleSleepTimeout;
+    private readonly ICrashLoopBreaker? _crashLoopBreaker;
+    private readonly IHostAdmissionController? _admissionController;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
     private readonly DirectYieldHandler _yieldHandler;
@@ -80,6 +83,8 @@ public sealed class DirectAgentClient : IAgentClient
             ? Path.GetFullPath(options.DefaultWorkingDirectory)
             : Environment.CurrentDirectory;
         _defaultIdleSleepTimeout = options.DefaultIdleSleepTimeout;
+        _crashLoopBreaker = options.CrashLoopBreaker;
+        _admissionController = options.AdmissionController;
 
         if (options.Journal is null && options.Registry is null)
         {
@@ -242,6 +247,8 @@ public sealed class DirectAgentClient : IAgentClient
             MaxTurns = options.MaxTurns ?? package.Budgets.MaxTurns,
             MaxCostUsd = options.MaxCostUsd ?? package.Budgets.MaxCostUsd,
             TimeProvider = _timeProvider,
+            CrashLoopBreaker = _crashLoopBreaker,
+            AdmissionController = _admissionController,
             SessionStateRootDirectory = _sessionStateRoot,
             OnForked = RegisterForkedRuntimeAsync,
             OnClosed = CleanupSessionBindingsAsync,
@@ -284,12 +291,22 @@ public sealed class DirectAgentClient : IAgentClient
             ? _capabilityRegistry.GetAgent(replayed.AgentSlug)
             : null;
         AgentPackage effectivePackage = package ?? CreateAdHocPackage();
+        SessionRuntime runtime = CreateAttachedRuntime(sessionId, replayed, driver, effectivePackage);
+        _sessions[sessionId.Value] = runtime;
+        return runtime;
+    }
 
+    private SessionRuntime CreateAttachedRuntime(
+        SessionId sessionId,
+        SessionSnapshot replayed,
+        IHarnessDriver driver,
+        AgentPackage effectivePackage)
+    {
         string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
         string configDir = Path.Combine(sessionRoot, "config");
         string tempDir = Path.Combine(sessionRoot, "tmp");
 
-        SessionRuntime runtime = new(new SessionRuntimeOptions
+        return new SessionRuntime(new SessionRuntimeOptions
         {
             InitialSnapshot = replayed,
             Driver = driver,
@@ -307,13 +324,12 @@ public sealed class DirectAgentClient : IAgentClient
             MaxTurns = effectivePackage.Budgets.MaxTurns,
             MaxCostUsd = effectivePackage.Budgets.MaxCostUsd,
             TimeProvider = _timeProvider,
+            CrashLoopBreaker = _crashLoopBreaker,
+            AdmissionController = _admissionController,
             SessionStateRootDirectory = _sessionStateRoot,
             OnForked = RegisterForkedRuntimeAsync,
             OnClosed = CleanupSessionBindingsAsync,
         });
-
-        _sessions[sessionId.Value] = runtime;
-        return runtime;
     }
 
     /// <inheritdoc />
@@ -575,6 +591,7 @@ public sealed class DirectAgentClient : IAgentClient
                 };
             }
 
+            Dictionary<string, string> credentialHeaders = BuildCredentialHeaders(server);
             switch (server)
             {
                 case StreamableHttpMcpServer http:
@@ -583,6 +600,7 @@ public sealed class DirectAgentClient : IAgentClient
                         Name = http.Name,
                         Transport = McpTransportKind.StreamableHttp,
                         Endpoint = http.Endpoint,
+                        CredentialHeaders = credentialHeaders,
                         StaticHeaders = http.StaticHeaders,
                         ToolFilter = filter,
                     });
@@ -594,6 +612,7 @@ public sealed class DirectAgentClient : IAgentClient
                         Name = sse.Name,
                         Transport = McpTransportKind.LegacySse,
                         Endpoint = sse.SseEndpoint,
+                        CredentialHeaders = credentialHeaders,
                         StaticHeaders = sse.StaticHeaders,
                         ToolFilter = filter,
                     });
@@ -602,6 +621,21 @@ public sealed class DirectAgentClient : IAgentClient
         }
 
         return upstreams;
+    }
+
+    private static Dictionary<string, string> BuildCredentialHeaders(CanonicalMcpServer server)
+    {
+        Dictionary<string, string> headers = new(StringComparer.OrdinalIgnoreCase);
+        foreach (CredentialRef credential in server.Credentials)
+        {
+            if (!string.IsNullOrWhiteSpace(credential.TargetHeaderOrEnv)
+                && !string.IsNullOrWhiteSpace(credential.Key))
+            {
+                headers[credential.TargetHeaderOrEnv] = credential.Key;
+            }
+        }
+
+        return headers;
     }
 
     private async Task<BundleMaterializationResult> MaterializeBundleAsync(

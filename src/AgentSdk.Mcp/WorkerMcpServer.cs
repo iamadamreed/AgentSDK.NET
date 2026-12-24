@@ -114,6 +114,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
     private readonly HttpClient _gatewayHttpClient;
     private readonly bool _ownsHttpClient;
     private readonly McpGateway _gateway;
+    private readonly McpGatewayOptions _gatewayOptions;
     private readonly TimeProvider _timeProvider;
 
     private WebApplication? _app;
@@ -131,6 +132,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
     /// <param name="credentialResolver">Optional credential resolver for gateway secret header injection.</param>
     /// <param name="gatewayHttpClient">Optional HTTP client for upstream gateway requests (caller-owned).</param>
     /// <param name="timeProvider">Optional time provider.</param>
+    /// <param name="gatewayOptions">Optional security and request/response size limit options for the embedded gateway and server.</param>
     public WorkerMcpServer(
         IArtifactStore? artifactStore = null,
         ICollaborationBusHandler? collaborationHandler = null,
@@ -139,8 +141,13 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         IStatechartDecisionHandler? statechartHandler = null,
         ICredentialResolver? credentialResolver = null,
         HttpClient? gatewayHttpClient = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        McpGatewayOptions? gatewayOptions = null)
     {
+        McpGatewayOptions resolvedOptions = gatewayOptions ?? new McpGatewayOptions();
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(resolvedOptions.MaxRequestBodyBytes, nameof(gatewayOptions));
+
+        _gatewayOptions = resolvedOptions;
         _artifactStore = artifactStore;
         _collaborationHandler = collaborationHandler;
         _subagentHandler = subagentHandler;
@@ -148,10 +155,9 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         _statechartHandler = statechartHandler;
         _ownsHttpClient = gatewayHttpClient is null;
         _gatewayHttpClient = gatewayHttpClient ?? new HttpClient(
-            // Recycle pooled connections periodically so upstream DNS changes are picked up.
-            new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) },
+            McpGateway.CreateSafeHttpHandler(resolvedOptions),
             disposeHandler: true);
-        _gateway = new McpGateway(_gatewayHttpClient, credentialResolver);
+        _gateway = new McpGateway(_gatewayHttpClient, credentialResolver, resolvedOptions);
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -344,8 +350,11 @@ public sealed class WorkerMcpServer : IAsyncDisposable
             return;
         }
 
-        byte[] requestBytes = await ReadRequestBytesAsync(context.Request.Body, context.RequestAborted)
-            .ConfigureAwait(false);
+        byte[]? requestBytes = await TryReadBoundedMcpRequestAsync(context).ConfigureAwait(false);
+        if (requestBytes is null)
+        {
+            return;
+        }
 
         JsonDocument document;
         try
@@ -524,7 +533,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException or KeyNotFoundException or TimeoutException or IOException)
         {
-            return McpToolCallResult.Text(ex.Message, isError: true);
+            return McpToolCallResult.Text(SecretRedactor.Redact(ex.Message), isError: true);
         }
     }
 
@@ -1120,6 +1129,12 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
     private bool TryAuthenticate(HttpContext context, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RegisteredSession? session)
     {
+        if (!IsValidLoopbackHost(context.Request.Host))
+        {
+            session = null;
+            return false;
+        }
+
         if (context.Request.RouteValues["token"] is string token &&
             token.Length > 0 &&
             _sessions.TryGetValue(token, out session))
@@ -1129,6 +1144,32 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
         session = null;
         return false;
+    }
+
+    private bool IsValidLoopbackHost(HostString host)
+    {
+        if (_baseUri is null)
+        {
+            return true;
+        }
+
+        if (!host.HasValue)
+        {
+            return false;
+        }
+
+        int expectedPort = _baseUri.Port;
+        bool portMatches = host.Port == expectedPort || (_baseUri.IsDefaultPort && !host.Port.HasValue);
+        if (!portMatches)
+        {
+            return false;
+        }
+
+        string hostName = host.Host;
+        return string.Equals(hostName, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(hostName, "localhost", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(hostName, "::1", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(hostName, "[::1]", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string GetArtifactScope(RegisteredSession session) =>
@@ -1149,11 +1190,30 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
     private static string GenerateToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
-    private static async Task<byte[]> ReadRequestBytesAsync(Stream body, CancellationToken ct)
+    private async Task<byte[]?> TryReadBoundedMcpRequestAsync(HttpContext context)
     {
-        using MemoryStream ms = new();
-        await body.CopyToAsync(ms, ct).ConfigureAwait(false);
-        return ms.ToArray();
+        try
+        {
+            if (context.Request.ContentLength.HasValue && context.Request.ContentLength.Value > _gatewayOptions.MaxRequestBodyBytes)
+            {
+                context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+                await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Request payload exceeds maximum allowed size.", context.RequestAborted)
+                    .ConfigureAwait(false);
+                return null;
+            }
+
+            return await McpGateway.ReadBoundedStreamBytesAsync(
+                context.Request.Body,
+                _gatewayOptions.MaxRequestBodyBytes,
+                context.RequestAborted).ConfigureAwait(false);
+        }
+        catch (McpGateway.PayloadTooLargeException)
+        {
+            context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
+            await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Request payload exceeds maximum allowed size.", context.RequestAborted)
+                .ConfigureAwait(false);
+            return null;
+        }
     }
 
     private static string GetRequiredString(JsonElement obj, string propertyName)

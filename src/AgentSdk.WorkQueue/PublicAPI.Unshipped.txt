@@ -101,14 +101,37 @@ AgentSdk.WorkQueue.IWorkQueue.TryGetMemoizedResultAsync(string! idempotencyKey, 
 AgentSdk.WorkQueue.InMemoryWorkQueue
 AgentSdk.WorkQueue.InMemoryWorkQueue.AckAsync(string! leaseId, AgentSdk.WorkQueue.WorkResult! result, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 AgentSdk.WorkQueue.InMemoryWorkQueue.AckProgressAsync(string! leaseId, System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.WorkQueue.InMemoryWorkQueue.Dispose() -> void
 AgentSdk.WorkQueue.InMemoryWorkQueue.EnqueueAsync(AgentSdk.WorkQueue.WorkItem! item, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
 AgentSdk.WorkQueue.InMemoryWorkQueue.GetDeadLettersAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.DeadLetterAdvisory!>!>!
-AgentSdk.WorkQueue.InMemoryWorkQueue.InMemoryWorkQueue(System.TimeProvider? timeProvider = null, System.Action<AgentSdk.WorkQueue.DeadLetterAdvisory!>? onDeadLetter = null) -> void
+AgentSdk.WorkQueue.InMemoryWorkQueue.InMemoryWorkQueue(System.TimeProvider? timeProvider = null, System.Action<AgentSdk.WorkQueue.DeadLetterAdvisory!>? onDeadLetter = null, AgentSdk.WorkQueue.InMemoryWorkQueueOptions? options = null) -> void
 AgentSdk.WorkQueue.InMemoryWorkQueue.NackAsync(string! leaseId, string? reason = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 AgentSdk.WorkQueue.InMemoryWorkQueue.RegisterWorkerAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.WorkQueue.InMemoryWorkQueue.ReportAccountQuotaAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.DateTimeOffset resetsAtUtc, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.WorkQueue.InMemoryWorkQueue.TryDequeueAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! worker, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkLease?>!
 AgentSdk.WorkQueue.InMemoryWorkQueue.TryGetMemoizedResultAsync(string! idempotencyKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult?>!
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.<Clone>$() -> AgentSdk.WorkQueue.InMemoryWorkQueueOptions!
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.AdmissionController.get -> AgentSdk.Abstractions.Hosting.IHostAdmissionController?
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.AdmissionController.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.BaseRedeliveryBackoff.get -> System.TimeSpan
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.BaseRedeliveryBackoff.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.CompletedIdempotencyTtl.get -> System.TimeSpan
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.CompletedIdempotencyTtl.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.CrashLoopBreaker.get -> AgentSdk.Abstractions.Resilience.ICrashLoopBreaker?
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.CrashLoopBreaker.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.Equals(AgentSdk.WorkQueue.InMemoryWorkQueueOptions? other) -> bool
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.InMemoryWorkQueueOptions() -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxDeadLetters.get -> int
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxDeadLetters.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxLeaseDuration.get -> System.TimeSpan
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxLeaseDuration.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxQueueDepth.get -> int
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxQueueDepth.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxRedeliveryBackoff.get -> System.TimeSpan
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxRedeliveryBackoff.init -> void
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ReaperInterval.get -> System.TimeSpan
+AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ReaperInterval.init -> void
 AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.CapabilityPool = 2 -> AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.HostAffinity = 1 -> AgentSdk.WorkQueue.RoutingMode
@@ -228,6 +251,9 @@ override AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToString() -> string!
 override AgentSdk.WorkQueue.Governance.GovernorPolicy.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.Governance.GovernorPolicy.GetHashCode() -> int
 override AgentSdk.WorkQueue.Governance.GovernorPolicy.ToString() -> string!
+override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.GetHashCode() -> int
+override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ToString() -> string!
 override AgentSdk.WorkQueue.WorkItem.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.WorkItem.GetHashCode() -> int
 override AgentSdk.WorkQueue.WorkItem.ToString() -> string!
@@ -251,6 +277,8 @@ static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator !=(AgentSdk.WorkQ
 static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator ==(AgentSdk.WorkQueue.Governance.GovernedEnvelope? left, AgentSdk.WorkQueue.Governance.GovernedEnvelope? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernorPolicy.operator !=(AgentSdk.WorkQueue.Governance.GovernorPolicy? left, AgentSdk.WorkQueue.Governance.GovernorPolicy? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernorPolicy.operator ==(AgentSdk.WorkQueue.Governance.GovernorPolicy? left, AgentSdk.WorkQueue.Governance.GovernorPolicy? right) -> bool
+static AgentSdk.WorkQueue.InMemoryWorkQueueOptions.operator !=(AgentSdk.WorkQueue.InMemoryWorkQueueOptions? left, AgentSdk.WorkQueue.InMemoryWorkQueueOptions? right) -> bool
+static AgentSdk.WorkQueue.InMemoryWorkQueueOptions.operator ==(AgentSdk.WorkQueue.InMemoryWorkQueueOptions? left, AgentSdk.WorkQueue.InMemoryWorkQueueOptions? right) -> bool
 static AgentSdk.WorkQueue.WorkItem.operator !=(AgentSdk.WorkQueue.WorkItem? left, AgentSdk.WorkQueue.WorkItem? right) -> bool
 static AgentSdk.WorkQueue.WorkItem.operator ==(AgentSdk.WorkQueue.WorkItem? left, AgentSdk.WorkQueue.WorkItem? right) -> bool
 static AgentSdk.WorkQueue.WorkLease.operator !=(AgentSdk.WorkQueue.WorkLease? left, AgentSdk.WorkQueue.WorkLease? right) -> bool

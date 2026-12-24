@@ -1,6 +1,7 @@
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Session.Permissions;
 using AgentSdk.Session.Storage;
@@ -80,6 +81,36 @@ public sealed record SessionRuntimeOptions
 
     /// <summary>Gets the optional idle sleep timeout before exiting the warm CLI process.</summary>
     public TimeSpan? IdleSleepTimeout { get; init; }
+
+    /// <summary>Gets the maximum time allowed to launch a process and complete its harness handshake.</summary>
+    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets the maximum duration without process I/O activity during a turn before the stall watchdog fires.</summary>
+    public TimeSpan TurnStallTimeout { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets the default wall-clock timeout applied to turns when <see cref="SendOptions.Timeout"/> is omitted.</summary>
+    public TimeSpan DefaultTurnTimeout { get; init; } = TimeSpan.FromMinutes(20);
+
+    /// <summary>Gets the optional maximum total wall-clock lifetime of this session before graceful closure.</summary>
+    public TimeSpan? MaxSessionLifetime { get; init; }
+
+    /// <summary>Gets the optional maximum continuous uptime of a child process before graceful recycle or sleep.</summary>
+    public TimeSpan? MaxProcessUptime { get; init; }
+
+    /// <summary>Gets the timeout allowed for an in-flight permission evaluation callback before resuming stall checks.</summary>
+    public TimeSpan PermissionEvaluationTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Gets the maximum buffered assistant response size per turn in characters/bytes.</summary>
+    public int MaxTurnOutputBytes { get; init; } = 8 * 1024 * 1024;
+
+    /// <summary>Gets the maximum number of idempotent turn results retained in memory.</summary>
+    public int MaxCachedTurnResults { get; init; } = 256;
+
+    /// <summary>Gets the optional crash-loop circuit breaker protecting session and provider process launches.</summary>
+    public ICrashLoopBreaker? CrashLoopBreaker { get; init; }
+
+    /// <summary>Gets the optional host admission controller gating supervised process launches.</summary>
+    public IHostAdmissionController? AdmissionController { get; init; }
 
     /// <summary>Gets the optional maximum completed turns budget.</summary>
     public int? MaxTurns { get; init; }

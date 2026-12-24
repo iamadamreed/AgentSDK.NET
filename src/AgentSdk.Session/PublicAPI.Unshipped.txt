@@ -10,12 +10,16 @@ AgentSdk.Session.DirectAgentClient.ListWorkersAsync(System.Threading.Cancellatio
 AgentSdk.Session.DirectAgentClient.RunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.AgentRunResult!>!
 AgentSdk.Session.DirectAgentClient.StreamRunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
 AgentSdk.Session.DirectAgentClientOptions
+AgentSdk.Session.DirectAgentClientOptions.AdmissionController.get -> AgentSdk.Abstractions.Hosting.IHostAdmissionController?
+AgentSdk.Session.DirectAgentClientOptions.AdmissionController.init -> void
 AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.get -> AgentSdk.Abstractions.Artifacts.IArtifactStore?
 AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.init -> void
 AgentSdk.Session.DirectAgentClientOptions.BundleMaterializer.get -> AgentSdk.Capabilities.Materialization.IBundleMaterializer?
 AgentSdk.Session.DirectAgentClientOptions.BundleMaterializer.init -> void
 AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.get -> AgentSdk.Capabilities.Agents.ICapabilityRegistry?
 AgentSdk.Session.DirectAgentClientOptions.CapabilityRegistry.init -> void
+AgentSdk.Session.DirectAgentClientOptions.CrashLoopBreaker.get -> AgentSdk.Abstractions.Resilience.ICrashLoopBreaker?
+AgentSdk.Session.DirectAgentClientOptions.CrashLoopBreaker.init -> void
 AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.get -> System.TimeSpan?
 AgentSdk.Session.DirectAgentClientOptions.DefaultIdleSleepTimeout.init -> void
 AgentSdk.Session.DirectAgentClientOptions.DefaultWorkingDirectory.get -> string?
@@ -61,12 +65,18 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions
 AgentSdk.Session.Runtime.SessionRuntimeOptions.<Clone>$() -> AgentSdk.Session.Runtime.SessionRuntimeOptions!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AdmissionController.get -> AgentSdk.Abstractions.Hosting.IHostAdmissionController?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AdmissionController.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.ConfigDirectory.get -> string!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.ConfigDirectory.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.CrashLoopBreaker.get -> AgentSdk.Abstractions.Resilience.ICrashLoopBreaker?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.CrashLoopBreaker.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DefaultTurnTimeout.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.DefaultTurnTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.DisableBackgroundTasks.get -> bool
 AgentSdk.Session.Runtime.SessionRuntimeOptions.DisableBackgroundTasks.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.DisallowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -76,6 +86,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.Driver.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Effort.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Effort.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Equals(AgentSdk.Session.Runtime.SessionRuntimeOptions? other) -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.HandshakeTimeout.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.HandshakeTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.IdleSleepTimeout.get -> System.TimeSpan?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.IdleSleepTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialSnapshot.get -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
@@ -84,8 +96,16 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.get -> AgentSdk.
 AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.get -> AgentSdk.Session.Storage.ISessionJournal!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCachedTurnResults.get -> int
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCachedTurnResults.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCostUsd.get -> decimal?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCostUsd.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxProcessUptime.get -> System.TimeSpan?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxProcessUptime.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxSessionLifetime.get -> System.TimeSpan?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxSessionLifetime.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurnOutputBytes.get -> int
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurnOutputBytes.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurns.get -> int?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxTurns.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.McpServers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Harness.McpServerConfig!>!
@@ -98,6 +118,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.get -> System.Func<Agent
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.get -> string?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionEvaluationTimeout.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionEvaluationTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.get -> AgentSdk.Session.Permissions.IPermissionPolicy!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost!
@@ -117,6 +139,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.get -> string!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.get -> System.TimeProvider!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TurnStallTimeout.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TurnStallTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.get -> string!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.init -> void
 AgentSdk.Session.SessionFold

@@ -244,9 +244,9 @@ public sealed class MutationAndCoverageGapTests
             string crJson = BuildJsonStringObject("command", "echo ok\rid");
             await Assert.That((await policy.EvaluateAsync(new("r6", "Bash", CanonicalToolKind.ShellExec, crJson)).ConfigureAwait(false)).Allowed).IsFalse();
 
-            // Unquoted redirection in read-only workspace is blocked, dup fd 2>&1 is not
+            // Unquoted redirection and backgrounding/fd-dup characters in read-only workspace fail closed
             await Assert.That((await policy.EvaluateAsync(new("r7", "Bash", CanonicalToolKind.ShellExec, """{"command":"echo hi >> out.txt"}""")).ConfigureAwait(false)).Allowed).IsFalse();
-            await Assert.That((await policy.EvaluateAsync(new("r8", "Bash", CanonicalToolKind.ShellExec, """{"command":"echo hi 2>&1"}""")).ConfigureAwait(false)).Allowed).IsTrue();
+            await Assert.That((await policy.EvaluateAsync(new("r8", "Bash", CanonicalToolKind.ShellExec, """{"command":"echo hi 2>&1"}""")).ConfigureAwait(false)).Allowed).IsFalse();
         }
         finally
         {

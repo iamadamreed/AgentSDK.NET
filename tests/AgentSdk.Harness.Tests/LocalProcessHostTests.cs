@@ -169,6 +169,11 @@ public sealed class LocalProcessHostTests
                     ["PATH"] = "/usr/local/bin:/usr/bin:/bin",
                     ["TMPDIR"] = tempRoot,
                 },
+                Containment = new ProcessContainmentPolicy
+                {
+                    StdoutChannelCapacity = 256,
+                    StderrChannelCapacity = 4096,
+                },
             };
 
             LocalProcessHost host = new();
@@ -234,6 +239,11 @@ public sealed class LocalProcessHostTests
                 {
                     ["PATH"] = "/usr/local/bin:/usr/bin:/bin",
                     ["TMPDIR"] = tempRoot,
+                },
+                Containment = new ProcessContainmentPolicy
+                {
+                    StdoutChannelCapacity = 256,
+                    StderrChannelCapacity = 4096,
                 },
             };
 

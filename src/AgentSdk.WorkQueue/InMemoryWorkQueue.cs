@@ -1,6 +1,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Capabilities.Tools;
 
 namespace AgentSdk.WorkQueue;
@@ -32,32 +34,69 @@ namespace AgentSdk.WorkQueue;
 /// </para>
 /// </remarks>
 [SuppressMessage("Naming", "CA1711:Identifiers should not have incorrect suffix", Justification = "Matches the canonical InMemoryWorkQueue contract name.")]
-public sealed class InMemoryWorkQueue : IWorkQueue
+public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
 {
     private readonly TimeProvider _timeProvider;
     private readonly Action<DeadLetterAdvisory>? _onDeadLetter;
+    private readonly InMemoryWorkQueueOptions _options;
+    private readonly ITimer? _reaperTimer;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, QueueEntry> _entriesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, QueueEntry> _entriesByIdempotencyKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, QueueEntry> _activeLeases = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, WorkResult> _completedByIdempotencyKey = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _leasesWithAdmissionSlot = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, CompletedEntry> _completedByIdempotencyKey = new(StringComparer.Ordinal);
+    private readonly Queue<CompletedExpiration> _completedExpirations = new();
     private readonly Dictionary<WorkerId, WorkerCapabilityAdvertisement> _workers = [];
     private readonly Dictionary<ProviderAccountKey, DateTimeOffset> _accountQuotaResetUtc = [];
     private readonly List<DeadLetterAdvisory> _deadLetters = [];
     private long _nextSequence;
     private long _nextLeaseId;
+    private int _disposed;
 
     /// <summary>
     /// Initializes a new instance of <see cref="InMemoryWorkQueue"/>.
     /// </summary>
     /// <param name="timeProvider">Optional clock abstraction; defaults to <see cref="TimeProvider.System"/>.</param>
     /// <param name="onDeadLetter">Optional callback invoked whenever an item moves to dead-letter.</param>
+    /// <param name="options">Optional queue bounds, retry backoff, and resilience gates.</param>
     public InMemoryWorkQueue(
         TimeProvider? timeProvider = null,
-        Action<DeadLetterAdvisory>? onDeadLetter = null)
+        Action<DeadLetterAdvisory>? onDeadLetter = null,
+        InMemoryWorkQueueOptions? options = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
         _onDeadLetter = onDeadLetter;
+        _options = options ?? new InMemoryWorkQueueOptions();
+
+        if (_options.ReaperInterval > TimeSpan.Zero && _options.ReaperInterval != Timeout.InfiniteTimeSpan)
+        {
+            _reaperTimer = _timeProvider.CreateTimer(
+                OnReaperTimerTick,
+                state: null,
+                _options.ReaperInterval,
+                _options.ReaperInterval);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _reaperTimer?.Dispose();
+
+        int slotsToRelease;
+        lock (_gate)
+        {
+            slotsToRelease = _leasesWithAdmissionSlot.Count;
+            _leasesWithAdmissionSlot.Clear();
+        }
+
+        ReleaseAdmissionSlots(slotsToRelease);
     }
 
     /// <inheritdoc />
@@ -67,18 +106,26 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         ValidateWorkItem(item);
 
         ct.ThrowIfCancellationRequested();
+        DateTimeOffset now = _timeProvider.GetUtcNow();
 
         lock (_gate)
         {
-            if (_completedByIdempotencyKey.TryGetValue(item.IdempotencyKey, out WorkResult? memoized))
+            PruneExpiredCompletedLocked(now);
+
+            if (_completedByIdempotencyKey.TryGetValue(item.IdempotencyKey, out CompletedEntry? memoized))
             {
-                return Task.FromResult<WorkResult?>(memoized);
+                return Task.FromResult<WorkResult?>(memoized.Result);
             }
 
             if (_entriesByIdempotencyKey.ContainsKey(item.IdempotencyKey)
                 || _entriesById.ContainsKey(item.Id))
             {
                 return Task.FromResult<WorkResult?>(null);
+            }
+
+            if (_options.MaxQueueDepth > 0 && _entriesById.Count >= _options.MaxQueueDepth)
+            {
+                throw new InvalidOperationException($"Work queue depth limit ({_options.MaxQueueDepth}) reached.");
             }
 
             QueueEntry entry = new(item, ++_nextSequence);
@@ -103,19 +150,35 @@ public sealed class InMemoryWorkQueue : IWorkQueue
     }
 
     /// <inheritdoc />
-    public Task<WorkLease?> TryDequeueAsync(WorkerCapabilityAdvertisement worker, CancellationToken ct = default)
+    public async Task<WorkLease?> TryDequeueAsync(WorkerCapabilityAdvertisement worker, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(worker);
         ct.ThrowIfCancellationRequested();
 
+        bool acquiredAdmissionSlot = false;
+        if (_options.AdmissionController is { } admission)
+        {
+            AdmissionDecision decision = await admission
+                .TryAdmitProcessAsync(Environment.CurrentDirectory, tempDirectory: null, ct)
+                .ConfigureAwait(false);
+            if (!decision.Admitted)
+            {
+                return null;
+            }
+
+            acquiredAdmissionSlot = true;
+        }
+
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
         WorkLease? selectedLease = null;
 
         lock (_gate)
         {
-            advisories = ReapExpiredLeasesLocked(now);
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
             PruneExpiredQuotasLocked(now);
+            PruneExpiredCompletedLocked(now);
             _workers[worker.WorkerId] = worker;
 
             if (worker.HeartbeatExpiresAtUtc <= now || worker.ActiveSlots >= worker.MaxConcurrency)
@@ -125,11 +188,22 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             else
             {
                 selectedLease = SelectNextLeaseLocked(worker, now);
+                if (selectedLease is not null && acquiredAdmissionSlot)
+                {
+                    _leasesWithAdmissionSlot.Add(selectedLease.LeaseId);
+                    acquiredAdmissionSlot = false;
+                }
             }
         }
 
+        if (acquiredAdmissionSlot)
+        {
+            releasedSlots++;
+        }
+
+        ReleaseAdmissionSlots(releasedSlots);
         InvokeDeadLetterCallbacks(advisories);
-        return Task.FromResult(selectedLease);
+        return selectedLease;
     }
 
     /// <inheritdoc />
@@ -141,22 +215,30 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
         bool acknowledged = false;
 
         lock (_gate)
         {
-            advisories = ReapExpiredLeasesLocked(now);
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
+            PruneExpiredCompletedLocked(now);
             if (_activeLeases.Remove(leaseId, out QueueEntry? entry))
             {
+                if (_leasesWithAdmissionSlot.Remove(leaseId))
+                {
+                    releasedSlots++;
+                }
+
                 RemoveEntryLocked(entry);
                 WorkResult stored = result.CompletedAtUtc == default
                     ? result with { CompletedAtUtc = now }
                     : result;
-                _completedByIdempotencyKey.TryAdd(entry.Item.IdempotencyKey, stored);
+                RecordCompletedLocked(entry.Item.IdempotencyKey, stored, now);
                 acknowledged = true;
             }
         }
 
+        ReleaseAdmissionSlots(releasedSlots);
         InvokeDeadLetterCallbacks(advisories);
         return Task.FromResult(acknowledged);
     }
@@ -177,19 +259,19 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
         bool extended = false;
 
         lock (_gate)
         {
-            advisories = ReapExpiredLeasesLocked(now);
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
             if (_activeLeases.TryGetValue(leaseId, out QueueEntry? entry) && entry.ActiveLease is { } lease)
             {
-                TimeSpan extendBy = extension ?? lease.Item.AckWait;
-                entry.ActiveLease = lease with { ExpiresAtUtc = now + extendBy };
-                extended = true;
+                extended = TryExtendLeaseLocked(entry, lease, extension, now);
             }
         }
 
+        ReleaseAdmissionSlots(releasedSlots);
         InvokeDeadLetterCallbacks(advisories);
         return Task.FromResult(extended);
     }
@@ -202,13 +284,19 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
         bool processed = false;
 
         lock (_gate)
         {
-            advisories = ReapExpiredLeasesLocked(now);
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
             if (_activeLeases.Remove(leaseId, out QueueEntry? entry))
             {
+                if (_leasesWithAdmissionSlot.Remove(leaseId))
+                {
+                    releasedSlots++;
+                }
+
                 WorkerId? lastWorker = entry.ActiveLease?.WorkerId;
                 entry.ActiveLease = null;
 
@@ -222,11 +310,16 @@ public sealed class InMemoryWorkQueue : IWorkQueue
                     advisories ??= [];
                     advisories.Add(advisory);
                 }
+                else
+                {
+                    entry.NotBeforeUtc = now + ComputeRedeliveryBackoff(entry.DeliveryCount);
+                }
 
                 processed = true;
             }
         }
 
+        ReleaseAdmissionSlots(releasedSlots);
         InvokeDeadLetterCallbacks(advisories);
         return Task.FromResult(processed);
     }
@@ -265,11 +358,13 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         ArgumentException.ThrowIfNullOrWhiteSpace(idempotencyKey);
         ct.ThrowIfCancellationRequested();
 
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         lock (_gate)
         {
+            PruneExpiredCompletedLocked(now);
             return Task.FromResult(
-                _completedByIdempotencyKey.TryGetValue(idempotencyKey, out WorkResult? result)
-                    ? result
+                _completedByIdempotencyKey.TryGetValue(idempotencyKey, out CompletedEntry? entry)
+                    ? entry.Result
                     : null);
         }
     }
@@ -281,15 +376,17 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
         IReadOnlyList<DeadLetterAdvisory> snapshot;
 
         lock (_gate)
         {
-            advisories = ReapExpiredLeasesLocked(now);
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
             snapshot = [.. _deadLetters];
         }
 
         // Invoke callbacks outside _gate to avoid re-entrancy deadlocks if handlers call back into the queue.
+        ReleaseAdmissionSlots(releasedSlots);
         InvokeDeadLetterCallbacks(advisories);
         return Task.FromResult(snapshot);
     }
@@ -304,7 +401,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         foreach (QueueEntry entry in _entriesById.Values)
         {
-            if (entry.ActiveLease is not null)
+            if (entry.ActiveLease is not null || (entry.NotBeforeUtc is { } notBefore && notBefore > now))
             {
                 continue;
             }
@@ -353,6 +450,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         DateTimeOffset now)
     {
         entry.DeliveryCount++;
+        entry.NotBeforeUtc = null;
         string leaseId = string.Create(CultureInfo.InvariantCulture, $"lease-{++_nextLeaseId}");
         WorkLease lease = new(
             LeaseId: leaseId,
@@ -466,7 +564,8 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         {
             if (item.RequiredProvider is { } required
                 && worker.SupportedProviders.Contains(required)
-                && !IsAccountThrottledLocked(required, pinnedAccount, now))
+                && !IsAccountThrottledLocked(required, pinnedAccount, now)
+                && !IsProviderCircuitOpen(required))
             {
                 assignedProvider = required;
                 return true;
@@ -475,7 +574,8 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             foreach (AgentProviderId fallback in item.FallbackProviders)
             {
                 if (worker.SupportedProviders.Contains(fallback)
-                    && !IsAccountThrottledLocked(fallback, pinnedAccount, now))
+                    && !IsAccountThrottledLocked(fallback, pinnedAccount, now)
+                    && !IsProviderCircuitOpen(fallback))
                 {
                     assignedProvider = fallback;
                     return true;
@@ -492,7 +592,8 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         foreach (AgentProviderId supported in worker.SupportedProviders)
         {
-            if (!IsAccountThrottledLocked(supported, pinnedAccount, now))
+            if (!IsAccountThrottledLocked(supported, pinnedAccount, now)
+                && !IsProviderCircuitOpen(supported))
             {
                 assignedProvider = supported;
                 return true;
@@ -501,6 +602,10 @@ public sealed class InMemoryWorkQueue : IWorkQueue
 
         return false;
     }
+
+    private bool IsProviderCircuitOpen(AgentProviderId provider) =>
+        _options.CrashLoopBreaker is { } breaker
+        && breaker.GetState($"provider:{provider.Value}") == CircuitState.Open;
 
     private bool IsAccountThrottledLocked(AgentProviderId provider, AccountId? accountId, DateTimeOffset now)
     {
@@ -547,8 +652,9 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         }
     }
 
-    private List<DeadLetterAdvisory>? ReapExpiredLeasesLocked(DateTimeOffset now)
+    private List<DeadLetterAdvisory>? ReapExpiredLeasesLocked(DateTimeOffset now, out int releasedSlots)
     {
+        releasedSlots = 0;
         List<string>? expiredLeaseIds = null;
         foreach ((string leaseId, QueueEntry entry) in _activeLeases)
         {
@@ -572,7 +678,13 @@ public sealed class InMemoryWorkQueue : IWorkQueue
                 continue;
             }
 
-            WorkerId? lastWorker = entry.ActiveLease?.WorkerId;
+            if (_leasesWithAdmissionSlot.Remove(leaseId))
+            {
+                releasedSlots++;
+            }
+
+            WorkLease? expiredLease = entry.ActiveLease;
+            WorkerId? lastWorker = expiredLease?.WorkerId;
             entry.ActiveLease = null;
 
             if (entry.DeliveryCount >= entry.Item.MaxDeliver)
@@ -584,9 +696,121 @@ public sealed class InMemoryWorkQueue : IWorkQueue
                     now,
                     lastWorker));
             }
+            else
+            {
+                DateTimeOffset anchor = expiredLease?.ExpiresAtUtc ?? now;
+                entry.NotBeforeUtc = anchor + ComputeRedeliveryBackoff(entry.DeliveryCount);
+            }
         }
 
         return advisories;
+    }
+
+    private bool TryExtendLeaseLocked(QueueEntry entry, WorkLease lease, TimeSpan? extension, DateTimeOffset now)
+    {
+        TimeSpan extendBy = extension ?? lease.Item.AckWait;
+        DateTimeOffset candidateExpiry = now + extendBy;
+        if (_options.MaxLeaseDuration > TimeSpan.Zero && _options.MaxLeaseDuration != Timeout.InfiniteTimeSpan)
+        {
+            DateTimeOffset maxExpiry = lease.LeasedAtUtc + _options.MaxLeaseDuration;
+            if (maxExpiry <= now)
+            {
+                return false;
+            }
+
+            if (candidateExpiry > maxExpiry)
+            {
+                candidateExpiry = maxExpiry;
+            }
+        }
+
+        entry.ActiveLease = lease with { ExpiresAtUtc = candidateExpiry };
+        return true;
+    }
+
+    private void RecordCompletedLocked(string idempotencyKey, WorkResult result, DateTimeOffset now)
+    {
+        if (_options.CompletedIdempotencyTtl == TimeSpan.Zero)
+        {
+            return;
+        }
+
+        DateTimeOffset? expiresAt = _options.CompletedIdempotencyTtl > TimeSpan.Zero
+            && _options.CompletedIdempotencyTtl != Timeout.InfiniteTimeSpan
+                ? now + _options.CompletedIdempotencyTtl
+                : null;
+        if (_completedByIdempotencyKey.TryAdd(idempotencyKey, new CompletedEntry(result, expiresAt))
+            && expiresAt is { } expiry)
+        {
+            _completedExpirations.Enqueue(new CompletedExpiration(idempotencyKey, expiry));
+        }
+    }
+
+    private void PruneExpiredCompletedLocked(DateTimeOffset now)
+    {
+        while (_completedExpirations.TryPeek(out CompletedExpiration head) && head.ExpiresAtUtc <= now)
+        {
+            _completedExpirations.Dequeue();
+            if (_completedByIdempotencyKey.TryGetValue(head.IdempotencyKey, out CompletedEntry? entry)
+                && entry.ExpiresAtUtc is { } expiry
+                && expiry <= now)
+            {
+                _completedByIdempotencyKey.Remove(head.IdempotencyKey);
+            }
+        }
+    }
+
+    private TimeSpan ComputeRedeliveryBackoff(int deliveryCount)
+    {
+        if (_options.BaseRedeliveryBackoff <= TimeSpan.Zero)
+        {
+            return TimeSpan.Zero;
+        }
+
+        int exponent = Math.Max(0, deliveryCount - 1);
+        double factor = Math.Pow(2, Math.Min(exponent, 20));
+        double ticks = _options.BaseRedeliveryBackoff.Ticks * factor;
+        double maxTicks = _options.MaxRedeliveryBackoff > TimeSpan.Zero
+            ? _options.MaxRedeliveryBackoff.Ticks
+            : double.MaxValue;
+        long clampedTicks = ticks >= maxTicks || ticks >= TimeSpan.MaxValue.Ticks
+            ? (long)Math.Min(maxTicks, TimeSpan.MaxValue.Ticks)
+            : (long)ticks;
+        return TimeSpan.FromTicks(clampedTicks);
+    }
+
+    private void OnReaperTimerTick(object? state)
+    {
+        if (Volatile.Read(ref _disposed) != 0)
+        {
+            return;
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        List<DeadLetterAdvisory>? advisories;
+        int releasedSlots;
+        lock (_gate)
+        {
+            advisories = ReapExpiredLeasesLocked(now, out releasedSlots);
+            PruneExpiredQuotasLocked(now);
+            PruneExpiredCompletedLocked(now);
+        }
+
+        ReleaseAdmissionSlots(releasedSlots);
+        InvokeDeadLetterCallbacks(advisories);
+    }
+
+    private void ReleaseAdmissionSlots(int count)
+    {
+        if (count <= 0 || _options.AdmissionController is not { } admission)
+        {
+            return;
+        }
+
+        for (int i = 0; i < count; i++)
+        {
+            admission.ReleaseProcessSlot();
+        }
     }
 
     private DeadLetterAdvisory MoveToDeadLetterLocked(
@@ -603,6 +827,11 @@ public sealed class InMemoryWorkQueue : IWorkQueue
             DeadLetteredAtUtc: now,
             LastWorkerId: lastWorkerId);
         _deadLetters.Add(advisory);
+        while (_options.MaxDeadLetters >= 0 && _deadLetters.Count > _options.MaxDeadLetters)
+        {
+            _deadLetters.RemoveAt(0);
+        }
+
         return advisory;
     }
 
@@ -689,7 +918,13 @@ public sealed class InMemoryWorkQueue : IWorkQueue
         public int DeliveryCount { get; set; }
 
         public WorkLease? ActiveLease { get; set; }
+
+        public DateTimeOffset? NotBeforeUtc { get; set; }
     }
+
+    private sealed record CompletedEntry(WorkResult Result, DateTimeOffset? ExpiresAtUtc);
+
+    private readonly record struct CompletedExpiration(string IdempotencyKey, DateTimeOffset ExpiresAtUtc);
 
     private readonly record struct ProviderAccountKey(AgentProviderId Provider, AccountId AccountId);
 }

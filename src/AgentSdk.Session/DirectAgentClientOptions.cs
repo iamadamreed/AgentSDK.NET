@@ -1,6 +1,7 @@
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Materialization;
 using AgentSdk.Capabilities.Tools;
@@ -52,4 +53,10 @@ public sealed class DirectAgentClientOptions
 
     /// <summary>Gets or sets the default idle sleep timeout applied when sessions do not specify one.</summary>
     public TimeSpan? DefaultIdleSleepTimeout { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>Gets or sets the optional crash-loop circuit breaker protecting session and provider process launches.</summary>
+    public ICrashLoopBreaker? CrashLoopBreaker { get; init; }
+
+    /// <summary>Gets or sets the optional host admission controller gating supervised process launches.</summary>
+    public IHostAdmissionController? AdmissionController { get; init; }
 }

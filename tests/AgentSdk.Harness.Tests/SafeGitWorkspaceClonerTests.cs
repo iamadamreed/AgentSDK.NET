@@ -35,26 +35,34 @@ public sealed class SafeGitWorkspaceClonerTests
         AgentLaunchPlan plan = fakeHost.LaunchRequests[0].Plan;
         await Assert.That(plan.ExecutablePath).IsEqualTo("git");
 
-        string[] expected =
-        [
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-            "clone",
-            "--no-local",
-            "--reference-if-able",
-            mirrorDir,
-            "--branch",
-            "main",
-            "--",
-            sourceRepo,
-            destDir,
-        ];
+        string[] expected = ExpectedCloneArguments(mirrorDir, "main", sourceRepo, destDir);
 
         await Assert.That(plan.Arguments.SequenceEqual(expected, StringComparer.Ordinal)).IsTrue();
         await Assert.That(plan.Environment["GIT_TERMINAL_PROMPT"]).IsEqualTo("0");
+        await Assert.That(plan.Environment["GIT_CONFIG_NOSYSTEM"]).IsEqualTo("1");
+        await Assert.That(plan.Environment["GIT_CONFIG_GLOBAL"]).IsEqualTo("/dev/null");
+        await Assert.That(plan.Environment["GIT_NO_REPLACE_OBJECTS"]).IsEqualTo("1");
+        await Assert.That(plan.Environment["GIT_ALLOW_PROTOCOL"]).IsEqualTo("https:ssh");
     }
+
+    private static string[] ExpectedCloneArguments(string mirrorDir, string branch, string sourceRepo, string destDir) =>
+    [
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.symlinks=false",
+        "-c", "safe.bareRepository=explicit",
+        "-c", "protocol.file.allow=never",
+        "-c", "protocol.ext.allow=never",
+        "-c", "diff.external=",
+        "-c", "core.pager=cat",
+        "-c", "credential.helper=",
+        "-c", "gc.auto=0",
+        "clone",
+        "--no-local",
+        "--reference-if-able", mirrorDir,
+        "--branch", branch,
+        "--", sourceRepo, destDir,
+    ];
 
     [Test]
     public async Task CloneIsolatedWorkspaceAsync_Throws_AgentProcessException_On_NonZero_Exit()
@@ -107,12 +115,30 @@ public sealed class SafeGitWorkspaceClonerTests
             "core.hooksPath=/dev/null",
             "-c",
             "core.fsmonitor=false",
+            "-c",
+            "core.symlinks=false",
+            "-c",
+            "safe.bareRepository=explicit",
+            "-c",
+            "protocol.file.allow=never",
+            "-c",
+            "protocol.ext.allow=never",
+            "-c",
+            "diff.external=",
+            "-c",
+            "core.pager=cat",
+            "-c",
+            "credential.helper=",
+            "-c",
+            "gc.auto=0",
             "status",
             "--short",
         ];
 
         await Assert.That(plan.Arguments.SequenceEqual(expected, StringComparer.Ordinal)).IsTrue();
         await Assert.That(plan.Environment["GIT_TERMINAL_PROMPT"]).IsEqualTo("0");
+        await Assert.That(plan.Environment["GIT_CONFIG_NOSYSTEM"]).IsEqualTo("1");
+        await Assert.That(plan.Environment["GIT_CONFIG_GLOBAL"]).IsEqualTo("/dev/null");
         await Assert.That(plan.Environment.ContainsKey("HOME")).IsFalse();
     }
 }

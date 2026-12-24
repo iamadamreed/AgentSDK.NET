@@ -74,7 +74,7 @@ AgentSdk.Mcp.InboxMessageItem.SentAtUtc.get -> System.DateTimeOffset
 AgentSdk.Mcp.InboxMessageItem.SentAtUtc.init -> void
 AgentSdk.Mcp.McpGateway
 AgentSdk.Mcp.McpGateway.HandleAsync(Microsoft.AspNetCore.Http.HttpContext! context, AgentSdk.Mcp.McpGatewayUpstream! upstream, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null) -> void
+AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, AgentSdk.Mcp.McpGatewayOptions? options = null) -> void
 AgentSdk.Mcp.McpGatewayFilter
 AgentSdk.Mcp.McpGatewayFilter.<Clone>$() -> AgentSdk.Mcp.McpGatewayFilter!
 AgentSdk.Mcp.McpGatewayFilter.AllowTools.get -> System.Collections.Generic.IReadOnlySet<string!>?
@@ -84,6 +84,14 @@ AgentSdk.Mcp.McpGatewayFilter.DenyTools.init -> void
 AgentSdk.Mcp.McpGatewayFilter.Equals(AgentSdk.Mcp.McpGatewayFilter? other) -> bool
 AgentSdk.Mcp.McpGatewayFilter.IsAllowed(string! toolName) -> bool
 AgentSdk.Mcp.McpGatewayFilter.McpGatewayFilter() -> void
+AgentSdk.Mcp.McpGatewayOptions
+AgentSdk.Mcp.McpGatewayOptions.<Clone>$() -> AgentSdk.Mcp.McpGatewayOptions!
+AgentSdk.Mcp.McpGatewayOptions.AllowLoopbackUpstreams.get -> bool
+AgentSdk.Mcp.McpGatewayOptions.AllowLoopbackUpstreams.init -> void
+AgentSdk.Mcp.McpGatewayOptions.Equals(AgentSdk.Mcp.McpGatewayOptions? other) -> bool
+AgentSdk.Mcp.McpGatewayOptions.MaxRequestBodyBytes.get -> int
+AgentSdk.Mcp.McpGatewayOptions.MaxRequestBodyBytes.init -> void
+AgentSdk.Mcp.McpGatewayOptions.McpGatewayOptions() -> void
 AgentSdk.Mcp.McpGatewayUpstream
 AgentSdk.Mcp.McpGatewayUpstream.<Clone>$() -> AgentSdk.Mcp.McpGatewayUpstream!
 AgentSdk.Mcp.McpGatewayUpstream.CredentialHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
@@ -223,7 +231,8 @@ AgentSdk.Mcp.WorkerMcpServer.Gateway.get -> AgentSdk.Mcp.McpGateway!
 AgentSdk.Mcp.WorkerMcpServer.RegisterSession(AgentSdk.Mcp.SessionCapabilityRegistration! registration) -> AgentSdk.Mcp.SessionMcpBinding!
 AgentSdk.Mcp.WorkerMcpServer.RevokeSession(string! token) -> bool
 AgentSdk.Mcp.WorkerMcpServer.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-AgentSdk.Mcp.WorkerMcpServer.WorkerMcpServer(AgentSdk.Abstractions.Artifacts.IArtifactStore? artifactStore = null, AgentSdk.Mcp.ICollaborationBusHandler? collaborationHandler = null, AgentSdk.Mcp.ISubagentBusHandler? subagentHandler = null, AgentSdk.Mcp.IHumanGateBusHandler? humanGateHandler = null, AgentSdk.Mcp.IStatechartDecisionHandler? statechartHandler = null, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, System.Net.Http.HttpClient? gatewayHttpClient = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Mcp.WorkerMcpServer.WorkerMcpServer(AgentSdk.Abstractions.Artifacts.IArtifactStore? artifactStore = null, AgentSdk.Mcp.ICollaborationBusHandler? collaborationHandler = null, AgentSdk.Mcp.ISubagentBusHandler? subagentHandler = null, AgentSdk.Mcp.IHumanGateBusHandler? humanGateHandler = null, AgentSdk.Mcp.IStatechartDecisionHandler? statechartHandler = null, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, System.Net.Http.HttpClient? gatewayHttpClient = null, System.TimeProvider? timeProvider = null, AgentSdk.Mcp.McpGatewayOptions? gatewayOptions = null) -> void
+const AgentSdk.Mcp.McpGatewayOptions.DefaultMaxRequestBodyBytes = 4194304 -> int
 const AgentSdk.Mcp.WorkerMcpServer.ArtifactsPack = "artifacts" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.CollaborationPack = "collaboration" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.CustomPack = "custom" -> string!
@@ -250,6 +259,9 @@ override AgentSdk.Mcp.InboxMessageItem.ToString() -> string!
 override AgentSdk.Mcp.McpGatewayFilter.Equals(object? obj) -> bool
 override AgentSdk.Mcp.McpGatewayFilter.GetHashCode() -> int
 override AgentSdk.Mcp.McpGatewayFilter.ToString() -> string!
+override AgentSdk.Mcp.McpGatewayOptions.Equals(object? obj) -> bool
+override AgentSdk.Mcp.McpGatewayOptions.GetHashCode() -> int
+override AgentSdk.Mcp.McpGatewayOptions.ToString() -> string!
 override AgentSdk.Mcp.McpGatewayUpstream.Equals(object? obj) -> bool
 override AgentSdk.Mcp.McpGatewayUpstream.GetHashCode() -> int
 override AgentSdk.Mcp.McpGatewayUpstream.ToString() -> string!
@@ -295,6 +307,9 @@ static AgentSdk.Mcp.InboxMessageItem.operator !=(AgentSdk.Mcp.InboxMessageItem? 
 static AgentSdk.Mcp.InboxMessageItem.operator ==(AgentSdk.Mcp.InboxMessageItem? left, AgentSdk.Mcp.InboxMessageItem? right) -> bool
 static AgentSdk.Mcp.McpGatewayFilter.operator !=(AgentSdk.Mcp.McpGatewayFilter? left, AgentSdk.Mcp.McpGatewayFilter? right) -> bool
 static AgentSdk.Mcp.McpGatewayFilter.operator ==(AgentSdk.Mcp.McpGatewayFilter? left, AgentSdk.Mcp.McpGatewayFilter? right) -> bool
+static AgentSdk.Mcp.McpGateway.CreateSafeHttpHandler(AgentSdk.Mcp.McpGatewayOptions? options = null) -> System.Net.Http.SocketsHttpHandler!
+static AgentSdk.Mcp.McpGatewayOptions.operator !=(AgentSdk.Mcp.McpGatewayOptions? left, AgentSdk.Mcp.McpGatewayOptions? right) -> bool
+static AgentSdk.Mcp.McpGatewayOptions.operator ==(AgentSdk.Mcp.McpGatewayOptions? left, AgentSdk.Mcp.McpGatewayOptions? right) -> bool
 static AgentSdk.Mcp.McpGatewayUpstream.operator !=(AgentSdk.Mcp.McpGatewayUpstream? left, AgentSdk.Mcp.McpGatewayUpstream? right) -> bool
 static AgentSdk.Mcp.McpGatewayUpstream.operator ==(AgentSdk.Mcp.McpGatewayUpstream? left, AgentSdk.Mcp.McpGatewayUpstream? right) -> bool
 static AgentSdk.Mcp.McpToolCallResult.Text(string! text, bool isError = false) -> AgentSdk.Mcp.McpToolCallResult!

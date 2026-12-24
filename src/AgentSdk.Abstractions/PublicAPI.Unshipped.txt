@@ -37,10 +37,12 @@ AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics
 AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.BudgetExceeded = 8 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.CapabilityNotSupported = 9 -> AgentSdk.Abstractions.Errors.AgentErrorCode
+AgentSdk.Abstractions.Errors.AgentErrorCode.CircuitOpen = 14 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.CliNotFound = 1 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.FabricUnavailable = 12 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.GateFailed = 13 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.GovernanceViolation = 11 -> AgentSdk.Abstractions.Errors.AgentErrorCode
+AgentSdk.Abstractions.Errors.AgentErrorCode.HostOverloaded = 15 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.PermissionDenied = 10 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.ProcessFailed = 4 -> AgentSdk.Abstractions.Errors.AgentErrorCode
 AgentSdk.Abstractions.Errors.AgentErrorCode.ProtocolError = 3 -> AgentSdk.Abstractions.Errors.AgentErrorCode
@@ -81,8 +83,16 @@ AgentSdk.Abstractions.Errors.GateFailedException.GateFailedException(string! gat
 AgentSdk.Abstractions.Errors.GateFailedException.GateName.get -> string!
 AgentSdk.Abstractions.Errors.GovernanceViolationException
 AgentSdk.Abstractions.Errors.GovernanceViolationException.GovernanceViolationException(string! message) -> void
+AgentSdk.Abstractions.Errors.HostAdmissionRejectedException
+AgentSdk.Abstractions.Errors.HostAdmissionRejectedException.HostAdmissionRejectedException(string! reason, System.TimeSpan? retryAfter, string! message) -> void
+AgentSdk.Abstractions.Errors.HostAdmissionRejectedException.Reason.get -> string!
+AgentSdk.Abstractions.Errors.HostAdmissionRejectedException.RetryAfter.get -> System.TimeSpan?
 AgentSdk.Abstractions.Errors.PermissionDeniedException
 AgentSdk.Abstractions.Errors.PermissionDeniedException.PermissionDeniedException(string! message) -> void
+AgentSdk.Abstractions.Errors.ProcessCircuitOpenException
+AgentSdk.Abstractions.Errors.ProcessCircuitOpenException.Key.get -> string!
+AgentSdk.Abstractions.Errors.ProcessCircuitOpenException.ProcessCircuitOpenException(string! key, System.DateTimeOffset? retryAfterUtc, string! message) -> void
+AgentSdk.Abstractions.Errors.ProcessCircuitOpenException.RetryAfterUtc.get -> System.DateTimeOffset?
 AgentSdk.Abstractions.Errors.QuotaExceededException
 AgentSdk.Abstractions.Errors.QuotaExceededException.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId
 AgentSdk.Abstractions.Errors.QuotaExceededException.LimitingWindow.get -> string?
@@ -474,11 +484,24 @@ AgentSdk.Abstractions.Harness.ToolPermissionRequest.RawToolName.init -> void
 AgentSdk.Abstractions.Harness.ToolPermissionRequest.RequestId.get -> string!
 AgentSdk.Abstractions.Harness.ToolPermissionRequest.RequestId.init -> void
 AgentSdk.Abstractions.Harness.ToolPermissionRequest.ToolPermissionRequest(string! RequestId, string! RawToolName, AgentSdk.Abstractions.Harness.CanonicalToolKind CanonicalKind, string! InputJson) -> void
+AgentSdk.Abstractions.Hosting.AdmissionDecision
+AgentSdk.Abstractions.Hosting.AdmissionDecision.<Clone>$() -> AgentSdk.Abstractions.Hosting.AdmissionDecision!
+AgentSdk.Abstractions.Hosting.AdmissionDecision.AdmissionDecision(bool Admitted, string? RejectionReason = null, System.TimeSpan? RetryAfter = null) -> void
+AgentSdk.Abstractions.Hosting.AdmissionDecision.Admitted.get -> bool
+AgentSdk.Abstractions.Hosting.AdmissionDecision.Admitted.init -> void
+AgentSdk.Abstractions.Hosting.AdmissionDecision.Deconstruct(out bool Admitted, out string? RejectionReason, out System.TimeSpan? RetryAfter) -> void
+AgentSdk.Abstractions.Hosting.AdmissionDecision.Equals(AgentSdk.Abstractions.Hosting.AdmissionDecision? other) -> bool
+AgentSdk.Abstractions.Hosting.AdmissionDecision.RejectionReason.get -> string?
+AgentSdk.Abstractions.Hosting.AdmissionDecision.RejectionReason.init -> void
+AgentSdk.Abstractions.Hosting.AdmissionDecision.RetryAfter.get -> System.TimeSpan?
+AgentSdk.Abstractions.Hosting.AdmissionDecision.RetryAfter.init -> void
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.<Clone>$() -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.AgentLaunchPlan() -> void
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Arguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Arguments.init -> void
+AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Containment.get -> AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy?
+AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Containment.init -> void
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Credentials.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.CredentialBinding!>!
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Credentials.init -> void
 AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Environment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
@@ -506,9 +529,25 @@ AgentSdk.Abstractions.Hosting.CredentialBinding.TargetEnvVar.init -> void
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode.FileDescriptor = 1 -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode.RestrictedFile = 2 -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.<Clone>$() -> AgentSdk.Abstractions.Hosting.HostAdmissionOptions!
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.Equals(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? other) -> bool
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.HostAdmissionOptions() -> void
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MaxConcurrentProcesses.get -> int
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MaxConcurrentProcesses.init -> void
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MaxMemoryLoadRatio.get -> double
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MaxMemoryLoadRatio.init -> void
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MinFreeDiskBytes.get -> long
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.MinFreeDiskBytes.init -> void
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.ProbeCacheInterval.get -> System.TimeSpan
+AgentSdk.Abstractions.Hosting.HostAdmissionOptions.ProbeCacheInterval.init -> void
+AgentSdk.Abstractions.Hosting.IHostAdmissionController
+AgentSdk.Abstractions.Hosting.IHostAdmissionController.ReleaseProcessSlot() -> void
+AgentSdk.Abstractions.Hosting.IHostAdmissionController.TryAdmitProcessAsync(string! workingDirectory, string? tempDirectory, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Hosting.AdmissionDecision!>
 AgentSdk.Abstractions.Hosting.ILineWriter
 AgentSdk.Abstractions.Hosting.ILineWriter.WriteLineAsync(System.ReadOnlyMemory<byte> line, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 AgentSdk.Abstractions.Hosting.IProcessHandle
+AgentSdk.Abstractions.Hosting.IProcessHandle.LastIoActivityUtc.get -> System.DateTimeOffset?
 AgentSdk.Abstractions.Hosting.IProcessHandle.ProcessId.get -> int
 AgentSdk.Abstractions.Hosting.IProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
 AgentSdk.Abstractions.Hosting.IProcessHandle.ReadStderrAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
@@ -517,24 +556,64 @@ AgentSdk.Abstractions.Hosting.IProcessHandle.WaitForExitAsync(System.Threading.C
 AgentSdk.Abstractions.Hosting.IProcessHost
 AgentSdk.Abstractions.Hosting.IProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
 AgentSdk.Abstractions.Hosting.IProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy!
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Equals(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? other) -> bool
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.GracefulShutdownTimeout.get -> System.TimeSpan
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.GracefulShutdownTimeout.init -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.IsolateProcessGroup.get -> bool
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.IsolateProcessGroup.init -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.KillOnParentExit.get -> bool
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.KillOnParentExit.init -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Limits.get -> AgentSdk.Abstractions.Hosting.ProcessResourceLimits!
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Limits.init -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.ProcessContainmentPolicy() -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.StderrChannelCapacity.get -> int
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.StderrChannelCapacity.init -> void
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.StdoutChannelCapacity.get -> int
+AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.StdoutChannelCapacity.init -> void
 AgentSdk.Abstractions.Hosting.ProcessExitInfo
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessExitInfo!
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.Deconstruct(out int? ExitCode, out AgentSdk.Abstractions.Hosting.ProcessExitReason Reason, out string! StderrTail) -> void
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.Equals(AgentSdk.Abstractions.Hosting.ProcessExitInfo? other) -> bool
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.ExitCode.get -> int?
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.ExitCode.init -> void
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.ExitedAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.ExitedAtUtc.init -> void
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.PeakMemoryBytes.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.PeakMemoryBytes.init -> void
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.ProcessExitInfo(int? ExitCode, AgentSdk.Abstractions.Hosting.ProcessExitReason Reason, string! StderrTail) -> void
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.Reason.get -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.Reason.init -> void
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.Signal.get -> string?
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.Signal.init -> void
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.StderrTail.get -> string!
 AgentSdk.Abstractions.Hosting.ProcessExitInfo.StderrTail.init -> void
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.TotalProcessorTime.get -> System.TimeSpan?
+AgentSdk.Abstractions.Hosting.ProcessExitInfo.TotalProcessorTime.init -> void
 AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.Crash = 4 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessExitReason.HolderLost = 8 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessExitReason.LeaseExpired = 7 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessExitReason.MemoryLimitExceeded = 9 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.NonZeroExit = 1 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.Normal = 0 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.Oom = 5 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessExitReason.OutputLimitExceeded = 10 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.Signaled = 2 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
 AgentSdk.Abstractions.Hosting.ProcessExitReason.Timeout = 3 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessExitReason.WatchdogKilled = 6 -> AgentSdk.Abstractions.Hosting.ProcessExitReason
+AgentSdk.Abstractions.Hosting.ProcessIdentity
+AgentSdk.Abstractions.Hosting.ProcessIdentity.Deconstruct(out long ProcessId, out long StartTimeUtcTicks, out long? HolderProcessId) -> void
+AgentSdk.Abstractions.Hosting.ProcessIdentity.Equals(AgentSdk.Abstractions.Hosting.ProcessIdentity other) -> bool
+AgentSdk.Abstractions.Hosting.ProcessIdentity.HolderProcessId.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessIdentity.HolderProcessId.init -> void
+AgentSdk.Abstractions.Hosting.ProcessIdentity.ProcessId.get -> long
+AgentSdk.Abstractions.Hosting.ProcessIdentity.ProcessId.init -> void
+AgentSdk.Abstractions.Hosting.ProcessIdentity.ProcessIdentity() -> void
+AgentSdk.Abstractions.Hosting.ProcessIdentity.ProcessIdentity(long ProcessId, long StartTimeUtcTicks, long? HolderProcessId = null) -> void
+AgentSdk.Abstractions.Hosting.ProcessIdentity.StartTimeUtcTicks.get -> long
+AgentSdk.Abstractions.Hosting.ProcessIdentity.StartTimeUtcTicks.init -> void
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.AgentEpoch.get -> ulong
@@ -546,6 +625,32 @@ AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.Plan.init -> void
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.ProcessLaunchRequest(AgentSdk.Abstractions.Identifiers.SessionId SessionId, ulong AgentEpoch, AgentSdk.Abstractions.Hosting.AgentLaunchPlan! Plan) -> void
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.SessionId.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessResourceLimits!
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.CpuQuotaPercent.get -> int?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.CpuQuotaPercent.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.DisableCoreDumps.get -> bool
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.DisableCoreDumps.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.Equals(AgentSdk.Abstractions.Hosting.ProcessResourceLimits? other) -> bool
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxFileSizeBytes.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxFileSizeBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxOpenFiles.get -> int?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxOpenFiles.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxStderrLineChars.get -> int
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxStderrLineChars.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxStdoutLineBytes.get -> int
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxStdoutLineBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxTurnOutputBytes.get -> int
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxTurnOutputBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxWorkspaceBytes.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MaxWorkspaceBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MemoryHighBytes.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MemoryHighBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MemoryMaxBytes.get -> long?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.MemoryMaxBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.PidsMax.get -> int?
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.PidsMax.init -> void
+AgentSdk.Abstractions.Hosting.ProcessResourceLimits.ProcessResourceLimits() -> void
 AgentSdk.Abstractions.Hosting.ProcessSignal
 AgentSdk.Abstractions.Hosting.ProcessSignal.Interrupt = 1 -> AgentSdk.Abstractions.Hosting.ProcessSignal
 AgentSdk.Abstractions.Hosting.ProcessSignal.Kill = 3 -> AgentSdk.Abstractions.Hosting.ProcessSignal
@@ -646,8 +751,50 @@ AgentSdk.Abstractions.Prompts.TextContentBlock.Equals(AgentSdk.Abstractions.Prom
 AgentSdk.Abstractions.Prompts.TextContentBlock.Text.get -> string!
 AgentSdk.Abstractions.Prompts.TextContentBlock.Text.init -> void
 AgentSdk.Abstractions.Prompts.TextContentBlock.TextContentBlock(string! Text) -> void
+AgentSdk.Abstractions.Resilience.CircuitLease
+AgentSdk.Abstractions.Resilience.CircuitLease.<Clone>$() -> AgentSdk.Abstractions.Resilience.CircuitLease!
+AgentSdk.Abstractions.Resilience.CircuitLease.AcquiredAtUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Resilience.CircuitLease.AcquiredAtUtc.init -> void
+AgentSdk.Abstractions.Resilience.CircuitLease.CircuitLease(string! Key, long Generation, System.DateTimeOffset AcquiredAtUtc, bool IsHalfOpenProbe) -> void
+AgentSdk.Abstractions.Resilience.CircuitLease.Deconstruct(out string! Key, out long Generation, out System.DateTimeOffset AcquiredAtUtc, out bool IsHalfOpenProbe) -> void
+AgentSdk.Abstractions.Resilience.CircuitLease.Equals(AgentSdk.Abstractions.Resilience.CircuitLease? other) -> bool
+AgentSdk.Abstractions.Resilience.CircuitLease.Generation.get -> long
+AgentSdk.Abstractions.Resilience.CircuitLease.Generation.init -> void
+AgentSdk.Abstractions.Resilience.CircuitLease.IsHalfOpenProbe.get -> bool
+AgentSdk.Abstractions.Resilience.CircuitLease.IsHalfOpenProbe.init -> void
+AgentSdk.Abstractions.Resilience.CircuitLease.Key.get -> string!
+AgentSdk.Abstractions.Resilience.CircuitLease.Key.init -> void
+AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Abstractions.Resilience.CircuitState.Closed = 0 -> AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Abstractions.Resilience.CircuitState.HalfOpen = 2 -> AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Abstractions.Resilience.CircuitState.Open = 1 -> AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.<Clone>$() -> AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions!
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.BackoffMultiplier.get -> double
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.BackoffMultiplier.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.CrashLoopBreakerOptions() -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.Equals(AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? other) -> bool
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FailureRateThreshold.get -> double
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FailureRateThreshold.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FastCrashThreshold.get -> System.TimeSpan
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FastCrashThreshold.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FastCrashTripCount.get -> int
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.FastCrashTripCount.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.InitialCooldown.get -> System.TimeSpan
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.InitialCooldown.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.MaxCooldown.get -> System.TimeSpan
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.MaxCooldown.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.MinimumThroughput.get -> int
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.MinimumThroughput.init -> void
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.SlidingWindow.get -> System.TimeSpan
+AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.SlidingWindow.init -> void
+AgentSdk.Abstractions.Resilience.ICrashLoopBreaker
+AgentSdk.Abstractions.Resilience.ICrashLoopBreaker.GetState(string! key) -> AgentSdk.Abstractions.Resilience.CircuitState
+AgentSdk.Abstractions.Resilience.ICrashLoopBreaker.RecordOutcome(AgentSdk.Abstractions.Resilience.CircuitLease! lease, bool succeeded, bool isFastCrash, bool countsAsFailure) -> void
+AgentSdk.Abstractions.Resilience.ICrashLoopBreaker.TryAcquireAttempt(string! key, out AgentSdk.Abstractions.Resilience.CircuitLease? lease, out System.DateTimeOffset? retryAfterUtc) -> bool
 AgentSdk.Abstractions.Security.ICredentialResolver
 AgentSdk.Abstractions.Security.ICredentialResolver.ResolveSecretAsync(string! key, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
+AgentSdk.Abstractions.Security.SecretRedactor
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext(System.Text.Json.JsonSerializerOptions! options) -> void
@@ -943,16 +1090,35 @@ abstract AgentSdk.Abstractions.Prompts.PromptContentBlock.<Clone>$() -> AgentSdk
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AgentNameTag = "gen_ai.agent.name" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CacheReadTokensTag = "gen_ai.usage.cache_read.input_tokens" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CacheWriteTokensTag = "gen_ai.usage.cache_write.input_tokens" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CircuitBreakerNameTag = "circuit_breaker.name" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CircuitBreakerStateTag = "circuit_breaker.state" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CircuitBreakerTransitionsMetricName = "agentsdk.circuit_breaker.transitions" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ConversationIdTag = "gen_ai.conversation.id" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CpuModeTag = "cpu.mode" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ErrorTypeTag = "error.type" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.FlowControlDropsMetricName = "agentsdk.flow_control.drops" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.FlowControlKindTag = "flow_control.kind" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.InputTokensTag = "gen_ai.usage.input_tokens" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.InstrumentationName = "AgentSdk" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.OperationDurationMetricName = "gen_ai.client.operation.duration" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.OperationNameTag = "gen_ai.operation.name" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.OutputTokensTag = "gen_ai.usage.output_tokens" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessCpuTimeMetricName = "process.cpu.time" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessExitReasonTag = "process.exit.reason" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessExitsMetricName = "agentsdk.process.exits" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessHostKindTag = "process.host.kind" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessLaunchesMetricName = "agentsdk.process.launches" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessMemoryUsageMetricName = "process.memory.usage" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessPidTag = "process.pid" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessReattachesMetricName = "agentsdk.process.reattaches" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessWatchdogKillsMetricName = "agentsdk.process.watchdog_kills" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProviderNameTag = "gen_ai.provider.name" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ReattachOutcomeTag = "reattach.outcome" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.TokenTypeTag = "gen_ai.token.type" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.TokenUsageMetricName = "gen_ai.client.token.usage" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ToolCallIdTag = "gen_ai.tool.call.id" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ToolNameTag = "gen_ai.tool.name" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.WatchdogReasonTag = "watchdog.reason" -> string!
 const AgentSdk.Abstractions.Identifiers.IdentifierGuard.MaxLength = 64 -> int
 override AgentSdk.Abstractions.Artifacts.ArtifactEntry.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Artifacts.ArtifactEntry.GetHashCode() -> int
@@ -1032,18 +1198,31 @@ override AgentSdk.Abstractions.Harness.ToolPermissionDecision.ToString() -> stri
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.GetHashCode() -> int
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.AdmissionDecision.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.AdmissionDecision.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.AdmissionDecision.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.AgentLaunchPlan.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.AgentLaunchPlan.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.AgentLaunchPlan.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.CredentialBinding.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.CredentialBinding.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.CredentialBinding.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.ProcessExitInfo.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.ProcessExitInfo.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessExitInfo.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.ProcessIdentity.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.TimestampedLine.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.TimestampedLine.ToString() -> string!
@@ -1081,6 +1260,12 @@ override AgentSdk.Abstractions.Prompts.TextContentBlock.<Clone>$() -> AgentSdk.A
 override AgentSdk.Abstractions.Prompts.TextContentBlock.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Prompts.TextContentBlock.GetHashCode() -> int
 override AgentSdk.Abstractions.Prompts.TextContentBlock.ToString() -> string!
+override AgentSdk.Abstractions.Resilience.CircuitLease.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Resilience.CircuitLease.GetHashCode() -> int
+override AgentSdk.Abstractions.Resilience.CircuitLease.ToString() -> string!
+override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.GetHashCode() -> int
+override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.ToString() -> string!
 override AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.GetTypeInfo(System.Type! type) -> System.Text.Json.Serialization.Metadata.JsonTypeInfo?
 override AgentSdk.Abstractions.Sessions.AgentRunRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Sessions.AgentRunRequest.GetHashCode() -> int
@@ -1184,14 +1369,26 @@ static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator !=(AgentSdk
 static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator ==(AgentSdk.Abstractions.Harness.ToolPermissionDecision? left, AgentSdk.Abstractions.Harness.ToolPermissionDecision? right) -> bool
 static AgentSdk.Abstractions.Harness.ToolPermissionRequest.operator !=(AgentSdk.Abstractions.Harness.ToolPermissionRequest? left, AgentSdk.Abstractions.Harness.ToolPermissionRequest? right) -> bool
 static AgentSdk.Abstractions.Harness.ToolPermissionRequest.operator ==(AgentSdk.Abstractions.Harness.ToolPermissionRequest? left, AgentSdk.Abstractions.Harness.ToolPermissionRequest? right) -> bool
+static AgentSdk.Abstractions.Hosting.AdmissionDecision.Allow.get -> AgentSdk.Abstractions.Hosting.AdmissionDecision!
+static AgentSdk.Abstractions.Hosting.AdmissionDecision.Deny(string! reason, System.TimeSpan? retryAfter = null) -> AgentSdk.Abstractions.Hosting.AdmissionDecision!
+static AgentSdk.Abstractions.Hosting.AdmissionDecision.operator !=(AgentSdk.Abstractions.Hosting.AdmissionDecision? left, AgentSdk.Abstractions.Hosting.AdmissionDecision? right) -> bool
+static AgentSdk.Abstractions.Hosting.AdmissionDecision.operator ==(AgentSdk.Abstractions.Hosting.AdmissionDecision? left, AgentSdk.Abstractions.Hosting.AdmissionDecision? right) -> bool
 static AgentSdk.Abstractions.Hosting.AgentLaunchPlan.operator !=(AgentSdk.Abstractions.Hosting.AgentLaunchPlan? left, AgentSdk.Abstractions.Hosting.AgentLaunchPlan? right) -> bool
 static AgentSdk.Abstractions.Hosting.AgentLaunchPlan.operator ==(AgentSdk.Abstractions.Hosting.AgentLaunchPlan? left, AgentSdk.Abstractions.Hosting.AgentLaunchPlan? right) -> bool
 static AgentSdk.Abstractions.Hosting.CredentialBinding.operator !=(AgentSdk.Abstractions.Hosting.CredentialBinding? left, AgentSdk.Abstractions.Hosting.CredentialBinding? right) -> bool
 static AgentSdk.Abstractions.Hosting.CredentialBinding.operator ==(AgentSdk.Abstractions.Hosting.CredentialBinding? left, AgentSdk.Abstractions.Hosting.CredentialBinding? right) -> bool
+static AgentSdk.Abstractions.Hosting.HostAdmissionOptions.operator !=(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? left, AgentSdk.Abstractions.Hosting.HostAdmissionOptions? right) -> bool
+static AgentSdk.Abstractions.Hosting.HostAdmissionOptions.operator ==(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? left, AgentSdk.Abstractions.Hosting.HostAdmissionOptions? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.operator !=(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? left, AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.operator ==(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? left, AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessExitInfo.operator !=(AgentSdk.Abstractions.Hosting.ProcessExitInfo? left, AgentSdk.Abstractions.Hosting.ProcessExitInfo? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessExitInfo.operator ==(AgentSdk.Abstractions.Hosting.ProcessExitInfo? left, AgentSdk.Abstractions.Hosting.ProcessExitInfo? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessIdentity.operator !=(AgentSdk.Abstractions.Hosting.ProcessIdentity left, AgentSdk.Abstractions.Hosting.ProcessIdentity right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessIdentity.operator ==(AgentSdk.Abstractions.Hosting.ProcessIdentity left, AgentSdk.Abstractions.Hosting.ProcessIdentity right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.operator !=(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? left, AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.operator ==(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? left, AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessResourceLimits.operator !=(AgentSdk.Abstractions.Hosting.ProcessResourceLimits? left, AgentSdk.Abstractions.Hosting.ProcessResourceLimits? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessResourceLimits.operator ==(AgentSdk.Abstractions.Hosting.ProcessResourceLimits? left, AgentSdk.Abstractions.Hosting.ProcessResourceLimits? right) -> bool
 static AgentSdk.Abstractions.Hosting.TimestampedLine.operator !=(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
 static AgentSdk.Abstractions.Hosting.TimestampedLine.operator ==(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
 static AgentSdk.Abstractions.Identifiers.AccountId.operator !=(AgentSdk.Abstractions.Identifiers.AccountId left, AgentSdk.Abstractions.Identifiers.AccountId right) -> bool
@@ -1222,6 +1419,11 @@ static AgentSdk.Abstractions.Prompts.PromptInput.operator !=(AgentSdk.Abstractio
 static AgentSdk.Abstractions.Prompts.PromptInput.operator ==(AgentSdk.Abstractions.Prompts.PromptInput? left, AgentSdk.Abstractions.Prompts.PromptInput? right) -> bool
 static AgentSdk.Abstractions.Prompts.TextContentBlock.operator !=(AgentSdk.Abstractions.Prompts.TextContentBlock? left, AgentSdk.Abstractions.Prompts.TextContentBlock? right) -> bool
 static AgentSdk.Abstractions.Prompts.TextContentBlock.operator ==(AgentSdk.Abstractions.Prompts.TextContentBlock? left, AgentSdk.Abstractions.Prompts.TextContentBlock? right) -> bool
+static AgentSdk.Abstractions.Resilience.CircuitLease.operator !=(AgentSdk.Abstractions.Resilience.CircuitLease? left, AgentSdk.Abstractions.Resilience.CircuitLease? right) -> bool
+static AgentSdk.Abstractions.Resilience.CircuitLease.operator ==(AgentSdk.Abstractions.Resilience.CircuitLease? left, AgentSdk.Abstractions.Resilience.CircuitLease? right) -> bool
+static AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.operator !=(AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? left, AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? right) -> bool
+static AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.operator ==(AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? left, AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? right) -> bool
+static AgentSdk.Abstractions.Security.SecretRedactor.Redact(string? input) -> string!
 static AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.Default.get -> AgentSdk.Abstractions.Serialization.AgentSdkJsonContext!
 static AgentSdk.Abstractions.Sessions.AgentRunRequest.operator !=(AgentSdk.Abstractions.Sessions.AgentRunRequest? left, AgentSdk.Abstractions.Sessions.AgentRunRequest? right) -> bool
 static AgentSdk.Abstractions.Sessions.AgentRunRequest.operator ==(AgentSdk.Abstractions.Sessions.AgentRunRequest? left, AgentSdk.Abstractions.Sessions.AgentRunRequest? right) -> bool
@@ -1252,8 +1454,16 @@ static AgentSdk.Abstractions.Sessions.TurnUsage.operator ==(AgentSdk.Abstraction
 static AgentSdk.Abstractions.Sessions.WorkerNodeInfo.operator !=(AgentSdk.Abstractions.Sessions.WorkerNodeInfo? left, AgentSdk.Abstractions.Sessions.WorkerNodeInfo? right) -> bool
 static AgentSdk.Abstractions.Sessions.WorkerNodeInfo.operator ==(AgentSdk.Abstractions.Sessions.WorkerNodeInfo? left, AgentSdk.Abstractions.Sessions.WorkerNodeInfo? right) -> bool
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ActivitySource -> System.Diagnostics.ActivitySource!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CircuitBreakerTransitions -> System.Diagnostics.Metrics.Counter<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.FlowControlDrops -> System.Diagnostics.Metrics.Counter<long>!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.Meter -> System.Diagnostics.Metrics.Meter!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.OperationDuration -> System.Diagnostics.Metrics.Histogram<double>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessCpuTime -> System.Diagnostics.Metrics.Counter<double>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessExits -> System.Diagnostics.Metrics.Counter<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessLaunches -> System.Diagnostics.Metrics.Counter<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessMemoryUsage -> System.Diagnostics.Metrics.Histogram<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessReattaches -> System.Diagnostics.Metrics.Counter<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ProcessWatchdogKills -> System.Diagnostics.Metrics.Counter<long>!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.TokenUsage -> System.Diagnostics.Metrics.Histogram<long>!
 static readonly AgentSdk.Abstractions.Identifiers.AgentProviderId.Antigravity -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 static readonly AgentSdk.Abstractions.Identifiers.AgentProviderId.Claude -> AgentSdk.Abstractions.Identifiers.AgentProviderId
@@ -1299,8 +1509,11 @@ virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.PrintMembers(System.Tex
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableInt64.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<long?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableRunId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.RunId?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableSessionId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.SessionId?>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableTimeSpan.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.TimeSpan?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PendingInteraction.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.PendingInteraction>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessExitInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessExitInfo>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessExitReason.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessExitReason>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessIdentity.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessIdentity>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PromptContentBlock.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Prompts.PromptContentBlock>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PromptInput.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Prompts.PromptInput>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.QuotaObservedEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.QuotaObservedEvent>
@@ -1313,6 +1526,7 @@ virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.PrintMembers(System.Tex
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.SessionSummary.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.SessionSummary>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.String.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<string>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TextContentBlock.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Prompts.TextContentBlock>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TimeSpan.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.TimeSpan>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TranscriptItemEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TranscriptItemEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TurnEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TurnOutcome.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnOutcome>
@@ -1320,6 +1534,8 @@ virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.PrintMembers(System.Tex
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.TurnUsage.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnUsage>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.UInt64.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<ulong>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.UsageObservedEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.UsageObservedEvent>
+~override AgentSdk.Abstractions.Hosting.ProcessIdentity.Equals(object obj) -> bool
+~override AgentSdk.Abstractions.Hosting.ProcessIdentity.ToString() -> string
 ~override AgentSdk.Abstractions.Identifiers.AccountId.Equals(object obj) -> bool
 ~override AgentSdk.Abstractions.Identifiers.AgentProviderId.Equals(object obj) -> bool
 ~override AgentSdk.Abstractions.Identifiers.ClientId.Equals(object obj) -> bool

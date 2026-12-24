@@ -1,18 +1,22 @@
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Security;
 
 namespace AgentSdk.Hosting.Processes.Git;
 
 /// <summary>
 /// Executes host-side <c>git</c> operations safely through an <see cref="IProcessHost"/>,
-/// disabling hooks and filesystem monitors and cloning isolated workspaces with <c>--no-local</c>.
+/// disabling hooks, fsmonitor, symlinks, external diff/pager/credential helpers, and unsafe protocols,
+/// and cloning isolated workspaces with <c>--no-local</c>.
 /// </summary>
 /// <remarks>
-/// Safety invariants: every invocation prepends <c>-c core.hooksPath=/dev/null -c core.fsmonitor=false</c> to block
-/// repository-controlled code execution, passes <c>--no-local</c> and a <c>--</c> option terminator on clones to prevent
-/// hard-link sharing and flag injection, disables interactive prompts (<c>GIT_TERMINAL_PROMPT=0</c>) with a minimal
-/// <c>PATH</c>, and drains stdout/stderr concurrently so pipe buffers cannot deadlock before exit.
+/// Safety invariants: every invocation prepends hardened untrusted-repository <c>-c</c> flags,
+/// passes <c>--no-local</c> and a <c>--</c> option terminator on clones to prevent hard-link sharing
+/// and flag injection, rejects symlink destination/mirror directories, disables interactive prompts
+/// (<c>GIT_TERMINAL_PROMPT=0</c>) and host/global config files with a minimal <c>PATH</c>, scrubs
+/// secrets from exception stderr payloads, and drains stdout/stderr concurrently so pipe buffers
+/// cannot deadlock before exit.
 /// </remarks>
 public sealed class SafeGitWorkspaceCloner
 {
@@ -22,6 +26,20 @@ public sealed class SafeGitWorkspaceCloner
         "/usr/local/bin",
         "/usr/bin",
         "/bin",
+    ];
+
+    private static readonly string[] s_hardenedGitConfigArgs =
+    [
+        "-c", "core.hooksPath=/dev/null",
+        "-c", "core.fsmonitor=false",
+        "-c", "core.symlinks=false",
+        "-c", "safe.bareRepository=explicit",
+        "-c", "protocol.file.allow=never",
+        "-c", "protocol.ext.allow=never",
+        "-c", "diff.external=",
+        "-c", "core.pager=cat",
+        "-c", "credential.helper=",
+        "-c", "gc.auto=0",
     ];
 
     private readonly IProcessHost _processHost;
@@ -63,6 +81,13 @@ public sealed class SafeGitWorkspaceCloner
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceRepository);
         ArgumentException.ThrowIfNullOrWhiteSpace(destinationDirectory);
 
+        ThrowIfSymlinkOrReparsePoint(destinationDirectory, nameof(destinationDirectory));
+        if (!string.IsNullOrWhiteSpace(referenceMirrorDirectory))
+        {
+            ThrowIfSymlinkOrReparsePoint(referenceMirrorDirectory, nameof(referenceMirrorDirectory));
+        }
+
+        bool allowLocalFileProtocol = IsVerifiedLocalDirectory(sourceRepository);
         List<string> args = ["clone", "--no-local"];
 
         if (!string.IsNullOrWhiteSpace(referenceMirrorDirectory))
@@ -82,54 +107,61 @@ public sealed class SafeGitWorkspaceCloner
         args.Add(destinationDirectory);
 
         string workingDirectory = ResolveCloneWorkingDirectory(destinationDirectory);
-        ProcessExitInfo exit = await RunSafeGitCommandAsync(workingDirectory, args, ct).ConfigureAwait(false);
+        ProcessExitInfo exit = await RunSafeGitCommandCoreAsync(
+            workingDirectory,
+            args,
+            allowLocalFileProtocol,
+            ct).ConfigureAwait(false);
 
         if (exit.ExitCode != 0)
         {
+            string redactedStderr = SecretRedactor.Redact(exit.StderrTail);
             throw new AgentProcessException(
                 exit.ExitCode,
-                exit.StderrTail,
+                redactedStderr,
                 exit.Reason,
-                $"Safe git clone failed with exit code {exit.ExitCode}: {exit.StderrTail}");
+                $"Safe git clone failed with exit code {exit.ExitCode}: {redactedStderr}");
         }
 
         return exit;
     }
 
     /// <summary>
-    /// Executes a <c>git</c> command with agent-controlled hooks and fsmonitor unconditionally disabled.
+    /// Executes a <c>git</c> command with untrusted-repository safety configuration flags unconditionally applied.
     /// </summary>
     /// <param name="workingDirectory">Working directory for the command.</param>
     /// <param name="arguments">Git arguments appended after the mandatory safety configuration flags.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The classified exit info reported by the process host.</returns>
-    public async Task<ProcessExitInfo> RunSafeGitCommandAsync(
+    public Task<ProcessExitInfo> RunSafeGitCommandAsync(
         string workingDirectory,
         IReadOnlyList<string> arguments,
         CancellationToken ct = default)
     {
+        return RunSafeGitCommandCoreAsync(
+            workingDirectory,
+            arguments,
+            allowLocalFileProtocol: false,
+            ct);
+    }
+
+    private async Task<ProcessExitInfo> RunSafeGitCommandCoreAsync(
+        string workingDirectory,
+        IReadOnlyList<string> arguments,
+        bool allowLocalFileProtocol,
+        CancellationToken ct)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
         ArgumentNullException.ThrowIfNull(arguments);
 
-        List<string> safeArguments = new(arguments.Count + 4)
-        {
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        };
-
-        foreach (string arg in arguments)
-        {
-            safeArguments.Add(arg);
-        }
+        List<string> safeArguments = BuildSafeArguments(arguments, allowLocalFileProtocol);
 
         AgentLaunchPlan plan = new()
         {
             ExecutablePath = _gitExecutablePath,
             Arguments = safeArguments,
             WorkingDirectory = workingDirectory,
-            Environment = BuildGitEnvironment(_gitExecutablePath),
+            Environment = BuildGitEnvironment(_gitExecutablePath, allowLocalFileProtocol),
         };
 
         ulong epoch = unchecked((ulong)Interlocked.Increment(ref _nextEpoch));
@@ -145,6 +177,120 @@ public sealed class SafeGitWorkspaceCloner
             await Task.WhenAll(drainStdout, drainStderr).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 
             return exitInfo;
+        }
+    }
+
+    private static List<string> BuildSafeArguments(IReadOnlyList<string> arguments, bool allowLocalFileProtocol)
+    {
+        List<string> safeArguments = new(arguments.Count + s_hardenedGitConfigArgs.Length + 3);
+        safeArguments.AddRange(s_hardenedGitConfigArgs);
+
+        if (allowLocalFileProtocol)
+        {
+            safeArguments.Add("-c");
+            safeArguments.Add("protocol.file.allow=always");
+        }
+
+        int subcommandIndex = FindSubcommandIndex(arguments);
+        bool isDiff = subcommandIndex >= 0
+            && string.Equals(arguments[subcommandIndex], "diff", StringComparison.Ordinal);
+        bool hasNoExtDiff = isDiff && ContainsNoExtDiff(arguments, subcommandIndex + 1);
+
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            safeArguments.Add(arguments[i]);
+            if (isDiff && !hasNoExtDiff && i == subcommandIndex)
+            {
+                safeArguments.Add("--no-ext-diff");
+            }
+        }
+
+        return safeArguments;
+    }
+
+    private static int FindSubcommandIndex(IReadOnlyList<string> arguments)
+    {
+        for (int i = 0; i < arguments.Count; i++)
+        {
+            string arg = arguments[i];
+            if (string.Equals(arg, "--", StringComparison.Ordinal))
+            {
+                return -1;
+            }
+
+            if (string.Equals(arg, "-c", StringComparison.Ordinal)
+                || string.Equals(arg, "-C", StringComparison.Ordinal))
+            {
+                i++;
+                continue;
+            }
+
+            if (!arg.StartsWith('-'))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static bool ContainsNoExtDiff(IReadOnlyList<string> arguments, int startIndex)
+    {
+        for (int i = startIndex; i < arguments.Count; i++)
+        {
+            if (string.Equals(arguments[i], "--", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            if (string.Equals(arguments[i], "--no-ext-diff", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static void ThrowIfSymlinkOrReparsePoint(string path, string paramName)
+    {
+        try
+        {
+            FileInfo fileInfo = new(path);
+            if (fileInfo.LinkTarget is not null
+                || (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            {
+                throw new ArgumentException($"Path '{path}' cannot be a symlink or reparse point.", paramName);
+            }
+
+            DirectoryInfo dirInfo = new(path);
+            if (dirInfo.LinkTarget is not null
+                || (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+            {
+                throw new ArgumentException($"Path '{path}' cannot be a symlink or reparse point.", paramName);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or PathTooLongException)
+        {
+            throw new ArgumentException($"Unable to inspect path '{path}': {ex.Message}", paramName, ex);
+        }
+    }
+
+    private static bool IsVerifiedLocalDirectory(string path)
+    {
+        try
+        {
+            if (!Directory.Exists(path))
+            {
+                return false;
+            }
+
+            DirectoryInfo info = new(path);
+            return info.LinkTarget is null && !info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException or PathTooLongException)
+        {
+            return false;
         }
     }
 
@@ -164,7 +310,9 @@ public sealed class SafeGitWorkspaceCloner
         }
     }
 
-    private static Dictionary<string, string> BuildGitEnvironment(string gitExecutablePath)
+    private static Dictionary<string, string> BuildGitEnvironment(
+        string gitExecutablePath,
+        bool allowLocalFileProtocol)
     {
         List<string> pathEntries = [];
         string? exeDir = Path.IsPathRooted(gitExecutablePath) ? Path.GetDirectoryName(gitExecutablePath) : null;
@@ -188,6 +336,10 @@ public sealed class SafeGitWorkspaceCloner
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["GIT_TERMINAL_PROMPT"] = "0",
+            ["GIT_CONFIG_NOSYSTEM"] = "1",
+            ["GIT_CONFIG_GLOBAL"] = "/dev/null",
+            ["GIT_NO_REPLACE_OBJECTS"] = "1",
+            ["GIT_ALLOW_PROTOCOL"] = allowLocalFileProtocol ? "https:ssh:file" : "https:ssh",
             ["LANG"] = "en_US.UTF-8",
             ["PATH"] = string.Join(Path.PathSeparator, pathEntries),
         };

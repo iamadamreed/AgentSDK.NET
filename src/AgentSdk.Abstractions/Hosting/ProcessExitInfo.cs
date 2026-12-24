@@ -9,4 +9,17 @@ namespace AgentSdk.Abstractions.Hosting;
 public sealed record ProcessExitInfo(
     int? ExitCode,
     ProcessExitReason Reason,
-    string StderrTail);
+    string StderrTail)
+{
+    /// <summary>Gets the optional OS signal name that terminated the process.</summary>
+    public string? Signal { get; init; }
+
+    /// <summary>Gets the optional UTC timestamp when the process exited.</summary>
+    public DateTimeOffset? ExitedAtUtc { get; init; }
+
+    /// <summary>Gets the optional total CPU time consumed by the process.</summary>
+    public TimeSpan? TotalProcessorTime { get; init; }
+
+    /// <summary>Gets the optional peak resident memory usage in bytes.</summary>
+    public long? PeakMemoryBytes { get; init; }
+}

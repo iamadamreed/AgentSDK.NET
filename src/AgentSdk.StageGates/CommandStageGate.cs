@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Security;
 
 namespace AgentSdk.StageGates;
 
@@ -12,18 +13,32 @@ namespace AgentSdk.StageGates;
 /// and parses compiler/MSBuild diagnostics into structured <see cref="GateFinding"/> records.
 /// </summary>
 /// <remarks>
-/// Drains stdout and stderr concurrently to avoid pipe deadlocks. If the command exits non-zero
-/// without emitting any <c>error</c> diagnostic line, a synthetic <c>command.exit</c> error finding
-/// is appended so failure verdicts always explain why the gate failed.
+/// Drains stdout and stderr concurrently with bounded accumulation to avoid pipe deadlocks and
+/// unbounded memory growth, enforces a configurable timeout, and redacts secrets from all output
+/// and findings. If the command exits non-zero without emitting any <c>error</c> diagnostic line,
+/// a synthetic <c>command.exit</c> error finding is appended so failure verdicts always explain why
+/// the gate failed.
 /// </remarks>
 public sealed partial class CommandStageGate : IStageGate
 {
+    /// <summary>
+    /// Default maximum combined stdout and stderr bytes retained for diagnostic parsing (4 MiB).
+    /// </summary>
+    public const int DefaultMaxOutputBytes = 4 * 1024 * 1024;
+
+    /// <summary>
+    /// Default maximum wall-clock duration allowed for a command execution (5 minutes).
+    /// </summary>
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
+
     private readonly IProcessHost _processHost;
     private readonly string _executablePath;
     private readonly string[] _arguments;
     private readonly IReadOnlyDictionary<string, string> _environment;
     private readonly TimeProvider _timeProvider;
     private readonly ulong _agentEpoch;
+    private readonly int _maxOutputBytes;
+    private readonly TimeSpan _timeout;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CommandStageGate"/> class.
@@ -33,8 +48,10 @@ public sealed partial class CommandStageGate : IStageGate
     /// <param name="executablePath">Pinned executable path or command name.</param>
     /// <param name="arguments">Discrete command-line arguments.</param>
     /// <param name="environment">Optional clean environment dictionary passed to the command.</param>
-    /// <param name="timeProvider">Optional time provider for duration measurement.</param>
+    /// <param name="timeProvider">Optional time provider for duration measurement and timeout scheduling.</param>
     /// <param name="agentEpoch">Optional epoch identifier attached to the process launch request.</param>
+    /// <param name="maxOutputBytes">Maximum combined stdout/stderr bytes retained in memory. Defaults to 4 MiB.</param>
+    /// <param name="timeout">Optional execution timeout. Defaults to 5 minutes.</param>
     public CommandStageGate(
         string name,
         IProcessHost processHost,
@@ -42,12 +59,18 @@ public sealed partial class CommandStageGate : IStageGate
         IReadOnlyList<string> arguments,
         IReadOnlyDictionary<string, string>? environment = null,
         TimeProvider? timeProvider = null,
-        ulong agentEpoch = 1)
+        ulong agentEpoch = 1,
+        int maxOutputBytes = DefaultMaxOutputBytes,
+        TimeSpan? timeout = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(processHost);
         ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
         ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputBytes);
+
+        TimeSpan effectiveTimeout = timeout ?? DefaultTimeout;
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(effectiveTimeout, TimeSpan.Zero, nameof(timeout));
 
         Name = name;
         _processHost = processHost;
@@ -58,6 +81,8 @@ public sealed partial class CommandStageGate : IStageGate
             : new Dictionary<string, string>(environment, StringComparer.Ordinal);
         _timeProvider = timeProvider ?? TimeProvider.System;
         _agentEpoch = agentEpoch;
+        _maxOutputBytes = maxOutputBytes;
+        _timeout = effectiveTimeout;
     }
 
     /// <inheritdoc />
@@ -79,32 +104,67 @@ public sealed partial class CommandStageGate : IStageGate
             Environment = _environment,
         };
 
+        using CancellationTokenSource timeoutCts = new(_timeout, _timeProvider);
+        using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
+
         ProcessLaunchRequest request = new(sessionId, _agentEpoch, plan);
-        IProcessHandle handle = await _processHost.LaunchAsync(request, ct).ConfigureAwait(false);
-        await using ConfiguredAsyncDisposable _ = handle.ConfigureAwait(false);
+        try
+        {
+            IProcessHandle handle = await _processHost.LaunchAsync(request, linkedCts.Token).ConfigureAwait(false);
+            await using ConfiguredAsyncDisposable _ = handle.ConfigureAwait(false);
 
-        StringBuilder stdoutBuilder = new();
-        StringBuilder stderrBuilder = new();
+            BoundedOutputBuffer stdoutBuffer = new(_maxOutputBytes);
+            BoundedOutputBuffer stderrBuffer = new(_maxOutputBytes);
 
-        // Drain stdout and stderr concurrently before waiting on completion to prevent pipe deadlocks.
-        Task stdoutTask = DrainStdoutAsync(handle, stdoutBuilder, ct);
-        Task stderrTask = DrainStderrAsync(handle, stderrBuilder, ct);
+            // Drain stdout and stderr concurrently before waiting on completion to prevent pipe deadlocks.
+            Task stdoutTask = DrainStdoutAsync(handle, stdoutBuffer, linkedCts.Token);
+            Task stderrTask = DrainStderrAsync(handle, stderrBuffer, linkedCts.Token);
 
-        ProcessExitInfo exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
-        await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+            ProcessExitInfo exitInfo = await handle.WaitForExitAsync(linkedCts.Token).ConfigureAwait(false);
+            await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
 
-        return BuildVerdict(stdoutBuilder.ToString(), stderrBuilder.ToString(), exitInfo, startTimestamp);
+            bool wasTruncated = stdoutBuffer.Truncated || stderrBuffer.Truncated;
+            return BuildVerdict(stdoutBuffer.ToString(), stderrBuffer.ToString(), wasTruncated, exitInfo, startTimestamp);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
+        {
+            string message = string.Create(
+                CultureInfo.InvariantCulture,
+                $"Command '{_executablePath}' timed out after {_timeout.TotalSeconds:F1}s.");
+            return new GateVerdict(
+                Name,
+                GateStatus.FailedRetryable,
+                [new GateFinding("command.timeout", "error", null, null, message)],
+                GetElapsedMs(startTimestamp),
+                message);
+        }
     }
 
     private GateVerdict BuildVerdict(
         string stdout,
         string stderr,
+        bool wasTruncated,
         ProcessExitInfo exitInfo,
         long startTimestamp)
     {
+        string redactedStdout = SecretRedactor.Redact(stdout);
+        string redactedStderr = SecretRedactor.Redact(stderr);
+
         List<GateFinding> findings = [];
-        ParseDiagnosticsInto(stdout, findings);
-        ParseDiagnosticsInto(stderr, findings);
+        ParseDiagnosticsInto(redactedStdout, findings);
+        ParseDiagnosticsInto(redactedStderr, findings);
+
+        if (wasTruncated)
+        {
+            findings.Add(new GateFinding(
+                "command.output_truncated",
+                "warning",
+                null,
+                null,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Command output exceeded the {_maxOutputBytes}-byte capture limit and was truncated.")));
+        }
 
         bool succeeded = exitInfo.Reason == ProcessExitReason.Normal && exitInfo.ExitCode == 0;
         if (succeeded)
@@ -119,8 +179,9 @@ public sealed partial class CommandStageGate : IStageGate
 
         if (!findings.Any(static f => string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase)))
         {
-            string message = !string.IsNullOrWhiteSpace(exitInfo.StderrTail)
-                ? exitInfo.StderrTail.Trim()
+            string redactedTail = SecretRedactor.Redact(exitInfo.StderrTail).Trim();
+            string message = !string.IsNullOrEmpty(redactedTail)
+                ? redactedTail
                 : string.Create(
                     CultureInfo.InvariantCulture,
                     $"Command '{_executablePath}' failed with exit code {exitInfo.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"} ({exitInfo.Reason}).");
@@ -144,35 +205,36 @@ public sealed partial class CommandStageGate : IStageGate
     /// Parses MSBuild and compiler diagnostic lines from command output into structured findings.
     /// </summary>
     /// <param name="text">Raw stdout or stderr text emitted by the command.</param>
-    /// <returns>The parsed findings in encounter order.</returns>
+    /// <returns>The parsed findings in encounter order, with secrets redacted.</returns>
     public static IReadOnlyList<GateFinding> ParseDiagnostics(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
 
         List<GateFinding> findings = [];
-        ParseDiagnosticsInto(text, findings);
+        ParseDiagnosticsInto(SecretRedactor.Redact(text), findings);
         return findings;
     }
 
     private static async Task DrainStdoutAsync(
         IProcessHandle handle,
-        StringBuilder builder,
+        BoundedOutputBuffer buffer,
         CancellationToken ct)
     {
         await foreach (TimestampedLine line in handle.ReadLinesAsync(0, ct).ConfigureAwait(false))
         {
-            builder.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+            // Keep draining even after truncation so the child process pipe never blocks.
+            buffer.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
         }
     }
 
     private static async Task DrainStderrAsync(
         IProcessHandle handle,
-        StringBuilder builder,
+        BoundedOutputBuffer buffer,
         CancellationToken ct)
     {
         await foreach (string line in handle.ReadStderrAsync(ct).ConfigureAwait(false))
         {
-            builder.AppendLine(line);
+            buffer.AppendLine(line);
         }
     }
 
@@ -183,14 +245,15 @@ public sealed partial class CommandStageGate : IStageGate
             return;
         }
 
-        foreach (string rawLine in text.Split('\n'))
+        foreach (ReadOnlySpan<char> rawLine in text.AsSpan().EnumerateLines())
         {
-            string line = rawLine.TrimEnd('\r').Trim();
-            if (line.Length == 0)
+            ReadOnlySpan<char> trimmed = rawLine.Trim();
+            if (trimmed.IsEmpty)
             {
                 continue;
             }
 
+            string line = trimmed.ToString();
             Match match = LocationDiagnosticRegex().Match(line);
             if (match.Success)
             {
@@ -233,6 +296,34 @@ public sealed partial class CommandStageGate : IStageGate
     private long GetElapsedMs(long startTimestamp)
     {
         return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
+    }
+
+    private sealed class BoundedOutputBuffer(int maxBytes)
+    {
+        private readonly StringBuilder _builder = new();
+        private long _bytesWritten;
+
+        public bool Truncated { get; private set; }
+
+        public void AppendLine(string line)
+        {
+            if (Truncated)
+            {
+                return;
+            }
+
+            int byteCount = Encoding.UTF8.GetByteCount(line) + 1;
+            if (_bytesWritten + byteCount > maxBytes)
+            {
+                Truncated = true;
+                return;
+            }
+
+            _bytesWritten += byteCount;
+            _builder.AppendLine(line);
+        }
+
+        public override string ToString() => _builder.ToString();
     }
 
     [GeneratedRegex(

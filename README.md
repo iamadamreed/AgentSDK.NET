@@ -2,7 +2,7 @@
 
 Modular `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives for multi-harness agent sessions (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) and distributed software factories, with **NATS** as an optional composable feature library.
 
-> **Status:** Milestones **M0–M4** implemented and verified (`566` passing, `14` opt-in skipped, `0` failed across 6 `TUnit` suites × `net10.0;net11.0`; **`90.1%` line / `92.0%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows & Linux NativeAOT). Next active milestone: **M5 · Process Control, Resource Governance, Resilience & Safety** (Epic `#53`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
+> **Status:** Milestones **M0–M5** implemented and verified (`639` passing, `14` opt-in skipped, `0` failed across 6 `TUnit` suites × `net10.0;net11.0`; **`86.1%` line / `81.7%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows & Linux NativeAOT). Next active milestone: **M6 · OS Kernel Sandboxing & Crash-Surviving Holders** (Epic `#48`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
 
 ---
 

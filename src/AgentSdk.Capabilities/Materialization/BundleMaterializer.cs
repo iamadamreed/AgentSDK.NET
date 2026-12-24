@@ -276,7 +276,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
             {
                 ct.ThrowIfCancellationRequested();
                 ValidateSafeFileName(subagent.Slug);
-                string agentPath = Path.Combine(agentsDir, string.Concat(subagent.Slug, ".md"));
+                string agentPath = EnsureSafeChildWritePath(agentsDir, string.Concat(subagent.Slug, ".md"));
                 string agentMarkdown = RenderAgentMarkdown(subagent);
                 await File.WriteAllTextAsync(agentPath, agentMarkdown, Utf8NoBom, ct).ConfigureAwait(false);
             }
@@ -324,6 +324,12 @@ public sealed class BundleMaterializer : IBundleMaterializer
                     Headers = new Dictionary<string, string>(StringComparer.Ordinal),
                 });
                 continue;
+            }
+
+            if (server.Credentials.Count > 0)
+            {
+                throw new InvalidOperationException(
+                    $"MCP server '{server.Name}' declares credentials and must be routed through a gateway endpoint.");
             }
 
             switch (server)
@@ -582,11 +588,44 @@ public sealed class BundleMaterializer : IBundleMaterializer
     private static void ValidateSafeFileName(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name.Contains('/', StringComparison.Ordinal)
+        if (string.Equals(name, ".", StringComparison.Ordinal)
+            || string.Equals(name, "..", StringComparison.Ordinal)
+            || name.Contains('/', StringComparison.Ordinal)
             || name.Contains('\\', StringComparison.Ordinal)
             || name.Contains("..", StringComparison.Ordinal))
         {
             throw new ArgumentException($"Invalid agent slug '{name}'.", nameof(name));
         }
+    }
+
+    private static string EnsureSafeChildWritePath(string baseDirectory, string childName)
+    {
+        string fullBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
+        string targetPath = Path.GetFullPath(Path.Combine(fullBase, childName));
+        string baseWithSeparator = string.Concat(fullBase, Path.DirectorySeparatorChar);
+        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        if (!targetPath.StartsWith(baseWithSeparator, comparison))
+        {
+            throw new ArgumentException($"Resolved path escapes base directory: '{childName}'.", nameof(childName));
+        }
+
+        FileInfo fileInfo = new(targetPath);
+        if (fileInfo.LinkTarget is not null
+            || (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+        {
+            throw new InvalidOperationException($"Refusing to write through symlink path '{targetPath}'.");
+        }
+
+        DirectoryInfo dirInfo = new(targetPath);
+        if (dirInfo.LinkTarget is not null
+            || (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
+        {
+            throw new InvalidOperationException($"Refusing to write through symlink directory '{targetPath}'.");
+        }
+
+        return targetPath;
     }
 }

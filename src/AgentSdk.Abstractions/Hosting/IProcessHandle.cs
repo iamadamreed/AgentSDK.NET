@@ -12,6 +12,9 @@ public interface IProcessHandle : ILineWriter, IAsyncDisposable
     /// <summary>Gets the operating-system process identifier.</summary>
     int ProcessId { get; }
 
+    /// <summary>Gets the optional UTC timestamp of the most recent stdout or stderr activity observed from the process.</summary>
+    DateTimeOffset? LastIoActivityUtc => null;
+
     /// <summary>
     /// Streams numbered stdout lines strictly after <paramref name="afterLine"/>.
     /// </summary>

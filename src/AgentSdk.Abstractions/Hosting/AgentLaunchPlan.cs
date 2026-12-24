@@ -27,4 +27,7 @@ public sealed record AgentLaunchPlan
 
     /// <summary>Gets secret bindings delivered via file descriptor or restricted file.</summary>
     public IReadOnlyList<CredentialBinding> Credentials { get; init; } = [];
+
+    /// <summary>Gets the optional containment, resource limit, and backpressure policy for this launch.</summary>
+    public ProcessContainmentPolicy? Containment { get; init; }
 }

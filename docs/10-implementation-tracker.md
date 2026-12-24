@@ -4,12 +4,12 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 - **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`566/566` passing** (`0` failed, `14` opt-in live probe/smoke tests skipped unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`90.1%` line / `92.0%` branch** merged hand-written coverage; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
-- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`); prior baseline run [`51359687321`](https://github.com/iamadamreed/AgentSDK.NET/actions/runs/51359687321) (`a558904`)
+- **Test Baseline:** **`639/639` passing** (`0` failed, `14` opt-in live probe/smoke tests skipped unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) across 6 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`86.1%` line / `81.7%` branch** merged hand-written coverage across all OS-specific containment modules; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
+- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`)
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
-- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke)
+- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke) (includes M5 resilience & security checks)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M5 · Process Control, Resource Governance, Resilience & Safety** → **M6 · OS Kernel Sandboxing & Crash-Surviving Holders** → **M7 · NATS Distributed Fabric & Worker Fleet**
+- **Next Active Milestone:** **M6 · OS Kernel Sandboxing & Crash-Surviving Holders** (Epic [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48)) → **M7 · NATS Distributed Fabric & Worker Fleet**
 
 ---
 
@@ -22,8 +22,8 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M2 · Lean Harnesses & Cross-Provider Parity](https://github.com/iamadamreed/AgentSDK.NET/milestone/3) | [#27](https://github.com/iamadamreed/AgentSDK.NET/issues/27) | 3 / 3 | **Closed** |
 | [M3 · Stage Gates, Statechart, WorkQueue & In-Memory Factory](https://github.com/iamadamreed/AgentSDK.NET/milestone/4) | [#28](https://github.com/iamadamreed/AgentSDK.NET/issues/28) | 4 / 4 | **Closed** |
 | [M4 · Verification, Live Harness Parity & Benchmarks](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#46](https://github.com/iamadamreed/AgentSDK.NET/issues/46) | 5 / 5 | **Closed** |
-| [M5 · Process Control, Resource Governance, Resilience & Safety](https://github.com/iamadamreed/AgentSDK.NET/milestone/10) | [#53](https://github.com/iamadamreed/AgentSDK.NET/issues/53) | 0 / 4 | **Open (Next)** |
-| [M6 · OS Kernel Sandboxing & Crash-Surviving Holders](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 0 / 3 | **Open** |
+| [M5 · Process Control, Resource Governance, Resilience & Safety](https://github.com/iamadamreed/AgentSDK.NET/milestone/10) | [#53](https://github.com/iamadamreed/AgentSDK.NET/issues/53) | 4 / 4 | **Closed** |
+| [M6 · OS Kernel Sandboxing & Crash-Surviving Holders](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 0 / 3 | **Open (Next)** |
 | [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open** |
 | [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open** |
 | [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
@@ -55,15 +55,15 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 ---
 
-## Verified Test Suite Breakdown (`566` Passing, `14` Opt-In Skipped)
+## Verified Test Suite Breakdown (`639` Passing, `14` Opt-In Skipped)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
 | `AgentSdk.Architecture.Tests` | `9/9` | `9/9` | `ArchUnitNET` + `.csproj` XML dependency-matrix & cycle guards |
 | `AgentSdk.Extensions.Tests` | `21/21` | `21/21` | `AgentClientChatClient` (`IChatClient`), `AddAgentSdk` DI, `ProcessHostCommandProbeRunner`, `AgentSdk.Testing` kit |
-| `AgentSdk.Harness.Tests` | `125/125` | `125/125` | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost`, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, ACP `session/set_config_option`, mutation/coverage closure |
-| `AgentSdk.Session.Tests` | `57/57` | `57/57` | `bitwarden` import, quoted-comma YAML frontmatter, zero-pollution materialization, loopback MCP + Gateway, `SessionFold`, permissions, `DefaultWorkingDirectory`, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, MBT, mutation/coverage closure |
-| `AgentSdk.Statechart.Tests` | `44/44` | `44/44` | Stage gates, null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue chaos, anti-deadlock, full E2E in-memory factory, mutation/coverage closure |
+| `AgentSdk.Harness.Tests` | `140/140` | `141/141` | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost` containment/tree-kill/FD-pipe (`net11.0`), `SlidingWindowCrashLoopBreaker`, `HostAdmissionController`, `JsonRpcConnection` caps/timeouts, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, OTel `process.*`/breaker tags, mutation/coverage closure |
+| `AgentSdk.Session.Tests` | `70/70` | `70/70` | `bitwarden` import, quoted-comma YAML frontmatter, zero-pollution materialization, SHA-256/symlink checks, loopback MCP + Gateway SSRF/body/Host hardening, `SecretRedactor`, `SessionFold`, permissions (`.git/**`, APFS case, `WebFetch` SSRF, shell bypasses), 4-tier watchdogs, breaker gating, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, MBT, mutation/coverage closure |
+| `AgentSdk.Statechart.Tests` | `52/52` | `52/52` | Stage gates (timeout, caps, symlink refusal, secret redaction), null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue depth/lease-cap/backoff/reaper/admission chaos, anti-deadlock, full E2E in-memory factory, mutation/coverage closure |
 | `AgentSdk.LiveProbes.Tests` | `27/27` (`7` skipped) | `27/27` (`7` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, cheapest-model guardrail unit tests, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) & live harness smoke (`AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) |
 
 ### M4 Verification Highlights
@@ -132,10 +132,10 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#49](https://github.com/iamadamreed/AgentSDK.NET/issues/49) | M5.1: Implement cross-platform process-tree containment, OS resource quotas, signal escalation & exit classification | `feature`, `security`, `ring-0`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#50](https://github.com/iamadamreed/AgentSDK.NET/issues/50) | M5.2: Implement bounded pipe/actor backpressure, 4-tier watchdogs, crash-loop circuit breakers & host admission control | `feature`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#51](https://github.com/iamadamreed/AgentSDK.NET/issues/51) | M5.3: Harden workspace symlink/TOCTOU checks, untrusted Git execution, MCP SSRF/IMDS defenses & secret redaction | `feature`, `security`, `ring-0`, `ring-1`, `mcp`, `capabilities`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#52](https://github.com/iamadamreed/AgentSDK.NET/issues/52) | M5.4: Add process & resilience OpenTelemetry (process.*) instruments and cross-platform fault/security test suite | `testing`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#49](https://github.com/iamadamreed/AgentSDK.NET/issues/49) | M5.1: Implement cross-platform process-tree containment, OS resource quotas, signal escalation & exit classification | `feature`, `security`, `ring-0`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#50](https://github.com/iamadamreed/AgentSDK.NET/issues/50) | M5.2: Implement bounded pipe/actor backpressure, 4-tier watchdogs, crash-loop circuit breakers & host admission control | `feature`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#51](https://github.com/iamadamreed/AgentSDK.NET/issues/51) | M5.3: Harden workspace symlink/TOCTOU checks, untrusted Git execution, MCP SSRF/IMDS defenses & secret redaction | `feature`, `security`, `ring-0`, `ring-1`, `mcp`, `capabilities`, `priority:p0`, `status:ready-for-agent` | **Done** |
+| [#52](https://github.com/iamadamreed/AgentSDK.NET/issues/52) | M5.4: Add process & resilience OpenTelemetry (process.*) instruments and cross-platform fault/security test suite | `testing`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Done** |
 
 ### M6 · OS Kernel Sandboxing & Crash-Surviving Holders (Epic [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48))
 

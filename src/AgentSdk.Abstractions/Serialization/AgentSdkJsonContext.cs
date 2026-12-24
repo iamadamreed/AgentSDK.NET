@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Sessions;
 
@@ -35,4 +36,6 @@ namespace AgentSdk.Abstractions.Serialization;
 [JsonSerializable(typeof(InteractionResolution))]
 [JsonSerializable(typeof(ArtifactMetadata))]
 [JsonSerializable(typeof(ArtifactEntry))]
+[JsonSerializable(typeof(ProcessExitInfo))]
+[JsonSerializable(typeof(ProcessIdentity))]
 public sealed partial class AgentSdkJsonContext : JsonSerializerContext;

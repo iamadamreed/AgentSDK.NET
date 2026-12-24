@@ -32,7 +32,9 @@ public sealed class McpGatewayTests
             ["vault/auth"] = "Bearer s3cr3t-token",
             ["vault/key"] = "key-xyz",
         });
-        WorkerMcpServer server = new(credentialResolver: credentials);
+        WorkerMcpServer server = new(
+            credentialResolver: credentials,
+            gatewayOptions: new McpGatewayOptions { AllowLoopbackUpstreams = true });
 
         try
         {
@@ -143,7 +145,9 @@ public sealed class McpGatewayTests
         {
             ["sse/token"] = "Bearer legacy-secret",
         });
-        WorkerMcpServer server = new(credentialResolver: credentials);
+        WorkerMcpServer server = new(
+            credentialResolver: credentials,
+            gatewayOptions: new McpGatewayOptions { AllowLoopbackUpstreams = true });
 
         try
         {

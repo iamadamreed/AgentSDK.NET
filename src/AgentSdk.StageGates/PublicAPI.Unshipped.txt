@@ -14,7 +14,7 @@ AgentSdk.StageGates.ArtifactSchemaStageGate.ArtifactSchemaStageGate(string! name
 AgentSdk.StageGates.ArtifactSchemaStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
 AgentSdk.StageGates.ArtifactSchemaStageGate.Name.get -> string!
 AgentSdk.StageGates.CommandStageGate
-AgentSdk.StageGates.CommandStageGate.CommandStageGate(string! name, AgentSdk.Abstractions.Hosting.IProcessHost! processHost, string! executablePath, System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? environment = null, System.TimeProvider? timeProvider = null, ulong agentEpoch = 1) -> void
+AgentSdk.StageGates.CommandStageGate.CommandStageGate(string! name, AgentSdk.Abstractions.Hosting.IProcessHost! processHost, string! executablePath, System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? environment = null, System.TimeProvider? timeProvider = null, ulong agentEpoch = 1, int maxOutputBytes = 4194304, System.TimeSpan? timeout = null) -> void
 AgentSdk.StageGates.CommandStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
 AgentSdk.StageGates.CommandStageGate.Name.get -> string!
 AgentSdk.StageGates.CompositeStageGate
@@ -26,7 +26,7 @@ AgentSdk.StageGates.CrossModelReviewStageGate.CrossModelReviewStageGate(string! 
 AgentSdk.StageGates.CrossModelReviewStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
 AgentSdk.StageGates.CrossModelReviewStageGate.Name.get -> string!
 AgentSdk.StageGates.DiffRatchetStageGate
-AgentSdk.StageGates.DiffRatchetStageGate.DiffRatchetStageGate(string! name = "diff-ratchet", System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null, bool rejectSuppressionGrowth = true, bool rejectDeletedTests = true, bool rejectSecrets = true, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.StageGates.DiffRatchetStageGate.DiffRatchetStageGate(string! name = "diff-ratchet", System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null, bool rejectSuppressionGrowth = true, bool rejectDeletedTests = true, bool rejectSecrets = true, System.TimeProvider? timeProvider = null, int maxDiffBytes = 16777216, int maxLineChars = 65536) -> void
 AgentSdk.StageGates.DiffRatchetStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
 AgentSdk.StageGates.DiffRatchetStageGate.Name.get -> string!
 AgentSdk.StageGates.GateFinding
@@ -120,6 +120,10 @@ AgentSdk.StageGates.StageGateContext.SessionId.init -> void
 AgentSdk.StageGates.StageGateContext.StageGateContext() -> void
 AgentSdk.StageGates.StageGateContext.WorkingDirectory.get -> string!
 AgentSdk.StageGates.StageGateContext.WorkingDirectory.init -> void
+const AgentSdk.StageGates.CommandStageGate.DefaultMaxOutputBytes = 4194304 -> int
+const AgentSdk.StageGates.DiffRatchetStageGate.DefaultMaxDiffBytes = 16777216 -> int
+const AgentSdk.StageGates.DiffRatchetStageGate.DefaultMaxLineChars = 65536 -> int
+static readonly AgentSdk.StageGates.CommandStageGate.DefaultTimeout -> System.TimeSpan
 override AgentSdk.StageGates.ArtifactSchemaRule.Equals(object? obj) -> bool
 override AgentSdk.StageGates.ArtifactSchemaRule.GetHashCode() -> int
 override AgentSdk.StageGates.ArtifactSchemaRule.ToString() -> string!
