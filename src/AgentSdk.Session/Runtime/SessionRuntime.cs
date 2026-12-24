@@ -94,6 +94,7 @@ public sealed class SessionRuntime : IAgentSession
     private string? _sourceVendorSessionId;
     private bool _hasPriorHistoryForNextTurn;
     private ulong _agentEpoch;
+    private ulong _lastProcessedSourceLine;
     private ulong _eventCounter;
     private int _disposed;
     private bool _closed;
@@ -110,6 +111,7 @@ public sealed class SessionRuntime : IAgentSession
         _currentSnapshot = options.InitialSnapshot;
         _activeAccountId = options.AccountId ?? options.InitialSnapshot.AccountId;
         _agentEpoch = options.InitialSnapshot.AgentEpoch;
+        _lastProcessedSourceLine = options.InitialSnapshot.LastProcessedSourceLine;
         _inMemoryStore = options.Journal as InMemorySessionStore;
         _permissionCallback = new TrackingPermissionPolicy(this, options.PermissionPolicy);
         _pendingStartMode = options.InitialStartMode == StartMode.Unspecified ? StartMode.New : options.InitialStartMode;
@@ -318,6 +320,14 @@ public sealed class SessionRuntime : IAgentSession
         return child;
     }
 
+    internal async Task<bool> TryReattachActiveProcessAsync(CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _controlCommands.Writer.WriteAsync(new ReattachCommand(tcs, ct), ct).ConfigureAwait(false);
+        return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
     /// <inheritdoc />
     public async Task SleepAsync(CancellationToken ct = default)
     {
@@ -517,6 +527,10 @@ public sealed class SessionRuntime : IAgentSession
 
             case ResolveInteractionCommand resolve:
                 await HandleResolveInteractionAsync(resolve).ConfigureAwait(false);
+                break;
+
+            case ReattachCommand reattach:
+                await HandleReattachAsync(reattach).ConfigureAwait(false);
                 break;
 
             case SleepCommand sleep:
@@ -1521,6 +1535,23 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         SessionSnapshot snap = CurrentSnapshot;
+        if (snap.ActiveProcess is { } activeProc && snap.AgentEpoch > 0)
+        {
+            try
+            {
+                if (await TryReattachRunningProcessAsync(snap, activeProc, ct).ConfigureAwait(false))
+                {
+                    return;
+                }
+            }
+            catch
+            {
+                RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+                ReleaseAdmissionSlot();
+                throw;
+            }
+        }
+
         (StartMode mode, string vendorSessionId, ulong epoch) = PrepareLaunchParameters(snap, requestedMode);
         AccountAuthMaterial? accountAuth;
         try
@@ -1850,6 +1881,197 @@ public sealed class SessionRuntime : IAgentSession
         }
     }
 
+    private async Task HandleReattachAsync(ReattachCommand cmd)
+    {
+        try
+        {
+            if (_closed)
+            {
+                cmd.Completion.TrySetResult(false);
+                return;
+            }
+
+            if (_processHandle is not null && _connection is not null)
+            {
+                cmd.Completion.TrySetResult(true);
+                return;
+            }
+
+            SessionSnapshot snap = CurrentSnapshot;
+            if (snap.ActiveProcess is not { } activeProc || snap.AgentEpoch == 0)
+            {
+                cmd.Completion.TrySetResult(false);
+                return;
+            }
+
+            DisposeIdleTimer();
+            await AcquireAdmissionSlotAsync(cmd.CancellationToken).ConfigureAwait(false);
+            try
+            {
+                AcquireCircuitLeases();
+            }
+            catch
+            {
+                ReleaseAdmissionSlot();
+                cmd.Completion.TrySetResult(false);
+                return;
+            }
+
+            bool reattached = await TryReattachRunningProcessAsync(snap, activeProc, cmd.CancellationToken)
+                .ConfigureAwait(false);
+            if (!reattached)
+            {
+                RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+                ReleaseAdmissionSlot();
+            }
+
+            cmd.Completion.TrySetResult(reattached);
+        }
+        catch (OperationCanceledException ex) when (cmd.CancellationToken.IsCancellationRequested)
+        {
+            RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+            ReleaseAdmissionSlot();
+            cmd.Completion.TrySetCanceled(ex.CancellationToken);
+        }
+        catch (Exception)
+        {
+            RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+            ReleaseAdmissionSlot();
+            cmd.Completion.TrySetResult(false);
+        }
+    }
+
+    private async Task<bool> TryReattachRunningProcessAsync(
+        SessionSnapshot snap,
+        ProcessIdentity activeProc,
+        CancellationToken ct)
+    {
+        IProcessHandle? handle = await ProbeReattachHandleAsync(snap.AgentEpoch, activeProc, ct)
+            .ConfigureAwait(false);
+        AgentSdkDiagnostics.ProcessReattaches.Add(
+            1,
+            new KeyValuePair<string, object?>(
+                AgentSdkDiagnostics.ReattachOutcomeTag,
+                handle is not null ? "succeeded" : "missed"));
+
+        if (handle is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            ulong afterLine = Volatile.Read(ref _lastProcessedSourceLine);
+            StartMode mode = string.IsNullOrEmpty(snap.VendorSessionId) ? StartMode.New : StartMode.Resume;
+            string vendorSessionId = snap.VendorSessionId ?? Guid.NewGuid().ToString("D");
+            HarnessStartSpec spec = BuildHarnessStartSpec(snap, mode, vendorSessionId, snap.AgentEpoch, accountAuth: null) with
+            {
+                IsReattach = true,
+            };
+
+            IHarnessConnection connection = await _options.Driver.OpenConnectionAsync(
+                spec,
+                handle,
+                _permissionCallback,
+                ct).ConfigureAwait(false);
+
+            _processHandle = handle;
+            handle = null; // Ownership transferred.
+            await AttachReattachedProcessAsync(connection, snap.AgentEpoch, afterLine, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            if (handle is not null)
+            {
+                await handle.DisposeAsync().ConfigureAwait(false);
+            }
+
+            throw;
+        }
+        catch (Exception)
+        {
+            if (handle is not null)
+            {
+                await handle.DisposeAsync().ConfigureAwait(false);
+            }
+            else if (_processHandle is not null || _connection is not null)
+            {
+                await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
+            }
+
+            return false;
+        }
+    }
+
+    private async Task<IProcessHandle?> ProbeReattachHandleAsync(
+        ulong agentEpoch,
+        ProcessIdentity activeProc,
+        CancellationToken ct)
+    {
+        try
+        {
+            ulong afterLine = Volatile.Read(ref _lastProcessedSourceLine);
+            if (_options.ProcessHost is IReattachableProcessHost reattachable)
+            {
+                return await reattachable.TryReattachAsync(
+                    new ProcessReattachRequest(Id, agentEpoch, afterLine, activeProc),
+                    ct).ConfigureAwait(false);
+            }
+
+            return await _options.ProcessHost.TryReattachAsync(Id, agentEpoch, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private static ProcessIdentity GetHandleIdentity(IProcessHandle handle) =>
+        handle is ISupervisedProcessHandle supervised
+            ? supervised.Identity
+            : new ProcessIdentity(handle.ProcessId, 0);
+
+    private async Task AttachReattachedProcessAsync(
+        IHarnessConnection connection,
+        ulong epoch,
+        ulong afterLine,
+        CancellationToken ct)
+    {
+        IProcessHandle handle = _processHandle!;
+        _connection = connection;
+        _processStartedAtUtc = _timeProvider.GetUtcNow();
+        _handshakeCompleted = true;
+        _recycleProcessAfterTurn = false;
+        _lastTurnOutcome = null;
+
+        await AppendProcessEventAsync(
+            "reattached",
+            handle.ProcessId,
+            connection.VendorSessionId,
+            epoch,
+            ct,
+            GetHandleIdentity(handle)).ConfigureAwait(false);
+        ConfirmAccountLeaseStarted();
+
+        StartProcessPumpsAndTimers(handle, epoch, afterLine);
+        await AppendStateEventAsync(SessionState.WarmIdle).ConfigureAwait(false);
+        ArmIdleTimer();
+    }
+
+    private void StartProcessPumpsAndTimers(IProcessHandle handle, ulong epoch, ulong afterLine)
+    {
+        CancellationTokenSource pumpCts = new();
+        _processPumpCts = pumpCts;
+        _linePumpTask = Task.Run(() => PumpLinesAsync(handle, epoch, afterLine, pumpCts.Token), CancellationToken.None);
+        _exitWatchTask = Task.Run(() => WatchExitAsync(handle, epoch, pumpCts.Token), CancellationToken.None);
+        ArmProcessUptimeTimer(epoch);
+    }
+
     private async Task AttachRunningProcessAsync(
         IHarnessConnection connection,
         ulong epoch,
@@ -1861,17 +2083,14 @@ public sealed class SessionRuntime : IAgentSession
         _handshakeCompleted = true;
         _recycleProcessAfterTurn = false;
         _lastTurnOutcome = null;
+        Volatile.Write(ref _lastProcessedSourceLine, 0);
 
-        await AppendProcessEventAsync("spawned", handle.ProcessId, connection.VendorSessionId, epoch, ct).ConfigureAwait(false);
-        await AppendProcessEventAsync("ready", handle.ProcessId, connection.VendorSessionId, epoch, ct).ConfigureAwait(false);
+        ProcessIdentity identity = GetHandleIdentity(handle);
+        await AppendProcessEventAsync("spawned", handle.ProcessId, connection.VendorSessionId, epoch, ct, identity).ConfigureAwait(false);
+        await AppendProcessEventAsync("ready", handle.ProcessId, connection.VendorSessionId, epoch, ct, identity).ConfigureAwait(false);
         ConfirmAccountLeaseStarted();
 
-        CancellationTokenSource pumpCts = new();
-        _processPumpCts = pumpCts;
-        _linePumpTask = Task.Run(() => PumpLinesAsync(handle, epoch, pumpCts.Token), CancellationToken.None);
-        _exitWatchTask = Task.Run(() => WatchExitAsync(handle, epoch, pumpCts.Token), CancellationToken.None);
-
-        ArmProcessUptimeTimer(epoch);
+        StartProcessPumpsAndTimers(handle, epoch, afterLine: 0);
         await AppendStateEventAsync(SessionState.WarmIdle).ConfigureAwait(false);
         ArmIdleTimer();
     }
@@ -1881,7 +2100,8 @@ public sealed class SessionRuntime : IAgentSession
         int processId,
         string? vendorSessionId,
         ulong epoch,
-        CancellationToken ct)
+        CancellationToken ct,
+        ProcessIdentity? processIdentity = null)
     {
         AgentProcessEvent evt = new()
         {
@@ -1892,18 +2112,20 @@ public sealed class SessionRuntime : IAgentSession
             EventId = NextEventId(sourceLine: 0),
             Phase = phase,
             ProcessId = processId,
+            ProcessIdentity = processIdentity,
             VendorSessionId = vendorSessionId,
         };
         return AppendDurableAsync(evt, ct);
     }
 
-    private async Task PumpLinesAsync(IProcessHandle handle, ulong epoch, CancellationToken ct)
+    private async Task PumpLinesAsync(IProcessHandle handle, ulong epoch, ulong afterLine, CancellationToken ct)
     {
         try
         {
-            await foreach (TimestampedLine line in handle.ReadLinesAsync(afterLine: 0, ct).ConfigureAwait(false))
+            await foreach (TimestampedLine line in handle.ReadLinesAsync(afterLine, ct).ConfigureAwait(false))
             {
                 await _inboundLines.Writer.WriteAsync(new InboundLineCommand(epoch, line), ct).ConfigureAwait(false);
+                AdvanceLastProcessedSourceLine(line.LineNumber);
             }
         }
         catch (OperationCanceledException)
@@ -1911,6 +2133,23 @@ public sealed class SessionRuntime : IAgentSession
         }
         catch (ChannelClosedException)
         {
+        }
+    }
+
+    private void AdvanceLastProcessedSourceLine(ulong lineNumber)
+    {
+        while (true)
+        {
+            ulong current = Volatile.Read(ref _lastProcessedSourceLine);
+            if (lineNumber <= current)
+            {
+                return;
+            }
+
+            if (Interlocked.CompareExchange(ref _lastProcessedSourceLine, lineNumber, current) == current)
+            {
+                return;
+            }
         }
     }
 
@@ -2506,6 +2745,10 @@ public sealed class SessionRuntime : IAgentSession
     private sealed record ResolveInteractionCommand(
         InteractionResolution Resolution,
         TaskCompletionSource Completion) : SessionCommand;
+
+    private sealed record ReattachCommand(
+        TaskCompletionSource<bool> Completion,
+        CancellationToken CancellationToken) : SessionCommand;
 
     private sealed record SleepCommand(string Reason, TaskCompletionSource Completion) : SessionCommand;
 

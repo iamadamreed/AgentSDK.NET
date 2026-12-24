@@ -98,9 +98,9 @@ flowchart LR
 
 ## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
 
-Verified baseline at **M5.5**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`724` passing / `14` opt-in skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`86.5%` line / `82.2%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/circuit-breaker/admission/redaction and M5.5 multi-account checks).
+Verified baseline at **M6**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`820` passing / `20` skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`84.4%` line / `79.1%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, and M6 holder/sandbox checks).
 
-### M0–M5.5 · Closed Foundation (`#1`–`#5`, `#10`, `#11`)
+### M0–M6 · Closed Foundation (`#1`–`#5`, `#8`, `#10`, `#11`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
 - **M1 · Solution Scaffold, Abstractions, Hosting, Capabilities, MCP & Session (`#2`):** `AgentSDK.slnx` (`net10.0;net11.0`, CPM, `TreatWarningsAsErrors`, `IsAotCompatible`), `AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`, `AgentSdk.Capabilities`, `AgentSdk.Mcp`, `AgentSdk.Session`, and `ArchitectureTests`.
 - **M2 · All Three Lean Harnesses & Cross-Provider Parity Suite (`#3`):** `AgentSdk.Harness.Acp`, `AgentSdk.Harness.Antigravity`, `AgentSdk.Harness.Grok`, `AgentSdk.Harness.Claude`, shared `HarnessConformanceSuite<TDriver>`, and opt-in `AgentSdk.LiveProbes.Tests`.
@@ -118,12 +118,12 @@ Verified baseline at **M5.5**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`
   - `#56` — `InMemoryAccountPool` (decoupled quota snapshot vs absolute UTC cooldowns, identity-cursor round-robin, in-flight launch reservations), CLI probes (`ClaudeAuthStatusProbe`, `AntigravityUsageQuotaProbe`, `GrokUsageQuotaProbe`), `SessionRuntime` sticky fork fix (`_activeAccountId`) + opt-in pre-output boundary failover + resume cooldown switch, and `AddAgentSdk` DI wiring.
   - `#57` — `MultiAccountCredentialAndDriverTests`, `AccountPoolAndFailoverTests`, `MultiAccountDiTests`, extended `AgentSdk.AotSmoke`, and architecture specs (`docs/03`, `docs/06`, `docs/07`).
 
-### M6 · OS Kernel Sandboxing & Crash-Surviving Holders (Milestone 8, Epic `#48`, **Next**)
-- `#23` — `HolderProcessHost` detached crash survival, `PR_SET_CHILD_SUBREAPER`, `0600` UDS / `CurrentUserOnly` pipe, CRC32 frame journal, PID-reuse guards (`ProcessIdentity`), and dead-man parent lease TTL.
-- `#43` — `SandboxedProcessHost` decorator (Linux `bwrap` + `seccomp-bpf` + egress proxy/`pasta`, macOS Seatbelt).
-- `#44` — Adversarial sandbox escape, filesystem-bomb, secret-leak, and holder crash-recovery test suite.
+- **M6 · OS Kernel Sandboxing & Crash-Surviving Holders (`#8`, Epic `#48`, Closed):**
+  - `#23` — `HolderProcessHost : IReattachableProcessHost`, `HolderProcessHandle : ISupervisedProcessHandle`, `HolderFrameJournal` (IEEE CRC32 + `ftruncate` torn-write recovery), `ProcessIdentityInspector` (Linux `PR_SET_CHILD_SUBREAPER` + `pidfd_open`, macOS `proc_pidinfo`, Windows `GetProcessTimes`), single-user peer-authenticated UDS (`0600`, `sun_path < 100B`) & `CurrentUserOnly` Named Pipe IPC, dead-man parent lease TTL (`LeaseExpired` + `.secrets` zeroing), `HolderDaemon` wired into `AgentSdk.Worker.Host`, and `SessionFold`/`SessionRuntime`/`DirectAgentClient` reattach wiring.
+  - `#43` — `SandboxedProcessHost` decorator (fail-closed), `LinuxBwrapSandboxBuilder` (AppArmor `kernel.apparmor_restrict_unprivileged_userns` preflight, read-only `.git`), `LinuxSeccompBpfBuilder` (`x86_64` + `aarch64` classic BPF), `MacOsSeatbeltProfileBuilder` (deny-default SBPL, APFS case-insensitive `.git` regex, credential denials), and `HttpConnectAllowlistProxy` (DNS-rebinding/IMDS/RFC-1918/ULA SSRF blocking).
+  - `#44` — `SandboxAdversarialTests` (incl. live macOS Seatbelt & Linux `bwrap` checks, SSRF proxy, resource bombs), `HolderCrashRecoveryTests` (torn-write/CRC32, PID-reuse, detach/reattach replay, lease expiry, orphan reaping, detached `AgentSdk.Worker.Host` survival), and `SessionReattachTests`.
 
-### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`)
+### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`, **Next**)
 - `#18`–`#21` — Implement `AgentSdk.Nats` (explicit `DuplicatesWindow`, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory handling, W3C `traceparent` + `baggage` propagation), `AgentSdk.Worker` integrated with M5 admission/breakers and M6 holders/sandboxes, `samples/AgentSdk.Worker.Host`, and ephemeral `nats-server -js` integration tests (`AgentSdk.Nats.Tests`).
 
 ### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`)

@@ -1,4 +1,5 @@
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Sessions;
 
 namespace AgentSdk.Session;
@@ -48,6 +49,11 @@ public static class SessionFold
         string journalEpoch = string.IsNullOrEmpty(evt.JournalEpoch) ? state.JournalEpoch : evt.JournalEpoch;
         ulong workerEpoch = evt.WorkerEpoch > state.WorkerEpoch ? evt.WorkerEpoch : state.WorkerEpoch;
         ulong agentEpoch = evt.AgentEpoch > state.AgentEpoch ? evt.AgentEpoch : state.AgentEpoch;
+        ulong lastSourceLine = evt.AgentEpoch > state.AgentEpoch
+            ? evt.SourceLine
+            : evt.SourceLine > state.LastProcessedSourceLine
+                ? evt.SourceLine
+                : state.LastProcessedSourceLine;
         DateTimeOffset updatedAt = evt.PublishedAtUtc != default
             ? evt.PublishedAtUtc
             : evt.SourceTimestampUtc != default
@@ -60,6 +66,7 @@ public static class SessionFold
             JournalEpoch = journalEpoch,
             WorkerEpoch = workerEpoch,
             AgentEpoch = agentEpoch,
+            LastProcessedSourceLine = lastSourceLine,
             UpdatedAtUtc = updatedAt,
         };
 
@@ -94,13 +101,7 @@ public static class SessionFold
                     ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
                     : "Quota rejected",
             },
-            AgentProcessEvent proc => updated with
-            {
-                VendorSessionId = !string.IsNullOrEmpty(proc.VendorSessionId) ? proc.VendorSessionId : updated.VendorSessionId,
-                LastDetail = string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase)
-                    ? string.Concat("Process exited (", proc.ExitReason.ToString(), ")")
-                    : updated.LastDetail,
-            },
+            AgentProcessEvent proc => ApplyProcessEvent(updated, proc),
             InteractionRequestedEvent requested => updated with
             {
                 PendingInteractions = AddPendingInteraction(updated.PendingInteractions, requested, updatedAt),
@@ -116,6 +117,63 @@ public static class SessionFold
             NoticeEvent notice => updated with { LastDetail = notice.Message },
             _ => updated,
         };
+
+    private static SessionSnapshot ApplyProcessEvent(SessionSnapshot updated, AgentProcessEvent proc)
+    {
+        string? vendorSessionId = !string.IsNullOrEmpty(proc.VendorSessionId)
+            ? proc.VendorSessionId
+            : updated.VendorSessionId;
+
+        ProcessIdentity? resolvedIdentity = proc.ProcessIdentity
+            ?? (proc.ProcessId is long pid ? new ProcessIdentity(pid, 0) : updated.ActiveProcess);
+
+        if (string.Equals(proc.Phase, "spawned", StringComparison.OrdinalIgnoreCase))
+        {
+            return updated with
+            {
+                VendorSessionId = vendorSessionId,
+                ActiveProcess = resolvedIdentity,
+            };
+        }
+
+        if (string.Equals(proc.Phase, "ready", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(proc.Phase, "reattached", StringComparison.OrdinalIgnoreCase))
+        {
+            return updated with
+            {
+                VendorSessionId = vendorSessionId,
+                ActiveProcess = resolvedIdentity,
+                ConsecutiveProcessFailures = 0,
+            };
+        }
+
+        if (string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase))
+        {
+            int failures = proc.ExitReason switch
+            {
+                ProcessExitReason.NonZeroExit
+                or ProcessExitReason.Crash
+                or ProcessExitReason.Oom
+                or ProcessExitReason.WatchdogKilled
+                or ProcessExitReason.LeaseExpired
+                or ProcessExitReason.HolderLost
+                or ProcessExitReason.MemoryLimitExceeded
+                or ProcessExitReason.OutputLimitExceeded => updated.ConsecutiveProcessFailures + 1,
+                ProcessExitReason.Normal or ProcessExitReason.Signaled => 0,
+                _ => updated.ConsecutiveProcessFailures,
+            };
+
+            return updated with
+            {
+                VendorSessionId = vendorSessionId,
+                ActiveProcess = null,
+                ConsecutiveProcessFailures = failures,
+                LastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")"),
+            };
+        }
+
+        return updated with { VendorSessionId = vendorSessionId };
+    }
 
     private static SessionSnapshot ApplyUsage(SessionSnapshot state, UsageObservedEvent usage) =>
         state with

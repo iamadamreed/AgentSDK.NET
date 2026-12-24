@@ -3,4 +3,12 @@
 // and concrete harness drivers to execute queued agent sessions across a distributed fleet.
 // Run scaffold with: dotnet run --project samples/AgentSdk.Worker.Host
 
+using AgentSdk.Hosting.Processes.Holder;
+
+if (await HolderDaemon.TryRunFromArgsAsync(args).ConfigureAwait(false))
+{
+    return 0;
+}
+
 Console.WriteLine("AgentSdk.Worker.Host scaffold ready.");
+return 0;

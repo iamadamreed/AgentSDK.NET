@@ -306,6 +306,12 @@ public sealed class DirectAgentClient : IAgentClient
         AgentPackage effectivePackage = package ?? CreateAdHocPackage();
         SessionRuntime runtime = CreateAttachedRuntime(sessionId, replayed, driver, effectivePackage);
         _sessions[sessionId.Value] = runtime;
+
+        if (replayed.ActiveProcess is not null && replayed.AgentEpoch > 0)
+        {
+            _ = await runtime.TryReattachActiveProcessAsync(ct).ConfigureAwait(false);
+        }
+
         return runtime;
     }
 

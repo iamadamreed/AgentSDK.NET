@@ -303,6 +303,8 @@ AgentSdk.Abstractions.Events.AgentProcessEvent.Phase.get -> string!
 AgentSdk.Abstractions.Events.AgentProcessEvent.Phase.init -> void
 AgentSdk.Abstractions.Events.AgentProcessEvent.ProcessId.get -> long?
 AgentSdk.Abstractions.Events.AgentProcessEvent.ProcessId.init -> void
+AgentSdk.Abstractions.Events.AgentProcessEvent.ProcessIdentity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity?
+AgentSdk.Abstractions.Events.AgentProcessEvent.ProcessIdentity.init -> void
 AgentSdk.Abstractions.Events.AgentProcessEvent.VendorSessionId.get -> string?
 AgentSdk.Abstractions.Events.AgentProcessEvent.VendorSessionId.init -> void
 AgentSdk.Abstractions.Events.ContentDeltaEvent
@@ -729,6 +731,33 @@ AgentSdk.Abstractions.Hosting.IProcessHandle.WaitForExitAsync(System.Threading.C
 AgentSdk.Abstractions.Hosting.IProcessHost
 AgentSdk.Abstractions.Hosting.IProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
 AgentSdk.Abstractions.Hosting.IProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Abstractions.Hosting.IReattachableProcessHost
+AgentSdk.Abstractions.Hosting.IReattachableProcessHost.EnumerateOrphansAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.OrphanProcessInfo!>!>!
+AgentSdk.Abstractions.Hosting.IReattachableProcessHost.ReapOrphanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Abstractions.Hosting.IReattachableProcessHost.TryReattachAsync(AgentSdk.Abstractions.Hosting.ProcessReattachRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle?>!
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.DetachAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.Identity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.LeaseExpiresAtUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.ReadStderrLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.RenewLeaseAsync(System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.DateTimeOffset>!
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.<Clone>$() -> AgentSdk.Abstractions.Hosting.OrphanProcessInfo!
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.AgentEpoch.get -> ulong
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.AgentEpoch.init -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.Deconstruct(out AgentSdk.Abstractions.Identifiers.SessionId SessionId, out ulong AgentEpoch, out AgentSdk.Abstractions.Hosting.ProcessIdentity Identity, out System.DateTimeOffset LeaseExpiresAtUtc, out bool IsAlive, out string? StateDirectory) -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.Equals(AgentSdk.Abstractions.Hosting.OrphanProcessInfo? other) -> bool
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.Identity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.Identity.init -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.IsAlive.get -> bool
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.IsAlive.init -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.LeaseExpiresAtUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.LeaseExpiresAtUtc.init -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.OrphanProcessInfo(AgentSdk.Abstractions.Identifiers.SessionId SessionId, ulong AgentEpoch, AgentSdk.Abstractions.Hosting.ProcessIdentity Identity, System.DateTimeOffset LeaseExpiresAtUtc, bool IsAlive, string? StateDirectory = null) -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.SessionId.init -> void
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.StateDirectory.get -> string?
+AgentSdk.Abstractions.Hosting.OrphanProcessInfo.StateDirectory.init -> void
 AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy
 AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy!
 AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Equals(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? other) -> bool
@@ -798,6 +827,19 @@ AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.Plan.init -> void
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.ProcessLaunchRequest(AgentSdk.Abstractions.Identifiers.SessionId SessionId, ulong AgentEpoch, AgentSdk.Abstractions.Hosting.AgentLaunchPlan! Plan) -> void
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
 AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.SessionId.init -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessReattachRequest!
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.AfterLine.get -> ulong
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.AfterLine.init -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.AgentEpoch.get -> ulong
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.AgentEpoch.init -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.Deconstruct(out AgentSdk.Abstractions.Identifiers.SessionId SessionId, out ulong AgentEpoch, out ulong AfterLine, out AgentSdk.Abstractions.Hosting.ProcessIdentity? ExpectedIdentity) -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.Equals(AgentSdk.Abstractions.Hosting.ProcessReattachRequest? other) -> bool
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.ExpectedIdentity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity?
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.ExpectedIdentity.init -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.ProcessReattachRequest(AgentSdk.Abstractions.Identifiers.SessionId SessionId, ulong AgentEpoch, ulong AfterLine = 0, AgentSdk.Abstractions.Hosting.ProcessIdentity? ExpectedIdentity = null) -> void
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.Abstractions.Hosting.ProcessReattachRequest.SessionId.init -> void
 AgentSdk.Abstractions.Hosting.ProcessResourceLimits
 AgentSdk.Abstractions.Hosting.ProcessResourceLimits.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessResourceLimits!
 AgentSdk.Abstractions.Hosting.ProcessResourceLimits.CpuQuotaPercent.get -> int?
@@ -828,6 +870,70 @@ AgentSdk.Abstractions.Hosting.ProcessSignal
 AgentSdk.Abstractions.Hosting.ProcessSignal.Interrupt = 1 -> AgentSdk.Abstractions.Hosting.ProcessSignal
 AgentSdk.Abstractions.Hosting.ProcessSignal.Kill = 3 -> AgentSdk.Abstractions.Hosting.ProcessSignal
 AgentSdk.Abstractions.Hosting.ProcessSignal.Terminate = 2 -> AgentSdk.Abstractions.Hosting.ProcessSignal
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.<Clone>$() -> AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions!
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.Equals(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? other) -> bool
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.HolderBaseArguments.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.HolderBaseArguments.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.HolderExecutablePath.get -> string?
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.HolderExecutablePath.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.LeaseRenewInterval.get -> System.TimeSpan
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.LeaseRenewInterval.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.MaxJournalBytes.get -> long
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.MaxJournalBytes.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ParentLeaseTtl.get -> System.TimeSpan
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ParentLeaseTtl.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ProcessSupervisionOptions() -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ReattachConnectTimeout.get -> System.TimeSpan
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ReattachConnectTimeout.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.RequirePeerCredentialCheck.get -> bool
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.RequirePeerCredentialCheck.init -> void
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.StateRootDirectory.get -> string?
+AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.StateRootDirectory.init -> void
+AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxNetworkMode.LoopbackOnly = 3 -> AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxNetworkMode.None = 0 -> AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxNetworkMode.PastaUserspaceNat = 2 -> AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxNetworkMode.ProxySocketAllowlist = 1 -> AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxPolicy
+AgentSdk.Abstractions.Hosting.SandboxPolicy.<Clone>$() -> AgentSdk.Abstractions.Hosting.SandboxPolicy!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.AllowedEgressHosts.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.AllowedEgressHosts.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.AllowedLoopbackPorts.get -> System.Collections.Generic.IReadOnlyList<int>!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.AllowedLoopbackPorts.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.BlockHostUnixSockets.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPolicy.BlockHostUnixSockets.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.DeniedReadPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.DeniedReadPaths.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.EnableSeccomp.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPolicy.EnableSeccomp.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.Equals(AgentSdk.Abstractions.Hosting.SandboxPolicy? other) -> bool
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ExtraReadOnlyPaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ExtraReadOnlyPaths.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ExtraWritablePaths.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ExtraWritablePaths.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.NetworkMode.get -> AgentSdk.Abstractions.Hosting.SandboxNetworkMode
+AgentSdk.Abstractions.Hosting.SandboxPolicy.NetworkMode.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ProxySocketPath.get -> string?
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ProxySocketPath.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ReadOnlyGitMetadata.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPolicy.ReadOnlyGitMetadata.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.RequireIsolation.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPolicy.RequireIsolation.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPolicy.SandboxPolicy() -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.<Clone>$() -> AgentSdk.Abstractions.Hosting.SandboxPreflightResult!
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.AppArmorRestrictedUserNs.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.AppArmorRestrictedUserNs.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.Backend.get -> string!
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.Backend.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.Deconstruct(out bool IsAvailable, out string! Backend, out string? FailureReason, out bool AppArmorRestrictedUserNs) -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.Equals(AgentSdk.Abstractions.Hosting.SandboxPreflightResult? other) -> bool
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.FailureReason.get -> string?
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.FailureReason.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.IsAvailable.get -> bool
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.IsAvailable.init -> void
+AgentSdk.Abstractions.Hosting.SandboxPreflightResult.SandboxPreflightResult(bool IsAvailable, string! Backend, string? FailureReason = null, bool AppArmorRestrictedUserNs = false) -> void
 AgentSdk.Abstractions.Hosting.TimestampedLine
 AgentSdk.Abstractions.Hosting.TimestampedLine.<Clone>$() -> AgentSdk.Abstractions.Hosting.TimestampedLine!
 AgentSdk.Abstractions.Hosting.TimestampedLine.Deconstruct(out ulong LineNumber, out System.DateTimeOffset ReadAtUtc, out System.ReadOnlyMemory<byte> Payload) -> void
@@ -1133,6 +1239,8 @@ AgentSdk.Abstractions.Sessions.SessionSnapshot
 AgentSdk.Abstractions.Sessions.SessionSnapshot.<Clone>$() -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
 AgentSdk.Abstractions.Sessions.SessionSnapshot.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
 AgentSdk.Abstractions.Sessions.SessionSnapshot.AccountId.init -> void
+AgentSdk.Abstractions.Sessions.SessionSnapshot.ActiveProcess.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity?
+AgentSdk.Abstractions.Sessions.SessionSnapshot.ActiveProcess.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.ActiveTurnId.get -> string?
 AgentSdk.Abstractions.Sessions.SessionSnapshot.ActiveTurnId.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.AdmittedSendKeys.get -> System.Collections.Generic.IReadOnlySet<string!>!
@@ -1143,6 +1251,8 @@ AgentSdk.Abstractions.Sessions.SessionSnapshot.AgentSlug.get -> string?
 AgentSdk.Abstractions.Sessions.SessionSnapshot.AgentSlug.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.CompletedTurns.get -> int
 AgentSdk.Abstractions.Sessions.SessionSnapshot.CompletedTurns.init -> void
+AgentSdk.Abstractions.Sessions.SessionSnapshot.ConsecutiveProcessFailures.get -> int
+AgentSdk.Abstractions.Sessions.SessionSnapshot.ConsecutiveProcessFailures.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.Depth.get -> int
 AgentSdk.Abstractions.Sessions.SessionSnapshot.Depth.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.Equals(AgentSdk.Abstractions.Sessions.SessionSnapshot? other) -> bool
@@ -1152,6 +1262,8 @@ AgentSdk.Abstractions.Sessions.SessionSnapshot.LastCacheReadRatio.get -> double
 AgentSdk.Abstractions.Sessions.SessionSnapshot.LastCacheReadRatio.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.LastDetail.get -> string?
 AgentSdk.Abstractions.Sessions.SessionSnapshot.LastDetail.init -> void
+AgentSdk.Abstractions.Sessions.SessionSnapshot.LastProcessedSourceLine.get -> ulong
+AgentSdk.Abstractions.Sessions.SessionSnapshot.LastProcessedSourceLine.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.LastSequence.get -> ulong
 AgentSdk.Abstractions.Sessions.SessionSnapshot.LastSequence.init -> void
 AgentSdk.Abstractions.Sessions.SessionSnapshot.ParentSessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId?
@@ -1415,6 +1527,9 @@ override AgentSdk.Abstractions.Hosting.CredentialBinding.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.HostAdmissionOptions.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.OrphanProcessInfo.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.OrphanProcessInfo.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.OrphanProcessInfo.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.ToString() -> string!
@@ -1425,9 +1540,21 @@ override AgentSdk.Abstractions.Hosting.ProcessIdentity.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.ProcessReattachRequest.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.ProcessReattachRequest.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.ProcessReattachRequest.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.ProcessResourceLimits.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.SandboxPolicy.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.SandboxPolicy.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.SandboxPolicy.ToString() -> string!
+override AgentSdk.Abstractions.Hosting.SandboxPreflightResult.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Hosting.SandboxPreflightResult.GetHashCode() -> int
+override AgentSdk.Abstractions.Hosting.SandboxPreflightResult.ToString() -> string!
 override AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.TimestampedLine.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.TimestampedLine.ToString() -> string!
@@ -1600,6 +1727,8 @@ static AgentSdk.Abstractions.Hosting.CredentialBinding.operator !=(AgentSdk.Abst
 static AgentSdk.Abstractions.Hosting.CredentialBinding.operator ==(AgentSdk.Abstractions.Hosting.CredentialBinding? left, AgentSdk.Abstractions.Hosting.CredentialBinding? right) -> bool
 static AgentSdk.Abstractions.Hosting.HostAdmissionOptions.operator !=(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? left, AgentSdk.Abstractions.Hosting.HostAdmissionOptions? right) -> bool
 static AgentSdk.Abstractions.Hosting.HostAdmissionOptions.operator ==(AgentSdk.Abstractions.Hosting.HostAdmissionOptions? left, AgentSdk.Abstractions.Hosting.HostAdmissionOptions? right) -> bool
+static AgentSdk.Abstractions.Hosting.OrphanProcessInfo.operator !=(AgentSdk.Abstractions.Hosting.OrphanProcessInfo? left, AgentSdk.Abstractions.Hosting.OrphanProcessInfo? right) -> bool
+static AgentSdk.Abstractions.Hosting.OrphanProcessInfo.operator ==(AgentSdk.Abstractions.Hosting.OrphanProcessInfo? left, AgentSdk.Abstractions.Hosting.OrphanProcessInfo? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.operator !=(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? left, AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy.operator ==(AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? left, AgentSdk.Abstractions.Hosting.ProcessContainmentPolicy? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessExitInfo.operator !=(AgentSdk.Abstractions.Hosting.ProcessExitInfo? left, AgentSdk.Abstractions.Hosting.ProcessExitInfo? right) -> bool
@@ -1608,8 +1737,16 @@ static AgentSdk.Abstractions.Hosting.ProcessIdentity.operator !=(AgentSdk.Abstra
 static AgentSdk.Abstractions.Hosting.ProcessIdentity.operator ==(AgentSdk.Abstractions.Hosting.ProcessIdentity left, AgentSdk.Abstractions.Hosting.ProcessIdentity right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.operator !=(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? left, AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessLaunchRequest.operator ==(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? left, AgentSdk.Abstractions.Hosting.ProcessLaunchRequest? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessReattachRequest.operator !=(AgentSdk.Abstractions.Hosting.ProcessReattachRequest? left, AgentSdk.Abstractions.Hosting.ProcessReattachRequest? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessReattachRequest.operator ==(AgentSdk.Abstractions.Hosting.ProcessReattachRequest? left, AgentSdk.Abstractions.Hosting.ProcessReattachRequest? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessResourceLimits.operator !=(AgentSdk.Abstractions.Hosting.ProcessResourceLimits? left, AgentSdk.Abstractions.Hosting.ProcessResourceLimits? right) -> bool
 static AgentSdk.Abstractions.Hosting.ProcessResourceLimits.operator ==(AgentSdk.Abstractions.Hosting.ProcessResourceLimits? left, AgentSdk.Abstractions.Hosting.ProcessResourceLimits? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.operator !=(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? left, AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? right) -> bool
+static AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions.operator ==(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? left, AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? right) -> bool
+static AgentSdk.Abstractions.Hosting.SandboxPolicy.operator !=(AgentSdk.Abstractions.Hosting.SandboxPolicy? left, AgentSdk.Abstractions.Hosting.SandboxPolicy? right) -> bool
+static AgentSdk.Abstractions.Hosting.SandboxPolicy.operator ==(AgentSdk.Abstractions.Hosting.SandboxPolicy? left, AgentSdk.Abstractions.Hosting.SandboxPolicy? right) -> bool
+static AgentSdk.Abstractions.Hosting.SandboxPreflightResult.operator !=(AgentSdk.Abstractions.Hosting.SandboxPreflightResult? left, AgentSdk.Abstractions.Hosting.SandboxPreflightResult? right) -> bool
+static AgentSdk.Abstractions.Hosting.SandboxPreflightResult.operator ==(AgentSdk.Abstractions.Hosting.SandboxPreflightResult? left, AgentSdk.Abstractions.Hosting.SandboxPreflightResult? right) -> bool
 static AgentSdk.Abstractions.Hosting.TimestampedLine.operator !=(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
 static AgentSdk.Abstractions.Hosting.TimestampedLine.operator ==(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
 static AgentSdk.Abstractions.Identifiers.AccountId.operator !=(AgentSdk.Abstractions.Identifiers.AccountId left, AgentSdk.Abstractions.Identifiers.AccountId right) -> bool
@@ -1735,17 +1872,21 @@ virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.PrintMembers(System.Tex
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableDouble.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<double?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableInt32.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<int?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableInt64.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<long?>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableProcessIdentity.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessIdentity?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableRunId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.RunId?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableSessionId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.SessionId?>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.NullableTimeSpan.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.TimeSpan?>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.OrphanProcessInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.OrphanProcessInfo>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PendingInteraction.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.PendingInteraction>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessExitInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessExitInfo>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessExitReason.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessExitReason>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessIdentity.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessIdentity>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.ProcessReattachRequest.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.ProcessReattachRequest>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PromptContentBlock.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Prompts.PromptContentBlock>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.PromptInput.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Prompts.PromptInput>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.QuotaObservedEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.QuotaObservedEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.RunId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.RunId>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.SandboxPreflightResult.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Hosting.SandboxPreflightResult>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.SendAdmittedEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.SendAdmittedEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.SessionId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.SessionId>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.SessionSnapshot.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.SessionSnapshot>

@@ -1,4 +1,5 @@
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 
 namespace AgentSdk.Abstractions.Sessions;
@@ -90,4 +91,13 @@ public sealed record SessionSnapshot
 
     /// <summary>Gets the nesting depth within a delegated run tree.</summary>
     public int Depth { get; init; }
+
+    /// <summary>Gets the optional stable OS-level identity of the currently active supervised process.</summary>
+    public ProcessIdentity? ActiveProcess { get; init; }
+
+    /// <summary>Gets the latest processed source line number from the active supervised process stream.</summary>
+    public ulong LastProcessedSourceLine { get; init; }
+
+    /// <summary>Gets the count of consecutive process failures observed for this session.</summary>
+    public int ConsecutiveProcessFailures { get; init; }
 }

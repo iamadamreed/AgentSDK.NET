@@ -13,6 +13,9 @@ public sealed record AgentProcessEvent : AgentEvent
     /// <summary>Gets the optional operating-system process identifier.</summary>
     public long? ProcessId { get; init; }
 
+    /// <summary>Gets the optional stable OS-level identity of the supervised process.</summary>
+    public ProcessIdentity? ProcessIdentity { get; init; }
+
     /// <summary>Gets the optional provider-native session identifier.</summary>
     public string? VendorSessionId { get; init; }
 
