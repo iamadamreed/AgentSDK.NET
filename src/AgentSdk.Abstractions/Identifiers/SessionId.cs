@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Abstractions.Identifiers;
 
 /// <summary>
 /// Strongly-typed identifier for an agent session.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
+[method: JsonConstructor]
 public readonly record struct SessionId(string Value)
 {
     /// <summary>

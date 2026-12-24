@@ -35,6 +35,12 @@ public sealed record AgentSessionOptions
     /// <summary>Gets an optional sticky provider account identifier.</summary>
     public AccountId? AccountId { get; init; }
 
+    /// <summary>Gets a value indicating whether resuming this session may switch to a different account slot.</summary>
+    public bool AllowAccountSwitchOnResume { get; init; }
+
+    /// <summary>Gets a value indicating whether quota/auth failures before any output may fail over to another account.</summary>
+    public bool AllowPreOutputAccountFailover { get; init; }
+
     /// <summary>Gets an optional idle duration before automatically sleeping the CLI process (0 MB RAM).</summary>
     public TimeSpan? IdleSleepTimeout { get; init; }
 

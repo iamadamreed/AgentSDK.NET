@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
@@ -38,4 +39,8 @@ namespace AgentSdk.Abstractions.Serialization;
 [JsonSerializable(typeof(ArtifactEntry))]
 [JsonSerializable(typeof(ProcessExitInfo))]
 [JsonSerializable(typeof(ProcessIdentity))]
+[JsonSerializable(typeof(AccountQuotaSnapshot))]
+[JsonSerializable(typeof(AccountCooldownState))]
+[JsonSerializable(typeof(AccountPoolEntry))]
+[JsonSerializable(typeof(AccountAuthStatus))]
 public sealed partial class AgentSdkJsonContext : JsonSerializerContext;

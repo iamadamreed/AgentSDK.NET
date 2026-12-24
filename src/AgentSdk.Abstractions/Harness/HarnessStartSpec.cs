@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
 
@@ -69,4 +70,10 @@ public sealed record HarnessStartSpec
 
     /// <summary>Gets the optional sticky account slot identifier.</summary>
     public AccountId? AccountId { get; init; }
+
+    /// <summary>Gets the optional resolved account authentication material for launch or resume.</summary>
+    public AccountAuthMaterial? AccountAuth { get; init; }
+
+    /// <summary>Gets a value indicating whether resuming a session may switch to a different account slot.</summary>
+    public bool AllowAccountSwitchOnResume { get; init; }
 }

@@ -15,4 +15,8 @@ public sealed record CredentialBinding(
     string Name,
     string TargetEnvVar,
     CredentialDeliveryMode Mode,
-    ReadOnlyMemory<byte> SecretBytes);
+    ReadOnlyMemory<byte> SecretBytes)
+{
+    /// <summary>Gets an optional fallback environment variable name used when raw value delivery is required.</summary>
+    public string? FallbackValueEnvVar { get; init; }
+}

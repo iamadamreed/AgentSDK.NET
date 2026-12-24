@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -24,6 +27,13 @@ namespace AgentSdk.Harness.Grok;
 public sealed class GrokHarnessDriver : AcpHarnessDriverBase
 {
     private const string DefaultExecutableName = "grok";
+    private const string AuthFileName = "auth.json";
+    private const string ConfigFileName = "config.toml";
+
+    private static readonly string[] s_authEnvVars =
+    [
+        "XAI_API_KEY",
+    ];
 
     internal static readonly AgentCapabilities Capabilities = new(
         SupportsResume: true,
@@ -93,6 +103,16 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
             ["GROK_HOME"] = grokHomeDir,
         };
 
+        ScrubAuthEnvironment(environment);
+
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
+        List<CredentialBinding> credentials = [];
+
+        if (spec.AccountAuth is { } auth)
+        {
+            ApplyAccountAuth(auth, grokHomeDir, environment, preLaunchFiles, credentials);
+        }
+
         IReadOnlyList<string> arguments = BuildArguments(spec);
 
         return new AgentLaunchPlan
@@ -101,8 +121,8 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
             Arguments = arguments,
             WorkingDirectory = spec.WorkingDirectory,
             Environment = environment,
-            PreLaunchFiles = new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal),
-            Credentials = [],
+            PreLaunchFiles = preLaunchFiles,
+            Credentials = credentials,
         };
     }
 
@@ -131,6 +151,120 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
             DefaultExecutableName,
             candidatePaths: _candidatePaths,
             searchPath: _hostSearchPath);
+    }
+
+    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
+    {
+        foreach (string key in s_authEnvVars)
+        {
+            environment.Remove(key);
+        }
+    }
+
+    private static void ApplyAccountAuth(
+        AccountAuthMaterial auth,
+        string grokHomeDir,
+        Dictionary<string, string> environment,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles,
+        List<CredentialBinding> credentials)
+    {
+        switch (auth.Kind)
+        {
+            case AccountAuthKind.ApiKey:
+                credentials.Add(new CredentialBinding(
+                    "xai-api-key",
+                    "XAI_API_KEY",
+                    CredentialDeliveryMode.EnvironmentValue,
+                    auth.SecretBytes));
+                break;
+
+            case AccountAuthKind.AuthFile:
+                preLaunchFiles[Path.Combine(grokHomeDir, AuthFileName)] = auth.SecretBytes;
+                break;
+
+            case AccountAuthKind.ManagedProfileDirectory:
+                environment["GROK_HOME"] = ValidateAndCanonicalizeProfileDirectory(auth.ProfileDirectory);
+                break;
+
+            case AccountAuthKind.ExternalTokenCommand:
+                if (string.IsNullOrWhiteSpace(auth.AuthCommand))
+                {
+                    throw new ArgumentException("AuthCommand must not be empty or whitespace.", nameof(auth));
+                }
+
+                preLaunchFiles[Path.Combine(grokHomeDir, ConfigFileName)] = SerializeAuthConfigToml(auth.AuthCommand);
+                break;
+
+            default:
+                throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Grok harness.", nameof(auth));
+        }
+    }
+
+    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(profileDirectory))
+        {
+            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
+        }
+
+        if (!Path.IsPathRooted(profileDirectory))
+        {
+            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
+        }
+
+        return Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    private static byte[] SerializeAuthConfigToml(string authCommand)
+    {
+        string escaped = EscapeTomlBasicString(authCommand);
+        return Encoding.UTF8.GetBytes($"[auth]\nauth_provider_command = \"{escaped}\"\n");
+    }
+
+    private static string EscapeTomlBasicString(string value)
+    {
+        StringBuilder builder = new(value.Length);
+        foreach (char ch in value)
+        {
+            switch (ch)
+            {
+                case '\\':
+                    builder.Append("\\\\");
+                    break;
+                case '"':
+                    builder.Append("\\\"");
+                    break;
+                case '\b':
+                    builder.Append("\\b");
+                    break;
+                case '\t':
+                    builder.Append("\\t");
+                    break;
+                case '\n':
+                    builder.Append("\\n");
+                    break;
+                case '\f':
+                    builder.Append("\\f");
+                    break;
+                case '\r':
+                    builder.Append("\\r");
+                    break;
+                default:
+                    if (ch < 0x20 || ch == 0x7F)
+                    {
+                        builder.Append("\\u");
+                        builder.Append(((int)ch).ToString("X4", CultureInfo.InvariantCulture));
+                    }
+                    else
+                    {
+                        builder.Append(ch);
+                    }
+
+                    break;
+            }
+        }
+
+        return builder.ToString();
     }
 
     private static string[] BuildCandidatePaths(string? hostHome)

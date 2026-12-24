@@ -324,6 +324,33 @@ Zero-dependency BCL `Meter`/`ActivitySource` constants in `AgentSdkDiagnostics`:
 
 ---
 
+### 1.6 Multi-Account Credentials, Refresh Coordination & Harness Auth Strategies *(M5.5)*
+
+Multi-account execution uses **immutable per-launch bindings** (`AccountId` + `IAccountCredentialStore.ResolveAsync`), never mutable host-global account switching. `SessionSnapshot` stores name-only `AccountId` references so rotating a token in the store takes effect on the next wake or resume without rewriting session state.
+
+#### Three Harness Auth Strategies (Deliberately Not One-Size-Fits-All)
+
+| Harness | Primary Headless / Fleet Mode | Alternative Modes | Key Hazards & Guarantees |
+|---|---|---|---|
+| **Claude Code (`claude`)** | **`StaticOAuthToken`** (`claude setup-token` ~365d static token): Unix + `.NET 11` delivers zero-disk via `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` anonymous pipe (`CredentialDeliveryMode.FileDescriptor`). | `ApiKey` (`ANTHROPIC_API_KEY`), `AuthFile` (`.credentials.json` + `.claude.json`), `ManagedProfileDirectory` (`CLAUDE_CONFIG_DIR`). | **No refresh races** with `setup-token` (`refreshToken: ""`, far-future `expiresAt`). Scrubs `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` before applying OAuth. **macOS Keychain hashing pitfall:** `CLAUDE_CONFIG_DIR` hashes into `"Claude Code-credentials-<sha256_8>"` — always canonicalize paths (strip trailing slashes) and never export `CLAUDE_CONFIG_DIR=$HOME/.claude` for the default slot. On non-FD fallback, never pass a file path in `*_FILE_DESCRIPTOR` (use `FallbackValueEnvVar` or throw `AgentStartupException`). Opt-in `AllowAccountSwitchOnResume` appends `--allow-account-switch` on `StartMode.Resume`. |
+| **Grok Build (`grok`)** | **`ManagedProfileDirectory`** (`GROK_HOME` + `--no-leader`) or **`ExternalTokenCommand`** (`[auth] auth_provider_command` in `$GROK_HOME/config.toml`). | `ApiKey` (`XAI_API_KEY`), `AuthFile` (`$GROK_HOME/auth.json`). | `GROK_HOME` fully isolates `auth.json`, `config.toml`, `sessions/`, and `leader.sock` with zero global OS keyring collisions. Always pair with `--no-leader` so launches never attach to a host leader under a different account. `auth_provider_command` enables single-flight brokered refresh (`GROK_AUTH_EXPIRED=1`). |
+| **Antigravity (`agy`)** | **`ApiKey`** (`GEMINI_API_KEY`) or **`ApplicationDefaultCredentials`** (`AGY_ADC_AUTH=true` + `GOOGLE_CLOUD_PROJECT` / `GOOGLE_CLOUD_LOCATION`). | `AuthFile` (`antigravity-oauth-token`), `ManagedProfileDirectory` (`HOME` + explicit `--app-data-dir` / `--gemini-dir`). | **`SupportsConcurrentOAuthAccounts = false`:** on desktop OSes, `agy` stores interactive OAuth in a single global OS keyring slot (`service="gemini"`, `account="antigravity"`). Concurrent multi-account OAuth on one host requires OS-user/container isolation (M6/M7) or API key / ADC auth. |
+
+#### Single-Flight OAuth Refresh Coordination (`IOAuthRefreshCoordinator`)
+Interactive OAuth providers use **single-use rotating refresh tokens** (`invalid_grant` / family revocation on parallel replay). `SingleFlightOAuthRefreshCoordinator` prevents races without polling:
+1. Keyed in-process `SemaphoreSlim` per `(AgentProviderId, AccountId)`.
+2. Re-reads current `AccountAuthMaterial.VersionTag` inside the lock; if another caller already rotated it, returns **`OAuthRefreshStatus.AdoptedExisting`** without calling the provider.
+3. Distinguishes **`PreWireFailed`** (safe to release and retry) from **`OutcomeUnknown`** (post-wire timeout/ambiguous response — **fails closed** and blocks automatic refresh retries until `ResetUnknownOutcome` is called explicitly).
+4. Persists rotated tokens atomically via `IAccountCredentialStore.TryCommitRefreshedAsync(updated, expectedVersionTag)` (`0600` Unix / NTFS DACL Windows `mktemp` + `File.Move`).
+
+#### Preflight Auth & Quota Probes (`IAccountAuthProbe`, `IQuotaProbe`)
+Launch credentials are strictly decoupled from billing/quota probes:
+- **`ClaudeAuthStatusProbe`:** runs `claude auth status --json` (zero-turn preflight returning `loggedIn`, `authMethod`, `loginExpiresAt`). No standalone non-turn quota CLI exists; rely on inline `rate_limit_event` frames.
+- **`AntigravityUsageQuotaProbe`:** runs `agy usage --json` (zero-turn probe mapping `models[].buckets[]` `remainingFraction` / `resetTime` to `QuotaObservedEvent`).
+- **`GrokUsageQuotaProbe`:** runs `grok usage --json` with isolated `GROK_HOME` to parse plan usage windows when available.
+
+---
+
 ## 2. Session Lifecycle & Token Economics (`Warm` → `Sleep` → `Resume` → `Fork`)
 
 `Warm`, `Sleep`, `Resume`, and `Fork` are first-class **performance and token-efficiency primitives**, not optional nice-to-haves:

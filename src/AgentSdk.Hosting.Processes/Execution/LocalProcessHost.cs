@@ -399,14 +399,40 @@ public sealed partial class LocalProcessHost : IProcessHost
             ct.ThrowIfCancellationRequested();
             CredentialBinding binding = plan.Credentials[i];
 
+            if (binding.Mode == CredentialDeliveryMode.EnvironmentValue)
+            {
+                startInfo.Environment[binding.TargetEnvVar] = Encoding.UTF8.GetString(binding.SecretBytes.Span);
+                continue;
+            }
+
             if (TryStageCredentialPipe(binding, startInfo, inheritedReadEnds))
             {
                 continue;
             }
 
-            if (binding.Mode == CredentialDeliveryMode.FileDescriptor && _logger is not null)
+            if (binding.Mode == CredentialDeliveryMode.FileDescriptor)
             {
-                LogCredentialFdFallback(_logger, binding.Name);
+                if (binding.TargetEnvVar.EndsWith("_FILE_DESCRIPTOR", StringComparison.Ordinal))
+                {
+                    if (!string.IsNullOrWhiteSpace(binding.FallbackValueEnvVar))
+                    {
+                        if (_logger is not null)
+                        {
+                            LogCredentialFdFallback(_logger, binding.Name);
+                        }
+
+                        startInfo.Environment[binding.FallbackValueEnvVar] = Encoding.UTF8.GetString(binding.SecretBytes.Span);
+                        continue;
+                    }
+
+                    throw new AgentStartupException(
+                        $"Credential '{binding.Name}' requires file-descriptor delivery for '{binding.TargetEnvVar}', which is unavailable on this platform and no FallbackValueEnvVar was supplied.");
+                }
+
+                if (_logger is not null)
+                {
+                    LogCredentialFdFallback(_logger, binding.Name);
+                }
             }
 
             launchSecretsDir ??= EnsureLaunchSecretsDirectory(baseTempDir);
@@ -567,7 +593,7 @@ public sealed partial class LocalProcessHost : IProcessHost
     [LoggerMessage(
         EventId = 1002,
         Level = LogLevel.Debug,
-        Message = "Credential binding '{CredentialName}' requested FileDescriptor mode; falling back to RestrictedFile delivery.")]
+        Message = "Credential binding '{CredentialName}' requested FileDescriptor mode; falling back to alternate delivery.")]
     private static partial void LogCredentialFdFallback(
         ILogger logger,
         string credentialName);

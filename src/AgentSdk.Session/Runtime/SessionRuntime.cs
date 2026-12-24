@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
@@ -78,6 +79,9 @@ public sealed class SessionRuntime : IAgentSession
     private ITimer? _sessionLifetimeTimer;
     private CircuitLease? _sessionCircuitLease;
     private CircuitLease? _providerCircuitLease;
+    private AccountId? _activeAccountId;
+    private AccountLease? _activeAccountLease;
+    private bool _allowAccountSwitchForNextLaunch;
     private int _admissionSlotHeld;
     private DateTimeOffset? _processStartedAtUtc;
     private bool _handshakeCompleted;
@@ -104,6 +108,7 @@ public sealed class SessionRuntime : IAgentSession
         _options = options;
         _timeProvider = options.TimeProvider;
         _currentSnapshot = options.InitialSnapshot;
+        _activeAccountId = options.AccountId ?? options.InitialSnapshot.AccountId;
         _agentEpoch = options.InitialSnapshot.AgentEpoch;
         _inMemoryStore = options.Journal as InMemorySessionStore;
         _permissionCallback = new TrackingPermissionPolicy(this, options.PermissionPolicy);
@@ -269,7 +274,7 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         SessionId childId = options?.ChildSessionId ?? new SessionId(string.Concat("sess-", Guid.NewGuid().ToString("N")));
-        AccountId? stickyAccount = options?.AccountId ?? _options.AccountId ?? parent.AccountId;
+        AccountId? stickyAccount = options?.AccountId ?? _activeAccountId ?? _options.AccountId ?? parent.AccountId;
         string childWorkingDir = options?.WorkingDirectory ?? _options.WorkingDirectory;
         string stateRoot = _options.SessionStateRootDirectory ?? Path.GetDirectoryName(_options.ConfigDirectory) ?? Path.GetTempPath();
         string childConfigDir = Path.Combine(stateRoot, childId.Value, "config");
@@ -574,6 +579,7 @@ public sealed class SessionRuntime : IAgentSession
                 cmd.Options.SenderId,
                 cmd.Options.HopCount,
                 cmd.Options.Timeout,
+                cmd.Options,
                 cmd.Completion,
                 cmd.StreamSink,
                 cmd.CancellationToken).ConfigureAwait(false);
@@ -605,6 +611,7 @@ public sealed class SessionRuntime : IAgentSession
         string? senderId,
         int hopCount,
         TimeSpan? turnTimeoutOverride,
+        SendOptions? sendOptions,
         TaskCompletionSource<TurnResult>? completion,
         ChannelWriter<AgentEvent>? streamSink,
         CancellationToken ct)
@@ -630,7 +637,11 @@ public sealed class SessionRuntime : IAgentSession
             activity,
             checkCacheMiss,
             _timeProvider.GetTimestamp(),
-            _timeProvider.GetUtcNow());
+            _timeProvider.GetUtcNow())
+        {
+            LastPrompt = prompt,
+            LastSendOptions = sendOptions,
+        };
         _activeTurn = turnState;
 
         ArmTurnWatchdogs(turnId, turnTimeoutOverride ?? _options.DefaultTurnTimeout);
@@ -734,6 +745,7 @@ public sealed class SessionRuntime : IAgentSession
 
             if (volatileEvt is ContentDeltaEvent delta && _activeTurn is not null)
             {
+                _activeTurn.EmittedOutput = true;
                 await AppendTurnResponseTextAsync(_activeTurn, delta.DeltaText).ConfigureAwait(false);
             }
 
@@ -745,23 +757,33 @@ public sealed class SessionRuntime : IAgentSession
 
         switch (stored)
         {
-            case TranscriptItemEvent item when _activeTurn is not null
-                && item.IsCompleted
-                && string.Equals(item.Kind, "assistant_text", StringComparison.Ordinal)
-                && !string.IsNullOrEmpty(item.Text):
-                if (_activeTurn.ResponseText.Length == 0)
+            case TranscriptItemEvent item when _activeTurn is not null:
+                _activeTurn.EmittedOutput = true;
+                if (item.IsCompleted
+                    && string.Equals(item.Kind, "assistant_text", StringComparison.Ordinal)
+                    && !string.IsNullOrEmpty(item.Text)
+                    && _activeTurn.ResponseText.Length == 0)
                 {
                     await AppendTurnResponseTextAsync(_activeTurn, item.Text).ConfigureAwait(false);
                 }
 
                 break;
 
+            case InteractionRequestedEvent when _activeTurn is not null:
+                _activeTurn.EmittedOutput = true;
+                break;
+
             case UsageObservedEvent usage:
                 await HandleUsageObservedAsync(usage).ConfigureAwait(false);
                 break;
 
-            case QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase):
-                await HandleQuotaRejectedAsync(quota).ConfigureAwait(false);
+            case QuotaObservedEvent quota:
+                ForwardQuotaObservation(quota);
+                if (string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase))
+                {
+                    await HandleQuotaRejectedAsync(quota).ConfigureAwait(false);
+                }
+
                 break;
 
             case TurnEvent turn when turn.IsCompleted:
@@ -865,9 +887,28 @@ public sealed class SessionRuntime : IAgentSession
         }
     }
 
+    private void ForwardQuotaObservation(QuotaObservedEvent quota)
+    {
+        if (_options.AccountPool is not { } pool)
+        {
+            return;
+        }
+
+        // Never trust an unverified provider-reported account identity over the session's active lease.
+        QuotaObservedEvent trustedQuota = _activeAccountId is { } trusted
+            ? quota with { AccountId = trusted }
+            : quota;
+        pool.RecordQuotaObservation(trustedQuota);
+    }
+
     private async Task HandleQuotaRejectedAsync(QuotaObservedEvent quota)
     {
         ActiveTurnState? turn = _activeTurn;
+        if (turn is not null && await TryPreOutputAccountFailoverAsync(turn).ConfigureAwait(false))
+        {
+            return;
+        }
+
         if (turn is not null)
         {
             TurnResult result = BuildTurnResult(turn, TurnOutcome.QuotaLimit, structuredOutputJson: null);
@@ -891,6 +932,61 @@ public sealed class SessionRuntime : IAgentSession
                 : "Quota rejected",
         };
         await AppendDurableAsync(parked, _disposeCts.Token).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryPreOutputAccountFailoverAsync(ActiveTurnState turn)
+    {
+        if (turn.EmittedOutput
+            || turn.HasAttemptedAccountFailover
+            || !_options.AllowPreOutputAccountFailover
+            || _options.AccountPool is null
+            || turn.LastPrompt is null)
+        {
+            return false;
+        }
+
+        turn.HasAttemptedAccountFailover = true;
+        AccountId? previousAccount = _activeAccountId;
+        if (previousAccount is { } failedAccount)
+        {
+            turn.ExcludedAccounts.Add(failedAccount);
+        }
+
+        _activeAccountId = null;
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+
+        AgentSdkDiagnostics.AccountFailovers.Add(
+            1,
+            new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProviderNameTag, Provider.Value),
+            new KeyValuePair<string, object?>(AgentSdkDiagnostics.AccountFailoverReasonTag, "pre_output_quota_rejected"));
+
+        StartMode fallbackMode = _options.AllowAccountSwitchOnResume && !string.IsNullOrEmpty(CurrentSnapshot.VendorSessionId)
+            ? StartMode.Resume
+            : StartMode.New;
+        if (fallbackMode == StartMode.Resume)
+        {
+            _allowAccountSwitchForNextLaunch = true;
+        }
+
+        try
+        {
+            await EnsureProcessAsync(fallbackMode, _disposeCts.Token).ConfigureAwait(false);
+        }
+        catch (QuotaExceededException)
+        {
+            _allowAccountSwitchForNextLaunch = false;
+            _activeAccountId = previousAccount;
+            return false;
+        }
+
+        if (_connection is null)
+        {
+            return false;
+        }
+
+        await AppendStateEventAsync(SessionState.RunningTurn).ConfigureAwait(false);
+        await _connection.SendPromptAsync(turn.LastPrompt, turn.SendKey, _disposeCts.Token).ConfigureAwait(false);
+        return true;
     }
 
     private async Task HandleTurnCompletedAsync(TurnEvent turnEvent)
@@ -1320,6 +1416,7 @@ public sealed class SessionRuntime : IAgentSession
                 senderId: res.ResolvedBy,
                 hopCount: 0,
                 turnTimeoutOverride: null,
+                sendOptions: null,
                 completion: null,
                 streamSink: null,
                 _disposeCts.Token).ConfigureAwait(false);
@@ -1425,14 +1522,103 @@ public sealed class SessionRuntime : IAgentSession
 
         SessionSnapshot snap = CurrentSnapshot;
         (StartMode mode, string vendorSessionId, ulong epoch) = PrepareLaunchParameters(snap, requestedMode);
+        AccountAuthMaterial? accountAuth;
+        try
+        {
+            accountAuth = await AcquireAccountAndAuthAsync(snap, mode, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+            ReleaseAccountLease();
+            ReleaseAdmissionSlot();
+            throw;
+        }
+
         Directory.CreateDirectory(_options.ConfigDirectory);
         Directory.CreateDirectory(_options.TempDirectory);
 
         await AppendStateEventAsync(SessionState.Starting).ConfigureAwait(false);
 
-        HarnessStartSpec spec = BuildHarnessStartSpec(snap, mode, vendorSessionId, epoch);
+        HarnessStartSpec spec = BuildHarnessStartSpec(snap, mode, vendorSessionId, epoch, accountAuth);
+        _allowAccountSwitchForNextLaunch = false;
         AgentLaunchPlan plan = _options.Driver.PlanLaunch(spec);
         await LaunchAndAttachWithTimeoutAsync(spec, plan, epoch, ct).ConfigureAwait(false);
+    }
+
+    private async Task<AccountAuthMaterial?> AcquireAccountAndAuthAsync(
+        SessionSnapshot snap,
+        StartMode mode,
+        CancellationToken ct)
+    {
+        if (_options.AccountPool is { } pool)
+        {
+            AccountId? preferred = _activeAccountId ?? _options.AccountId ?? snap.AccountId;
+            AccountLease lease = AcquirePoolLease(pool, preferred, mode);
+            _activeAccountLease = lease;
+            _activeAccountId = lease.AccountId;
+        }
+        else
+        {
+            _activeAccountId = _options.AccountId ?? snap.AccountId;
+        }
+
+        if (_options.AccountCredentialStore is { } store && _activeAccountId is { } accountId)
+        {
+            return await store.ResolveAsync(Provider, accountId, ct).ConfigureAwait(false);
+        }
+
+        return null;
+    }
+
+    private AccountLease AcquirePoolLease(IAccountPool pool, AccountId? preferred, StartMode mode)
+    {
+        IReadOnlySet<AccountId>? excluded = _activeTurn?.ExcludedAccounts;
+        if (pool.TryAcquire(Provider, preferred, excluded, out AccountLease? lease, out DateTimeOffset? retryAt)
+            && lease is not null)
+        {
+            return lease;
+        }
+
+        if (mode == StartMode.Resume && _options.AllowAccountSwitchOnResume && preferred is { } stickyAccount)
+        {
+            HashSet<AccountId> excludedWithSticky = excluded is not null ? new HashSet<AccountId>(excluded) : [];
+            excludedWithSticky.Add(stickyAccount);
+            if (pool.TryAcquire(Provider, preferredAccountId: null, excludedWithSticky, out lease, out retryAt)
+                && lease is not null)
+            {
+                _allowAccountSwitchForNextLaunch = true;
+                AgentSdkDiagnostics.AccountFailovers.Add(
+                    1,
+                    new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProviderNameTag, Provider.Value),
+                    new KeyValuePair<string, object?>(AgentSdkDiagnostics.AccountFailoverReasonTag, "resume_cooldown"));
+                return lease;
+            }
+        }
+
+        throw new QuotaExceededException(
+            Provider,
+            preferred ?? new AccountId("pool"),
+            limitingWindow: null,
+            retryAt,
+            $"No eligible account available for provider '{Provider.Value}'.");
+    }
+
+    private void ConfirmAccountLeaseStarted()
+    {
+        if (_activeAccountLease is { } lease)
+        {
+            _options.AccountPool?.ConfirmLaunchStarted(lease);
+        }
+    }
+
+    private void ReleaseAccountLease()
+    {
+        AccountLease? lease = Interlocked.Exchange(ref _activeAccountLease, null);
+        if (lease is not null)
+        {
+            _options.AccountPool?.Release(lease);
+        }
     }
 
     private async Task AcquireAdmissionSlotAsync(CancellationToken ct)
@@ -1539,6 +1725,7 @@ public sealed class SessionRuntime : IAgentSession
         {
             RecordWatchdogKill("handshake_timeout");
             RecordCircuitOutcome(succeeded: false, isFastCrash: true, countsAsFailure: true);
+            ReleaseAccountLease();
             ReleaseAdmissionSlot();
             if (handle is not null)
             {
@@ -1551,6 +1738,7 @@ public sealed class SessionRuntime : IAgentSession
         {
             bool callerCanceled = ex is OperationCanceledException && ct.IsCancellationRequested;
             RecordCircuitOutcome(succeeded: false, isFastCrash: true, countsAsFailure: !callerCanceled);
+            ReleaseAccountLease();
             ReleaseAdmissionSlot();
             if (handle is not null)
             {
@@ -1615,7 +1803,8 @@ public sealed class SessionRuntime : IAgentSession
         SessionSnapshot snap,
         StartMode mode,
         string vendorSessionId,
-        ulong epoch) => new()
+        ulong epoch,
+        AccountAuthMaterial? accountAuth) => new()
         {
             SessionId = Id,
             VendorSessionId = vendorSessionId,
@@ -1634,7 +1823,9 @@ public sealed class SessionRuntime : IAgentSession
             DisallowedTools = _options.DisallowedTools,
             McpServers = _options.McpServers,
             OutputJsonSchema = _options.OutputJsonSchema,
-            AccountId = _options.AccountId ?? snap.AccountId,
+            AccountId = _activeAccountId ?? _options.AccountId ?? snap.AccountId,
+            AccountAuth = accountAuth,
+            AllowAccountSwitchOnResume = _allowAccountSwitchForNextLaunch,
         };
 
     private async Task<IHarnessConnection> OpenHarnessConnectionOrDisposeAsync(
@@ -1673,6 +1864,7 @@ public sealed class SessionRuntime : IAgentSession
 
         await AppendProcessEventAsync("spawned", handle.ProcessId, connection.VendorSessionId, epoch, ct).ConfigureAwait(false);
         await AppendProcessEventAsync("ready", handle.ProcessId, connection.VendorSessionId, epoch, ct).ConfigureAwait(false);
+        ConfirmAccountLeaseStarted();
 
         CancellationTokenSource pumpCts = new();
         _processPumpCts = pumpCts;
@@ -1781,6 +1973,7 @@ public sealed class SessionRuntime : IAgentSession
 
         pumpCts?.Dispose();
         RecordCircuitOutcome(succeeded: true, isFastCrash: false, countsAsFailure: false);
+        ReleaseAccountLease();
         ReleaseAdmissionSlot();
 
         if (emitExitEvent && handle is not null)
@@ -2271,6 +2464,11 @@ public sealed class SessionRuntime : IAgentSession
         public bool CacheMissWarningEmitted { get; set; }
         public bool YieldRequested { get; set; }
         public bool OutputLimitExceeded { get; set; }
+        public bool EmittedOutput { get; set; }
+        public bool HasAttemptedAccountFailover { get; set; }
+        public HashSet<AccountId> ExcludedAccounts { get; } = [];
+        public PromptInput? LastPrompt { get; set; }
+        public SendOptions? LastSendOptions { get; set; }
     }
 
     private enum WatchdogReason

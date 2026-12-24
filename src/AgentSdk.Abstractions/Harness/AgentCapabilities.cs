@@ -21,4 +21,8 @@ public sealed record AgentCapabilities(
     bool SupportsReasoningEffort,
     bool SupportsHttpMcp,
     bool SupportsStdioMcp,
-    bool SupportsWarmMultiTurn);
+    bool SupportsWarmMultiTurn)
+{
+    /// <summary>Gets a value indicating whether multiple OAuth accounts can run concurrently without contention.</summary>
+    public bool SupportsConcurrentOAuthAccounts { get; init; } = true;
+}

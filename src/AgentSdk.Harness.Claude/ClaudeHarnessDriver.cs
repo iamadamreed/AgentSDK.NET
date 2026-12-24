@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -29,6 +30,19 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
     private const string DefaultExecutableName = "claude";
     private const string SystemPromptFileName = "system-prompt.txt";
     private const string McpConfigFileName = "mcp-config.json";
+    private const string CredentialsFileName = ".credentials.json";
+    private const string ClaudeStateFileName = ".claude.json";
+    private const long SyntheticOAuthExpiresAtUnixMs = 4_102_444_800_000L;
+
+    private static readonly string[] s_authEnvVars =
+    [
+        "ANTHROPIC_API_KEY",
+        "ANTHROPIC_AUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+        "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    ];
+
+    private static readonly byte[] s_onboardingSeedJson = "{\"hasCompletedOnboarding\":true}"u8.ToArray();
 
     internal static readonly AgentCapabilities Capabilities = new(
         SupportsResume: true,
@@ -114,7 +128,8 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
 
         string executablePath = ResolveExecutablePath();
         string homeDir = Path.Combine(spec.ConfigDirectory, "home");
-        string claudeConfigDir = Path.Combine(spec.ConfigDirectory, "claude");
+        // Canonicalize to avoid macOS Keychain path-hash drift from trailing separators.
+        string claudeConfigDir = CanonicalizeDirectoryPath(Path.Combine(spec.ConfigDirectory, "claude"));
         string systemPromptPath = Path.Combine(claudeConfigDir, SystemPromptFileName);
         string mcpConfigPath = Path.Combine(claudeConfigDir, McpConfigFileName);
 
@@ -133,11 +148,19 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
             environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1";
         }
 
+        ScrubAuthEnvironment(environment);
+
         Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal)
         {
             [systemPromptPath] = Encoding.UTF8.GetBytes(spec.SystemPromptSnapshot ?? string.Empty),
             [mcpConfigPath] = SerializeMcpConfig(spec.McpServers),
         };
+
+        List<CredentialBinding> credentials = [];
+        if (spec.AccountAuth is { } auth)
+        {
+            ApplyAccountAuth(auth, claudeConfigDir, environment, preLaunchFiles, credentials);
+        }
 
         IReadOnlyList<string> arguments = BuildArguments(spec, mcpConfigPath, systemPromptPath);
 
@@ -148,7 +171,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
             WorkingDirectory = spec.WorkingDirectory,
             Environment = environment,
             PreLaunchFiles = preLaunchFiles,
-            Credentials = [],
+            Credentials = credentials,
         };
     }
 
@@ -187,6 +210,114 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
         return [.. candidates];
     }
 
+    private static string CanonicalizeDirectoryPath(string path) =>
+        Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(profileDirectory))
+        {
+            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
+        }
+
+        if (!Path.IsPathRooted(profileDirectory))
+        {
+            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
+        }
+
+        return CanonicalizeDirectoryPath(profileDirectory);
+    }
+
+    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
+    {
+        foreach (string key in s_authEnvVars)
+        {
+            environment.Remove(key);
+        }
+    }
+
+    private static void ApplyAccountAuth(
+        AccountAuthMaterial auth,
+        string claudeConfigDir,
+        Dictionary<string, string> environment,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles,
+        List<CredentialBinding> credentials)
+    {
+        switch (auth.Kind)
+        {
+            case AccountAuthKind.StaticOAuthToken:
+                if (auth.PreferFileDescriptor)
+                {
+                    credentials.Add(new CredentialBinding(
+                        "claude-oauth-token",
+                        "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+                        CredentialDeliveryMode.FileDescriptor,
+                        auth.SecretBytes)
+                    {
+                        FallbackValueEnvVar = "CLAUDE_CODE_OAUTH_TOKEN",
+                    });
+                }
+                else
+                {
+                    preLaunchFiles[Path.Combine(claudeConfigDir, CredentialsFileName)] = SerializeOAuthCredentials(auth.SecretBytes.Span);
+                    preLaunchFiles[Path.Combine(claudeConfigDir, ClaudeStateFileName)] = s_onboardingSeedJson;
+                }
+
+                break;
+
+            case AccountAuthKind.ApiKey:
+                credentials.Add(new CredentialBinding(
+                    "anthropic-api-key",
+                    "ANTHROPIC_API_KEY",
+                    CredentialDeliveryMode.EnvironmentValue,
+                    auth.SecretBytes));
+                break;
+
+            case AccountAuthKind.AuthFile:
+                preLaunchFiles[Path.Combine(claudeConfigDir, CredentialsFileName)] = auth.SecretBytes;
+                preLaunchFiles[Path.Combine(claudeConfigDir, ClaudeStateFileName)] = s_onboardingSeedJson;
+                break;
+
+            case AccountAuthKind.ManagedProfileDirectory:
+                environment["CLAUDE_CONFIG_DIR"] = ValidateAndCanonicalizeProfileDirectory(auth.ProfileDirectory);
+                break;
+
+            default:
+                throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Claude harness.", nameof(auth));
+        }
+
+        if (auth.ExtraEnvironment is { Count: > 0 } extraEnvironment)
+        {
+            foreach (KeyValuePair<string, string> kvp in extraEnvironment)
+            {
+                environment[kvp.Key] = kvp.Value;
+            }
+        }
+    }
+
+    private static byte[] SerializeOAuthCredentials(ReadOnlySpan<byte> accessTokenUtf8)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("claudeAiOauth"u8);
+            writer.WriteStartObject();
+            writer.WriteString("accessToken"u8, accessTokenUtf8);
+            writer.WriteString("refreshToken"u8, ""u8);
+            writer.WriteNumber("expiresAt"u8, SyntheticOAuthExpiresAtUnixMs);
+            writer.WritePropertyName("scopes"u8);
+            writer.WriteStartArray();
+            writer.WriteStringValue("user:inference"u8);
+            writer.WriteStringValue("user:sessions:claude_code"u8);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+
+        return buffer.WrittenMemory.ToArray();
+    }
+
     private static List<string> BuildArguments(
         HarnessStartSpec spec,
         string mcpConfigPath,
@@ -206,27 +337,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
             "--permission-prompt-tool", "stdio",
         ];
 
-        switch (spec.Mode)
-        {
-            case StartMode.New:
-                args.Add("--session-id");
-                args.Add(spec.VendorSessionId);
-                break;
-
-            case StartMode.Resume:
-                args.Add("--resume");
-                args.Add(spec.VendorSessionId);
-                break;
-
-            case StartMode.Fork:
-                args.Add("--resume");
-                args.Add(spec.SourceVendorSessionId!);
-                args.Add("--fork-session");
-                break;
-
-            default:
-                throw new ArgumentException($"Unsupported StartMode '{spec.Mode}'.", nameof(spec));
-        }
+        AddModeArguments(args, spec);
 
         if (!string.IsNullOrWhiteSpace(spec.Model))
         {
@@ -250,6 +361,36 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
         AddToolListFlag(args, "--disallowedTools", spec.DisallowedTools);
 
         return args;
+    }
+
+    private static void AddModeArguments(List<string> args, HarnessStartSpec spec)
+    {
+        switch (spec.Mode)
+        {
+            case StartMode.New:
+                args.Add("--session-id");
+                args.Add(spec.VendorSessionId);
+                break;
+
+            case StartMode.Resume:
+                args.Add("--resume");
+                args.Add(spec.VendorSessionId);
+                if (spec.AllowAccountSwitchOnResume)
+                {
+                    args.Add("--allow-account-switch");
+                }
+
+                break;
+
+            case StartMode.Fork:
+                args.Add("--resume");
+                args.Add(spec.SourceVendorSessionId!);
+                args.Add("--fork-session");
+                break;
+
+            default:
+                throw new ArgumentException($"Unsupported StartMode '{spec.Mode}'.", nameof(spec));
+        }
     }
 
     private static void AddToolListFlag(List<string> args, string flagName, IReadOnlyList<string> tools)

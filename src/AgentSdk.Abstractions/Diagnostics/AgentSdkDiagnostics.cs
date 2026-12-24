@@ -74,6 +74,12 @@ public static class AgentSdkDiagnostics
     /// <summary>Semantic tag for stream flow-control event kind.</summary>
     public const string FlowControlKindTag = "flow_control.kind";
 
+    /// <summary>Semantic tag for the reason an account failover occurred.</summary>
+    public const string AccountFailoverReasonTag = "account.failover.reason";
+
+    /// <summary>Semantic tag for the outcome of an account pool selection attempt.</summary>
+    public const string AccountPoolOutcomeTag = "account.pool.outcome";
+
     /// <summary>Histogram metric name for operation duration in seconds.</summary>
     public const string OperationDurationMetricName = "gen_ai.client.operation.duration";
 
@@ -103,6 +109,12 @@ public static class AgentSdkDiagnostics
 
     /// <summary>Counter metric name for flow-control drops or coalescing events.</summary>
     public const string FlowControlDropsMetricName = "agentsdk.flow_control.drops";
+
+    /// <summary>Counter metric name for account pool selection attempts.</summary>
+    public const string AccountPoolSelectionsMetricName = "agentsdk.account_pool.selections";
+
+    /// <summary>Counter metric name for account failover events.</summary>
+    public const string AccountFailoversMetricName = "agentsdk.account_pool.failovers";
 
     /// <summary>Shared activity source for tracing agent turns and tool calls.</summary>
     public static readonly ActivitySource ActivitySource = new(InstrumentationName);
@@ -149,4 +161,12 @@ public static class AgentSdkDiagnostics
     /// <summary>Counter recording flow-control dropped or throttled events.</summary>
     public static readonly Counter<long> FlowControlDrops =
         Meter.CreateCounter<long>(FlowControlDropsMetricName, unit: "{event}");
+
+    /// <summary>Counter recording account pool selection attempts.</summary>
+    public static readonly Counter<long> AccountPoolSelections =
+        Meter.CreateCounter<long>(AccountPoolSelectionsMetricName, unit: "{selection}");
+
+    /// <summary>Counter recording account failover events.</summary>
+    public static readonly Counter<long> AccountFailovers =
+        Meter.CreateCounter<long>(AccountFailoversMetricName, unit: "{failover}");
 }

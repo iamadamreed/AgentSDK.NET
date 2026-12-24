@@ -1,7 +1,9 @@
 // AgentSdk.AotSmoke — NativeAOT smoke executable exercising AOT-sensitive Ring 0-1 APIs
 // with zero reflection and source-generated JSON serialization.
 
+using System.Text;
 using System.Text.Json;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -10,8 +12,10 @@ using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Tools;
+using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Resilience;
 using AgentSdk.Session;
+using AgentSdk.Session.Accounts;
 using AgentSdk.StageGates;
 using AgentSdk.Statechart;
 
@@ -24,6 +28,7 @@ VerifyToolPolicyCompiler();
 VerifyStatechart();
 await VerifyDiffRatchetStageGateAsync().ConfigureAwait(false);
 await VerifyM5ResilienceAndSecurityAsync().ConfigureAwait(false);
+await VerifyM55MultiAccountAsync(baseTime).ConfigureAwait(false);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -192,5 +197,76 @@ static async Task VerifyM5ResilienceAndSecurityAsync()
     if (scrubbed.Contains("supersecretvalue123456", StringComparison.Ordinal) || scrubbed.Contains("hunter2", StringComparison.Ordinal))
     {
         throw new InvalidOperationException("SecretRedactor failed to scrub sensitive values.");
+    }
+}
+
+static async Task VerifyM55MultiAccountAsync(DateTimeOffset timestamp)
+{
+    AccountId accountA = new("acct-a");
+    AccountId accountB = new("acct-b");
+
+    InMemoryAccountCredentialStore store = new();
+    store.Set(new AccountAuthMaterial
+    {
+        Provider = AgentProviderId.Claude,
+        AccountId = accountA,
+        Kind = AccountAuthKind.StaticOAuthToken,
+        SecretBytes = Encoding.UTF8.GetBytes("initial-secret"),
+        ExpiresAtUtc = timestamp.AddHours(1),
+    });
+
+    SingleFlightOAuthRefreshCoordinator coordinator = new(store);
+    OAuthRefreshResult refreshResult = await coordinator.RefreshSingleFlightAsync(
+        AgentProviderId.Claude,
+        accountA,
+        (current, _) => Task.FromResult(new OAuthRefreshResult(
+            OAuthRefreshStatus.Refreshed,
+            (current ?? throw new InvalidOperationException("Expected credential material.")) with
+            {
+                SecretBytes = Encoding.UTF8.GetBytes("refreshed-secret"),
+                ExpiresAtUtc = timestamp.AddHours(2),
+            }))).ConfigureAwait(false);
+
+    if (refreshResult.Status != OAuthRefreshStatus.Refreshed || refreshResult.Material is null)
+    {
+        throw new InvalidOperationException("SingleFlightOAuthRefreshCoordinator did not return Refreshed.");
+    }
+
+    InMemoryAccountPool pool = new(new AccountPoolOptions { SoftUtilizationThreshold = 0.80, MaxConcurrentSessionsPerAccount = 2 });
+    pool.RegisterAccount(AgentProviderId.Claude, accountA);
+    pool.RegisterAccount(AgentProviderId.Claude, accountB);
+
+    if (!pool.TryAcquire(AgentProviderId.Claude, preferredAccountId: null, excludedAccounts: null, out AccountLease? lease, out _) || lease is null)
+    {
+        throw new InvalidOperationException("InMemoryAccountPool failed to acquire initial lease.");
+    }
+
+    pool.ConfirmLaunchStarted(lease);
+    pool.Release(lease);
+
+    IReadOnlyList<AccountPoolEntry> snapshot = pool.GetSnapshot(AgentProviderId.Claude);
+    if (snapshot.Count != 2)
+    {
+        throw new InvalidOperationException("Expected 2 entries in account pool snapshot.");
+    }
+
+    VerifyM55AccountJsonRoundTrip(snapshot[0], accountA, timestamp);
+}
+
+static void VerifyM55AccountJsonRoundTrip(AccountPoolEntry entry, AccountId accountId, DateTimeOffset timestamp)
+{
+    string entryJson = JsonSerializer.Serialize(entry, AgentSdkJsonContext.Default.AccountPoolEntry);
+    AccountPoolEntry? roundTrippedEntry = JsonSerializer.Deserialize(entryJson, AgentSdkJsonContext.Default.AccountPoolEntry);
+    if (roundTrippedEntry is null || !string.Equals(roundTrippedEntry.AccountId.Value, entry.AccountId.Value, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException($"AccountPoolEntry JSON round-trip failed. JSON={entryJson}, Got={roundTrippedEntry}");
+    }
+
+    AccountAuthStatus authStatus = new(AgentProviderId.Claude, accountId, LoggedIn: true, AuthMethod: "oauth", ExpiresAtUtc: timestamp.AddHours(2), Detail: "ok");
+    string authJson = JsonSerializer.Serialize(authStatus, AgentSdkJsonContext.Default.AccountAuthStatus);
+    AccountAuthStatus? roundTrippedAuth = JsonSerializer.Deserialize(authJson, AgentSdkJsonContext.Default.AccountAuthStatus);
+    if (roundTrippedAuth is null || !roundTrippedAuth.LoggedIn || !string.Equals(roundTrippedAuth.AccountId.Value, accountId.Value, StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException($"AccountAuthStatus JSON round-trip failed. JSON={authJson}, Got={roundTrippedAuth}");
     }
 }

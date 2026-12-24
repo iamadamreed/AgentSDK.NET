@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text.Json;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
@@ -17,7 +18,7 @@ namespace AgentSdk.Harness.Antigravity;
 /// Isolates <c>HOME</c> under <see cref="HarnessStartSpec.ConfigDirectory"/> and stages MCP servers at the
 /// <c>HOME</c>-relative path <c>.gemini/config/mcp_config.json</c>. Only Streamable HTTP MCP servers are supported;
 /// stdio and legacy SSE transports are rejected with <see cref="CapabilityNotSupportedException"/>.
-/// Launches with <c>acp --stdio --disable-telemetry</c>.
+/// Launches with <c>acp --stdio --disable-telemetry --app-data-dir antigravity-cli --gemini-dir .gemini</c>.
 /// </remarks>
 public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
 {
@@ -33,9 +34,27 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
         SupportsReasoningEffort: true,
         SupportsHttpMcp: true,
         SupportsStdioMcp: false,
-        SupportsWarmMultiTurn: true);
+        SupportsWarmMultiTurn: true)
+    {
+        SupportsConcurrentOAuthAccounts = false,
+    };
 
-    private static readonly string[] s_launchArguments = ["acp", "--stdio", "--disable-telemetry"];
+    private static readonly string[] s_launchArguments =
+    [
+        "acp",
+        "--stdio",
+        "--disable-telemetry",
+        "--app-data-dir",
+        "antigravity-cli",
+        "--gemini-dir",
+        ".gemini",
+    ];
+
+    private static readonly string[] s_authEnvVars =
+    [
+        "GEMINI_API_KEY",
+        "AGY_ADC_AUTH",
+    ];
 
     private static readonly JsonWriterOptions s_jsonWriterOptions = new()
     {
@@ -93,18 +112,26 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
 
         string executablePath = ResolveExecutablePath();
         string homeDir = Path.Combine(spec.ConfigDirectory, "home");
-        // Antigravity resolves mcp_config.json relative to HOME.
-        string mcpConfigPath = Path.Combine(homeDir, ".gemini", "config", McpConfigFileName);
 
         Dictionary<string, string> environment = new(cleanEnvironment, StringComparer.Ordinal)
         {
             ["HOME"] = homeDir,
         };
 
-        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal)
+        ScrubAuthEnvironment(environment);
+
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
+        List<CredentialBinding> credentials = [];
+        string effectiveHomeDir = homeDir;
+
+        if (spec.AccountAuth is { } auth)
         {
-            [mcpConfigPath] = SerializeMcpConfig(spec.McpServers),
-        };
+            effectiveHomeDir = ApplyAccountAuth(auth, homeDir, environment, preLaunchFiles, credentials);
+        }
+
+        // Antigravity resolves mcp_config.json relative to HOME.
+        string mcpConfigPath = Path.Combine(effectiveHomeDir, ".gemini", "config", McpConfigFileName);
+        preLaunchFiles[mcpConfigPath] = SerializeMcpConfig(spec.McpServers);
 
         return new AgentLaunchPlan
         {
@@ -113,7 +140,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
             WorkingDirectory = spec.WorkingDirectory,
             Environment = environment,
             PreLaunchFiles = preLaunchFiles,
-            Credentials = [],
+            Credentials = credentials,
         };
     }
 
@@ -140,6 +167,77 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
             DefaultExecutableName,
             candidatePaths: _candidatePaths,
             searchPath: _hostSearchPath);
+    }
+
+    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
+    {
+        foreach (string key in s_authEnvVars)
+        {
+            environment.Remove(key);
+        }
+    }
+
+    private static string ApplyAccountAuth(
+        AccountAuthMaterial auth,
+        string homeDir,
+        Dictionary<string, string> environment,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles,
+        List<CredentialBinding> credentials)
+    {
+        string effectiveHomeDir = homeDir;
+
+        switch (auth.Kind)
+        {
+            case AccountAuthKind.ApiKey:
+                credentials.Add(new CredentialBinding(
+                    "gemini-api-key",
+                    "GEMINI_API_KEY",
+                    CredentialDeliveryMode.EnvironmentValue,
+                    auth.SecretBytes));
+                break;
+
+            case AccountAuthKind.ApplicationDefaultCredentials:
+                environment["AGY_ADC_AUTH"] = "true";
+                break;
+
+            case AccountAuthKind.AuthFile:
+                string tokenPath = Path.Combine(homeDir, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+                preLaunchFiles[tokenPath] = auth.SecretBytes;
+                break;
+
+            case AccountAuthKind.ManagedProfileDirectory:
+                effectiveHomeDir = ValidateAndCanonicalizeProfileDirectory(auth.ProfileDirectory);
+                environment["HOME"] = effectiveHomeDir;
+                break;
+
+            default:
+                throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Antigravity harness.", nameof(auth));
+        }
+
+        if (auth.ExtraEnvironment is { Count: > 0 } extraEnvironment)
+        {
+            foreach (KeyValuePair<string, string> kvp in extraEnvironment)
+            {
+                environment[kvp.Key] = kvp.Value;
+            }
+        }
+
+        return effectiveHomeDir;
+    }
+
+    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(profileDirectory))
+        {
+            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
+        }
+
+        if (!Path.IsPathRooted(profileDirectory))
+        {
+            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
+        }
+
+        return Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
     private static string[] BuildCandidatePaths(string? hostHome)

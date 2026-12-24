@@ -9,4 +9,6 @@ public enum CredentialDeliveryMode
     FileDescriptor = 1,
     /// <summary>Fallback delivery via a restricted <c>0600</c> file inside the isolated session directory.</summary>
     RestrictedFile = 2,
+    /// <summary>Fallback delivery directly through a child-process environment variable value.</summary>
+    EnvironmentValue = 3,
 }

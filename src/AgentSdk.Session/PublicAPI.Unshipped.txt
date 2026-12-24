@@ -1,4 +1,14 @@
 #nullable enable
+AgentSdk.Session.Accounts.InMemoryAccountPool
+AgentSdk.Session.Accounts.InMemoryAccountPool.ConfirmLaunchStarted(AgentSdk.Abstractions.Accounts.AccountLease! lease) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.GetSnapshot(AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Accounts.AccountPoolEntry!>!
+AgentSdk.Session.Accounts.InMemoryAccountPool.InMemoryAccountPool(AgentSdk.Abstractions.Accounts.AccountPoolOptions? options = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.MarkCooldown(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.DateTimeOffset blockedUntilUtc, string? reason = null) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.RecordQuotaObservation(AgentSdk.Abstractions.Events.QuotaObservedEvent! observation) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.RegisterAccount(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, AgentSdk.Abstractions.Accounts.AccountStatus initialStatus = AgentSdk.Abstractions.Accounts.AccountStatus.Ready) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.Release(AgentSdk.Abstractions.Accounts.AccountLease! lease) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.SetAccountStatus(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, AgentSdk.Abstractions.Accounts.AccountStatus status) -> void
+AgentSdk.Session.Accounts.InMemoryAccountPool.TryAcquire(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId? preferredAccountId, System.Collections.Generic.IReadOnlySet<AgentSdk.Abstractions.Identifiers.AccountId>? excludedAccounts, out AgentSdk.Abstractions.Accounts.AccountLease? lease, out System.DateTimeOffset? earliestRetryAtUtc) -> bool
 AgentSdk.Session.DirectAgentClient
 AgentSdk.Session.DirectAgentClient.AttachSessionAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Sessions.SessionAttachOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
 AgentSdk.Session.DirectAgentClient.CreateSessionAsync(AgentSdk.Abstractions.Sessions.AgentSessionOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.IAgentSession!>!
@@ -10,8 +20,16 @@ AgentSdk.Session.DirectAgentClient.ListWorkersAsync(System.Threading.Cancellatio
 AgentSdk.Session.DirectAgentClient.RunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.AgentRunResult!>!
 AgentSdk.Session.DirectAgentClient.StreamRunAsync(AgentSdk.Abstractions.Sessions.AgentRunRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
 AgentSdk.Session.DirectAgentClientOptions
+AgentSdk.Session.DirectAgentClientOptions.AccountCredentialStore.get -> AgentSdk.Abstractions.Accounts.IAccountCredentialStore?
+AgentSdk.Session.DirectAgentClientOptions.AccountCredentialStore.init -> void
+AgentSdk.Session.DirectAgentClientOptions.AccountPool.get -> AgentSdk.Abstractions.Accounts.IAccountPool?
+AgentSdk.Session.DirectAgentClientOptions.AccountPool.init -> void
 AgentSdk.Session.DirectAgentClientOptions.AdmissionController.get -> AgentSdk.Abstractions.Hosting.IHostAdmissionController?
 AgentSdk.Session.DirectAgentClientOptions.AdmissionController.init -> void
+AgentSdk.Session.DirectAgentClientOptions.AllowAccountSwitchOnResume.get -> bool
+AgentSdk.Session.DirectAgentClientOptions.AllowAccountSwitchOnResume.init -> void
+AgentSdk.Session.DirectAgentClientOptions.AllowPreOutputAccountFailover.get -> bool
+AgentSdk.Session.DirectAgentClientOptions.AllowPreOutputAccountFailover.init -> void
 AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.get -> AgentSdk.Abstractions.Artifacts.IArtifactStore?
 AgentSdk.Session.DirectAgentClientOptions.ArtifactStore.init -> void
 AgentSdk.Session.DirectAgentClientOptions.BundleMaterializer.get -> AgentSdk.Capabilities.Materialization.IBundleMaterializer?
@@ -63,10 +81,18 @@ AgentSdk.Session.Runtime.SessionRuntime.StreamTurnAsync(AgentSdk.Abstractions.Pr
 AgentSdk.Session.Runtime.SessionRuntime.WatchEventsAsync(ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
 AgentSdk.Session.Runtime.SessionRuntimeOptions
 AgentSdk.Session.Runtime.SessionRuntimeOptions.<Clone>$() -> AgentSdk.Session.Runtime.SessionRuntimeOptions!
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountCredentialStore.get -> AgentSdk.Abstractions.Accounts.IAccountCredentialStore?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountCredentialStore.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountId.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountPool.get -> AgentSdk.Abstractions.Accounts.IAccountPool?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AccountPool.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AdmissionController.get -> AgentSdk.Abstractions.Hosting.IHostAdmissionController?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AdmissionController.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowAccountSwitchOnResume.get -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowAccountSwitchOnResume.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowPreOutputAccountFailover.get -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowPreOutputAccountFailover.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle?

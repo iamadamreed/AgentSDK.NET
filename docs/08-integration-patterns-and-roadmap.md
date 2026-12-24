@@ -98,9 +98,9 @@ flowchart LR
 
 ## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
 
-Verified baseline at **M5**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`639` passing / `14` opt-in skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`86.1%` line / `81.7%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment, circuit-breaker, admission, and secret-redaction checks).
+Verified baseline at **M5.5**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`724` passing / `14` opt-in skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`86.5%` line / `82.2%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/circuit-breaker/admission/redaction and M5.5 multi-account checks).
 
-### M0–M5 · Closed Foundation (`#1`–`#5`, `#10`)
+### M0–M5.5 · Closed Foundation (`#1`–`#5`, `#10`, `#11`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
 - **M1 · Solution Scaffold, Abstractions, Hosting, Capabilities, MCP & Session (`#2`):** `AgentSDK.slnx` (`net10.0;net11.0`, CPM, `TreatWarningsAsErrors`, `IsAotCompatible`), `AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`, `AgentSdk.Capabilities`, `AgentSdk.Mcp`, `AgentSdk.Session`, and `ArchitectureTests`.
 - **M2 · All Three Lean Harnesses & Cross-Provider Parity Suite (`#3`):** `AgentSdk.Harness.Acp`, `AgentSdk.Harness.Antigravity`, `AgentSdk.Harness.Grok`, `AgentSdk.Harness.Claude`, shared `HarnessConformanceSuite<TDriver>`, and opt-in `AgentSdk.LiveProbes.Tests`.
@@ -112,6 +112,11 @@ Verified baseline at **M5**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`),
   - `#50` — Bounded pipe/actor backpressure, priority control channel, 4-tier `TimeProvider` watchdogs, zero-dep `SlidingWindowCrashLoopBreaker`, `InMemoryWorkQueue` depth/lease-cap/backoff/reaper hardening, and `HostAdmissionController`.
   - `#51` — Default `.git/**`/`.claude/**`/`.gemini/**`/`.vscode/**` protection, symlink/TOCTOU & APFS case-insensitivity checks, untrusted-git hardening, `McpGateway` DNS-rebinding & IMDS SSRF `ConnectCallback`, `SkillFileEntry` SHA-256 verification, stage-gate caps, and `SecretRedactor`.
   - `#52` — Zero-dep OTel `process.*` & circuit-breaker diagnostics and cross-platform fault/security test suites (`+73` tests across `net10.0;net11.0`).
+- **M5.5 · Multi-Account Credentials, Quota Pools & Failover (`#11`, Epic `#58`, Closed):**
+  - `#54` — Ring 0 `Abstractions.Accounts` contracts (`IAccountCredentialStore`, `IOAuthRefreshCoordinator`, `IAccountPool`, `IAccountAuthProbe`, `IQuotaProbe`), redacted `AccountAuthMaterial.ToString()`, bounded-cardinality OTel account counters, `[method: JsonConstructor]` on all 6 identifier structs, and `LocalProcessHost` `EnvironmentValue` / `_FILE_DESCRIPTOR` fallback fix.
+  - `#55` — `InMemoryAccountCredentialStore` (collision-safe CAS), `EnvironmentAccountCredentialStore`, `DirectoryProfileAccountStore` (reparse-safe atomic write-back), `CompositeAccountCredentialStore`, `SingleFlightOAuthRefreshCoordinator` (fail-closed `OutcomeUnknown`), and harness driver auth wiring across Claude (`setup-token` FD/file, canonicalized `CLAUDE_CONFIG_DIR`, env scrubbing, `--allow-account-switch`), Antigravity (`SupportsConcurrentOAuthAccounts = false`, explicit `--app-data-dir`/`--gemini-dir`, API key / ADC / profile), and Grok (`GROK_HOME` + `--no-leader`, `auth_provider_command` TOML escaping).
+  - `#56` — `InMemoryAccountPool` (decoupled quota snapshot vs absolute UTC cooldowns, identity-cursor round-robin, in-flight launch reservations), CLI probes (`ClaudeAuthStatusProbe`, `AntigravityUsageQuotaProbe`, `GrokUsageQuotaProbe`), `SessionRuntime` sticky fork fix (`_activeAccountId`) + opt-in pre-output boundary failover + resume cooldown switch, and `AddAgentSdk` DI wiring.
+  - `#57` — `MultiAccountCredentialAndDriverTests`, `AccountPoolAndFailoverTests`, `MultiAccountDiTests`, extended `AgentSdk.AotSmoke`, and architecture specs (`docs/03`, `docs/06`, `docs/07`).
 
 ### M6 · OS Kernel Sandboxing & Crash-Surviving Holders (Milestone 8, Epic `#48`, **Next**)
 - `#23` — `HolderProcessHost` detached crash survival, `PR_SET_CHILD_SUBREAPER`, `0600` UDS / `CurrentUserOnly` pipe, CRC32 frame journal, PID-reuse guards (`ProcessIdentity`), and dead-man parent lease TTL.

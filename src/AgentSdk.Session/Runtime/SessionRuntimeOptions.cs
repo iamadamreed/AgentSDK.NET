@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -60,6 +61,18 @@ public sealed record SessionRuntimeOptions
 
     /// <summary>Gets the optional sticky account identifier.</summary>
     public AccountId? AccountId { get; init; }
+
+    /// <summary>Gets the optional account credential store used to resolve auth material before launch.</summary>
+    public IAccountCredentialStore? AccountCredentialStore { get; init; }
+
+    /// <summary>Gets the optional multi-account pool coordinating leases, quotas, and cooldowns.</summary>
+    public IAccountPool? AccountPool { get; init; }
+
+    /// <summary>Gets a value indicating whether resuming a parked session may switch to another account if the sticky account is unavailable.</summary>
+    public bool AllowAccountSwitchOnResume { get; init; }
+
+    /// <summary>Gets a value indicating whether a quota rejection emitted before any output may fail over to another account.</summary>
+    public bool AllowPreOutputAccountFailover { get; init; }
 
     /// <summary>Gets the optional materialized session capability bundle.</summary>
     public MaterializedBundle? Bundle { get; init; }

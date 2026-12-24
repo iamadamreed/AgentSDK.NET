@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
@@ -56,6 +57,10 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly TimeSpan? _defaultIdleSleepTimeout;
     private readonly ICrashLoopBreaker? _crashLoopBreaker;
     private readonly IHostAdmissionController? _admissionController;
+    private readonly IAccountCredentialStore? _accountCredentialStore;
+    private readonly IAccountPool? _accountPool;
+    private readonly bool _allowAccountSwitchOnResume;
+    private readonly bool _allowPreOutputAccountFailover;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
     private readonly DirectYieldHandler _yieldHandler;
@@ -85,6 +90,10 @@ public sealed class DirectAgentClient : IAgentClient
         _defaultIdleSleepTimeout = options.DefaultIdleSleepTimeout;
         _crashLoopBreaker = options.CrashLoopBreaker;
         _admissionController = options.AdmissionController;
+        _accountCredentialStore = options.AccountCredentialStore;
+        _accountPool = options.AccountPool;
+        _allowAccountSwitchOnResume = options.AllowAccountSwitchOnResume;
+        _allowPreOutputAccountFailover = options.AllowPreOutputAccountFailover;
 
         if (options.Journal is null && options.Registry is null)
         {
@@ -238,6 +247,10 @@ public sealed class DirectAgentClient : IAgentClient
             Model = model,
             Effort = effort,
             AccountId = options.AccountId,
+            AccountCredentialStore = _accountCredentialStore,
+            AccountPool = _accountPool,
+            AllowAccountSwitchOnResume = options.AllowAccountSwitchOnResume || _allowAccountSwitchOnResume,
+            AllowPreOutputAccountFailover = options.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
             Bundle = materialized.Bundle,
             AllowedTools = materialized.ToolPolicy.AllowedTools,
             DisallowedTools = materialized.ToolPolicy.DisallowedTools,
@@ -320,6 +333,10 @@ public sealed class DirectAgentClient : IAgentClient
             SystemPromptSnapshot = effectivePackage.SystemPrompt,
             InitialStartMode = string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
             AccountId = replayed.AccountId,
+            AccountCredentialStore = _accountCredentialStore,
+            AccountPool = _accountPool,
+            AllowAccountSwitchOnResume = _allowAccountSwitchOnResume,
+            AllowPreOutputAccountFailover = _allowPreOutputAccountFailover,
             IdleSleepTimeout = _defaultIdleSleepTimeout,
             MaxTurns = effectivePackage.Budgets.MaxTurns,
             MaxCostUsd = effectivePackage.Budgets.MaxCostUsd,

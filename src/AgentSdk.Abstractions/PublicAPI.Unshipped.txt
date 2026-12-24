@@ -1,4 +1,168 @@
 #nullable enable
+AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.ApiKey = 2 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.ApplicationDefaultCredentials = 6 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.AuthFile = 3 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.ExternalTokenCommand = 5 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.ManagedProfileDirectory = 4 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthKind.StaticOAuthToken = 1 -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountAuthMaterial!
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.AccountAuthMaterial() -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.AccountId.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.AuthCommand.get -> string?
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.AuthCommand.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Equals(AgentSdk.Abstractions.Accounts.AccountAuthMaterial? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ExpiresAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ExpiresAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ExtraEnvironment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ExtraEnvironment.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Kind.get -> AgentSdk.Abstractions.Accounts.AccountAuthKind
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Kind.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.PreferFileDescriptor.get -> bool
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.PreferFileDescriptor.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ProfileDirectory.get -> string?
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ProfileDirectory.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Provider.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.SecretBytes.get -> System.ReadOnlyMemory<byte>
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.SecretBytes.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.VersionTag.get -> string?
+AgentSdk.Abstractions.Accounts.AccountAuthMaterial.VersionTag.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountAuthStatus!
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.AccountAuthStatus(AgentSdk.Abstractions.Identifiers.AgentProviderId Provider, AgentSdk.Abstractions.Identifiers.AccountId AccountId, bool LoggedIn, string? AuthMethod, System.DateTimeOffset? ExpiresAtUtc, string? Detail = null) -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.AccountId.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.AuthMethod.get -> string?
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.AuthMethod.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Deconstruct(out AgentSdk.Abstractions.Identifiers.AgentProviderId Provider, out AgentSdk.Abstractions.Identifiers.AccountId AccountId, out bool LoggedIn, out string? AuthMethod, out System.DateTimeOffset? ExpiresAtUtc, out string? Detail) -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Detail.get -> string?
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Detail.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Equals(AgentSdk.Abstractions.Accounts.AccountAuthStatus? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.ExpiresAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.ExpiresAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.LoggedIn.get -> bool
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.LoggedIn.init -> void
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Abstractions.Accounts.AccountAuthStatus.Provider.init -> void
+AgentSdk.Abstractions.Accounts.AccountCooldownState
+AgentSdk.Abstractions.Accounts.AccountCooldownState.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountCooldownState!
+AgentSdk.Abstractions.Accounts.AccountCooldownState.AccountCooldownState(System.DateTimeOffset BlockedUntilUtc, string? Reason, int BackoffLevel) -> void
+AgentSdk.Abstractions.Accounts.AccountCooldownState.BackoffLevel.get -> int
+AgentSdk.Abstractions.Accounts.AccountCooldownState.BackoffLevel.init -> void
+AgentSdk.Abstractions.Accounts.AccountCooldownState.BlockedUntilUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Accounts.AccountCooldownState.BlockedUntilUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountCooldownState.Deconstruct(out System.DateTimeOffset BlockedUntilUtc, out string? Reason, out int BackoffLevel) -> void
+AgentSdk.Abstractions.Accounts.AccountCooldownState.Equals(AgentSdk.Abstractions.Accounts.AccountCooldownState? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountCooldownState.Reason.get -> string?
+AgentSdk.Abstractions.Accounts.AccountCooldownState.Reason.init -> void
+AgentSdk.Abstractions.Accounts.AccountLease
+AgentSdk.Abstractions.Accounts.AccountLease.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountLease!
+AgentSdk.Abstractions.Accounts.AccountLease.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId
+AgentSdk.Abstractions.Accounts.AccountLease.AccountId.init -> void
+AgentSdk.Abstractions.Accounts.AccountLease.AccountLease(AgentSdk.Abstractions.Identifiers.AgentProviderId Provider, AgentSdk.Abstractions.Identifiers.AccountId AccountId, System.Guid LeaseId, System.DateTimeOffset AcquiredAtUtc) -> void
+AgentSdk.Abstractions.Accounts.AccountLease.AcquiredAtUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Accounts.AccountLease.AcquiredAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountLease.Deconstruct(out AgentSdk.Abstractions.Identifiers.AgentProviderId Provider, out AgentSdk.Abstractions.Identifiers.AccountId AccountId, out System.Guid LeaseId, out System.DateTimeOffset AcquiredAtUtc) -> void
+AgentSdk.Abstractions.Accounts.AccountLease.Equals(AgentSdk.Abstractions.Accounts.AccountLease? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountLease.LeaseId.get -> System.Guid
+AgentSdk.Abstractions.Accounts.AccountLease.LeaseId.init -> void
+AgentSdk.Abstractions.Accounts.AccountLease.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Abstractions.Accounts.AccountLease.Provider.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountPoolEntry!
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.AccountId.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.AccountPoolEntry() -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.ActiveSessions.get -> int
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.ActiveSessions.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Cooldown.get -> AgentSdk.Abstractions.Accounts.AccountCooldownState?
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Cooldown.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Equals(AgentSdk.Abstractions.Accounts.AccountPoolEntry? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.InFlightLaunches.get -> int
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.InFlightLaunches.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.LastPickedAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.LastPickedAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Provider.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Quota.get -> AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot?
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Quota.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Status.get -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountPoolEntry.Status.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountPoolOptions!
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.AccountPoolOptions() -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.DefaultCooldownDuration.get -> System.TimeSpan
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.DefaultCooldownDuration.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.Equals(AgentSdk.Abstractions.Accounts.AccountPoolOptions? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.InFlightLaunchReservationTimeout.get -> System.TimeSpan
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.InFlightLaunchReservationTimeout.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.MaxConcurrentSessionsPerAccount.get -> int?
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.MaxConcurrentSessionsPerAccount.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.ResetRecoveryJitterMax.get -> System.TimeSpan
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.ResetRecoveryJitterMax.init -> void
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.SoftUtilizationThreshold.get -> double
+AgentSdk.Abstractions.Accounts.AccountPoolOptions.SoftUtilizationThreshold.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.<Clone>$() -> AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot!
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.AccountQuotaSnapshot() -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.Equals(AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot? other) -> bool
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.FiveHourResetsAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.FiveHourResetsAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.FiveHourUtilization.get -> double?
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.FiveHourUtilization.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.ObservedAtUtc.get -> System.DateTimeOffset
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.ObservedAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.SevenDayResetsAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.SevenDayResetsAtUtc.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.SevenDayUtilization.get -> double?
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.SevenDayUtilization.init -> void
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.Status.get -> string?
+AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.Status.init -> void
+AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountStatus.CoolingDown = 1 -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountStatus.Paused = 2 -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountStatus.Ready = 0 -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountStatus.SignedOut = 3 -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.AccountStatus.Unhealthy = 4 -> AgentSdk.Abstractions.Accounts.AccountStatus
+AgentSdk.Abstractions.Accounts.IAccountAuthProbe
+AgentSdk.Abstractions.Accounts.IAccountAuthProbe.ProbeAuthStatusAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Accounts.AccountAuthStatus!>!
+AgentSdk.Abstractions.Accounts.IAccountCredentialStore
+AgentSdk.Abstractions.Accounts.IAccountCredentialStore.ListAccountsAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AccountId>!>
+AgentSdk.Abstractions.Accounts.IAccountCredentialStore.ResolveAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Accounts.AccountAuthMaterial?>
+AgentSdk.Abstractions.Accounts.IAccountCredentialStore.TryCommitRefreshedAsync(AgentSdk.Abstractions.Accounts.AccountAuthMaterial! updated, string? expectedVersionTag, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<bool>
+AgentSdk.Abstractions.Accounts.IAccountPool
+AgentSdk.Abstractions.Accounts.IAccountPool.ConfirmLaunchStarted(AgentSdk.Abstractions.Accounts.AccountLease! lease) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.GetSnapshot(AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Accounts.AccountPoolEntry!>!
+AgentSdk.Abstractions.Accounts.IAccountPool.MarkCooldown(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.DateTimeOffset blockedUntilUtc, string? reason = null) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.RecordQuotaObservation(AgentSdk.Abstractions.Events.QuotaObservedEvent! observation) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.RegisterAccount(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, AgentSdk.Abstractions.Accounts.AccountStatus initialStatus = AgentSdk.Abstractions.Accounts.AccountStatus.Ready) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.Release(AgentSdk.Abstractions.Accounts.AccountLease! lease) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.SetAccountStatus(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, AgentSdk.Abstractions.Accounts.AccountStatus status) -> void
+AgentSdk.Abstractions.Accounts.IAccountPool.TryAcquire(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId? preferredAccountId, System.Collections.Generic.IReadOnlySet<AgentSdk.Abstractions.Identifiers.AccountId>? excludedAccounts, out AgentSdk.Abstractions.Accounts.AccountLease? lease, out System.DateTimeOffset? earliestRetryAtUtc) -> bool
+AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator
+AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator.RefreshSingleFlightAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.Func<AgentSdk.Abstractions.Accounts.AccountAuthMaterial?, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Accounts.OAuthRefreshResult!>!>! refreshAction, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Accounts.OAuthRefreshResult!>!
+AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator.ResetUnknownOutcome(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId) -> void
+AgentSdk.Abstractions.Accounts.IQuotaProbe
+AgentSdk.Abstractions.Accounts.IQuotaProbe.ProbeQuotaAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.QuotaObservedEvent!>!>!
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.<Clone>$() -> AgentSdk.Abstractions.Accounts.OAuthRefreshResult!
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Deconstruct(out AgentSdk.Abstractions.Accounts.OAuthRefreshStatus Status, out AgentSdk.Abstractions.Accounts.AccountAuthMaterial? Material, out string? ErrorMessage) -> void
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Equals(AgentSdk.Abstractions.Accounts.OAuthRefreshResult? other) -> bool
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.ErrorMessage.get -> string?
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.ErrorMessage.init -> void
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Material.get -> AgentSdk.Abstractions.Accounts.AccountAuthMaterial?
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Material.init -> void
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.OAuthRefreshResult(AgentSdk.Abstractions.Accounts.OAuthRefreshStatus Status, AgentSdk.Abstractions.Accounts.AccountAuthMaterial? Material, string? ErrorMessage = null) -> void
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Status.get -> AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
+AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Status.init -> void
+AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
+AgentSdk.Abstractions.Accounts.OAuthRefreshStatus.AdoptedExisting = 2 -> AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
+AgentSdk.Abstractions.Accounts.OAuthRefreshStatus.OutcomeUnknown = 4 -> AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
+AgentSdk.Abstractions.Accounts.OAuthRefreshStatus.PreWireFailed = 3 -> AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
+AgentSdk.Abstractions.Accounts.OAuthRefreshStatus.Refreshed = 1 -> AgentSdk.Abstractions.Accounts.OAuthRefreshStatus
 AgentSdk.Abstractions.Artifacts.ArtifactEntry
 AgentSdk.Abstractions.Artifacts.ArtifactEntry.<Clone>$() -> AgentSdk.Abstractions.Artifacts.ArtifactEntry!
 AgentSdk.Abstractions.Artifacts.ArtifactEntry.ArtifactEntry(AgentSdk.Abstractions.Artifacts.ArtifactMetadata! Metadata, string! Content) -> void
@@ -333,6 +497,8 @@ AgentSdk.Abstractions.Harness.AgentCapabilities.Deconstruct(out bool SupportsRes
 AgentSdk.Abstractions.Harness.AgentCapabilities.Equals(AgentSdk.Abstractions.Harness.AgentCapabilities? other) -> bool
 AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsAudio.get -> bool
 AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsAudio.init -> void
+AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsConcurrentOAuthAccounts.get -> bool
+AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsConcurrentOAuthAccounts.init -> void
 AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsFork.get -> bool
 AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsFork.init -> void
 AgentSdk.Abstractions.Harness.AgentCapabilities.SupportsHttpMcp.get -> bool
@@ -360,10 +526,14 @@ AgentSdk.Abstractions.Harness.CanonicalToolKind.WebFetch = 5 -> AgentSdk.Abstrac
 AgentSdk.Abstractions.Harness.CanonicalToolKind.WebSearch = 6 -> AgentSdk.Abstractions.Harness.CanonicalToolKind
 AgentSdk.Abstractions.Harness.HarnessStartSpec
 AgentSdk.Abstractions.Harness.HarnessStartSpec.<Clone>$() -> AgentSdk.Abstractions.Harness.HarnessStartSpec!
+AgentSdk.Abstractions.Harness.HarnessStartSpec.AccountAuth.get -> AgentSdk.Abstractions.Accounts.AccountAuthMaterial?
+AgentSdk.Abstractions.Harness.HarnessStartSpec.AccountAuth.init -> void
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AccountId.init -> void
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AgentEpoch.get -> ulong
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AgentEpoch.init -> void
+AgentSdk.Abstractions.Harness.HarnessStartSpec.AllowAccountSwitchOnResume.get -> bool
+AgentSdk.Abstractions.Harness.HarnessStartSpec.AllowAccountSwitchOnResume.init -> void
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Abstractions.Harness.HarnessStartSpec.AllowedTools.init -> void
 AgentSdk.Abstractions.Harness.HarnessStartSpec.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle?
@@ -518,6 +688,8 @@ AgentSdk.Abstractions.Hosting.CredentialBinding.<Clone>$() -> AgentSdk.Abstracti
 AgentSdk.Abstractions.Hosting.CredentialBinding.CredentialBinding(string! Name, string! TargetEnvVar, AgentSdk.Abstractions.Hosting.CredentialDeliveryMode Mode, System.ReadOnlyMemory<byte> SecretBytes) -> void
 AgentSdk.Abstractions.Hosting.CredentialBinding.Deconstruct(out string! Name, out string! TargetEnvVar, out AgentSdk.Abstractions.Hosting.CredentialDeliveryMode Mode, out System.ReadOnlyMemory<byte> SecretBytes) -> void
 AgentSdk.Abstractions.Hosting.CredentialBinding.Equals(AgentSdk.Abstractions.Hosting.CredentialBinding? other) -> bool
+AgentSdk.Abstractions.Hosting.CredentialBinding.FallbackValueEnvVar.get -> string?
+AgentSdk.Abstractions.Hosting.CredentialBinding.FallbackValueEnvVar.init -> void
 AgentSdk.Abstractions.Hosting.CredentialBinding.Mode.get -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.CredentialBinding.Mode.init -> void
 AgentSdk.Abstractions.Hosting.CredentialBinding.Name.get -> string!
@@ -527,6 +699,7 @@ AgentSdk.Abstractions.Hosting.CredentialBinding.SecretBytes.init -> void
 AgentSdk.Abstractions.Hosting.CredentialBinding.TargetEnvVar.get -> string!
 AgentSdk.Abstractions.Hosting.CredentialBinding.TargetEnvVar.init -> void
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
+AgentSdk.Abstractions.Hosting.CredentialDeliveryMode.EnvironmentValue = 3 -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode.FileDescriptor = 1 -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.CredentialDeliveryMode.RestrictedFile = 2 -> AgentSdk.Abstractions.Hosting.CredentialDeliveryMode
 AgentSdk.Abstractions.Hosting.HostAdmissionOptions
@@ -826,6 +999,10 @@ AgentSdk.Abstractions.Sessions.AgentSessionOptions.AccountId.init -> void
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.Agent.get -> string?
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.Agent.init -> void
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.AgentSessionOptions() -> void
+AgentSdk.Abstractions.Sessions.AgentSessionOptions.AllowAccountSwitchOnResume.get -> bool
+AgentSdk.Abstractions.Sessions.AgentSessionOptions.AllowAccountSwitchOnResume.init -> void
+AgentSdk.Abstractions.Sessions.AgentSessionOptions.AllowPreOutputAccountFailover.get -> bool
+AgentSdk.Abstractions.Sessions.AgentSessionOptions.AllowPreOutputAccountFailover.init -> void
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.Depth.get -> int
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.Depth.init -> void
 AgentSdk.Abstractions.Sessions.AgentSessionOptions.EffortOverride.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
@@ -1087,6 +1264,10 @@ AgentSdk.Abstractions.Sessions.WorkerNodeInfo.WorkerId.init -> void
 AgentSdk.Abstractions.Sessions.WorkerNodeInfo.WorkerNodeInfo() -> void
 abstract AgentSdk.Abstractions.Events.AgentEvent.<Clone>$() -> AgentSdk.Abstractions.Events.AgentEvent!
 abstract AgentSdk.Abstractions.Prompts.PromptContentBlock.<Clone>$() -> AgentSdk.Abstractions.Prompts.PromptContentBlock!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountFailoverReasonTag = "account.failover.reason" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountFailoversMetricName = "agentsdk.account_pool.failovers" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountPoolOutcomeTag = "account.pool.outcome" -> string!
+const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountPoolSelectionsMetricName = "agentsdk.account_pool.selections" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AgentNameTag = "gen_ai.agent.name" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CacheReadTokensTag = "gen_ai.usage.cache_read.input_tokens" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CacheWriteTokensTag = "gen_ai.usage.cache_write.input_tokens" -> string!
@@ -1120,6 +1301,30 @@ const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ToolCallIdTag = "gen
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ToolNameTag = "gen_ai.tool.name" -> string!
 const AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.WatchdogReasonTag = "watchdog.reason" -> string!
 const AgentSdk.Abstractions.Identifiers.IdentifierGuard.MaxLength = 64 -> int
+override AgentSdk.Abstractions.Accounts.AccountAuthMaterial.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountAuthMaterial.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountAuthMaterial.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountAuthStatus.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountAuthStatus.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountAuthStatus.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountCooldownState.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountCooldownState.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountCooldownState.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountLease.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountLease.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountLease.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountPoolEntry.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountPoolEntry.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountPoolEntry.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountPoolOptions.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountPoolOptions.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountPoolOptions.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.ToString() -> string!
+override AgentSdk.Abstractions.Accounts.OAuthRefreshResult.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Accounts.OAuthRefreshResult.GetHashCode() -> int
+override AgentSdk.Abstractions.Accounts.OAuthRefreshResult.ToString() -> string!
 override AgentSdk.Abstractions.Artifacts.ArtifactEntry.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Artifacts.ArtifactEntry.GetHashCode() -> int
 override AgentSdk.Abstractions.Artifacts.ArtifactEntry.ToString() -> string!
@@ -1325,6 +1530,22 @@ override sealed AgentSdk.Abstractions.Prompts.AudioContentBlock.Equals(AgentSdk.
 override sealed AgentSdk.Abstractions.Prompts.EmbeddedContextBlock.Equals(AgentSdk.Abstractions.Prompts.PromptContentBlock? other) -> bool
 override sealed AgentSdk.Abstractions.Prompts.ImageContentBlock.Equals(AgentSdk.Abstractions.Prompts.PromptContentBlock? other) -> bool
 override sealed AgentSdk.Abstractions.Prompts.TextContentBlock.Equals(AgentSdk.Abstractions.Prompts.PromptContentBlock? other) -> bool
+static AgentSdk.Abstractions.Accounts.AccountAuthMaterial.operator !=(AgentSdk.Abstractions.Accounts.AccountAuthMaterial? left, AgentSdk.Abstractions.Accounts.AccountAuthMaterial? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountAuthMaterial.operator ==(AgentSdk.Abstractions.Accounts.AccountAuthMaterial? left, AgentSdk.Abstractions.Accounts.AccountAuthMaterial? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountAuthStatus.operator !=(AgentSdk.Abstractions.Accounts.AccountAuthStatus? left, AgentSdk.Abstractions.Accounts.AccountAuthStatus? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountAuthStatus.operator ==(AgentSdk.Abstractions.Accounts.AccountAuthStatus? left, AgentSdk.Abstractions.Accounts.AccountAuthStatus? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountCooldownState.operator !=(AgentSdk.Abstractions.Accounts.AccountCooldownState? left, AgentSdk.Abstractions.Accounts.AccountCooldownState? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountCooldownState.operator ==(AgentSdk.Abstractions.Accounts.AccountCooldownState? left, AgentSdk.Abstractions.Accounts.AccountCooldownState? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountLease.operator !=(AgentSdk.Abstractions.Accounts.AccountLease? left, AgentSdk.Abstractions.Accounts.AccountLease? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountLease.operator ==(AgentSdk.Abstractions.Accounts.AccountLease? left, AgentSdk.Abstractions.Accounts.AccountLease? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountPoolEntry.operator !=(AgentSdk.Abstractions.Accounts.AccountPoolEntry? left, AgentSdk.Abstractions.Accounts.AccountPoolEntry? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountPoolEntry.operator ==(AgentSdk.Abstractions.Accounts.AccountPoolEntry? left, AgentSdk.Abstractions.Accounts.AccountPoolEntry? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountPoolOptions.operator !=(AgentSdk.Abstractions.Accounts.AccountPoolOptions? left, AgentSdk.Abstractions.Accounts.AccountPoolOptions? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountPoolOptions.operator ==(AgentSdk.Abstractions.Accounts.AccountPoolOptions? left, AgentSdk.Abstractions.Accounts.AccountPoolOptions? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.operator !=(AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot? left, AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot? right) -> bool
+static AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot.operator ==(AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot? left, AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot? right) -> bool
+static AgentSdk.Abstractions.Accounts.OAuthRefreshResult.operator !=(AgentSdk.Abstractions.Accounts.OAuthRefreshResult? left, AgentSdk.Abstractions.Accounts.OAuthRefreshResult? right) -> bool
+static AgentSdk.Abstractions.Accounts.OAuthRefreshResult.operator ==(AgentSdk.Abstractions.Accounts.OAuthRefreshResult? left, AgentSdk.Abstractions.Accounts.OAuthRefreshResult? right) -> bool
 static AgentSdk.Abstractions.Artifacts.ArtifactEntry.operator !=(AgentSdk.Abstractions.Artifacts.ArtifactEntry? left, AgentSdk.Abstractions.Artifacts.ArtifactEntry? right) -> bool
 static AgentSdk.Abstractions.Artifacts.ArtifactEntry.operator ==(AgentSdk.Abstractions.Artifacts.ArtifactEntry? left, AgentSdk.Abstractions.Artifacts.ArtifactEntry? right) -> bool
 static AgentSdk.Abstractions.Artifacts.ArtifactMetadata.operator !=(AgentSdk.Abstractions.Artifacts.ArtifactMetadata? left, AgentSdk.Abstractions.Artifacts.ArtifactMetadata? right) -> bool
@@ -1453,6 +1674,8 @@ static AgentSdk.Abstractions.Sessions.TurnUsage.operator !=(AgentSdk.Abstraction
 static AgentSdk.Abstractions.Sessions.TurnUsage.operator ==(AgentSdk.Abstractions.Sessions.TurnUsage? left, AgentSdk.Abstractions.Sessions.TurnUsage? right) -> bool
 static AgentSdk.Abstractions.Sessions.WorkerNodeInfo.operator !=(AgentSdk.Abstractions.Sessions.WorkerNodeInfo? left, AgentSdk.Abstractions.Sessions.WorkerNodeInfo? right) -> bool
 static AgentSdk.Abstractions.Sessions.WorkerNodeInfo.operator ==(AgentSdk.Abstractions.Sessions.WorkerNodeInfo? left, AgentSdk.Abstractions.Sessions.WorkerNodeInfo? right) -> bool
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountFailovers -> System.Diagnostics.Metrics.Counter<long>!
+static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.AccountPoolSelections -> System.Diagnostics.Metrics.Counter<long>!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ActivitySource -> System.Diagnostics.ActivitySource!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.CircuitBreakerTransitions -> System.Diagnostics.Metrics.Counter<long>!
 static readonly AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.FlowControlDrops -> System.Diagnostics.Metrics.Counter<long>!
@@ -1474,7 +1697,12 @@ virtual AgentSdk.Abstractions.Events.AgentEvent.PrintMembers(System.Text.StringB
 virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.EqualityContract.get -> System.Type!
 virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.Equals(AgentSdk.Abstractions.Prompts.PromptContentBlock? other) -> bool
 virtual AgentSdk.Abstractions.Prompts.PromptContentBlock.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountAuthStatus.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Accounts.AccountAuthStatus>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountCooldownState.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Accounts.AccountCooldownState>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.AccountId>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountPoolEntry.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Accounts.AccountPoolEntry>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountQuotaSnapshot.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Accounts.AccountQuotaSnapshot>
+~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AccountStatus.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Accounts.AccountStatus>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.AgentEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentProcessEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.AgentProcessEvent>
 ~AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentProviderId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.AgentProviderId>

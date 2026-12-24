@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
@@ -59,4 +60,16 @@ public sealed class DirectAgentClientOptions
 
     /// <summary>Gets or sets the optional host admission controller gating supervised process launches.</summary>
     public IHostAdmissionController? AdmissionController { get; init; }
+
+    /// <summary>Gets or sets the optional account credential store used to resolve per-account authentication material.</summary>
+    public IAccountCredentialStore? AccountCredentialStore { get; init; }
+
+    /// <summary>Gets or sets the optional multi-account pool coordinating leases, quotas, and cooldowns.</summary>
+    public IAccountPool? AccountPool { get; init; }
+
+    /// <summary>Gets or sets a value indicating whether resuming a parked session may switch to another account if the sticky account is unavailable.</summary>
+    public bool AllowAccountSwitchOnResume { get; init; }
+
+    /// <summary>Gets or sets a value indicating whether quota rejections before any output may fail over to another account.</summary>
+    public bool AllowPreOutputAccountFailover { get; init; }
 }

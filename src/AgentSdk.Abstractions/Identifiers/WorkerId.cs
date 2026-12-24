@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Abstractions.Identifiers;
 
 /// <summary>
 /// Strongly-typed identifier for a distributed worker node.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
+[method: JsonConstructor]
 public readonly record struct WorkerId(string Value)
 {
     /// <summary>

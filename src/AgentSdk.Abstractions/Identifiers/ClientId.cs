@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Abstractions.Identifiers;
 
 /// <summary>
 /// Strongly-typed identifier for an SDK client instance.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
+[method: JsonConstructor]
 public readonly record struct ClientId(string Value)
 {
     /// <summary>

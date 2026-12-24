@@ -1,9 +1,12 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Abstractions.Identifiers;
 
 /// <summary>
 /// Strongly-typed identifier for a coding-agent harness provider.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
+[method: JsonConstructor]
 public readonly record struct AgentProviderId(string Value)
 {
     /// <summary>

@@ -1,7 +1,9 @@
 using System.Diagnostics.CodeAnalysis;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
@@ -154,6 +156,10 @@ public static class AgentSdkServiceCollectionExtensions
             Drivers = [.. sp.GetServices<IHarnessDriver>()],
             SessionStateRootDirectory = resolvedOptions.SessionStateRootDirectory,
             DefaultIdleSleepTimeout = resolvedOptions.IdleSleepTimeout,
+            AccountCredentialStore = sp.GetService<IAccountCredentialStore>(),
+            AccountPool = sp.GetService<IAccountPool>(),
+            CrashLoopBreaker = sp.GetService<ICrashLoopBreaker>(),
+            AdmissionController = sp.GetService<IHostAdmissionController>(),
         };
 
         resolvedOptions.ConfigureClient?.Invoke(clientOptions);

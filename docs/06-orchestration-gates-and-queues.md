@@ -220,3 +220,22 @@ Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` 
 - **Idempotency & result memoization:** Key `<runId>:<stage>:<attempt>` serves as `Nats-Msg-Id` and caches finished `WorkResult`s in KV so network-blip redeliveries never re-run a completed turn.
 - **Quota-aware pulling:** When an account emits `QuotaObservedEvent(status: "rejected", resetsAtUtc)`, workers pause pulling items pinned to that account (or shift to an alternate account / cross-provider fallback from `AgentPackage.Model.FallbackOrder`).
 - **Dead-letter escalation:** Items exhausting `MaxDeliver` emit a poison-message advisory routed straight to `EscalatedToHuman` (never silently dropped, and never blocking healthy items).
+
+---
+
+## 5. Multi-Account Quota Pool & Failover (`IAccountPool`, *M5.5*)
+
+`InMemoryAccountPool` (`AgentSdk.Session.Accounts`) schedules provider accounts per launch without mutating host-global state:
+
+- **Decoupled quota snapshot vs. absolute UTC cooldowns:**
+  - `AccountQuotaSnapshot` (`FiveHourUtilization`, `FiveHourResetsAtUtc`, `SevenDayUtilization`, `SevenDayResetsAtUtc`, `Status`, `ObservedAtUtc`) is **replaced atomically** on every trusted `QuotaObservedEvent` (never attributed from CWD or heuristic guesses).
+  - `AccountCooldownState` (`BlockedUntilUtc`, `Reason`, `BackoffLevel`) always stores **absolute UTC `DateTimeOffset`**, never monotonic timers (which freeze across host sleep or container pauses).
+- **Reset-aware selection & identity-cursor round-robin:**
+  - Effective utilization treats expired windows (`nowUtc >= resetsAtUtc`) as `0.0`.
+  - Filters accounts matching `Status == Ready`, unexpired cooldowns, effective `5h`/`7d` utilization `< SoftUtilizationThreshold` (default `0.80`), and optional `MaxConcurrentSessionsPerAccount`.
+  - Breaks ties with an **identity cursor** (`_lastPickedAccountId`, never `% count` over a dynamically shrinking candidate list), optional `ResetRecoveryJitterMax` to avoid reset-window thundering herds, and **in-flight launch reservations** (`InFlightLaunchReservationTimeout`) so burst spawns spread evenly before the first API response returns.
+- **Sticky affinity & pre-output boundary failover:**
+  - `Resume` and `Fork` preserve the parent's `AccountId` by default to keep `1h`/`5m` prompt caches warm.
+  - **Pre-output boundary rule** (opt-in via `AgentSessionOptions.AllowPreOutputAccountFailover`): if a `QuotaObservedEvent("rejected")` arrives *before* any content delta, transcript item, or interaction request is emitted for the active turn, `SessionRuntime` closes the exhausted process, acquires a healthy fallback account, and transparently replays the prompt. Once any output has been emitted, it never silently replays mid-turn (surfaces `TurnOutcome.QuotaLimit` and parks).
+  - **Resume cooldown switch** (opt-in via `AgentSessionOptions.AllowAccountSwitchOnResume`): if a resumed session's sticky account is cooling down, switches to a healthy sibling account and sets `HarnessStartSpec.AllowAccountSwitchOnResume = true` (mapping to `--allow-account-switch` on Claude).
+- **Bounded-cardinality telemetry:** `agentsdk.account_pool.selections` and `agentsdk.account_pool.failovers` tag only `gen_ai.provider.name`, `account.pool.outcome`, and `account.failover.reason` — never raw `AccountId` or email addresses.
