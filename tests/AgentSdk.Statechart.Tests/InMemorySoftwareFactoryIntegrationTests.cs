@@ -471,7 +471,7 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
         StdinResponder = (line, _) =>
         {
             using JsonDocument doc = JsonDocument.Parse(line);
-            string type = doc.RootElement.GetProperty("type").GetString()!;
+            string type = doc.RootElement.GetProperty("type"u8).GetString()!;
             if (string.Equals(type, "control_request", StringComparison.Ordinal))
             {
                 string init = $$"""{"type":"system","subtype":"init","session_id":"{{vendorSessionId}}","model":"claude-test","claude_code_version":"1.0"}""";
@@ -501,8 +501,8 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
             StdinResponder = (line, ct) =>
             {
                 using JsonDocument doc = JsonDocument.Parse(line);
-                if (!doc.RootElement.TryGetProperty("method", out JsonElement methodProp) ||
-                    !doc.RootElement.TryGetProperty("id", out JsonElement idProp))
+                if (!doc.RootElement.TryGetProperty("method"u8, out JsonElement methodProp) ||
+                    !doc.RootElement.TryGetProperty("id"u8, out JsonElement idProp))
                 {
                     return ValueTask.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);
                 }
@@ -562,16 +562,16 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
         using (Utf8JsonWriter w = new(ms))
         {
             w.WriteStartObject();
-            w.WriteString("type", "assistant");
-            w.WritePropertyName("message");
+            w.WriteString("type"u8, "assistant"u8);
+            w.WritePropertyName("message"u8);
             w.WriteStartObject();
-            w.WriteString("id", "msg-1");
-            w.WriteString("model", "claude-test");
-            w.WritePropertyName("content");
+            w.WriteString("id"u8, "msg-1"u8);
+            w.WriteString("model"u8, "claude-test"u8);
+            w.WritePropertyName("content"u8);
             w.WriteStartArray();
             w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", text);
+            w.WriteString("type"u8, "text"u8);
+            w.WriteString("text"u8, text);
             w.WriteEndObject();
             w.WriteEndArray();
             w.WriteEndObject();
@@ -587,18 +587,18 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
         using (Utf8JsonWriter w = new(ms))
         {
             w.WriteStartObject();
-            w.WriteString("type", "result");
-            w.WriteString("subtype", "success");
-            w.WriteString("result", text);
-            w.WriteString("stop_reason", "end_turn");
-            w.WriteNumber("duration_ms", 5);
-            w.WriteNumber("total_cost_usd", 0.01);
-            w.WritePropertyName("usage");
+            w.WriteString("type"u8, "result"u8);
+            w.WriteString("subtype"u8, "success"u8);
+            w.WriteString("result"u8, text);
+            w.WriteString("stop_reason"u8, "end_turn"u8);
+            w.WriteNumber("duration_ms"u8, 5);
+            w.WriteNumber("total_cost_usd"u8, 0.01);
+            w.WritePropertyName("usage"u8);
             w.WriteStartObject();
-            w.WriteNumber("input_tokens", 100);
-            w.WriteNumber("output_tokens", 20);
-            w.WriteNumber("cache_read_input_tokens", 80);
-            w.WriteNumber("cache_creation_input_tokens", 0);
+            w.WriteNumber("input_tokens"u8, 100);
+            w.WriteNumber("output_tokens"u8, 20);
+            w.WriteNumber("cache_read_input_tokens"u8, 80);
+            w.WriteNumber("cache_creation_input_tokens"u8, 0);
             w.WriteEndObject();
             w.WriteEndObject();
         }
@@ -612,18 +612,18 @@ public sealed class InMemorySoftwareFactoryIntegrationTests
         using (Utf8JsonWriter w = new(ms))
         {
             w.WriteStartObject();
-            w.WriteString("jsonrpc", "2.0");
-            w.WriteString("method", "session/update");
-            w.WritePropertyName("params");
+            w.WriteString("jsonrpc"u8, "2.0"u8);
+            w.WriteString("method"u8, "session/update"u8);
+            w.WritePropertyName("params"u8);
             w.WriteStartObject();
-            w.WriteString("sessionId", vendorSessionId);
-            w.WritePropertyName("update");
+            w.WriteString("sessionId"u8, vendorSessionId);
+            w.WritePropertyName("update"u8);
             w.WriteStartObject();
-            w.WriteString("sessionUpdate", "agent_message_chunk");
-            w.WritePropertyName("content");
+            w.WriteString("sessionUpdate"u8, "agent_message_chunk"u8);
+            w.WritePropertyName("content"u8);
             w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", text);
+            w.WriteString("type"u8, "text"u8);
+            w.WriteString("text"u8, text);
             w.WriteEndObject();
             w.WriteEndObject();
             w.WriteEndObject();

@@ -1,5 +1,7 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Identifiers;
@@ -21,30 +23,19 @@ namespace AgentSdk.StageGates;
 /// </remarks>
 public sealed class CrossModelReviewStageGate : IStageGate
 {
-    private const string ReviewVerdictSchemaJson = """
-        {
-          "type": "object",
-          "required": ["approved"],
-          "properties": {
-            "approved": { "type": "boolean" },
-            "summary": { "type": "string" },
-            "findings": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "required": ["check", "severity", "message"],
-                "properties": {
-                  "check": { "type": "string" },
-                  "severity": { "type": "string" },
-                  "path": { "type": "string" },
-                  "line": { "type": "integer" },
-                  "message": { "type": "string" }
-                }
-              }
-            }
-          }
-        }
-        """;
+    internal static readonly string ReviewVerdictSchemaJson = ExportReviewVerdictSchema();
+
+    private static string ExportReviewVerdictSchema()
+    {
+        JsonNode schemaNode = JsonSchemaExporter.GetJsonSchemaAsNode(
+            StageGatesJsonContext.Default.ReviewVerdict,
+            new JsonSchemaExporterOptions
+            {
+                TreatNullObliviousAsNonNullable = true,
+            });
+
+        return schemaNode.ToJsonString();
+    }
 
     private const string ReadOnlyReviewSystemPrompt =
         "You are an independent read-only code reviewer. Do not modify files or execute mutating commands. " +

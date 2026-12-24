@@ -224,11 +224,11 @@ public static class SkillMaterializer
 
         StringBuilder sb = new();
         sb.Append("---\n");
-        sb.Append("name: ").Append(FormatYamlScalar(skill.Name)).Append('\n');
-        sb.Append("description: ").Append(FormatYamlScalar(skill.Description)).Append('\n');
+        sb.Append("name: ").Append(YamlScalarFormatter.Format(skill.Name)).Append('\n');
+        sb.Append("description: ").Append(YamlScalarFormatter.Format(skill.Description)).Append('\n');
         if (!string.IsNullOrWhiteSpace(skill.Version))
         {
-            sb.Append("version: ").Append(FormatYamlScalar(skill.Version)).Append('\n');
+            sb.Append("version: ").Append(YamlScalarFormatter.Format(skill.Version)).Append('\n');
         }
 
         sb.Append("---\n\n");
@@ -242,17 +242,6 @@ public static class SkillMaterializer
         }
 
         return sb.ToString();
-    }
-
-    private static string FormatYamlScalar(string value)
-    {
-        string singleLine = value.Replace("\r\n", " ", StringComparison.Ordinal)
-            .Replace('\n', ' ')
-            .Replace('\r', ' ')
-            .Trim();
-        string escaped = singleLine.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal);
-        return string.Concat("\"", escaped, "\"");
     }
 
     private static bool IsExecutableDirectoryPath(string normalizedRelativePath)

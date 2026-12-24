@@ -1,12 +1,14 @@
 using System.Globalization;
 using System.Text.Json;
 using AgentSdk.Abstractions.Artifacts;
+using Corvus.Text.Json;
+using Corvus.Text.Json.RuntimeEvaluator;
 
 namespace AgentSdk.StageGates;
 
 /// <summary>
 /// Validates required artifact existence in <see cref="IArtifactStore"/> and evaluates
-/// AOT-safe declarative JSON Schema rules using <see cref="JsonDocument"/>.
+/// AOT-safe declarative JSON Schema (Draft 2020-12) rules using <c>Corvus.Text.Json.Validator</c>.
 /// </summary>
 /// <remarks>
 /// Fails closed with <see cref="GateStatus.FailedTerminal"/> if rules are configured without both
@@ -16,6 +18,15 @@ namespace AgentSdk.StageGates;
 /// </remarks>
 public sealed class ArtifactSchemaStageGate : IStageGate
 {
+    private static readonly JsonSchemaEvaluatorOptions EvaluatorOptions = new()
+    {
+        DefaultDialect = JsonSchemaDialect.Draft202012,
+        CodeGeneration = JsonSchemaCodeGeneration.Disabled,
+        RegexMatchTimeout = TimeSpan.FromSeconds(1),
+    };
+
+    private static ReadOnlySpan<byte> SubschemaWrapperMessage => "The value was expected to match the subschema."u8;
+
     private readonly ArtifactSchemaRule[] _rules;
     private readonly TimeProvider _timeProvider;
 
@@ -124,12 +135,85 @@ public sealed class ArtifactSchemaStageGate : IStageGate
         string schemaJson,
         List<GateFinding> findings)
     {
-        JsonDocument schemaDoc;
+        if (!TryValidateJsonSyntax(schemaJson, out string? schemaError))
+        {
+            findings.Add(new GateFinding(
+                "artifact.schema_invalid",
+                "error",
+                artifactName,
+                null,
+                $"JSON Schema for '{artifactName}' is invalid: {schemaError}"));
+            return;
+        }
+
+        if (!TryValidateJsonSyntax(content, out string? payloadError))
+        {
+            findings.Add(new GateFinding(
+                "artifact.json_invalid",
+                "error",
+                artifactName,
+                null,
+                $"Artifact '{artifactName}' is not valid JSON: {payloadError}"));
+            return;
+        }
+
+        using JsonSchemaEvaluator? evaluator = TryCompileSchema(artifactName, schemaJson, findings);
+        if (evaluator is null)
+        {
+            return;
+        }
+
+        using JsonSchemaResultsCollector collector = JsonSchemaResultsCollector.Create(
+            JsonSchemaResultsLevel.Detailed,
+            estimatedCapacity: 32);
+
+        bool isValid;
         try
         {
-            schemaDoc = JsonDocument.Parse(schemaJson);
+            isValid = evaluator.Evaluate(content, collector);
         }
-        catch (JsonException ex)
+        catch (Exception ex) when (ex is JsonSchemaEvaluationException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+        {
+            findings.Add(new GateFinding(
+                "artifact.schema_violation",
+                "error",
+                artifactName,
+                null,
+                $"Schema evaluation failed for '{artifactName}': {ex.Message}"));
+            return;
+        }
+
+        if (!isValid)
+        {
+            CollectFindings(artifactName, collector, findings);
+        }
+    }
+
+    private static bool TryValidateJsonSyntax(string json, out string? errorMessage)
+    {
+        try
+        {
+            using System.Text.Json.JsonDocument _ = System.Text.Json.JsonDocument.Parse(json);
+            errorMessage = null;
+            return true;
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            errorMessage = ex.Message;
+            return false;
+        }
+    }
+
+    private static JsonSchemaEvaluator? TryCompileSchema(
+        string artifactName,
+        string schemaJson,
+        List<GateFinding> findings)
+    {
+        try
+        {
+            return JsonSchemaEvaluator.Compile(schemaJson, EvaluatorOptions);
+        }
+        catch (Exception ex) when (ex is JsonSchemaCompilationException or InvalidOperationException or ArgumentException or Corvus.Text.Json.JsonException or System.Text.Json.JsonException)
         {
             findings.Add(new GateFinding(
                 "artifact.schema_invalid",
@@ -137,280 +221,112 @@ public sealed class ArtifactSchemaStageGate : IStageGate
                 artifactName,
                 null,
                 $"JSON Schema for '{artifactName}' is invalid: {ex.Message}"));
-            return;
-        }
-
-        using (schemaDoc)
-        {
-            JsonDocument payloadDoc;
-            try
-            {
-                payloadDoc = JsonDocument.Parse(content);
-            }
-            catch (JsonException ex)
-            {
-                findings.Add(new GateFinding(
-                    "artifact.json_invalid",
-                    "error",
-                    artifactName,
-                    null,
-                    $"Artifact '{artifactName}' is not valid JSON: {ex.Message}"));
-                return;
-            }
-
-            using (payloadDoc)
-            {
-                ValidateElement(artifactName, "$", payloadDoc.RootElement, schemaDoc.RootElement, findings);
-            }
+            return null;
         }
     }
 
-    private static void ValidateElement(
+    private static void CollectFindings(
         string artifactName,
-        string jsonPath,
-        JsonElement value,
-        JsonElement schema,
+        JsonSchemaResultsCollector collector,
         List<GateFinding> findings)
     {
-        if (schema.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
+        HashSet<(string Location, string Check)> seen = [];
+        int added = 0;
 
-        if (schema.TryGetProperty("type", out JsonElement typeProp) && !MatchesType(value, typeProp))
+        foreach (JsonSchemaResultsCollector.Result result in collector.EnumerateResults())
         {
-            string expected = typeProp.ValueKind == JsonValueKind.String
-                ? typeProp.GetString() ?? "unknown"
-                : typeProp.GetRawText();
+            if (result.IsMatch || result.Message.SequenceEqual(SubschemaWrapperMessage))
+            {
+                continue;
+            }
+
+            string check = MapKeywordToCheck(GetLastPointerSegment(result.SchemaEvaluationLocation));
+            string docLocation = result.GetDocumentEvaluationLocationText();
+            if (!seen.Add((docLocation, check)))
+            {
+                continue;
+            }
+
+            string displayLocation = docLocation.Length == 0 ? "$" : docLocation;
+            string detail = result.Message.IsEmpty
+                ? GetFallbackMessage(check)
+                : result.GetMessageText();
 
             findings.Add(new GateFinding(
-                "artifact.schema_type",
+                check,
                 "error",
                 artifactName,
                 null,
-                $"Value at '{jsonPath}' does not match expected JSON type '{expected}' (actual: {GetJsonTypeName(value)})."));
-            return;
+                $"Value at '{displayLocation}' failed schema validation: {detail}"));
+            added++;
         }
 
-        ValidateConstraints(artifactName, jsonPath, value, schema, findings);
-
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            ValidateObject(artifactName, jsonPath, value, schema, findings);
-        }
-        else if (value.ValueKind == JsonValueKind.Array
-            && schema.TryGetProperty("items", out JsonElement itemsSchema))
-        {
-            ValidateArray(artifactName, jsonPath, value, itemsSchema, findings);
-        }
-    }
-
-    private static void ValidateConstraints(
-        string artifactName,
-        string jsonPath,
-        JsonElement value,
-        JsonElement schema,
-        List<GateFinding> findings)
-    {
-        if (schema.TryGetProperty("enum", out JsonElement enumProp)
-            && enumProp.ValueKind == JsonValueKind.Array
-            && !MatchesEnum(value, enumProp))
+        if (added == 0)
         {
             findings.Add(new GateFinding(
-                "artifact.schema_enum",
+                "artifact.schema_violation",
                 "error",
                 artifactName,
                 null,
-                $"Value at '{jsonPath}' is not one of the allowed enum values."));
-        }
-
-        if (value.ValueKind == JsonValueKind.String
-            && schema.TryGetProperty("minLength", out JsonElement minLengthProp)
-            && minLengthProp.TryGetInt32(out int minLength))
-        {
-            int actualLength = value.GetString()?.Length ?? 0;
-            if (actualLength < minLength)
-            {
-                findings.Add(new GateFinding(
-                    "artifact.schema_min_length",
-                    "error",
-                    artifactName,
-                    null,
-                    string.Create(
-                        CultureInfo.InvariantCulture,
-                        $"String at '{jsonPath}' has length {actualLength}, which is less than minimum {minLength}.")));
-            }
-        }
-
-        if (value.ValueKind == JsonValueKind.Number
-            && schema.TryGetProperty("minimum", out JsonElement minimumProp)
-            && TryGetNumericValue(value, out double actualNumber)
-            && TryGetNumericValue(minimumProp, out double minimumNumber)
-            && actualNumber < minimumNumber)
-        {
-            findings.Add(new GateFinding(
-                "artifact.schema_minimum",
-                "error",
-                artifactName,
-                null,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Number at '{jsonPath}' ({actualNumber}) is less than minimum {minimumNumber}.")));
+                $"Artifact '{artifactName}' did not satisfy the configured JSON Schema."));
         }
     }
 
-    private static void ValidateObject(
-        string artifactName,
-        string jsonPath,
-        JsonElement value,
-        JsonElement schema,
-        List<GateFinding> findings)
+    private static ReadOnlySpan<byte> GetLastPointerSegment(ReadOnlySpan<byte> schemaLocation)
     {
-        if (schema.TryGetProperty("required", out JsonElement requiredProp)
-            && requiredProp.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement requiredItem in requiredProp.EnumerateArray())
-            {
-                if (requiredItem.ValueKind != JsonValueKind.String)
-                {
-                    continue;
-                }
-
-                string? propName = requiredItem.GetString();
-                if (!string.IsNullOrEmpty(propName) && !value.TryGetProperty(propName, out _))
-                {
-                    findings.Add(new GateFinding(
-                        "artifact.schema_required",
-                        "error",
-                        artifactName,
-                        null,
-                        $"Object at '{jsonPath}' is missing required property '{propName}'."));
-                }
-            }
-        }
-
-        if (schema.TryGetProperty("properties", out JsonElement propertiesProp)
-            && propertiesProp.ValueKind == JsonValueKind.Object)
-        {
-            foreach (JsonProperty schemaProp in propertiesProp.EnumerateObject())
-            {
-                if (value.TryGetProperty(schemaProp.Name, out JsonElement childValue))
-                {
-                    ValidateElement(
-                        artifactName,
-                        $"{jsonPath}.{schemaProp.Name}",
-                        childValue,
-                        schemaProp.Value,
-                        findings);
-                }
-            }
-        }
+        int slash = schemaLocation.LastIndexOf((byte)'/');
+        return slash < 0 ? schemaLocation : schemaLocation[(slash + 1)..];
     }
 
-    private static void ValidateArray(
-        string artifactName,
-        string jsonPath,
-        JsonElement value,
-        JsonElement itemsSchema,
-        List<GateFinding> findings)
+    private static string MapKeywordToCheck(ReadOnlySpan<byte> keyword)
     {
-        int index = 0;
-        foreach (JsonElement item in value.EnumerateArray())
+        if (keyword.SequenceEqual("type"u8))
         {
-            string itemPath = string.Create(CultureInfo.InvariantCulture, $"{jsonPath}[{index}]");
-            ValidateElement(artifactName, itemPath, item, itemsSchema, findings);
-            index++;
+            return "artifact.schema_type";
         }
+
+        if (keyword.SequenceEqual("required"u8))
+        {
+            return "artifact.schema_required";
+        }
+
+        if (keyword.SequenceEqual("enum"u8))
+        {
+            return "artifact.schema_enum";
+        }
+
+        if (keyword.SequenceEqual("minLength"u8))
+        {
+            return "artifact.schema_min_length";
+        }
+
+        if (keyword.SequenceEqual("minimum"u8))
+        {
+            return "artifact.schema_minimum";
+        }
+
+        if (keyword.SequenceEqual("additionalProperties"u8))
+        {
+            return "artifact.schema_additional_properties";
+        }
+
+        if (keyword.SequenceEqual("oneOf"u8))
+        {
+            return "artifact.schema_one_of";
+        }
+
+        if (keyword.SequenceEqual("pattern"u8))
+        {
+            return "artifact.schema_pattern";
+        }
+
+        return "artifact.schema_violation";
     }
 
-    private static bool MatchesType(JsonElement value, JsonElement typeSpec)
-    {
-        if (typeSpec.ValueKind == JsonValueKind.String)
-        {
-            return MatchesSingleType(value, typeSpec.GetString());
-        }
-
-        if (typeSpec.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement candidate in typeSpec.EnumerateArray())
-            {
-                if (candidate.ValueKind == JsonValueKind.String && MatchesSingleType(value, candidate.GetString()))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        return true;
-    }
-
-    private static bool MatchesSingleType(JsonElement value, string? expectedType) => expectedType switch
-    {
-        "object" => value.ValueKind == JsonValueKind.Object,
-        "array" => value.ValueKind == JsonValueKind.Array,
-        "string" => value.ValueKind == JsonValueKind.String,
-        "number" => value.ValueKind == JsonValueKind.Number,
-        "integer" => value.ValueKind == JsonValueKind.Number
-            && (value.TryGetInt64(out _) || (value.TryGetDecimal(out decimal d) && d == decimal.Truncate(d))),
-        "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-        "null" => value.ValueKind == JsonValueKind.Null,
-        _ => false,
-    };
-
-    private static bool MatchesEnum(JsonElement value, JsonElement enumArray)
-    {
-        foreach (JsonElement allowed in enumArray.EnumerateArray())
-        {
-            if (ElementsEqual(value, allowed))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool ElementsEqual(JsonElement left, JsonElement right)
-    {
-        if (left.ValueKind != right.ValueKind)
-        {
-            return false;
-        }
-
-        return left.ValueKind switch
-        {
-            JsonValueKind.String => string.Equals(left.GetString(), right.GetString(), StringComparison.Ordinal),
-            JsonValueKind.Number => TryGetNumericValue(left, out double l)
-                && TryGetNumericValue(right, out double r)
-                && Math.Abs(l - r) == 0d,
-            JsonValueKind.True or JsonValueKind.False or JsonValueKind.Null => true,
-            _ => string.Equals(left.GetRawText(), right.GetRawText(), StringComparison.Ordinal),
-        };
-    }
-
-    private static bool TryGetNumericValue(JsonElement element, out double result)
-    {
-        if (element.ValueKind == JsonValueKind.Number && element.TryGetDouble(out result))
-        {
-            return true;
-        }
-
-        result = 0d;
-        return false;
-    }
-
-    private static string GetJsonTypeName(JsonElement value) => value.ValueKind switch
-    {
-        JsonValueKind.Object => "object",
-        JsonValueKind.Array => "array",
-        JsonValueKind.String => "string",
-        JsonValueKind.Number => "number",
-        JsonValueKind.True or JsonValueKind.False => "boolean",
-        JsonValueKind.Null => "null",
-        _ => "undefined",
-    };
+    private static string GetFallbackMessage(string check) =>
+        string.Equals(check, "artifact.schema_additional_properties", StringComparison.Ordinal)
+            ? "Additional property is not allowed."
+            : "Value does not satisfy JSON Schema.";
 
     private long GetElapsedMs(long startTimestamp)
     {

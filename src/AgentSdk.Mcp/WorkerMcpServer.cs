@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Concurrent;
 using System.Net;
+using System.Net.ServerSentEvents;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -15,6 +16,10 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using ModelContextProtocol;
+using ModelContextProtocol.AspNetCore;
+using ModelContextProtocol.Protocol;
+using ModelContextProtocol.Server;
 
 namespace AgentSdk.Mcp;
 
@@ -68,6 +73,10 @@ public sealed class WorkerMcpServer : IAsyncDisposable
     public const string YieldWaitPrefix = "__YIELD_WAIT__:";
 
     private const string YieldWaitSuffix = "End turn cleanly now.";
+
+    private const string McpPathPrefix = "/mcp/";
+
+    private static readonly object SessionItemKey = new();
 
     private const string EmptyObjectSchema = """{"additionalProperties":false,"properties":{},"type":"object"}""";
 
@@ -193,17 +202,7 @@ public sealed class WorkerMcpServer : IAsyncDisposable
                 return;
             }
 
-            // Empty builder avoids slow slim-builder/full-host startup overhead on macOS net10.0.
-            WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
-            builder.Services.AddRoutingCore();
-            builder.WebHost.UseKestrelCore();
-            builder.WebHost.ConfigureKestrel(static options => options.Listen(IPAddress.Loopback, 0));
-
-            WebApplication app = builder.Build();
-            app.MapPost("/mcp/{token}", new RequestDelegate(HandleMcpPostAsync));
-            app.MapMethods("/mcp/{token}", ["GET", "DELETE"], new RequestDelegate(HandleMcpNonPostAsync));
-            app.MapMethods("/mcp-gateway/{token}/{serverName}", ["GET", "POST", "DELETE"], new RequestDelegate(HandleGatewayAsync));
-
+            WebApplication app = BuildWebApplication();
             await app.StartAsync(ct).ConfigureAwait(false);
 
             IServer server = app.Services.GetRequiredService<IServer>();
@@ -222,6 +221,39 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         {
             _startGate.Release();
         }
+    }
+
+    private WebApplication BuildWebApplication()
+    {
+        // Empty builder avoids slow slim-builder/full-host startup overhead on macOS net10.0.
+        WebApplicationBuilder builder = WebApplication.CreateEmptyBuilder(new WebApplicationOptions());
+        builder.Services.AddRoutingCore();
+        builder.Services.AddLogging(static b => b.ClearProviders());
+        builder.WebHost.UseKestrelCore();
+        builder.WebHost.ConfigureKestrel(static options => options.Listen(IPAddress.Loopback, 0));
+
+        builder.Services
+            .AddMcpServer(options =>
+            {
+                options.ProtocolVersion = ProtocolVersion;
+                options.ServerInfo = new Implementation { Name = "AgentSdk.Mcp", Version = "1.0.0" };
+                options.Capabilities = new ServerCapabilities
+                {
+                    Tools = new ToolsCapability { ListChanged = false },
+                };
+            })
+            .WithHttpTransport(transport =>
+            {
+                transport.SessionMode = HttpServerSessionMode.Stateless;
+                transport.TimeProvider = _timeProvider;
+                transport.ConfigureSessionOptions = ConfigureMcpSessionAsync;
+            });
+
+        WebApplication app = builder.Build();
+        app.Use(GuardAndAdaptMcpEndpointAsync);
+        app.MapMcp("/mcp/{token}");
+        app.MapMethods("/mcp-gateway/{token}/{serverName}", ["GET", "POST", "DELETE"], new RequestDelegate(HandleGatewayAsync));
+        return app;
     }
 
     /// <summary>
@@ -303,24 +335,607 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         _startGate.Dispose();
     }
 
-    private Task HandleMcpNonPostAsync(HttpContext context)
+    private async Task GuardAndAdaptMcpEndpointAsync(HttpContext context, RequestDelegate next)
     {
-        if (!TryAuthenticate(context, out _))
+        string path = context.Request.Path.Value ?? string.Empty;
+        if (!path.StartsWith(McpPathPrefix, StringComparison.Ordinal))
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        if (!TryAuthenticateByPath(context, path, out RegisteredSession? session))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return Task.CompletedTask;
+            return;
         }
+
+        context.Items[SessionItemKey] = session;
 
         // Stateless 2026-07-28 transport: no server-side SSE GET stream or session state to delete.
         if (HttpMethods.IsDelete(context.Request.Method))
         {
             context.Response.StatusCode = StatusCodes.Status204NoContent;
-            return Task.CompletedTask;
+            return;
         }
 
-        context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
-        context.Response.Headers.Allow = "POST, DELETE";
+        if (HttpMethods.IsGet(context.Request.Method))
+        {
+            context.Response.StatusCode = StatusCodes.Status405MethodNotAllowed;
+            context.Response.Headers.Allow = "POST, DELETE";
+            return;
+        }
+
+        if (!HttpMethods.IsPost(context.Request.Method))
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        await HandleAdaptedMcpPostAsync(context, next).ConfigureAwait(false);
+    }
+
+    private async Task HandleAdaptedMcpPostAsync(HttpContext context, RequestDelegate next)
+    {
+        byte[]? requestBytes = await TryReadBoundedMcpRequestAsync(context).ConfigureAwait(false);
+        if (requestBytes is null)
+        {
+            return;
+        }
+
+        string acceptHeader = context.Request.Headers.Accept.ToString();
+        bool callerAcceptsSse = acceptHeader.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
+        bool callerAcceptsJson = acceptHeader.Contains("application/json", StringComparison.OrdinalIgnoreCase);
+        if (!callerAcceptsSse || !callerAcceptsJson)
+        {
+            context.Request.Headers.Accept = "application/json, text/event-stream";
+        }
+
+        if (TryHandleLegacyInitialize(context, requestBytes, out string? initIdRawJson))
+        {
+            await WriteLegacyInitializeResponseAsync(context.Response, initIdRawJson!, context.RequestAborted)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        bool isLegacyEnvelope = !context.Request.Headers.ContainsKey("MCP-Protocol-Version");
+        byte[] forwardBytes = isLegacyEnvelope
+            ? AdaptLegacyRequestEnvelope(context, requestBytes)
+            : requestBytes;
+        context.Request.Body = new MemoryStream(forwardBytes, writable: false);
+        context.Request.ContentLength = forwardBytes.Length;
+
+        Stream originalBody = context.Response.Body;
+        using MemoryStream responseBuffer = new();
+        context.Response.Body = responseBuffer;
+        try
+        {
+            await next(context).ConfigureAwait(false);
+        }
+        finally
+        {
+            context.Response.Body = originalBody;
+        }
+
+        await WriteAdaptedMcpResponseAsync(context, responseBuffer, callerAcceptsSse, isLegacyEnvelope, originalBody)
+            .ConfigureAwait(false);
+    }
+
+    private static bool TryHandleLegacyInitialize(
+        HttpContext context,
+        byte[] requestBytes,
+        out string? idRawJson)
+    {
+        idRawJson = null;
+        if (context.Request.Headers.ContainsKey("MCP-Protocol-Version"))
+        {
+            return false;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(requestBytes);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("method", out JsonElement methodProp) ||
+                !string.Equals(methodProp.GetString(), "initialize", StringComparison.Ordinal) ||
+                !root.TryGetProperty("id", out JsonElement idProp))
+            {
+                return false;
+            }
+
+            idRawJson = idProp.GetRawText();
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task WriteLegacyInitializeResponseAsync(
+        HttpResponse response,
+        string idRawJson,
+        CancellationToken ct)
+    {
+        const string resultJson =
+            """{"capabilities":{"tools":{"listChanged":false}},"protocolVersion":"2026-07-28","serverInfo":{"name":"AgentSdk.Mcp","version":"1.0.0"}}""";
+
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("id");
+            writer.WriteRawValue(idRawJson);
+            writer.WriteString("jsonrpc", "2.0");
+            writer.WritePropertyName("result");
+            writer.WriteRawValue(resultJson);
+            writer.WriteEndObject();
+        }
+
+        byte[] canonical = DeterministicSchemaWriter.CanonicalizeUtf8(buffer.WrittenSpan);
+        response.StatusCode = StatusCodes.Status200OK;
+        response.Headers["MCP-Protocol-Version"] = ProtocolVersion;
+        response.ContentType = "application/json";
+        response.ContentLength = canonical.Length;
+        await response.Body.WriteAsync(canonical, ct).ConfigureAwait(false);
+    }
+
+    private static byte[] AdaptLegacyRequestEnvelope(HttpContext context, byte[] requestBytes)
+    {
+        if (context.Request.Headers.ContainsKey("MCP-Protocol-Version"))
+        {
+            return requestBytes;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(requestBytes);
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("method", out JsonElement methodProp) ||
+                methodProp.ValueKind != JsonValueKind.String ||
+                methodProp.GetString() is not { Length: > 0 } method ||
+                HasProtocolVersionMeta(root))
+            {
+                return requestBytes;
+            }
+
+            ApplyLegacyMcpHeaders(context.Request.Headers, root, method);
+            return InjectProtocolVersionMeta(root);
+        }
+        catch (JsonException)
+        {
+            return requestBytes;
+        }
+    }
+
+    private static bool HasProtocolVersionMeta(JsonElement root) =>
+        root.TryGetProperty("params", out JsonElement paramsProp) &&
+        paramsProp.ValueKind == JsonValueKind.Object &&
+        paramsProp.TryGetProperty("_meta", out JsonElement metaProp) &&
+        metaProp.ValueKind == JsonValueKind.Object &&
+        metaProp.TryGetProperty("io.modelcontextprotocol/protocolVersion", out _);
+
+    private static void ApplyLegacyMcpHeaders(IHeaderDictionary headers, JsonElement root, string method)
+    {
+        headers["MCP-Protocol-Version"] = ProtocolVersion;
+        if (!headers.ContainsKey("Mcp-Method"))
+        {
+            headers["Mcp-Method"] = method;
+        }
+
+        if (string.Equals(method, "tools/call", StringComparison.Ordinal) &&
+            !headers.ContainsKey("Mcp-Name") &&
+            root.TryGetProperty("params", out JsonElement paramsProp) &&
+            paramsProp.ValueKind == JsonValueKind.Object &&
+            paramsProp.TryGetProperty("name", out JsonElement nameProp) &&
+            nameProp.ValueKind == JsonValueKind.String &&
+            nameProp.GetString() is { Length: > 0 } toolName)
+        {
+            headers["Mcp-Name"] = toolName;
+        }
+    }
+
+    private static byte[] InjectProtocolVersionMeta(JsonElement root)
+    {
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            bool wroteParams = false;
+            foreach (JsonProperty prop in root.EnumerateObject())
+            {
+                if (!string.Equals(prop.Name, "params", StringComparison.Ordinal))
+                {
+                    prop.WriteTo(writer);
+                    continue;
+                }
+
+                wroteParams = true;
+                writer.WritePropertyName("params");
+                WriteParamsWithMeta(writer, prop.Value);
+            }
+
+            if (!wroteParams)
+            {
+                writer.WritePropertyName("params");
+                WriteParamsWithMeta(writer, default);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteParamsWithMeta(Utf8JsonWriter writer, JsonElement paramsElement)
+    {
+        writer.WriteStartObject();
+        bool wroteMeta = false;
+        if (paramsElement.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty prop in paramsElement.EnumerateObject())
+            {
+                if (!string.Equals(prop.Name, "_meta", StringComparison.Ordinal))
+                {
+                    prop.WriteTo(writer);
+                    continue;
+                }
+
+                wroteMeta = true;
+                writer.WritePropertyName("_meta");
+                WriteMetaWithProtocolFields(writer, prop.Value);
+            }
+        }
+
+        if (!wroteMeta)
+        {
+            writer.WritePropertyName("_meta");
+            WriteMetaWithProtocolFields(writer, default);
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static void WriteMetaWithProtocolFields(Utf8JsonWriter writer, JsonElement metaElement)
+    {
+        writer.WriteStartObject();
+        bool hasVersion = false;
+        bool hasCapabilities = false;
+        if (metaElement.ValueKind == JsonValueKind.Object)
+        {
+            foreach (JsonProperty prop in metaElement.EnumerateObject())
+            {
+                if (string.Equals(prop.Name, "io.modelcontextprotocol/protocolVersion", StringComparison.Ordinal))
+                {
+                    hasVersion = true;
+                }
+                else if (string.Equals(prop.Name, "io.modelcontextprotocol/clientCapabilities", StringComparison.Ordinal))
+                {
+                    hasCapabilities = true;
+                }
+
+                prop.WriteTo(writer);
+            }
+        }
+
+        if (!hasVersion)
+        {
+            writer.WriteString("io.modelcontextprotocol/protocolVersion", ProtocolVersion);
+        }
+
+        if (!hasCapabilities)
+        {
+            writer.WritePropertyName("io.modelcontextprotocol/clientCapabilities");
+            writer.WriteStartObject();
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static async Task WriteAdaptedMcpResponseAsync(
+        HttpContext context,
+        MemoryStream responseBuffer,
+        bool callerAcceptsSse,
+        bool isLegacyEnvelope,
+        Stream originalBody)
+    {
+        string contentType = context.Response.ContentType ?? string.Empty;
+        bool isSse = contentType.StartsWith("text/event-stream", StringComparison.OrdinalIgnoreCase);
+        bool isJson = contentType.StartsWith("application/json", StringComparison.OrdinalIgnoreCase);
+
+        if (isLegacyEnvelope &&
+            context.Response.StatusCode == StatusCodes.Status404NotFound &&
+            responseBuffer.Length > 0 &&
+            (isSse || isJson))
+        {
+            // ModelContextProtocol.AspNetCore 2.5.0 maps -32601 to HTTP 404 in 2026-07-28 mode;
+            // preserve HTTP 200 JSON-RPC error envelope for legacy callers without MCP-Protocol-Version.
+            context.Response.StatusCode = StatusCodes.Status200OK;
+        }
+
+        if (context.Response.StatusCode == StatusCodes.Status200OK)
+        {
+            context.Response.Headers["MCP-Protocol-Version"] = ProtocolVersion;
+        }
+
+        if (responseBuffer.Length == 0)
+        {
+            return;
+        }
+
+        if (isSse && !callerAcceptsSse)
+        {
+            await WriteSseAsCanonicalJsonAsync(context.Response, responseBuffer, originalBody, context.RequestAborted)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        if (isSse)
+        {
+            await WriteCanonicalSseAsync(context.Response, responseBuffer, originalBody, context.RequestAborted)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        byte[] raw = responseBuffer.ToArray();
+        if (isJson && raw[0] is (byte)'{' or (byte)'[')
+        {
+            await WriteCanonicalBytesAsync(context.Response, originalBody, raw, "application/json", context.RequestAborted)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        context.Response.ContentLength = raw.Length;
+        await originalBody.WriteAsync(raw, context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private static async Task WriteSseAsCanonicalJsonAsync(
+        HttpResponse response,
+        MemoryStream responseBuffer,
+        Stream originalBody,
+        CancellationToken ct)
+    {
+        responseBuffer.Position = 0;
+        string? jsonPayload = null;
+        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(responseBuffer).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+        try
+        {
+            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            {
+                if (!string.IsNullOrWhiteSpace(enumerator.Current.Data))
+                {
+                    jsonPayload = enumerator.Current.Data;
+                }
+            }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (jsonPayload is null)
+        {
+            byte[] raw = responseBuffer.ToArray();
+            response.ContentLength = raw.Length;
+            await originalBody.WriteAsync(raw, ct).ConfigureAwait(false);
+            return;
+        }
+
+        byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
+        await WriteCanonicalBytesAsync(response, originalBody, payloadBytes, "application/json", ct)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task WriteCanonicalSseAsync(
+        HttpResponse response,
+        MemoryStream responseBuffer,
+        Stream originalBody,
+        CancellationToken ct)
+    {
+        responseBuffer.Position = 0;
+        StringBuilder builder = new();
+        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(responseBuffer).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+        try
+        {
+            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            {
+                SseItem<string> item = enumerator.Current;
+                if (!string.IsNullOrEmpty(item.EventType) &&
+                    !string.Equals(item.EventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
+                {
+                    builder.Append("event: ").Append(item.EventType).Append('\n');
+                }
+
+                if (!string.IsNullOrEmpty(item.EventId))
+                {
+                    builder.Append("id: ").Append(item.EventId).Append('\n');
+                }
+
+                string data = TryCanonicalizeJsonText(item.Data);
+                AppendSseDataLines(builder, data);
+                builder.Append('\n');
+            }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
+
+        byte[] output = Encoding.UTF8.GetBytes(builder.ToString());
+        response.ContentType = "text/event-stream";
+        response.ContentLength = output.Length;
+        await originalBody.WriteAsync(output, ct).ConfigureAwait(false);
+    }
+
+    private static void AppendSseDataLines(StringBuilder builder, string data)
+    {
+        int start = 0;
+        while (true)
+        {
+            int newline = data.IndexOf('\n', start);
+            if (newline < 0)
+            {
+                ReadOnlySpan<char> tail = data.AsSpan(start);
+                if (tail.EndsWith("\r", StringComparison.Ordinal))
+                {
+                    tail = tail[..^1];
+                }
+
+                builder.Append("data: ").Append(tail).Append('\n');
+                return;
+            }
+
+            ReadOnlySpan<char> line = data.AsSpan(start, newline - start);
+            if (line.EndsWith("\r", StringComparison.Ordinal))
+            {
+                line = line[..^1];
+            }
+
+            builder.Append("data: ").Append(line).Append('\n');
+            start = newline + 1;
+        }
+    }
+
+    private static string TryCanonicalizeJsonText(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text[0] is not ('{' or '['))
+        {
+            return text;
+        }
+
+        try
+        {
+            return DeterministicSchemaWriter.CanonicalizeJson(text);
+        }
+        catch (JsonException)
+        {
+            return text;
+        }
+    }
+
+    private static async Task WriteCanonicalBytesAsync(
+        HttpResponse response,
+        Stream originalBody,
+        byte[] raw,
+        string contentType,
+        CancellationToken ct)
+    {
+        byte[] output;
+        try
+        {
+            output = raw.Length > 0 && raw[0] is (byte)'{' or (byte)'['
+                ? DeterministicSchemaWriter.CanonicalizeUtf8(raw)
+                : raw;
+        }
+        catch (JsonException)
+        {
+            output = raw;
+        }
+
+        response.ContentType = contentType;
+        response.ContentLength = output.Length;
+        await originalBody.WriteAsync(output, ct).ConfigureAwait(false);
+    }
+
+    private Task ConfigureMcpSessionAsync(
+        HttpContext httpContext,
+        McpServerOptions mcpOptions,
+        CancellationToken ct)
+    {
+        if (!httpContext.Items.TryGetValue(SessionItemKey, out object? item) ||
+            item is not RegisteredSession session)
+        {
+            throw new InvalidOperationException("Authenticated session context is missing for MCP request.");
+        }
+
+        mcpOptions.ProtocolVersion = ProtocolVersion;
+        mcpOptions.ServerInfo = new Implementation { Name = "AgentSdk.Mcp", Version = "1.0.0" };
+        mcpOptions.Capabilities = new ServerCapabilities
+        {
+            Tools = new ToolsCapability { ListChanged = false },
+        };
+        mcpOptions.Handlers = new McpServerHandlers
+        {
+            ListToolsHandler = (_, _) => ValueTask.FromResult(BuildListToolsResult(session)),
+            CallToolHandler = (request, cancellationToken) => HandleMcpCallToolAsync(session, request, cancellationToken),
+        };
+
         return Task.CompletedTask;
+    }
+
+    private static ListToolsResult BuildListToolsResult(RegisteredSession session)
+    {
+        List<McpToolDefinition> definitions = BuildToolDefinitions(session);
+        List<Tool> tools = new(definitions.Count);
+        foreach (McpToolDefinition definition in definitions)
+        {
+            string canonicalSchema = DeterministicSchemaWriter.CanonicalizeJson(definition.InputSchemaJson);
+            using JsonDocument schemaDoc = JsonDocument.Parse(canonicalSchema);
+            tools.Add(new Tool
+            {
+                Name = definition.Name,
+                Description = definition.Description,
+                InputSchema = schemaDoc.RootElement.Clone(),
+            });
+        }
+
+        return new ListToolsResult { Tools = tools };
+    }
+
+    private async ValueTask<CallToolResult> HandleMcpCallToolAsync(
+        RegisteredSession session,
+        RequestContext<CallToolRequestParams> request,
+        CancellationToken ct)
+    {
+        string? toolName = request.Params?.Name;
+        if (string.IsNullOrEmpty(toolName))
+        {
+            throw new McpProtocolException("Missing required 'name' parameter.", McpErrorCode.InvalidParams);
+        }
+
+        JsonElement arguments = ConvertArgumentsToJsonElement(request.Params?.Arguments);
+        McpToolCallResult? result = await ExecuteAuthorizedToolAsync(session, toolName, arguments, ct)
+            .ConfigureAwait(false);
+
+        if (result is null)
+        {
+            throw new McpProtocolException(
+                $"Tool '{toolName}' is not available for this session.",
+                McpErrorCode.MethodNotFound);
+        }
+
+        return new CallToolResult
+        {
+            IsError = result.IsError,
+            Content = [new TextContentBlock { Text = result.Content }],
+        };
+    }
+
+    private static JsonElement ConvertArgumentsToJsonElement(IDictionary<string, JsonElement>? arguments)
+    {
+        if (arguments is null || arguments.Count == 0)
+        {
+            return default;
+        }
+
+        ArrayBufferWriter<byte> buffer = new();
+        using (Utf8JsonWriter writer = new(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (KeyValuePair<string, JsonElement> pair in arguments)
+            {
+                writer.WritePropertyName(pair.Key);
+                pair.Value.WriteTo(writer);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using JsonDocument doc = JsonDocument.Parse(buffer.WrittenMemory);
+        return doc.RootElement.Clone();
     }
 
     private async Task HandleGatewayAsync(HttpContext context)
@@ -340,149 +955,6 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         }
 
         await _gateway.HandleAsync(context, upstream, context.RequestAborted).ConfigureAwait(false);
-    }
-
-    private async Task HandleMcpPostAsync(HttpContext context)
-    {
-        if (!TryAuthenticate(context, out RegisteredSession? session))
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return;
-        }
-
-        byte[]? requestBytes = await TryReadBoundedMcpRequestAsync(context).ConfigureAwait(false);
-        if (requestBytes is null)
-        {
-            return;
-        }
-
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(requestBytes);
-        }
-        catch (JsonException)
-        {
-            context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await WriteJsonRpcErrorAsync(context.Response, null, -32700, "Parse error.", context.RequestAborted)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        using (document)
-        {
-            if (document.RootElement.ValueKind != JsonValueKind.Object ||
-                !document.RootElement.TryGetProperty("method", out JsonElement methodProp) ||
-                methodProp.ValueKind != JsonValueKind.String ||
-                methodProp.GetString() is not { Length: > 0 } method)
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Invalid Request.", context.RequestAborted)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            string? idRawJson = document.RootElement.TryGetProperty("id", out JsonElement idProp)
-                ? idProp.GetRawText()
-                : null;
-
-            JsonElement? paramsElement = document.RootElement.TryGetProperty("params", out JsonElement p)
-                ? p
-                : null;
-
-            await DispatchRpcAsync(context, session, method, idRawJson, paramsElement, context.RequestAborted)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private async Task DispatchRpcAsync(
-        HttpContext context,
-        RegisteredSession session,
-        string method,
-        string? idRawJson,
-        JsonElement? paramsElement,
-        CancellationToken ct)
-    {
-        context.Response.Headers["MCP-Protocol-Version"] = ProtocolVersion;
-
-        if (string.Equals(method, "notifications/initialized", StringComparison.Ordinal) ||
-            (idRawJson is null && method.StartsWith("notifications/", StringComparison.Ordinal)))
-        {
-            context.Response.StatusCode = StatusCodes.Status202Accepted;
-            return;
-        }
-
-        if (idRawJson is null)
-        {
-            context.Response.StatusCode = StatusCodes.Status202Accepted;
-            return;
-        }
-
-        if (string.Equals(method, "initialize", StringComparison.Ordinal))
-        {
-            await WriteInitializeResultAsync(context.Response, idRawJson, ct).ConfigureAwait(false);
-            return;
-        }
-
-        if (string.Equals(method, "ping", StringComparison.Ordinal))
-        {
-            await WriteJsonRpcResultRawAsync(context.Response, idRawJson, "{}", ct).ConfigureAwait(false);
-            return;
-        }
-
-        if (string.Equals(method, "tools/list", StringComparison.Ordinal))
-        {
-            await WriteToolsListResultAsync(context.Response, idRawJson, session, ct).ConfigureAwait(false);
-            return;
-        }
-
-        if (string.Equals(method, "tools/call", StringComparison.Ordinal))
-        {
-            await HandleToolCallAsync(context.Response, idRawJson, session, paramsElement, ct).ConfigureAwait(false);
-            return;
-        }
-
-        await WriteJsonRpcErrorAsync(context.Response, idRawJson, -32601, $"Method '{method}' not found.", ct)
-            .ConfigureAwait(false);
-    }
-
-    private async Task HandleToolCallAsync(
-        HttpResponse response,
-        string idRawJson,
-        RegisteredSession session,
-        JsonElement? paramsElement,
-        CancellationToken ct)
-    {
-        if (paramsElement is not { ValueKind: JsonValueKind.Object } parameters ||
-            !parameters.TryGetProperty("name", out JsonElement nameProp) ||
-            nameProp.ValueKind != JsonValueKind.String ||
-            nameProp.GetString() is not { Length: > 0 } toolName)
-        {
-            await WriteJsonRpcErrorAsync(response, idRawJson, -32602, "Missing required 'name' parameter.", ct)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        JsonElement arguments = parameters.TryGetProperty("arguments", out JsonElement argsProp) &&
-                                argsProp.ValueKind == JsonValueKind.Object
-            ? argsProp
-            : default;
-
-        McpToolCallResult? result = await ExecuteAuthorizedToolAsync(session, toolName, arguments, ct)
-            .ConfigureAwait(false);
-
-        if (result is null)
-        {
-            await WriteJsonRpcErrorAsync(
-                response,
-                idRawJson,
-                -32601,
-                $"Tool '{toolName}' is not available for this session.",
-                ct).ConfigureAwait(false);
-            return;
-        }
-
-        await WriteToolCallResultAsync(response, idRawJson, result, ct).ConfigureAwait(false);
     }
 
     private async Task<McpToolCallResult?> ExecuteAuthorizedToolAsync(
@@ -984,115 +1456,6 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         return tools;
     }
 
-    private static async Task WriteInitializeResultAsync(
-        HttpResponse response,
-        string idRawJson,
-        CancellationToken ct)
-    {
-        const string resultJson =
-            """{"capabilities":{"tools":{"listChanged":false}},"protocolVersion":"2026-07-28","serverInfo":{"name":"AgentSdk.Mcp","version":"1.0.0"}}""";
-        await WriteJsonRpcResultRawAsync(response, idRawJson, resultJson, ct).ConfigureAwait(false);
-    }
-
-    private static async Task WriteToolsListResultAsync(
-        HttpResponse response,
-        string idRawJson,
-        RegisteredSession session,
-        CancellationToken ct)
-    {
-        List<McpToolDefinition> tools = BuildToolDefinitions(session);
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("id");
-            writer.WriteRawValue(idRawJson);
-            writer.WriteString("jsonrpc", "2.0");
-            writer.WritePropertyName("result");
-            writer.WriteStartObject();
-            writer.WritePropertyName("tools");
-            writer.WriteStartArray();
-            foreach (McpToolDefinition tool in tools)
-            {
-                writer.WriteStartObject();
-                writer.WriteString("description", tool.Description);
-                writer.WritePropertyName("inputSchema");
-                using (JsonDocument schemaDoc = JsonDocument.Parse(tool.InputSchemaJson))
-                {
-                    DeterministicSchemaWriter.WriteCanonicalElement(writer, schemaDoc.RootElement);
-                }
-
-                writer.WriteString("name", tool.Name);
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        }
-
-        byte[] canonical = DeterministicSchemaWriter.CanonicalizeUtf8(buffer.WrittenSpan);
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(canonical, ct).ConfigureAwait(false);
-    }
-
-    private static async Task WriteToolCallResultAsync(
-        HttpResponse response,
-        string idRawJson,
-        McpToolCallResult result,
-        CancellationToken ct)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("id");
-            writer.WriteRawValue(idRawJson);
-            writer.WriteString("jsonrpc", "2.0");
-            writer.WritePropertyName("result");
-            writer.WriteStartObject();
-            writer.WritePropertyName("content");
-            writer.WriteStartArray();
-            writer.WriteStartObject();
-            writer.WriteString("text", result.Content);
-            writer.WriteString("type", "text");
-            writer.WriteEndObject();
-            writer.WriteEndArray();
-            writer.WriteBoolean("isError", result.IsError);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        }
-
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
-    }
-
-    private static async Task WriteJsonRpcResultRawAsync(
-        HttpResponse response,
-        string idRawJson,
-        string resultRawJson,
-        CancellationToken ct)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("id");
-            writer.WriteRawValue(idRawJson);
-            writer.WriteString("jsonrpc", "2.0");
-            writer.WritePropertyName("result");
-            writer.WriteRawValue(resultRawJson);
-            writer.WriteEndObject();
-        }
-
-        byte[] canonical = DeterministicSchemaWriter.CanonicalizeUtf8(buffer.WrittenSpan);
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(canonical, ct).ConfigureAwait(false);
-    }
-
     private static async Task WriteJsonRpcErrorAsync(
         HttpResponse response,
         string? idRawJson,
@@ -1125,6 +1488,29 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
         response.ContentType = "application/json";
         await response.Body.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+    }
+
+    private bool TryAuthenticateByPath(
+        HttpContext context,
+        string path,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RegisteredSession? session)
+    {
+        if (!IsValidLoopbackHost(context.Request.Host))
+        {
+            session = null;
+            return false;
+        }
+
+        ReadOnlySpan<char> afterPrefix = path.AsSpan(McpPathPrefix.Length);
+        int slashIndex = afterPrefix.IndexOf('/');
+        string token = slashIndex >= 0 ? afterPrefix[..slashIndex].ToString() : afterPrefix.ToString();
+        if (token.Length > 0 && _sessions.TryGetValue(token, out session))
+        {
+            return true;
+        }
+
+        session = null;
+        return false;
     }
 
     private bool TryAuthenticate(HttpContext context, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out RegisteredSession? session)

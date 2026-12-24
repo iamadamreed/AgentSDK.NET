@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.ServerSentEvents;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
@@ -30,6 +31,16 @@ namespace AgentSdk.Mcp;
 /// <b>Tool-filter enforcement:</b> when <see cref="McpGatewayUpstream.ToolFilter"/> is present,
 /// disallowed or unnamed <c>tools/call</c> requests are rejected locally with JSON-RPC <c>-32601</c> and
 /// <c>tools/list</c> responses strip disallowed entries prior to canonical sorting.
+/// </para>
+/// <para>
+/// <b>Why stateless reverse-proxy forwarding (not <c>ModelContextProtocol.Client.McpClient</c>):</b>
+/// <c>McpClient</c> with <c>HttpClientTransport</c> manages a stateful client protocol session that performs
+/// synthetic <c>initialize</c> round-trips and rewrites JSON-RPC <c>id</c> values. Keeping direct stateless
+/// HTTP/SSE forwarding (using the BCL <see cref="SseParser"/> over a byte-bounded stream wrapper) preserves
+/// caller JSON-RPC <c>id</c>s verbatim, avoids extra <c>initialize</c> round-trips per forwarded call,
+/// enforces pre-flight <c>-32601</c> denials before contacting the upstream, enforces strict <c>413</c> byte
+/// caps across both request and SSE streams, blocks cross-origin <c>endpoint</c> SSRF redirects on Legacy SSE
+/// upstreams, and canonicalizes JSON payloads via <see cref="DeterministicSchemaWriter"/>.
 /// </para>
 /// </remarks>
 public sealed class McpGateway
@@ -263,55 +274,61 @@ public sealed class McpGateway
         CancellationToken ct)
     {
         using Stream sseStream = await sseResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using StreamReader reader = new(sseStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-
-        SseBudget budget = new(_options.MaxRequestBodyBytes);
-        Uri? messageEndpoint = await ReadEndpointEventAsync(reader, upstream.Endpoint, budget, ct).ConfigureAwait(false);
-        if (messageEndpoint is null)
+        using BoundedSseStream bounded = new(sseStream, _options.MaxRequestBodyBytes);
+        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+        try
         {
-            response.StatusCode = StatusCodes.Status502BadGateway;
-            await WriteJsonRpcErrorAsync(
-                response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending an endpoint event.", ct)
+            Uri? messageEndpoint = await ReadEndpointEventAsync(enumerator, upstream.Endpoint, ct).ConfigureAwait(false);
+            if (messageEndpoint is null)
+            {
+                response.StatusCode = StatusCodes.Status502BadGateway;
+                await WriteJsonRpcErrorAsync(
+                    response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending an endpoint event.", ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            using HttpRequestMessage postRequest = BuildJsonPostRequest(messageEndpoint, requestBytes);
+            await ApplyOutboundHeadersAsync(postRequest, upstream, ct).ConfigureAwait(false);
+            using HttpResponseMessage postResponse = await _httpClient
+                .SendAsync(postRequest, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
-            return;
-        }
 
-        using HttpRequestMessage postRequest = BuildJsonPostRequest(messageEndpoint, requestBytes);
-        await ApplyOutboundHeadersAsync(postRequest, upstream, ct).ConfigureAwait(false);
-        using HttpResponseMessage postResponse = await _httpClient
-            .SendAsync(postRequest, HttpCompletionOption.ResponseHeadersRead, ct)
-            .ConfigureAwait(false);
+            if (!postResponse.IsSuccessStatusCode)
+            {
+                response.StatusCode = (int)postResponse.StatusCode;
+                return;
+            }
 
-        if (!postResponse.IsSuccessStatusCode)
-        {
-            response.StatusCode = (int)postResponse.StatusCode;
-            return;
-        }
+            if (rpc.IdRawJson is null)
+            {
+                response.StatusCode = StatusCodes.Status202Accepted;
+                return;
+            }
 
-        if (rpc.IdRawJson is null)
-        {
-            response.StatusCode = StatusCodes.Status202Accepted;
-            return;
-        }
-
-        byte[]? inlinePayload = await TryReadMatchingInlineResponseAsync(postResponse, rpc.IdRawJson, ct)
-            .ConfigureAwait(false);
-        byte[]? matchedPayload = inlinePayload
-            ?? await ReadMatchingSseMessageAsync(reader, rpc.IdRawJson, budget, ct).ConfigureAwait(false);
-
-        if (matchedPayload is null)
-        {
-            response.StatusCode = StatusCodes.Status502BadGateway;
-            await WriteJsonRpcErrorAsync(
-                response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending a matching response.", ct)
+            byte[]? inlinePayload = await TryReadMatchingInlineResponseAsync(postResponse, rpc.IdRawJson, ct)
                 .ConfigureAwait(false);
-            return;
-        }
+            byte[]? matchedPayload = inlinePayload
+                ?? await ReadMatchingSseMessageAsync(enumerator, rpc.IdRawJson, ct).ConfigureAwait(false);
 
-        byte[] output = TransformJsonPayload(matchedPayload, rpc.IsToolsList, upstream.ToolFilter);
-        response.StatusCode = StatusCodes.Status200OK;
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
+            if (matchedPayload is null)
+            {
+                response.StatusCode = StatusCodes.Status502BadGateway;
+                await WriteJsonRpcErrorAsync(
+                    response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending a matching response.", ct)
+                    .ConfigureAwait(false);
+                return;
+            }
+
+            byte[] output = TransformJsonPayload(matchedPayload, rpc.IsToolsList, upstream.ToolFilter);
+            response.StatusCode = StatusCodes.Status200OK;
+            response.ContentType = "application/json";
+            await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private async Task ApplyOutboundHeadersAsync(
@@ -403,25 +420,78 @@ public sealed class McpGateway
         CancellationToken ct)
     {
         using Stream stream = await upstreamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: false, leaveOpen: true);
-
-        SseBudget budget = new(_options.MaxRequestBodyBytes);
-        while (await ReadSseEventAsync(reader, budget, ct).ConfigureAwait(false) is { } sseEvent)
+        using BoundedSseStream bounded = new(stream, _options.MaxRequestBodyBytes);
+        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+        try
         {
-            if (!string.IsNullOrEmpty(sseEvent.EventName))
+            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
             {
-                await response.WriteAsync($"event: {sseEvent.EventName}\n", ct).ConfigureAwait(false);
+                await WriteRewrittenSseItemAsync(response, enumerator.Current, isToolsList, filter, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteRewrittenSseItemAsync(
+        HttpResponse response,
+        SseItem<string> item,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        CancellationToken ct)
+    {
+        if (!string.IsNullOrEmpty(item.EventType) &&
+            !string.Equals(item.EventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
+        {
+            await response.WriteAsync($"event: {item.EventType}\n", ct).ConfigureAwait(false);
+        }
+
+        if (!string.IsNullOrEmpty(item.EventId))
+        {
+            await response.WriteAsync($"id: {item.EventId}\n", ct).ConfigureAwait(false);
+        }
+
+        string data = item.Data;
+        if (!string.IsNullOrWhiteSpace(data) && (data[0] is '{' or '['))
+        {
+            byte[] transformed = TransformJsonPayload(Encoding.UTF8.GetBytes(data), isToolsList, filter);
+            data = Encoding.UTF8.GetString(transformed);
+        }
+
+        await WriteSseDataLinesAsync(response, data, ct).ConfigureAwait(false);
+        await response.WriteAsync("\n", ct).ConfigureAwait(false);
+        await response.Body.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task WriteSseDataLinesAsync(HttpResponse response, string data, CancellationToken ct)
+    {
+        int start = 0;
+        while (true)
+        {
+            int newline = data.IndexOf('\n', start);
+            if (newline < 0)
+            {
+                string tail = data[start..];
+                if (tail.EndsWith('\r'))
+                {
+                    tail = tail[..^1];
+                }
+
+                await response.WriteAsync($"data: {tail}\n", ct).ConfigureAwait(false);
+                return;
             }
 
-            string data = sseEvent.Data;
-            if (!string.IsNullOrWhiteSpace(data) && (data[0] is '{' or '['))
+            string line = data[start..newline];
+            if (line.EndsWith('\r'))
             {
-                byte[] transformed = TransformJsonPayload(Encoding.UTF8.GetBytes(data), isToolsList, filter);
-                data = Encoding.UTF8.GetString(transformed);
+                line = line[..^1];
             }
 
-            await response.WriteAsync($"data: {data}\n\n", ct).ConfigureAwait(false);
-            await response.Body.FlushAsync(ct).ConfigureAwait(false);
+            await response.WriteAsync($"data: {line}\n", ct).ConfigureAwait(false);
+            start = newline + 1;
         }
     }
 
@@ -448,19 +518,19 @@ public sealed class McpGateway
     }
 
     private static async Task<Uri?> ReadEndpointEventAsync(
-        StreamReader reader,
+        IAsyncEnumerator<SseItem<string>> enumerator,
         Uri baseEndpoint,
-        SseBudget budget,
         CancellationToken ct)
     {
-        while (await ReadSseEventAsync(reader, budget, ct).ConfigureAwait(false) is { } sseEvent)
+        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
         {
-            if (!string.Equals(sseEvent.EventName, "endpoint", StringComparison.OrdinalIgnoreCase))
+            ct.ThrowIfCancellationRequested();
+            if (!string.Equals(enumerator.Current.EventType, "endpoint", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            string candidate = sseEvent.Data.Trim();
+            string candidate = enumerator.Current.Data.Trim();
             // Require same scheme and authority as baseEndpoint to block cross-origin SSRF redirects.
             if (Uri.TryCreate(baseEndpoint, candidate, out Uri? resolved) &&
                 IsAllowedScheme(resolved) &&
@@ -491,20 +561,19 @@ public sealed class McpGateway
     }
 
     private static async Task<byte[]?> ReadMatchingSseMessageAsync(
-        StreamReader reader,
+        IAsyncEnumerator<SseItem<string>> enumerator,
         string expectedIdRawJson,
-        SseBudget budget,
         CancellationToken ct)
     {
-        while (await ReadSseEventAsync(reader, budget, ct).ConfigureAwait(false) is { } sseEvent)
+        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
         {
-            if (sseEvent.EventName.Length > 0 &&
-                !string.Equals(sseEvent.EventName, "message", StringComparison.OrdinalIgnoreCase))
+            ct.ThrowIfCancellationRequested();
+            if (!string.Equals(enumerator.Current.EventType, SseParser.EventTypeDefault, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            byte[] payload = Encoding.UTF8.GetBytes(sseEvent.Data);
+            byte[] payload = Encoding.UTF8.GetBytes(enumerator.Current.Data);
             if (JsonMatchesId(payload, expectedIdRawJson))
             {
                 return payload;
@@ -512,64 +581,6 @@ public sealed class McpGateway
         }
 
         return null;
-    }
-
-    private static async Task<SseEvent?> ReadSseEventAsync(StreamReader reader, SseBudget budget, CancellationToken ct)
-    {
-        string eventName = string.Empty;
-        StringBuilder? dataBuilder = null;
-
-        while (true)
-        {
-            string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-            if (line is null)
-            {
-                return dataBuilder is null ? null : new SseEvent(eventName, dataBuilder.ToString());
-            }
-
-            budget.Consume(Encoding.UTF8.GetByteCount(line));
-            if (line.Length == 0)
-            {
-                if (dataBuilder is not null)
-                {
-                    return new SseEvent(eventName, dataBuilder.ToString());
-                }
-
-                eventName = string.Empty;
-                continue;
-            }
-
-            if (line[0] == ':')
-            {
-                continue;
-            }
-
-            int colonIndex = line.IndexOf(':', StringComparison.Ordinal);
-            if (colonIndex < 0)
-            {
-                continue;
-            }
-
-            string field = line[..colonIndex];
-            string value = colonIndex + 1 < line.Length && line[colonIndex + 1] == ' '
-                ? line[(colonIndex + 2)..]
-                : line[(colonIndex + 1)..];
-
-            if (string.Equals(field, "event", StringComparison.Ordinal))
-            {
-                eventName = value;
-            }
-            else if (string.Equals(field, "data", StringComparison.Ordinal))
-            {
-                dataBuilder ??= new StringBuilder();
-                if (dataBuilder.Length > 0)
-                {
-                    dataBuilder.Append('\n');
-                }
-
-                dataBuilder.Append(value);
-            }
-        }
     }
 
     private static async ValueTask<Stream> ConnectValidatedAsync(
@@ -949,14 +960,54 @@ public sealed class McpGateway
         }
     }
 
-    private sealed class SseBudget(int maxBytes)
+    private sealed class BoundedSseStream(Stream inner, int maxBytes) : Stream
     {
-        private long _consumed;
+        private long _totalRead;
 
-        public void Consume(int bytes)
+        public override bool CanRead => inner.CanRead;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
         {
-            _consumed += bytes;
-            if (_consumed > maxBytes)
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int read = inner.Read(buffer);
+            Account(read);
+            return read;
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            int read = await inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
+            Account(read);
+            return read;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        private void Account(int read)
+        {
+            if (read <= 0)
+            {
+                return;
+            }
+
+            _totalRead += read;
+            if (_totalRead > maxBytes)
             {
                 throw new PayloadTooLargeException();
             }
@@ -972,6 +1023,4 @@ public sealed class McpGateway
         public static ParsedRpcRequest Invalid => new(false, null, null, null);
         public bool IsToolsList => string.Equals(Method, "tools/list", StringComparison.Ordinal);
     }
-
-    private readonly record struct SseEvent(string EventName, string Data);
 }

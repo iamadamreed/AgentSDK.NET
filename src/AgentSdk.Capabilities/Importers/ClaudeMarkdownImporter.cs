@@ -3,6 +3,7 @@ using System.Text;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;
+using VYaml.Parser;
 
 namespace AgentSdk.Capabilities.Importers;
 
@@ -547,140 +548,171 @@ public static class ClaudeMarkdownImporter
         Dictionary<string, List<string>> fields,
         HashSet<string> preParsedListKeys)
     {
-        string[] lines = header.Split('\n');
-        string? currentKey = null;
-        bool inBlockScalar = false;
-        StringBuilder? blockBuilder = null;
-
-        for (int i = 0; i < lines.Length; i++)
+        if (string.IsNullOrWhiteSpace(header))
         {
-            string line = lines[i];
-            if (inBlockScalar)
-            {
-                if (TryAppendBlockScalarLine(line, blockBuilder!))
-                {
-                    continue;
-                }
+            return;
+        }
 
-                FlushBlockScalar(fields, preParsedListKeys, currentKey, blockBuilder!);
-                inBlockScalar = false;
-                blockBuilder = null;
-            }
+        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
+        YamlParser parser = YamlParser.FromBytes(headerBytes);
+        ReadTopLevelMapping(ref parser, headerBytes, fields, preParsedListKeys);
+    }
 
-            if (TryParseFrontmatterEntry(line, fields, preParsedListKeys, ref currentKey, out bool startsBlock))
+    private static void ReadTopLevelMapping(
+        ref YamlParser parser,
+        ReadOnlySpan<byte> headerBytes,
+        Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys)
+    {
+        while (!parser.End && parser.CurrentEventType is ParseEventType.Nothing or ParseEventType.StreamStart or ParseEventType.DocumentStart)
+        {
+            if (!parser.Read())
             {
-                if (startsBlock)
-                {
-                    inBlockScalar = true;
-                    blockBuilder = new StringBuilder();
-                }
+                return;
             }
         }
 
-        if (inBlockScalar && blockBuilder is not null)
+        if (parser.End || parser.CurrentEventType != ParseEventType.MappingStart || !parser.Read())
         {
-            FlushBlockScalar(fields, preParsedListKeys, currentKey, blockBuilder);
-        }
-    }
-
-    private static bool TryAppendBlockScalarLine(string line, StringBuilder blockBuilder)
-    {
-        if (line.Length != 0 && line[0] is not (' ' or '\t'))
-        {
-            return false;
+            return;
         }
 
-        if (blockBuilder.Length > 0)
+        while (!parser.End && parser.CurrentEventType != ParseEventType.MappingEnd)
         {
-            blockBuilder.Append('\n');
-        }
-
-        blockBuilder.Append(line.TrimStart());
-        return true;
-    }
-
-    private static void FlushBlockScalar(
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys,
-        string? currentKey,
-        StringBuilder blockBuilder)
-    {
-        if (currentKey is not null)
-        {
-            fields[currentKey] = [blockBuilder.ToString().Trim()];
-            preParsedListKeys.Remove(currentKey);
-        }
-    }
-
-    private static bool TryParseFrontmatterEntry(
-        string line,
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys,
-        ref string? currentKey,
-        out bool startsBlock)
-    {
-        startsBlock = false;
-        string trimmed = line.Trim();
-        if (trimmed.Length == 0 || trimmed.StartsWith('#'))
-        {
-            return false;
-        }
-
-        if (trimmed.StartsWith("- ", StringComparison.Ordinal) && currentKey is not null)
-        {
-            string item = UnquoteYamlScalar(trimmed[2..].Trim());
-            if (!fields.TryGetValue(currentKey, out List<string>? list))
+            if (parser.CurrentEventType != ParseEventType.Scalar)
             {
-                list = [];
-                fields[currentKey] = list;
+                SkipMappingEntry(ref parser);
+                continue;
             }
 
-            list.Add(item);
-            preParsedListKeys.Add(currentKey);
-            return true;
+            string? key = parser.ReadScalarAsString();
+            if (parser.End || parser.CurrentEventType == ParseEventType.MappingEnd)
+            {
+                break;
+            }
+
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                parser.SkipCurrentNode();
+                continue;
+            }
+
+            ReadMappingValue(ref parser, headerBytes, key.Trim(), fields, preParsedListKeys);
         }
-
-        int colon = line.IndexOf(':', StringComparison.Ordinal);
-        if (colon <= 0)
-        {
-            return false;
-        }
-
-        string key = line[..colon].Trim();
-        string rawValue = line[(colon + 1)..].Trim();
-        currentKey = key;
-
-        if (rawValue is "|" or ">" or "|-" or ">-")
-        {
-            startsBlock = true;
-            return true;
-        }
-
-        AssignFrontmatterValue(fields, preParsedListKeys, key, rawValue);
-        return true;
     }
 
-    private static void AssignFrontmatterValue(
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys,
+    private static void SkipMappingEntry(ref YamlParser parser)
+    {
+        parser.SkipCurrentNode();
+        if (!parser.End && parser.CurrentEventType != ParseEventType.MappingEnd)
+        {
+            parser.SkipCurrentNode();
+        }
+    }
+
+    private static void ReadMappingValue(
+        ref YamlParser parser,
+        ReadOnlySpan<byte> headerBytes,
         string key,
-        string rawValue)
+        Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys)
     {
-        if (rawValue.Length == 0)
+        switch (parser.CurrentEventType)
+        {
+            case ParseEventType.SequenceStart:
+                fields[key] = ReadSequenceScalars(ref parser);
+                preParsedListKeys.Add(key);
+                break;
+
+            case ParseEventType.Scalar:
+                ReadScalarValue(ref parser, headerBytes, key, fields, preParsedListKeys);
+                break;
+
+            default:
+                parser.SkipCurrentNode();
+                break;
+        }
+    }
+
+    private static List<string> ReadSequenceScalars(ref YamlParser parser)
+    {
+        List<string> items = [];
+        if (!parser.Read())
+        {
+            return items;
+        }
+
+        while (!parser.End && parser.CurrentEventType != ParseEventType.SequenceEnd)
+        {
+            if (parser.CurrentEventType == ParseEventType.Scalar)
+            {
+                string? item = parser.IsNullScalar() ? null : parser.GetScalarAsString();
+                parser.Read();
+                if (!string.IsNullOrEmpty(item))
+                {
+                    items.Add(item);
+                }
+            }
+            else
+            {
+                parser.SkipCurrentNode();
+            }
+        }
+
+        if (!parser.End && parser.CurrentEventType == ParseEventType.SequenceEnd)
+        {
+            parser.Read();
+        }
+
+        return items;
+    }
+
+    private static void ReadScalarValue(
+        ref YamlParser parser,
+        ReadOnlySpan<byte> headerBytes,
+        string key,
+        Dictionary<string, List<string>> fields,
+        HashSet<string> preParsedListKeys)
+    {
+        bool isNull = parser.IsNullScalar();
+        bool isQuotedOrBlock = !isNull && IsQuotedOrBlockScalar(headerBytes, parser.CurrentEventStart, parser.CurrentEventEnd);
+        string? value = isNull ? null : parser.GetScalarAsString();
+        parser.Read();
+
+        if (value is null)
         {
             fields[key] = [];
             preParsedListKeys.Remove(key);
+            return;
         }
-        else if (rawValue.StartsWith('[') && rawValue.EndsWith(']'))
+
+        fields[key] = [value];
+        if (isQuotedOrBlock)
         {
-            fields[key] = SplitYamlInlineList(rawValue[1..^1]);
             preParsedListKeys.Add(key);
         }
         else
         {
-            fields[key] = [UnquoteYamlScalar(rawValue)];
             preParsedListKeys.Remove(key);
         }
+    }
+
+    private static bool IsQuotedOrBlockScalar(ReadOnlySpan<byte> utf8, Marker start, Marker end)
+    {
+        int startPos = Math.Clamp(start.Position, 0, utf8.Length);
+        int endPos = Math.Clamp(end.Position, startPos, utf8.Length);
+        for (int i = startPos; i < endPos; i++)
+        {
+            byte b = utf8[i];
+            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+            {
+                continue;
+            }
+
+            return b is (byte)'"' or (byte)'\'' or (byte)'|' or (byte)'>';
+        }
+
+        return false;
     }
 
     private static List<string> SplitYamlInlineList(string content)
@@ -736,23 +768,6 @@ public static class ClaudeMarkdownImporter
         }
 
         return items;
-    }
-
-    private static string UnquoteYamlScalar(string value)
-    {
-        if (value.Length >= 2 && value[0] == '"' && value[^1] == '"')
-        {
-            return value[1..^1]
-                .Replace("\\\"", "\"", StringComparison.Ordinal)
-                .Replace("\\\\", "\\", StringComparison.Ordinal);
-        }
-
-        if (value.Length >= 2 && value[0] == '\'' && value[^1] == '\'')
-        {
-            return value[1..^1].Replace("''", "'", StringComparison.Ordinal);
-        }
-
-        return value;
     }
 
     private static string? FirstScalar(Dictionary<string, List<string>> fields, string key)

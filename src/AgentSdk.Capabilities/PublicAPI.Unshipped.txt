@@ -287,6 +287,7 @@ AgentSdk.Capabilities.Tools.InstalledToolchain.ResolvedPath.get -> string!
 AgentSdk.Capabilities.Tools.InstalledToolchain.ResolvedPath.init -> void
 AgentSdk.Capabilities.Tools.InstalledToolchain.Version.get -> string!
 AgentSdk.Capabilities.Tools.InstalledToolchain.Version.init -> void
+AgentSdk.Capabilities.Tools.PathGlobMatcher
 AgentSdk.Capabilities.Tools.SemVerRangeMatcher
 AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.FileRead = 1 -> AgentSdk.Capabilities.Tools.ToolCapability
@@ -458,6 +459,9 @@ static AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.operator !=(AgentSdk
 static AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.operator ==(AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? left, AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? right) -> bool
 static AgentSdk.Capabilities.Tools.InstalledToolchain.operator !=(AgentSdk.Capabilities.Tools.InstalledToolchain? left, AgentSdk.Capabilities.Tools.InstalledToolchain? right) -> bool
 static AgentSdk.Capabilities.Tools.InstalledToolchain.operator ==(AgentSdk.Capabilities.Tools.InstalledToolchain? left, AgentSdk.Capabilities.Tools.InstalledToolchain? right) -> bool
+static AgentSdk.Capabilities.Tools.PathGlobMatcher.IsMatch(string! path, string! glob, System.StringComparison comparison = System.StringComparison.OrdinalIgnoreCase) -> bool
+static AgentSdk.Capabilities.Tools.PathGlobMatcher.IsMatchAny(string! path, System.Collections.Generic.IReadOnlyList<string!>! globs, out string? matchedGlob, System.StringComparison comparison = System.StringComparison.OrdinalIgnoreCase) -> bool
+static AgentSdk.Capabilities.Tools.PathGlobMatcher.NormalizePath(string! path) -> string!
 static AgentSdk.Capabilities.Tools.SemVerRangeMatcher.IsMatch(string! version, string? range) -> bool
 static AgentSdk.Capabilities.Tools.SemVerRangeMatcher.TryParseVersion(string! input, out int major, out int minor, out int patch, out string? preRelease) -> bool
 static AgentSdk.Capabilities.Tools.ToolPolicySpec.operator !=(AgentSdk.Capabilities.Tools.ToolPolicySpec? left, AgentSdk.Capabilities.Tools.ToolPolicySpec? right) -> bool

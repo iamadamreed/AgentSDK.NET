@@ -4,12 +4,12 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 - **Visibility:** **PUBLIC** (`https://github.com/iamadamreed/AgentSDK.NET`)
 - **Target Frameworks:** `net10.0;net11.0` (`IsAotCompatible=true`, `TreatWarningsAsErrors=true`, `EnablePackageValidation=true`)
-- **Test Baseline:** **`876/876` passing** (`0` failed, `20` skipped: `14` opt-in live probe/smoke tests unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1` + `6` OS-specific tests on macOS) across 7 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.0%` line / `78.0%` branch** merged hand-written coverage across all OS-specific containment/holder/sandbox/NATS modules; `AgentSdk.Nats` `83.7%` line / `74.3%` branch, `AgentSdk.Worker` `75.3%` line / `53.4%` branch; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
-- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15`, `windows-latest`, `native-aot-smoke`) with `nats-server v2.11.1` installed on all OS test jobs
+- **Test Baseline:** **`894/894` passing** (`0` failed, `20` skipped: `14` opt-in live probe/smoke tests unless `AGENTSDK_RUN_LIVE_AUTH_PROBES=1` / `AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1` + `6` OS-specific tests on macOS) across 7 `TUnit` suites × 2 TFMs on `Microsoft.Testing.Platform` (**`84.0%` line / `77.9%` branch** merged hand-written coverage; `AgentSdk.Capabilities` `87.1%` / `86.6%`, `AgentSdk.Mcp` `84.0%` / `84.4%`, `AgentSdk.StageGates` `90.9%` / `89.2%`, `AgentSdk.Nats` `83.7%` / `74.3%`, `AgentSdk.Worker` `75.3%` / `53.4%`; `0` `*.g.cs` files via [`eng/coverage.settings.xml`](../eng/coverage.settings.xml))
+- **CI Matrix:** 5 jobs in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) (`Hygiene, Secrets & Formatting`, `ubuntu-24.04`, `macos-15-intel`, `windows-latest`, `native-aot-smoke`) with `nats-server v2.11.1` installed on all OS test jobs
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
-- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke) (includes M5 resilience/security, M5.5 multi-account, M6 holder/sandbox, & M7 NATS/wire JSON checks)
+- **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke) (includes M5 resilience/security, M5.5 multi-account, M6 holder/sandbox, M7 NATS/wire JSON, & M8 OSS/BCL checks)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M8 · Official OSS SDK Adoption** (Epic [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47)) → **M9 · Polyglot Interop, Templates & Ecosystem**
+- **Next Active Milestone:** **M9 · Polyglot Interop, Templates & Ecosystem** (Epic [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30))
 
 ---
 
@@ -26,8 +26,8 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M5.5 · Multi-Account Credentials, Quota Pools & Failover](https://github.com/iamadamreed/AgentSDK.NET/milestone/11) | [#58](https://github.com/iamadamreed/AgentSDK.NET/issues/58) | 4 / 4 | **Closed** |
 | [M6 · OS Kernel Sandboxing & Crash-Surviving Holders](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 3 / 3 | **Closed** |
 | [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 4 / 4 | **Closed** |
-| [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open (Next)** |
-| [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
+| [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 5 / 5 | **Closed** |
+| [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open (Next)** |
 
 ---
 
@@ -41,10 +41,10 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | **Ring 0** | `AgentSdk.Harness.Antigravity` | **Implemented & Tested** | `agy acp` driver (`HOME`-relative isolation, HTTP-only MCP, `_meta.antigravity.*`) |
 | **Ring 0** | `AgentSdk.Harness.Grok` | **Implemented & Tested** | `grok agent stdio` driver (`HOME`+`GROK_HOME` isolation, `_x.ai/session/fork`) |
 | **Ring 0** | `AgentSdk.Harness.Claude` | **Implemented & Tested** | `stream-json` driver (`CLAUDE_CONFIG_DIR/skills`, background-task & telemetry opt-outs) |
-| **Ring 1** | `AgentSdk.Capabilities` | **Implemented & Tested** | `AgentPackage`, `SkillPackage`, `CanonicalMcpServer`, `ToolPolicyCompiler`, `WorkerToolchainProbe`, importers, `BundleMaterializer` |
-| **Ring 1** | `AgentSdk.Mcp` | **Implemented & Tested** | Loopback `MCP 2026-07-28` Stateless Streamable HTTP (`RequestDelegate`), 6 tool packs, `McpGateway` (SSE→HTTP + auth injection) |
-| **Ring 1** | `AgentSdk.Session` | **Implemented & Tested** | `SessionFold`, `CompiledToolPermissionPolicy`, `InMemorySessionStore`, `InMemoryArtifactStore`, `SessionRuntime`, `DirectAgentClient` |
-| **Ring 1** | `AgentSdk.StageGates` | **Implemented & Tested** | `Command`, `DiffRatchet`, `ArtifactSchema`, `CrossModelReview`, `HumanApproval`, `CompositeStageGate` |
+| **Ring 1** | `AgentSdk.Capabilities` | **Implemented & Tested** | `AgentPackage`, `SkillPackage`, `CanonicalMcpServer`, `ToolPolicyCompiler`, `WorkerToolchainProbe`, `VYaml` frontmatter importer, `Semver` v3 matcher, `PathGlobMatcher` (`Microsoft.Extensions.FileSystemGlobbing`), `BundleMaterializer` |
+| **Ring 1** | `AgentSdk.Mcp` | **Implemented & Tested** | Loopback `MCP 2026-07-28` on official `ModelContextProtocol.AspNetCore 2.5.0` (stateless Streamable HTTP), 6 tool packs, `McpGateway` on BCL `SseParser` (SSE→HTTP + auth injection) |
+| **Ring 1** | `AgentSdk.Session` | **Implemented & Tested** | `SessionFold`, `CompiledToolPermissionPolicy` (`PathGlobMatcher`), `InMemorySessionStore`, `InMemoryArtifactStore`, `SessionRuntime`, `DirectAgentClient` |
+| **Ring 1** | `AgentSdk.StageGates` | **Implemented & Tested** | `Command`, `DiffRatchet` + `HumanApproval` (`UnifiedDiffScanner`), `ArtifactSchema` (`Corvus.Text.Json.Validator` Draft 2020-12), `CrossModelReview` (`JsonSchemaExporter`), `CompositeStageGate` |
 | **Ring 1** | `AgentSdk.Statechart` | **Implemented & Tested** | Pure Harel/XState engine, DSL, JSON IR (`ReadOnlySetStringJsonConverter`), Mermaid export, `StatechartPathChecker` (557 states verified) |
 | **Ring 1** | `AgentSdk.WorkQueue` | **Implemented & Tested** | `AgentGovernor`, `RunTreeCoordinator`, `InMemoryWorkQueue` (`p0/p1/p2` + `<5m` fork priority, `AckWait`/`AckProgress`, quota backoff, DLQ) |
 | **Ring 2** | `AgentSdk.Extensions.AI` | **Implemented & Tested** | Optional `IChatClient` adapter (`AsIChatClient`) |
@@ -56,15 +56,15 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 ---
 
-## Verified Test Suite Breakdown (`876` Passing, `20` Skipped)
+## Verified Test Suite Breakdown (`894` Passing, `20` Skipped)
 
 | Test Project | `net10.0` | `net11.0` | Scope |
 |---|---|---|---|
 | `AgentSdk.Architecture.Tests` | `9/9` | `9/9` | `ArchUnitNET` + `.csproj` XML dependency-matrix & cycle guards |
 | `AgentSdk.Extensions.Tests` | `22/22` | `22/22` | `AgentClientChatClient` (`IChatClient`), `AddAgentSdk` DI (incl. multi-account store/pool wiring), `ProcessHostCommandProbeRunner`, `AgentSdk.Testing` kit |
 | `AgentSdk.Harness.Tests` | `199/199` (`3` skipped) | `199/199` (`3` skipped) | Identifiers, `FakeTimeProvider`, 7 golden fixtures, framing, RPC, `LocalProcessHost` containment/tree-kill/FD-pipe/env fallback, `HolderProcessHost` CRC32 torn-write recovery/PID-reuse/detach-reattach/lease-expiry/orphan-reap/detached daemon, `SandboxedProcessHost` builders/fail-closed/SSRF-proxy/live Seatbelt & `bwrap`, credential stores, `SingleFlightOAuthRefreshCoordinator`, driver auth translation & CLI probes, `SlidingWindowCrashLoopBreaker`, `HostAdmissionController`, `JsonRpcConnection` caps/timeouts, `SafeGitWorkspaceCloner`, `HarnessConformanceSuite<TDriver>`, OTel `process.*`/breaker tags, mutation/coverage closure |
-| `AgentSdk.Session.Tests` | `101/101` | `101/101` | `bitwarden` import, quoted-comma YAML frontmatter, zero-pollution materialization, SHA-256/symlink checks, loopback MCP + Gateway SSRF/body/Host hardening, `SecretRedactor`, `SessionFold` (incl. `ActiveProcess`/`LastProcessedSourceLine`/`ConsecutiveProcessFailures`), `DirectAgentClient.AttachSessionAsync` reattach hit/miss & OTel metrics, permissions (`.git/**`, APFS case, `WebFetch` SSRF, shell bypasses), 4-tier watchdogs, breaker gating, `InMemoryAccountPool` & sticky/pre-output/resume-cooldown failover, OTel pool metrics, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate, MBT, mutation/coverage closure |
-| `AgentSdk.Statechart.Tests` | `52/52` | `52/52` | Stage gates (timeout, caps, symlink refusal, secret redaction), null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue depth/lease-cap/backoff/reaper/admission chaos, anti-deadlock, full E2E in-memory factory, mutation/coverage closure |
+| `AgentSdk.Session.Tests` | `107/107` | `107/107` | `bitwarden` import, `VYaml` block/nested/quoted-comma YAML frontmatter, `Semver` v3 npm ranges, `PathGlobMatcher`, zero-pollution materialization, SHA-256/symlink checks, loopback `ModelContextProtocol.AspNetCore` + `McpClient` E2E + Gateway BCL `SseParser`/SSRF/body/Host hardening, `SecretRedactor`, `SessionFold`, `DirectAgentClient.AttachSessionAsync`, permissions (`.git/**`, APFS case, `WebFetch` SSRF, shell bypasses), 4-tier watchdogs, breaker gating, `InMemoryAccountPool` failover, `Warm`/`Sleep`/`Resume`/`Fork`/Yield-and-Hibernate |
+| `AgentSdk.Statechart.Tests` | `55/55` | `55/55` | Stage gates (`Corvus` Draft 2020-12 `$defs`/`$ref`/`oneOf`/`additionalProperties`/`pattern`, `JsonSchemaExporter`, `UnifiedDiffScanner`, timeout, caps, symlink refusal, secret redaction), null-safe review verdicts, statechart engine, shallow/deep history, BFS path checker, governor, work queue depth/lease-cap/backoff/reaper/admission chaos, anti-deadlock, full E2E in-memory factory |
 | `AgentSdk.Nats.Tests` | `28/28` | `28/28` | Ephemeral `nats-server -js` & `Testcontainers.Nats` integration: strict fabric specs/provisioning, CAS `NatsSessionJournal` + lost-ack recovery, KV registries (`<P>_SESSIONS`, `<P>_WORKERS`, `<P>_CAPABILITIES`), ObjectStore SHA-256 artifacts, per-lane priority ordering (`p0 > warm p1 > cold p1 > p2`), host-affinity failover, `AckProgress` heartbeat & crash redelivery, `MAX_DELIVERIES` advisory DLQ, quota steering & admission gating, W3C `traceparent`/`baggage` propagation, `NatsAgentClient` RPC & live fanout, `OnDemandBundleArchiveCache` security, `AgentWorkerService` end-to-end |
 | `AgentSdk.LiveProbes.Tests` | `27/27` (`7` skipped) | `27/27` (`7` skipped) | Host toolchain probe, temp git zero-pollution plan check, scratch-isolated CLI handshakes, cheapest-model guardrail unit tests, opt-in live auth probes (`AGENTSDK_RUN_LIVE_AUTH_PROBES=1`) & live harness smoke (`AGENTSDK_RUN_LIVE_HARNESS_SMOKE=1`) |
 
@@ -169,11 +169,11 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#32](https://github.com/iamadamreed/AgentSDK.NET/issues/32) | M8.1: Refactor WorkerMcpServer onto official ModelContextProtocol.AspNetCore SDK (2.5.0) | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#34](https://github.com/iamadamreed/AgentSDK.NET/issues/34) | M8.2: Replace hand-rolled McpGateway SSE parser with BCL System.Net.ServerSentEvents.SseParser & evaluate McpClient bridge | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#35](https://github.com/iamadamreed/AgentSDK.NET/issues/35) | M8.3: Adopt Corvus.Text.Json.Validator (Draft 2020-12), BCL JsonSchemaExporter & unified diff deduplication in AgentSdk.StageGates | `feature`, `ring-1`, `security`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#36](https://github.com/iamadamreed/AgentSDK.NET/issues/36) | M8.4: Adopt ModelContextProtocol.Extensions.Skills / VYaml for YAML frontmatter & evaluate Semver v3 in AgentSdk.Capabilities | `feature`, `ring-1`, `capabilities`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#37](https://github.com/iamadamreed/AgentSDK.NET/issues/37) | M8.5: Unify duplicated path glob matching onto Microsoft.Extensions.FileSystemGlobbing | `feature`, `ring-1`, `security`, `priority:p2`, `status:ready-for-agent` | **Open** |
+| [#32](https://github.com/iamadamreed/AgentSDK.NET/issues/32) | M8.1: Refactor WorkerMcpServer onto official ModelContextProtocol.AspNetCore SDK (2.5.0) | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Done** |
+| [#34](https://github.com/iamadamreed/AgentSDK.NET/issues/34) | M8.2: Replace hand-rolled McpGateway SSE parser with BCL System.Net.ServerSentEvents.SseParser & evaluate McpClient bridge | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Done** |
+| [#35](https://github.com/iamadamreed/AgentSDK.NET/issues/35) | M8.3: Adopt Corvus.Text.Json.Validator (Draft 2020-12), BCL JsonSchemaExporter & unified diff deduplication in AgentSdk.StageGates | `feature`, `ring-1`, `security`, `priority:p1`, `status:ready-for-agent` | **Done** |
+| [#36](https://github.com/iamadamreed/AgentSDK.NET/issues/36) | M8.4: Adopt ModelContextProtocol.Extensions.Skills / VYaml for YAML frontmatter & evaluate Semver v3 in AgentSdk.Capabilities | `feature`, `ring-1`, `capabilities`, `priority:p1`, `status:ready-for-agent` | **Done** |
+| [#37](https://github.com/iamadamreed/AgentSDK.NET/issues/37) | M8.5: Unify duplicated path glob matching onto Microsoft.Extensions.FileSystemGlobbing | `feature`, `ring-1`, `security`, `priority:p2`, `status:ready-for-agent` | **Done** |
 
 ### M9 · Polyglot Interop, Templates & Ecosystem (Epic [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30))
 

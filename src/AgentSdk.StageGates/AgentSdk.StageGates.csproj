@@ -7,4 +7,8 @@
     <ProjectReference Include="../AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
     <ProjectReference Include="../AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Corvus.Text.Json.Validator" />
+  </ItemGroup>
 </Project>

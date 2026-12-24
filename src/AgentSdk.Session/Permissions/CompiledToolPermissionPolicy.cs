@@ -94,7 +94,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
     private readonly string _normalizedWorkingDir;
     private readonly string _workingDirWithSeparator;
     private readonly StringComparison _pathComparison;
-    private readonly Regex[] _protectedPathRegexes;
+    private readonly string[] _protectedPathGlobs;
     private readonly string[] _allowedShellPrefixes;
     private readonly Regex[] _deniedShellRegexes;
     private readonly IToolPolicyCompiler _compiler;
@@ -140,7 +140,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-        _protectedPathRegexes = CompileProtectedGlobs(policy);
+        _protectedPathGlobs = NormalizeProtectedGlobs(policy);
         _allowedShellPrefixes = NormalizePrefixes(policy.AllowedShellPrefixes);
         _deniedShellRegexes = CompileShellPatterns(policy.DeniedShellPatterns);
     }
@@ -271,7 +271,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
 
     private ToolPermissionDecision CheckProtectedPaths(string candidate)
     {
-        if (_protectedPathRegexes.Length == 0
+        if (_protectedPathGlobs.Length == 0
             || string.Equals(candidate, _normalizedWorkingDir, _pathComparison))
         {
             return new ToolPermissionDecision(Allowed: true);
@@ -283,19 +283,9 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             return new ToolPermissionDecision(Allowed: true);
         }
 
-        foreach (Regex regex in _protectedPathRegexes)
+        if (PathGlobMatcher.IsMatchAny(relative, _protectedPathGlobs, out _, _pathComparison))
         {
-            try
-            {
-                if (regex.IsMatch(relative))
-                {
-                    return Deny($"Path '{relative}' matches a protected path pattern.");
-                }
-            }
-            catch (RegexMatchTimeoutException)
-            {
-                return Deny("Fail-closed: protected path pattern evaluation timed out.");
-            }
+            return Deny($"Path '{relative}' matches a protected path pattern.");
         }
 
         return new ToolPermissionDecision(Allowed: true);
@@ -970,88 +960,28 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         return Path.GetFullPath(parent is null ? linkTarget : Path.Combine(parent, linkTarget));
     }
 
-    private Regex[] CompileProtectedGlobs(ToolPolicySpec policy)
+    private static string[] NormalizeProtectedGlobs(ToolPolicySpec policy)
     {
-        if (!policy.IncludeDefaultProtectedPaths)
-        {
-            return CompileGlobs(policy.ProtectedPaths);
-        }
+        IEnumerable<string> source = policy.IncludeDefaultProtectedPaths
+            ? DefaultProtectedPaths.Concat(policy.ProtectedPaths)
+            : policy.ProtectedPaths;
 
-        List<string> merged = new(policy.ProtectedPaths.Count + DefaultProtectedPaths.Length);
-        merged.AddRange(DefaultProtectedPaths);
-        merged.AddRange(policy.ProtectedPaths);
-        return CompileGlobs(merged);
-    }
-
-    private Regex[] CompileGlobs(IReadOnlyList<string> globs)
-    {
-        List<Regex> regexes = new(globs.Count);
-        RegexOptions options = RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
-        if (_pathComparison == StringComparison.OrdinalIgnoreCase)
-        {
-            options |= RegexOptions.IgnoreCase;
-        }
-
-        foreach (string rawGlob in globs)
+        List<string> normalized = [];
+        foreach (string rawGlob in source)
         {
             if (string.IsNullOrWhiteSpace(rawGlob))
             {
                 continue;
             }
 
-            string normalized = rawGlob.Trim().Replace('\\', '/');
-            if (normalized.StartsWith("./", StringComparison.Ordinal))
+            string glob = PathGlobMatcher.NormalizePath(rawGlob);
+            if (glob.Length > 0)
             {
-                normalized = normalized[2..];
-            }
-
-            string regexPattern = GlobToRegex(normalized);
-            regexes.Add(new Regex(regexPattern, options, RegexTimeout));
-        }
-
-        return [.. regexes];
-    }
-
-    private static string GlobToRegex(string glob)
-    {
-        StringBuilder sb = new(glob.Length * 2 + 4);
-        sb.Append('^');
-
-        for (int i = 0; i < glob.Length; i++)
-        {
-            char c = glob[i];
-            if (c == '*')
-            {
-                if (i + 1 < glob.Length && glob[i + 1] == '*')
-                {
-                    i++;
-                    if (i + 1 < glob.Length && glob[i + 1] == '/')
-                    {
-                        i++;
-                        sb.Append("(?:.*/)?");
-                    }
-                    else
-                    {
-                        sb.Append(".*");
-                    }
-                }
-                else
-                {
-                    sb.Append("[^/]*");
-                }
-            }
-            else if (c == '?')
-            {
-                sb.Append("[^/]");
-            }
-            else
-            {
-                sb.Append(Regex.Escape(c.ToString()));
+                normalized.Add(glob);
             }
         }
 
-        sb.Append('$');
-        return sb.ToString();
+        return [.. normalized];
     }
 
     private static Regex[] CompileShellPatterns(IReadOnlyList<string> patterns)

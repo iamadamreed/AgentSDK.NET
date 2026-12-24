@@ -2,9 +2,11 @@
 // with zero reflection and source-generated JSON serialization.
 
 using System.Diagnostics;
+using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
+using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -12,6 +14,8 @@ using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Importers;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Holder;
@@ -22,6 +26,7 @@ using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Telemetry;
 using AgentSdk.Session;
 using AgentSdk.Session.Accounts;
+using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
 using AgentSdk.Statechart;
 using AgentSdk.WorkQueue;
@@ -39,6 +44,7 @@ await VerifyM5ResilienceAndSecurityAsync().ConfigureAwait(false);
 await VerifyM55MultiAccountAsync(baseTime).ConfigureAwait(false);
 await VerifyM6HolderAndSandboxAsync(baseTime).ConfigureAwait(false);
 VerifyM7NatsAotSmoke(baseTime);
+await VerifyM8OssAdoptionsAsync().ConfigureAwait(false);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -518,5 +524,87 @@ static void VerifyM7JsonRoundTrips(string poolSubject, DateTimeOffset timestamp)
     if (rtHb is null || !string.Equals(rtHb.Advertisement.WorkerId.Value, "w-aot", StringComparison.Ordinal))
     {
         throw new InvalidOperationException("NatsWorkerHeartbeatRecord JSON round-trip failed.");
+    }
+}
+
+static async Task VerifyM8OssAdoptionsAsync()
+{
+    await VerifyM8ArtifactSchemaAsync().ConfigureAwait(false);
+    VerifyM8CapabilitiesOss();
+    await VerifyM8SseParserAsync().ConfigureAwait(false);
+}
+
+static async Task VerifyM8ArtifactSchemaAsync()
+{
+    const string schema = """
+        {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "$defs": { "tag": { "type": "string", "pattern": "^[a-z]+$" } },
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name"],
+          "properties": { "name": { "$ref": "#/$defs/tag" } }
+        }
+        """;
+
+    InMemoryArtifactStore store = new();
+    await store.WriteAsync("aot-m8", "ok.json", "application/json", """{"name":"valid"}""").ConfigureAwait(false);
+    await store.WriteAsync("aot-m8", "bad.json", "application/json", """{"name":"BAD","extra":1}""").ConfigureAwait(false);
+
+    ArtifactSchemaStageGate okGate = new("ok", [new ArtifactSchemaRule { ArtifactName = "ok.json", JsonSchema = schema }]);
+    GateVerdict okVerdict = await okGate.EvaluateAsync(new StageGateContext { WorkingDirectory = "w", ArtifactStore = store, ArtifactScope = "aot-m8" }).ConfigureAwait(false);
+    if (okVerdict.Status != GateStatus.Passed)
+    {
+        throw new InvalidOperationException($"Corvus Draft 2020-12 valid payload failed: {okVerdict.Summary}");
+    }
+
+    ArtifactSchemaStageGate badGate = new("bad", [new ArtifactSchemaRule { ArtifactName = "bad.json", JsonSchema = schema }]);
+    GateVerdict badVerdict = await badGate.EvaluateAsync(new StageGateContext { WorkingDirectory = "w", ArtifactStore = store, ArtifactScope = "aot-m8" }).ConfigureAwait(false);
+    if (badVerdict.Status == GateStatus.Passed)
+    {
+        throw new InvalidOperationException("Corvus Draft 2020-12 invalid payload unexpectedly passed.");
+    }
+}
+
+static void VerifyM8CapabilitiesOss()
+{
+    const string md = """
+        ---
+        name: aot-agent
+        description: "AOT YAML check"
+        skills: "alpha,beta"
+        ---
+        System body.
+        """;
+    AgentPackage pkg = ClaudeMarkdownImporter.ImportAgentMarkdown(md, "aot-agent");
+    if (pkg.Skills.Count != 1 || !string.Equals(pkg.Skills[0], "alpha,beta", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("VYaml quoted-comma preservation failed.");
+    }
+
+    if (!SemVerRangeMatcher.IsMatch("10.0.100", "^10.0.0 || ^11.0.0") || SemVerRangeMatcher.IsMatch("9.0.0", "^10.0.0 || ^11.0.0"))
+    {
+        throw new InvalidOperationException("Semver v3 range check failed.");
+    }
+
+    if (!PathGlobMatcher.IsMatch(".git/config", ".git/**") || PathGlobMatcher.IsMatch("src/app.cs", ".git/**"))
+    {
+        throw new InvalidOperationException("PathGlobMatcher FileSystemGlobbing check failed.");
+    }
+}
+
+static async Task VerifyM8SseParserAsync()
+{
+    const string sse = ": keepalive\nevent: endpoint\ndata: /messages\n\ndata: {\"ok\":true}\n\n";
+    using MemoryStream stream = new(Encoding.UTF8.GetBytes(sse));
+    List<SseItem<string>> items = [];
+    await foreach (SseItem<string> item in SseParser.Create(stream).EnumerateAsync().ConfigureAwait(false))
+    {
+        items.Add(item);
+    }
+
+    if (items.Count != 2 || !string.Equals(items[0].EventType, "endpoint", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("BCL SseParser round-trip failed.");
     }
 }

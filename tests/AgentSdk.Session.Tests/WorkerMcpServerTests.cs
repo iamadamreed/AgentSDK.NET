@@ -1,10 +1,13 @@
 using System.Net;
+using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Mcp;
 using AgentSdk.Session.Storage;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -247,6 +250,117 @@ public sealed class WorkerMcpServerTests
         {
             await server.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    [Test]
+    public async Task StreamableHttp_Accept_Sse_And_Official_McpClient_Work_EndToEnd()
+    {
+        CustomEchoTool customTool = new();
+        WorkerMcpServer server = new(artifactStore: new InMemoryArtifactStore(), collaborationHandler: new StubHandlers());
+        try
+        {
+            await server.StartAsync().ConfigureAwait(false);
+            SessionMcpBinding binding = RegisterAllPacks(server, "sess-sdk-client", "run-sdk-client", customTool);
+
+            await VerifyStreamableHttpDualAcceptAsync(binding.WorkerMcpUri).ConfigureAwait(false);
+            await VerifyOfficialMcpClientAsync(binding.WorkerMcpUri).ConfigureAwait(false);
+        }
+        finally
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyStreamableHttpDualAcceptAsync(Uri workerUri)
+    {
+        using HttpClient client = new();
+        using HttpRequestMessage request = new(HttpMethod.Post, workerUri)
+        {
+            Content = new StringContent("""{"jsonrpc":"2.0","id":21,"method":"tools/list"}""", Encoding.UTF8, "application/json"),
+        };
+        request.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+
+        using HttpResponseMessage response = await client.SendAsync(request).ConfigureAwait(false);
+        await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        await Assert.That(response.Headers.GetValues("MCP-Protocol-Version").Single()).IsEqualTo(WorkerMcpServer.ProtocolVersion);
+
+        string payloadJson = await ReadRpcPayloadFromResponseAsync(response).ConfigureAwait(false);
+        await VerifyToolsListSortedAsync(payloadJson).ConfigureAwait(false);
+
+        using HttpRequestMessage callRequest = new(HttpMethod.Post, workerUri)
+        {
+            Content = new StringContent(
+                """{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"zeta_echo","arguments":{"b":2,"a":1}}}""",
+                Encoding.UTF8,
+                "application/json"),
+        };
+        callRequest.Headers.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+
+        using HttpResponseMessage callResponse = await client.SendAsync(callRequest).ConfigureAwait(false);
+        await Assert.That(callResponse.StatusCode).IsEqualTo(HttpStatusCode.OK);
+        string callPayload = await ReadRpcPayloadFromResponseAsync(callResponse).ConfigureAwait(false);
+        using JsonDocument doc = JsonDocument.Parse(callPayload);
+        string echoed = doc.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!;
+        await Assert.That(echoed).IsEqualTo("""{"a":1,"b":2}""");
+    }
+
+    private static async Task VerifyOfficialMcpClientAsync(Uri workerUri)
+    {
+        HttpClientTransport transport = new(new HttpClientTransportOptions
+        {
+            Endpoint = workerUri,
+            Name = "worker-test",
+        });
+
+        McpClient client = await McpClient.CreateAsync(transport).ConfigureAwait(false);
+        try
+        {
+            IList<McpClientTool> tools = await client.ListToolsAsync().ConfigureAwait(false);
+            List<string> names = [.. tools.Select(static t => t.Name)];
+            List<string> sorted = [.. names.OrderBy(static n => n, StringComparer.Ordinal)];
+            await Assert.That(names.SequenceEqual(sorted, StringComparer.Ordinal)).IsTrue();
+            await Assert.That(names).Contains("zeta_echo");
+
+            CallToolResult callResult = await client
+                .CallToolAsync("zeta_echo", new Dictionary<string, object?>(StringComparer.Ordinal) { ["b"] = 2, ["a"] = 1 })
+                .ConfigureAwait(false);
+            await Assert.That(callResult.IsError ?? false).IsFalse();
+            TextContentBlock textBlock = (TextContentBlock)callResult.Content[0];
+            await Assert.That(textBlock.Text).IsEqualTo("""{"a":1,"b":2}""");
+        }
+        finally
+        {
+            await client.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<string> ReadRpcPayloadFromResponseAsync(HttpResponseMessage response)
+    {
+        string? mediaType = response.Content.Headers.ContentType?.MediaType;
+        if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            using Stream stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+            string? lastData = null;
+            IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(stream).EnumerateAsync().GetAsyncEnumerator();
+            try
+            {
+                while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                {
+                    if (!string.IsNullOrWhiteSpace(enumerator.Current.Data))
+                    {
+                        lastData = enumerator.Current.Data;
+                    }
+                }
+            }
+            finally
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+
+            return lastData ?? string.Empty;
+        }
+
+        return await response.Content.ReadAsStringAsync().ConfigureAwait(false);
     }
 
     private static async Task<string> CallToolTextAsync(HttpClient client, Uri uri, string toolName, string argsJson)

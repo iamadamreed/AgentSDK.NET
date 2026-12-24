@@ -281,7 +281,7 @@ Instead of pointing agent CLIs straight at remote MCP endpoints with plaintext t
 > - **`agy 1.6.3`:** Discovered `vault-helper`, ran `vault-check` (`run_command`, `VAULT_BIN_OK_77`), invoked `probe_bus/probe_ping` (`call_mcp_tool`, `MCP_PING_OK_88`), and kept `git status` clean.
 > - **`grok 1.0.116`:** Invoked `probe_bus/probe_ping` (`use_tool` with `rawInput.tool_name`), denied `web_fetch` (`Fetch: https://example.com` → `cancelled`), and kept `git status` clean.
 >
-> **OSS library adoption note:** Replacing hand-rolled YAML frontmatter / SemVer parsing in `AgentSdk.Capabilities` with `VYaml` / `Semver` is tracked in **M6.4 (`#36`)**.
+> **OSS library adoption (M8, `#36`–`#37` — Implemented & Tested):** `ClaudeMarkdownImporter` parses YAML frontmatter via `VYaml 1.6.2` (`YamlParser.FromBytes`, zero reflection, NativeAOT-safe, preserving quoted commas inside scalar strings), `SkillMaterializer` and `BundleMaterializer` share `YamlScalarFormatter`, `SemVerRangeMatcher` delegates to `Semver 3.0.0` (`SemVersionRange.TryParseNpm`), and unified `PathGlobMatcher` delegates to `Microsoft.Extensions.FileSystemGlobbing 11.0.1` (`Matcher`) with a bounded non-backtracking fallback for `?` globs. `ModelContextProtocol.Extensions.Skills` was removed after confirming its `SkillFrontmatter` / `SkillValidation` helpers are internal and would pull `ModelContextProtocol.Core` into Ring 1.
 
 ---
 

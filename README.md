@@ -2,7 +2,7 @@
 
 Modular `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives for multi-harness agent sessions (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) and distributed software factories, with **NATS** as an optional composable feature library.
 
-> **Status:** Milestones **M0–M7** implemented and verified (`876` passing, `20` skipped, `0` failed across 7 `TUnit` suites × `net10.0;net11.0`; **`84.0%` line / `78.0%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows, `nats-server`, & Linux NativeAOT). Next active milestone: **M8 · Official OSS SDK Adoption** (Epic `#47`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
+> **Status:** Milestones **M0–M8** implemented and verified (`894` passing, `20` skipped, `0` failed across 7 `TUnit` suites × `net10.0;net11.0`; **`84.0%` line / `77.9%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows, `nats-server`, & Linux NativeAOT). Next active milestone: **M9 · Polyglot Interop, Templates & Ecosystem** (Epic `#30`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
 
 ---
 

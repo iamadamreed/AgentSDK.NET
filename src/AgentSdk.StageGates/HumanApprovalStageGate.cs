@@ -189,29 +189,32 @@ public sealed class HumanApprovalStageGate : IStageGate
     private static int CountChangedLinesAndDiscoverPaths(string diffText, HashSet<string> changedPaths)
     {
         int changedLines = 0;
-        foreach (string rawLine in diffText.Split('\n'))
+        foreach (ReadOnlySpan<char> line in diffText.AsSpan().EnumerateLines())
         {
-            string line = rawLine.TrimEnd('\r');
-
-            if (line.StartsWith("+++ ", StringComparison.Ordinal))
+            if (UnifiedDiffScanner.TryParseGitHeader(line, out _, out string? gitNewPath))
             {
-                string rawPath = line[4..].Trim();
-                if (!string.Equals(rawPath, "/dev/null", StringComparison.Ordinal))
+                if (gitNewPath is not null)
                 {
-                    string normalized = GlobMatcher.NormalizePath(rawPath);
-                    if (normalized.StartsWith("b/", StringComparison.Ordinal))
-                    {
-                        normalized = normalized[2..];
-                    }
-
-                    changedPaths.Add(normalized);
+                    changedPaths.Add(gitNewPath);
                 }
 
                 continue;
             }
 
-            if (line.StartsWith("--- ", StringComparison.Ordinal))
+            if (UnifiedDiffScanner.TryParseOldFileHeader(line, out _)
+                || UnifiedDiffScanner.IsDeletedFileMode(line)
+                || UnifiedDiffScanner.IsHunkHeader(line))
             {
+                continue;
+            }
+
+            if (UnifiedDiffScanner.TryParseNewFileHeader(line, out string? newPath, out _))
+            {
+                if (newPath is not null)
+                {
+                    changedPaths.Add(newPath);
+                }
+
                 continue;
             }
 

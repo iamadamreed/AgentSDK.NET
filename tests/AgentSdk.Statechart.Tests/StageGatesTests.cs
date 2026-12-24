@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Harness.Antigravity;
@@ -444,6 +446,186 @@ public sealed class StageGatesTests
         await Assert.That(checks).Contains("risk.path");
     }
 
+    [Test]
+    public async Task ArtifactSchemaStageGate_Validates_Draft202012_Defs_AdditionalProperties_OneOf_And_Pattern()
+    {
+        const string schema = """
+            {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "$defs": {
+                "code": { "type": "string", "pattern": "^[A-Z]{2}-[0-9]+$" }
+              },
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": { "$ref": "#/$defs/code" },
+                "choice": {
+                  "oneOf": [
+                    { "type": "string" },
+                    { "type": "integer" }
+                  ]
+                }
+              }
+            }
+            """;
+
+        FakeTimeProvider time = new(BaseTime);
+        InMemoryArtifactStore store = new(time);
+        const string scope = "run-draft-2020-12";
+        ArtifactSchemaStageGate gate = new(
+            "draft-gate",
+            [new ArtifactSchemaRule { ArtifactName = "PAYLOAD.json", Required = true, JsonSchema = schema }],
+            time);
+        StageGateContext context = new()
+        {
+            WorkingDirectory = "/workspace/repo",
+            ArtifactStore = store,
+            ArtifactScope = scope,
+        };
+
+        await store.WriteAsync(scope, "PAYLOAD.json", "application/json", """{"code":"AB-12","choice":3}""").ConfigureAwait(false);
+        GateVerdict validVerdict = await gate.EvaluateAsync(context).ConfigureAwait(false);
+        await Assert.That(validVerdict.Status).IsEqualTo(GateStatus.Passed);
+        await Assert.That(validVerdict.Findings.Count).IsEqualTo(0);
+
+        await store.WriteAsync(scope, "PAYLOAD.json", "application/json", """{"code":"bad","choice":true,"extra":1}""").ConfigureAwait(false);
+        GateVerdict invalidVerdict = await gate.EvaluateAsync(context).ConfigureAwait(false);
+        await Assert.That(invalidVerdict.Status).IsEqualTo(GateStatus.FailedRetryable);
+        HashSet<string> checks = new(invalidVerdict.Findings.Select(static f => f.Check), StringComparer.Ordinal);
+        await Assert.That(checks).Contains("artifact.schema_pattern");
+        await Assert.That(checks).Contains("artifact.schema_one_of");
+        await Assert.That(checks).Contains("artifact.schema_additional_properties");
+    }
+
+    [Test]
+    public async Task CrossModelReviewStageGate_Exports_Valid_Draft202012_ReviewVerdict_Schema()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        CapturingAgentClient client = new();
+        CrossModelReviewStageGate reviewGate = new("cross-review", client, AgentProviderId.Antigravity, timeProvider: time);
+
+        GateVerdict reviewVerdict = await reviewGate.EvaluateAsync(new StageGateContext
+        {
+            WorkingDirectory = "/workspace/repo",
+            BuilderProvider = AgentProviderId.Claude,
+            CandidateDiffText = "+// ok",
+        }).ConfigureAwait(false);
+
+        await Assert.That(reviewVerdict.Status).IsEqualTo(GateStatus.Passed);
+        string? exportedSchema = client.CapturedOutputJsonSchema;
+        await Assert.That(string.IsNullOrWhiteSpace(exportedSchema)).IsFalse();
+
+        InMemoryArtifactStore store = new(time);
+        const string scope = "run-review-schema";
+        ArtifactSchemaStageGate schemaGate = new(
+            "verdict-schema",
+            [new ArtifactSchemaRule { ArtifactName = "verdict.json", Required = true, JsonSchema = exportedSchema }],
+            time);
+        StageGateContext schemaContext = new()
+        {
+            WorkingDirectory = "/workspace/repo",
+            ArtifactStore = store,
+            ArtifactScope = scope,
+        };
+
+        await store.WriteAsync(
+            scope,
+            "verdict.json",
+            "application/json",
+            """{"approved":true,"summary":"Looks good.","findings":[{"check":"review.style","severity":"warning","path":"src/A.cs","line":4,"message":"Minor nit"}]}""")
+            .ConfigureAwait(false);
+        GateVerdict validVerdict = await schemaGate.EvaluateAsync(schemaContext).ConfigureAwait(false);
+        await Assert.That(validVerdict.Status).IsEqualTo(GateStatus.Passed);
+
+        await store.WriteAsync(scope, "verdict.json", "application/json", """{"summary":"missing approved"}""").ConfigureAwait(false);
+        GateVerdict invalidVerdict = await schemaGate.EvaluateAsync(schemaContext).ConfigureAwait(false);
+        await Assert.That(invalidVerdict.Status).IsEqualTo(GateStatus.FailedRetryable);
+        await Assert.That(invalidVerdict.Findings.Any(static f => string.Equals(f.Check, "artifact.schema_required", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    public async Task HumanApprovalStageGate_Discovers_Quoted_Git_Paths_And_Counts_Changed_Lines()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        RiskTriggerPolicy policy = new()
+        {
+            MaxChangedFiles = 5,
+            MaxChangedLines = 2,
+            RiskyPathGlobs = ["src/Security Tools/**"],
+        };
+        HumanApprovalStageGate gate = new("ship-quoted", HumanApprovalMode.AskOnRiskTrigger, policy, time);
+
+        const string diff = """
+            diff --git "a/src/Security Tools/Auth Gate.cs" "b/src/Security Tools/Auth Gate.cs"
+            --- "a/src/Security Tools/Auth Gate.cs"
+            +++ "b/src/Security Tools/Auth Gate.cs"
+            @@ -1,2 +1,4 @@
+             public sealed class AuthGate
+            -{
+            +{
+            +    public bool IsEnabled => true;
+            +    public string Name => "default";
+            """;
+
+        GateVerdict verdict = await gate.EvaluateAsync(new StageGateContext
+        {
+            WorkingDirectory = "/workspace/repo",
+            CandidateDiffText = diff,
+        }).ConfigureAwait(false);
+
+        await Assert.That(verdict.Status).IsEqualTo(GateStatus.AwaitingHuman);
+        await Assert.That(verdict.Findings.Any(static f =>
+            string.Equals(f.Check, "risk.path", StringComparison.Ordinal)
+            && string.Equals(f.Path, "src/Security Tools/Auth Gate.cs", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(verdict.Findings.Any(static f =>
+            string.Equals(f.Check, "risk.line_count", StringComparison.Ordinal)
+            && f.Message.Contains("4 line(s)", StringComparison.Ordinal))).IsTrue();
+    }
+
+    private sealed class CapturingAgentClient : IAgentClient
+    {
+        public string? CapturedOutputJsonSchema { get; private set; }
+
+        public Task<AgentRunResult> RunAsync(AgentRunRequest request, CancellationToken ct = default)
+        {
+            CapturedOutputJsonSchema = request.Session.OutputJsonSchema;
+            TurnResult turn = new()
+            {
+                SessionId = new SessionId("cap-1"),
+                TurnId = "t1",
+                SendKey = "k1",
+                Outcome = TurnOutcome.Success,
+                ResponseText = """{"approved":true,"summary":"ok","findings":[]}""",
+            };
+
+            return Task.FromResult(new AgentRunResult(turn, new SessionSnapshot
+            {
+                SessionId = turn.SessionId,
+                Provider = request.Session.ProviderOverride ?? AgentProviderId.Antigravity,
+            }));
+        }
+
+        public Task<IAgentSession> CreateSessionAsync(AgentSessionOptions options, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IAgentSession> AttachSessionAsync(SessionId sessionId, SessionAttachOptions? options = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IAgentSession> ForkSessionAsync(SessionId sourceSessionId, SessionForkOptions? options = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public IAsyncEnumerable<AgentEvent> StreamRunAsync(AgentRunRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(SessionFilter? filter = null, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<WorkerNodeInfo>> ListWorkersAsync(CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
     private static DirectAgentClient CreateReviewClient(
         string tempRoot,
         FakeProcessHost processHost,
@@ -488,8 +670,8 @@ public sealed class StageGatesTests
             StdinResponder = (line, ct) =>
             {
                 using JsonDocument doc = JsonDocument.Parse(line);
-                if (!doc.RootElement.TryGetProperty("method", out JsonElement methodProp) ||
-                    !doc.RootElement.TryGetProperty("id", out JsonElement idProp))
+                if (!doc.RootElement.TryGetProperty("method"u8, out JsonElement methodProp) ||
+                    !doc.RootElement.TryGetProperty("id"u8, out JsonElement idProp))
                 {
                     return ValueTask.FromResult<IReadOnlyList<ReadOnlyMemory<byte>>>([]);
                 }
@@ -529,18 +711,18 @@ public sealed class StageGatesTests
         using (Utf8JsonWriter w = new(ms))
         {
             w.WriteStartObject();
-            w.WriteString("jsonrpc", "2.0");
-            w.WriteString("method", "session/update");
-            w.WritePropertyName("params");
+            w.WriteString("jsonrpc"u8, "2.0"u8);
+            w.WriteString("method"u8, "session/update"u8);
+            w.WritePropertyName("params"u8);
             w.WriteStartObject();
-            w.WriteString("sessionId", vendorSessionId);
-            w.WritePropertyName("update");
+            w.WriteString("sessionId"u8, vendorSessionId);
+            w.WritePropertyName("update"u8);
             w.WriteStartObject();
-            w.WriteString("sessionUpdate", "agent_message_chunk");
-            w.WritePropertyName("content");
+            w.WriteString("sessionUpdate"u8, "agent_message_chunk"u8);
+            w.WritePropertyName("content"u8);
             w.WriteStartObject();
-            w.WriteString("type", "text");
-            w.WriteString("text", text);
+            w.WriteString("type"u8, "text"u8);
+            w.WriteString("text"u8, text);
             w.WriteEndObject();
             w.WriteEndObject();
             w.WriteEndObject();

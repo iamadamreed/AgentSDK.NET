@@ -267,13 +267,13 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
     private void ProcessDiffLine(ReadOnlySpan<char> line, DiffAnalysisState state)
     {
-        if (line.StartsWith("diff --git ", StringComparison.Ordinal))
+        if (UnifiedDiffScanner.TryParseGitHeader(line, out string? gitOldPath, out string? gitNewPath))
         {
-            state.HandleGitHeader(line);
+            state.ResetForGitHeader(gitOldPath, gitNewPath);
             return;
         }
 
-        if (line.StartsWith("deleted file mode ", StringComparison.Ordinal))
+        if (UnifiedDiffScanner.IsDeletedFileMode(line))
         {
             if (_rejectDeletedTests)
             {
@@ -283,21 +283,29 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             return;
         }
 
-        if (line.StartsWith("--- ", StringComparison.Ordinal))
+        if (UnifiedDiffScanner.TryParseOldFileHeader(line, out string? oldPath))
         {
-            state.HandleOldFileHeader(line[4..].Trim());
+            if (oldPath is not null)
+            {
+                state.CurrentOldPath = oldPath;
+            }
+
             return;
         }
 
-        if (line.StartsWith("+++ ", StringComparison.Ordinal))
+        if (UnifiedDiffScanner.TryParseNewFileHeader(line, out string? newPath, out bool isDeleted))
         {
-            state.HandleNewFileHeader(line[4..].Trim(), _rejectDeletedTests);
+            state.HandleNewFileHeader(newPath, isDeleted, _rejectDeletedTests);
             return;
         }
 
-        if (line.StartsWith("@@ ", StringComparison.Ordinal))
+        if (UnifiedDiffScanner.IsHunkHeader(line))
         {
-            state.HandleHunkHeader(line.ToString());
+            if (UnifiedDiffScanner.TryParseHunkHeader(line, out int newStart))
+            {
+                state.CurrentNewLine = newStart;
+            }
+
             return;
         }
 
@@ -380,46 +388,29 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         public HashSet<string> AllPaths { get; } = allPaths;
         public List<GateFinding> Findings { get; } = findings;
-        public string? CurrentOldPath { get; private set; }
+        public string? CurrentOldPath { get; set; }
         public string? CurrentNewPath { get; private set; }
         public int CurrentNewLine { get; set; }
         public RatchetCounter PragmaDisable { get; } = new("diff.pragma_disable", "#pragma warning disable");
         public RatchetCounter SuppressMessage { get; } = new("diff.suppress_message", "[SuppressMessage");
         public RatchetCounter SkipAttribute { get; } = new("diff.skip_attribute", "[Skip]");
 
-        public void HandleGitHeader(ReadOnlySpan<char> line)
+        public void ResetForGitHeader(string? oldPath, string? newPath)
         {
-            CurrentOldPath = null;
-            CurrentNewPath = null;
+            CurrentOldPath = oldPath;
+            CurrentNewPath = newPath;
             CurrentNewLine = 0;
             _deletedFileRecorded = false;
 
-            ReadOnlySpan<char> rest = line["diff --git ".Length..].TrimStart();
-            if (TryReadGitPath(rest, out string oldRaw, out int oldConsumed))
+            if (newPath is not null)
             {
-                ReadOnlySpan<char> second = rest[oldConsumed..].TrimStart();
-                if (TryReadGitPath(second, out string newRaw, out _))
-                {
-                    CurrentOldPath = StripDiffPrefix(oldRaw, "a/");
-                    CurrentNewPath = StripDiffPrefix(newRaw, "b/");
-                    AllPaths.Add(CurrentNewPath);
-                }
+                AllPaths.Add(newPath);
             }
         }
 
-        public void HandleOldFileHeader(ReadOnlySpan<char> rawSpan)
+        public void HandleNewFileHeader(string? newPath, bool isDeleted, bool rejectDeletedTests)
         {
-            string rawPath = UnquoteIfQuoted(rawSpan);
-            if (!string.Equals(rawPath, "/dev/null", StringComparison.Ordinal))
-            {
-                CurrentOldPath = StripDiffPrefix(rawPath, "a/");
-            }
-        }
-
-        public void HandleNewFileHeader(ReadOnlySpan<char> rawSpan, bool rejectDeletedTests)
-        {
-            string rawPath = UnquoteIfQuoted(rawSpan);
-            if (string.Equals(rawPath, "/dev/null", StringComparison.Ordinal))
+            if (isDeleted)
             {
                 if (rejectDeletedTests)
                 {
@@ -429,20 +420,10 @@ public sealed partial class DiffRatchetStageGate : IStageGate
                 return;
             }
 
-            CurrentNewPath = StripDiffPrefix(rawPath, "b/");
-            AllPaths.Add(CurrentNewPath);
-        }
-
-        public void HandleHunkHeader(string line)
-        {
-            Match hunkMatch = HunkHeaderRegex().Match(line);
-            if (hunkMatch.Success && int.TryParse(
-                    hunkMatch.Groups["newStart"].Value,
-                    NumberStyles.Integer,
-                    CultureInfo.InvariantCulture,
-                    out int newStart))
+            if (newPath is not null)
             {
-                CurrentNewLine = newStart;
+                CurrentNewPath = newPath;
+                AllPaths.Add(newPath);
             }
         }
 
@@ -465,83 +446,6 @@ public sealed partial class DiffRatchetStageGate : IStageGate
                     $"Deleted test file '{deletedPath}' is not allowed."));
             }
         }
-    }
-
-    private static bool TryReadGitPath(ReadOnlySpan<char> input, out string path, out int consumed)
-    {
-        if (input.IsEmpty)
-        {
-            path = string.Empty;
-            consumed = 0;
-            return false;
-        }
-
-        if (input[0] == '"')
-        {
-            StringBuilder sb = new();
-            for (int i = 1; i < input.Length; i++)
-            {
-                char c = input[i];
-                if (c == '\\' && i + 1 < input.Length)
-                {
-                    sb.Append(UnescapeGitChar(input, ref i));
-                    continue;
-                }
-
-                if (c == '"')
-                {
-                    path = sb.ToString();
-                    consumed = i + 1;
-                    return true;
-                }
-
-                sb.Append(c);
-            }
-
-            path = string.Empty;
-            consumed = 0;
-            return false;
-        }
-
-        int spaceIndex = input.IndexOf(' ');
-        if (spaceIndex < 0)
-        {
-            path = input.ToString();
-            consumed = input.Length;
-        }
-        else
-        {
-            path = input[..spaceIndex].ToString();
-            consumed = spaceIndex;
-        }
-
-        return path.Length > 0;
-    }
-
-    private static string UnquoteIfQuoted(ReadOnlySpan<char> raw)
-    {
-        if (raw.Length >= 2 && raw[0] == '"' && TryReadGitPath(raw, out string unquoted, out _))
-        {
-            return unquoted;
-        }
-
-        return raw.ToString();
-    }
-
-    private static char UnescapeGitChar(ReadOnlySpan<char> input, ref int index)
-    {
-        char next = input[++index];
-        return next switch
-        {
-            't' => '\t',
-            'n' => '\n',
-            'r' => '\r',
-            'b' => '\b',
-            'f' => '\f',
-            '"' => '"',
-            '\\' => '\\',
-            _ => next,
-        };
     }
 
     private static void CheckSecrets(
@@ -626,14 +530,6 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             && path.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static string StripDiffPrefix(string path, string prefix)
-    {
-        string normalized = GlobMatcher.NormalizePath(path);
-        return normalized.StartsWith(prefix, StringComparison.Ordinal)
-            ? normalized[prefix.Length..]
-            : normalized;
-    }
-
     private long GetElapsedMs(long startTimestamp)
     {
         return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
@@ -661,12 +557,6 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         public void RecordRemove() => Removed++;
     }
-
-    [GeneratedRegex(
-        @"^@@ -\d+(?:,\d+)? \+(?<newStart>\d+)(?:,\d+)? @@",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex HunkHeaderRegex();
 
     [GeneratedRegex(
         @"-----BEGIN\s+[A-Z0-9 ]*PRIVATE KEY-----",

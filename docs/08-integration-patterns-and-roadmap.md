@@ -98,7 +98,7 @@ flowchart LR
 
 ## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
 
-Verified baseline at **M7**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`876` passing / `20` skipped / `0` failed** across 7 `TUnit` suites × `net10.0;net11.0`, **`84.0%` line / `78.0%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, M6 holder/sandbox, and M7 NATS/wire JSON checks).
+Verified baseline at **M8**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`894` passing / `20` skipped / `0` failed** across 7 `TUnit` suites × `net10.0;net11.0`, **`84.0%` line / `77.9%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, M6 holder/sandbox, M7 NATS/wire JSON, and M8 OSS/BCL checks).
 
 ### M0–M6 · Closed Foundation (`#1`–`#5`, `#8`, `#10`, `#11`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
@@ -126,10 +126,10 @@ Verified baseline at **M7**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`),
 ### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`, Closed)
 - `#18`–`#21` — Implemented `AgentSdk.Nats` (`IAgentSerializer` + `SystemTextJsonAgentSerializer`, fail-closed fabric specs, `SubjectRegistry`, CAS `NatsSessionJournal` + lost-ack recovery, KV/ObjectStore registries, per-lane `fx_workers_p0/p1/p2` `NatsWorkQueue` with `<P>_META` lease-attempt tracking, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory DLQ, W3C `traceparent` + `baggage` propagation, `NatsAgentClient`, `AddAgentNats`), `AgentSdk.Worker` (`OnDemandBundleArchiveCache`, `WorkerSessionRpcServer`, `AgentWorkerService`, `AddAgentWorker`), `samples/AgentSdk.Worker.Host` (`--dry-run` + `HolderDaemon`), and `tests/AgentSdk.Nats.Tests` (`28/28` × 2 TFMs against ephemeral `nats-server -js` and `Testcontainers.Nats`).
 
-### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`, **Next**)
-- `#32`, `#34`–`#37` — Adopt official upstream SDKs where they reduce maintenance without weakening agnostic parity or AOT/trim compatibility.
+### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`, Closed)
+- `#32`, `#34`–`#37` — Migrated `WorkerMcpServer` onto `ModelContextProtocol.AspNetCore 2.5.0` (verified end-to-end with `McpClient`), `McpGateway` onto BCL `System.Net.ServerSentEvents.SseParser`, `ArtifactSchemaStageGate` onto `Corvus.Text.Json.Validator 5.8.15` (collision-free AOT-safe `JsonSchemaEvaluator.Compile`), `CrossModelReviewStageGate` onto BCL `JsonSchemaExporter`, diff parsing onto shared streaming `UnifiedDiffScanner`, `ClaudeMarkdownImporter` onto `VYaml 1.6.2` (quoted-comma fix + shared `YamlScalarFormatter`), `SemVerRangeMatcher` onto `Semver 3.0.0`, and unified `PathGlobMatcher` onto `Microsoft.Extensions.FileSystemGlobbing 11.0.1` (removed unused `ModelContextProtocol.Extensions.Skills`).
 
-### M9 · Polyglot Interop, Templates & Ecosystem (Milestone 9, Epic `#30`)
+### M9 · Polyglot Interop, Templates & Ecosystem (Milestone 9, Epic `#30`, **Next**)
 - `#22` — Optional `AgentSdk.Serialization.Protobuf` (`agentsdk.session.v1` / `agentsdk.effect.v1` wire interop).
 - `#24` — Reference workflow templates (GitHub issue/PR automation, chat gateway MCP bridges).
 - `#45` — OpenTelemetry `gen_ai.*` & `process.*` collector config, Grafana panels, and alerting rules.

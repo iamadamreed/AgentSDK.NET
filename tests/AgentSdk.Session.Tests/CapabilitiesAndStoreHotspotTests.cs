@@ -150,6 +150,84 @@ public sealed class CapabilitiesAndStoreHotspotTests
     }
 
     [Test]
+    public async Task ClaudeMarkdownImporter_Handles_Block_Scalars_Nested_Metadata_And_Quoted_Comma_Scalars()
+    {
+        string markdown = """
+            ---
+            name: yaml-edge-bot
+            displayName: |
+              Multi Line
+              Display
+            description: >-
+              Folded summary line
+              continued here
+            metadata:
+              owner: team-a
+              nested:
+                flag: true
+            skills: "beta,gamma"
+            mcpServers: 'delta,epsilon'
+            tools: Read, Grep
+            ---
+            Body prompt.
+            """;
+
+        AgentPackage pkg = ClaudeMarkdownImporter.ImportAgentMarkdown(markdown, "fallback");
+
+        await Assert.That(pkg.Slug).IsEqualTo("yaml-edge-bot");
+        await Assert.That(pkg.DisplayName).IsEqualTo("Multi Line\nDisplay");
+        await Assert.That(pkg.Description).IsEqualTo("Folded summary line continued here");
+        await Assert.That(pkg.Skills).IsEquivalentTo(["beta,gamma"]);
+        await Assert.That(pkg.McpServers).IsEquivalentTo(["delta,epsilon"]);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileRead);
+        await Assert.That(pkg.Tools.Allowed).Contains(ToolCapability.FileSearch);
+    }
+
+    [Test]
+    public async Task SemVerRangeMatcher_Evaluates_Npm_Or_Hyphen_And_X_Ranges()
+    {
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.0.0", "1.0.0 || 2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("2.0.0", "1.0.0 || 2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.5.0", "1.0.0 || 2.0.0")).IsFalse();
+
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.0.0", "1.0.0 - 2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.5.3", "1.0.0 - 2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("2.0.0", "1.0.0 - 2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("2.0.1", "1.0.0 - 2.0.0")).IsFalse();
+
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.2.0", "1.2.x")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.2.9", "1.2.x")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.3.0", "1.2.x")).IsFalse();
+
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.2.5", ">=v1.2.0 <v2.0.0")).IsTrue();
+        await Assert.That(SemVerRangeMatcher.IsMatch("1.2.5", "^V1.2.0")).IsTrue();
+    }
+
+    [Test]
+    public async Task PathGlobMatcher_Normalizes_And_Matches_Wildcards_And_Case_Sensitivity()
+    {
+        await Assert.That(PathGlobMatcher.NormalizePath(@" ./\./src\app\file.cs ")).IsEqualTo("src/app/file.cs");
+        await Assert.That(PathGlobMatcher.IsMatch(string.Empty, "*.cs")).IsFalse();
+        await Assert.That(PathGlobMatcher.IsMatch("src/app.cs", "   ")).IsFalse();
+
+        await Assert.That(PathGlobMatcher.IsMatch("src/app.cs", "src/*.cs")).IsTrue();
+        await Assert.That(PathGlobMatcher.IsMatch("src/nested/app.cs", "src/*.cs")).IsFalse();
+        await Assert.That(PathGlobMatcher.IsMatch("src/nested/app.cs", "src/**/*.cs")).IsTrue();
+        await Assert.That(PathGlobMatcher.IsMatch(@"./config\key1.pem", "./config/key?.pem")).IsTrue();
+        await Assert.That(PathGlobMatcher.IsMatch("config/key12.pem", "config/key?.pem")).IsFalse();
+
+        await Assert.That(PathGlobMatcher.IsMatch("SRC/App.CS", "src/**/*.cs", StringComparison.OrdinalIgnoreCase)).IsTrue();
+        await Assert.That(PathGlobMatcher.IsMatch("SRC/App.CS", "src/**/*.cs", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(PathGlobMatcher.IsMatch("Config/Key1.pem", "config/key?.pem", StringComparison.OrdinalIgnoreCase)).IsTrue();
+        await Assert.That(PathGlobMatcher.IsMatch("Config/Key1.pem", "config/key?.pem", StringComparison.Ordinal)).IsFalse();
+
+        await Assert.That(PathGlobMatcher.IsMatchAny("secrets/api.key", ["*.env", "secrets/**"], out string? matched)).IsTrue();
+        await Assert.That(matched).IsEqualTo("secrets/**");
+        await Assert.That(PathGlobMatcher.IsMatchAny("src/main.cs", ["*.env", "secrets/**"], out string? noMatch)).IsFalse();
+        await Assert.That(noMatch).IsNull();
+    }
+
+    [Test]
     public async Task InMemorySessionStore_Filters_ListAsync_And_Streams_Replay_Plus_Live_In_WatchAsync()
     {
         InMemorySessionStore store = new();

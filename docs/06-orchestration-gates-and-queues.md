@@ -189,7 +189,7 @@ public interface IStageGate
    - `UndoWindow(TimeSpan)` — delays irreversible `Ship` actions so a human can cancel within e.g. 60 seconds.
    - `AutoApprove` — enabled explicitly only after a workflow earns measured confidence.
 
-> **Current implementation:** `CommandStageGate`, `DiffRatchetStageGate`, `ArtifactSchemaStageGate`, `CrossModelReviewStageGate`, `HumanApprovalStageGate`, and `CompositeStageGate` are implemented in `src/AgentSdk.StageGates/`. Adopting `Corvus` for JSON Schema validation (`#35`) and an OSS globbing library to replace `GlobMatcher` (`#37`) are tracked in **M6**.
+> **Current implementation (M8, `#35` & `#37` — Implemented & Tested):** `CommandStageGate`, `DiffRatchetStageGate`, `ArtifactSchemaStageGate`, `CrossModelReviewStageGate`, `HumanApprovalStageGate`, and `CompositeStageGate` are implemented in `src/AgentSdk.StageGates/`. `ArtifactSchemaStageGate` validates Draft 2020-12 schemas via `Corvus.Text.Json.Validator 5.8.15` (`JsonSchemaEvaluator.Compile` with `JsonSchemaCodeGeneration.Disabled` — collision-free across `$id`-less schemas and NativeAOT-safe), `CrossModelReviewStageGate` exports `ReviewVerdictSchemaJson` via BCL `System.Text.Json.Schema.JsonSchemaExporter` (`StageGatesJsonContext.Default.ReviewVerdict`), `DiffRatchetStageGate` and `HumanApprovalStageGate` share streaming `UnifiedDiffScanner`, and `GlobMatcher` delegates to `AgentSdk.Capabilities.Tools.PathGlobMatcher` (`Microsoft.Extensions.FileSystemGlobbing 11.0.1`).
 
 ### Circuit-Broken Retry Loop
 - `FailedRetryable(findings)` wakes/continues the **same builder session** (`Warm` or `Resume` → warm prompt cache) with exact structured `GateFinding[]` — never raw 5,000-line log dumps.

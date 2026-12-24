@@ -503,8 +503,8 @@ public sealed class BundleMaterializer : IBundleMaterializer
     {
         StringBuilder sb = new();
         sb.Append("---\n");
-        sb.Append("description: ").Append(FormatYamlScalar(agent.Description)).Append('\n');
-        sb.Append("name: ").Append(FormatYamlScalar(agent.Slug)).Append('\n');
+        sb.Append("description: ").Append(YamlScalarFormatter.Format(agent.Description)).Append('\n');
+        sb.Append("name: ").Append(YamlScalarFormatter.Format(agent.Slug)).Append('\n');
         if (agent.Skills.Count > 0)
         {
             List<string> sortedSkills = [.. agent.Skills];
@@ -512,7 +512,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
             sb.Append("skills:\n");
             foreach (string skill in sortedSkills)
             {
-                sb.Append("  - ").Append(FormatYamlScalar(skill)).Append('\n');
+                sb.Append("  - ").Append(YamlScalarFormatter.Format(skill)).Append('\n');
             }
         }
 
@@ -526,17 +526,6 @@ public sealed class BundleMaterializer : IBundleMaterializer
         }
 
         return sb.ToString();
-    }
-
-    private static string FormatYamlScalar(string value)
-    {
-        string singleLine = value.Replace("\r\n", " ", StringComparison.Ordinal)
-            .Replace('\n', ' ')
-            .Replace('\r', ' ')
-            .Trim();
-        string escaped = singleLine.Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("\"", "\\\"", StringComparison.Ordinal);
-        return string.Concat("\"", escaped, "\"");
     }
 
     private static void WriteSortedStringMap(
