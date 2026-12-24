@@ -10,15 +10,18 @@
 
 | Ring 1 Interface | In-Memory Default (Tests / Local) | `AgentSdk.Nats` Distributed Implementation *(M5)* |
 |---|---|---|
-| `ISessionJournal` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream per-session stream `<P>_EV_<sid>` (`ExpectLastSequence` CAS + `Nats-Msg-Id`) |
-| `ISessionRegistry` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream KV `<P>_SESSIONS` (CAS revision updates) |
-| `ISendInbox` *(planned, M5)* | — *(in-runtime channel)* | JetStream stream `<P>_SENDS` (client-idempotent admission) |
-| `IWorkQueue` | `InMemoryWorkQueue` (`AgentSdk.WorkQueue`) | JetStream `WorkQueue` stream `<P>_FX` (`30s AckWait` + `10s AckProgress` heartbeats) |
-| `IRunInputLog` *(planned, M5)* | — *(in-memory driver)* | JetStream stream `<P>_RUN_IN` (durable statechart inputs & effect results) |
-| `ICapabilityRegistry` | `InMemoryCapabilityRegistry` (`AgentSdk.Capabilities`) | JetStream KV `<P>_CAPABILITIES` (watchable hot-reload of `AgentPackage`, `SkillManifest`, and `CanonicalMcpServer` records) |
-| `IArtifactStore` | `InMemoryArtifactStore` (`AgentSdk.Session`) | JetStream Object Store `<P>_ARTIFACTS` (SHA-256 verified skill archives, checkpoints, run artifacts) |
-| `IRealtimeBus` *(planned, M5)* | — *(local event stream)* | Core NATS Pub/Sub + Request/Reply (`ag.session.*`, `ag.dev.<cid>.live`) |
-| `WorkerRegistry` *(planned, M5)* | Local single-node | JetStream KV `<P>_WORKERS` (TTL heartbeat presence, probed `InstalledToolchain[]`, `HostCapabilities[]`, load, accounts) |
+| `ISessionJournal` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream single `<P>_EVENTS` stream (`ExpectedLastSubjectSequence` + `FilterSubjects` + `LastBySubj`, evolving per-session `<P>_EV_<sid>` in **M11.1 `#66`**) |
+| `ISessionRegistry` | `InMemorySessionStore` (`AgentSdk.Session`) | JetStream KV `<P>_SESSIONS` (CAS revision updates + `WorkerEpoch` zombie fencing, `#64`) |
+| `ICollaborationBusHandler` / `ISendInbox` | `InMemoryCollaborationBusHandler` (`AgentSdk.Session`, `#68`) | JetStream stream `<P>_INBOX` (evolving `<P>_SENDS`: `ag.inbox.<sid>` + `ag.status.<runId>.<agentSlug>` `LastPerSubject`, coalesced `p0` wakes, `#68`) |
+| `IWorkQueue` | `InMemoryWorkQueue` (`AgentSdk.WorkQueue`) | JetStream `WorkQueue` stream `<P>_FX` (`30s AckWait`, `10s AckProgress`, `AckOpts.NakDelay`, `Overflow` affinity, `#66`) |
+| `IStatechartDecisionHandler` / `IRunInputLog` | In-memory `StatechartEngine` driver | JetStream stream `<P>_RUN_IN` (leaderless OCC fold + `fx-<runId>-<seq>-<i>`, `#69`) |
+| `IHumanGateBusHandler` | In-memory pending interaction store | JetStream stream `<P>_GATES` (`DeliverPolicy.LastPerSubject` for late-attaching UIs, `#69`) |
+| `IGovernanceLedger` | `InMemoryGovernanceLedger` (`AgentSdk.WorkQueue`, `#69`) | JetStream KV `<P>_META` CAS (`gov.run.<rootRunId>`) + `<p>.run.cancel.<sid>` subtree broadcast (`#69`) |
+| `ICapabilityRegistry` | `InMemoryCapabilityRegistry` (`AgentSdk.Capabilities`) | JetStream KV `<P>_CAPABILITIES` (revision-gated watchable hot-reload, `#64`, + immutable `pbver` stream, `#77`) |
+| `IArtifactStore` / `IWorkspaceSynchronizer` | `InMemoryArtifactStore` (`AgentSdk.Session`) | Streaming JetStream Object Store `<P>_ARTIFACTS` (`MaxChunkSize = 512 KiB`, `AddLinkAsync`, `git bundle unbundle` + `SleepAsync()` checkpoints, `#70`) |
+| `IOAuthRefreshCoordinator` / Leases | `SingleFlightOAuthRefreshCoordinator` | JetStream KV `<P>_LEASES` (`History = 1`, `LimitMarkerTTL = 60s`) + `oauth.unknown.*` latch (`#67`) |
+| `IRealtimeBus` / Worker Discovery | Local single-node | Core NATS Pub/Sub + Request/Reply + `NATS.Client.Services` (`agentsdk-worker`, `$SRV.*`, `RemoveEndpointAsync` drain, `#71`) |
+| `WorkerRegistry` | Local single-node | JetStream KV `<P>_WORKERS` (`History = 1`, `MaxAge = 30s`, `LimitMarkerTTL = 5m`, dead-worker takeover, `#67`) |
 
 ---
 
@@ -52,7 +55,10 @@ Because JetStream evaluates `ExpectLastSequence` **before** checking the `Nats-M
 4. **W3C `traceparent` + `baggage` propagation:** The repo pins `NATS.Net 3.4.1`; during **M7 (`#18`–`#21`)**, verify whether W3C `baggage` propagation and JetStream pull-consumer `FetchAsync` spans are built in, and ship a `CompositeTextMapPropagator` helper plus manual pull-span instrumentation wherever needed.
 5. **Auth Callout best practice:** Pair Operator Mode JWT/NKeys with a standard framework such as `Synadia.AuthCallout` (avoiding hand-rolled server-key audience and XKey bugs). Drop unauthorized auth-callout requests silently rather than replying.
 6. **Admission, circuit-breaker & holder integration (`M5` / `M6`):** `AgentSdk.Worker` pull loops consult `IHostAdmissionController` and `ICrashLoopBreaker` before fetching new work (pausing fetches instead of burning `MAX_DELIVERIES` when RAM/disk or provider breakers trip), and compose `SandboxedProcessHost` + `HolderProcessHost` (`TryReattachAsync`) for zero-dropped-turn rolling worker restarts.
-7. **Fleet-wide account pool & refresh CAS (`M5.5` → `M7`):** `AgentSdk.Nats` backs `IAccountPool` quota/cooldown state (`<P>_META` keys such as `quota.<provider>.<accountId>` with absolute UTC `BlockedUntilUtc`) and `IOAuthRefreshCoordinator` distributed locks + write-ahead refresh claim journals via JetStream KV CAS so when Worker 1 exhausts or rotates a shared account, Workers 2–N adopt the cooldown/receipt immediately without replay revocations.
+7. **Fleet-wide account pool & refresh CAS (`M5.5` → `M7` → `M11.2` `#67`):** `AgentSdk.Nats` backs `IAccountPool` quota/cooldown state (`<P>_META` keys such as `quota.<provider>.<accountId>` with absolute UTC `BlockedUntilUtc` updated via monotonic CAS + reactive `WatchAsync("quota.>")` with `OnNoData => false`) and `IOAuthRefreshCoordinator` distributed locks in `<P>_LEASES` (`History = 1`, `LimitMarkerTTL = 60s`, renewed via `JetStreamContext.TryPublishAsync` with `Nats-TTL >= 1s`) + permanent `oauth.unknown.*` fail-closed latches so Workers 2–N adopt cooldowns/rotations immediately without replay revocations.
+8. **`nats-server 2.15.1`, Single `<P>_EVENTS` Stream & Consumer Safety (`M10.6` `#64`, `M11.1` `#66`):** Upgrade CI and `NatsBrokerFixture` from `v2.11.1` to pinned `2.15.1` (setting explicit `MaxConsumers` on every `StreamSpec` for the `v2.15` default cap of `1000`). Consolidate per-session `<P>_EV_<sid>` streams into one `<P>_EVENTS` stream (`ExpectedLastSubjectSequence`, `OrderedConsumer` `FilterSubjects`, `LastBySubj`/`NextBySubj`), delete/avoid leaking ephemeral consumers on `ReadRangeAsync`, gate `NatsCapabilityRegistry` watches by `entry.Revision > lastRev`, pass `AckOpts.NakDelay`, pilot `Overflow` host-affinity consumers, and forward all 17 `AgentSessionOptions` fields in `NatsSessionCreateRequest`.
+9. **NativeAOT DI & `NATS.Client.Services` (`M11.6` `#71`):** Prefer AOT-safe `NATS.Client.Hosting` `AddNats(...)` (or an explicit source-generated `INatsSerializerRegistry`) over `AddNatsClient` (whose default reflection `NatsJsonSerializer<T>` fails at runtime under `PublishAot=true`). Expose heterogeneous workers via `NATS.Client.Services` (`NatsSvcConfig("agentsdk-worker", version)`, `UseQueueGroup = false`, `$SRV.{PING|INFO|STATS}`, `RemoveEndpointAsync` on `BeginDrain()`), and tunnel remote MCP over Core NATS (see [05-worker-mcp-collaboration-bus.md](05-worker-mcp-collaboration-bus.md)).
+10. **Durable Scheduling, Reconnects & Immutable Capability Versions (`M12.2` `#74`, `M12.5` `#77`):** Use a dedicated `Limits` stream with `AllowMsgSchedules` (`@at`/cron raw headers `Nats-Schedule`, `Nats-Schedule-Target`, `Nats-Schedule-TTL`) for `429` wake timers, long retries, and crash-safe exact-bytes `UndoWindow`. Add supervised reconnect/re-hydrate loops to registry, advisory, and RPC pumps; dedupe cross-account leaf live envelopes by seq/msg-id; split immutable capability versions (`pbver`: `MaxMsgsPerSubject = 1`, `DiscardNewPerSubject = true`, `DenyDelete`/`DenyPurge`) from mutable pointers; and enforce `compression: off`, `write_deadline: 120s`, `sync_interval: always`, and `Active` source/mirror health checks.
 
 ### On-Demand Universal Bundle Distribution
 Workers **never** bake skill catalogs or agent folders into their Docker images:
@@ -113,21 +119,22 @@ public interface IAgentSerializer
 
 ## 5. Multi-Host Topology, Profiles & Workspace Transport
 
-### 5.1 NATS Operator Mode & Environment Isolation
+### 5.1 NATS Operator Mode, Auth Callout & Environment Isolation *(M12.6, `#78`)*
 - Each environment/profile (e.g., `prod`, `staging`, `personal`) is an isolated **NATS account** with scoped signing keys per role (`gateway`, `worker`, `governor`, `client`).
-- Workers in one account physically cannot subscribe to or publish into another account's sessions, KV buckets, or artifacts.
+- An optional .NET Auth Callout service on `$SYS.REQ.USER.AUTH` (`NATS.NKeys` `KeyPair.Open`/`Seal` + `NATS.Jwt` short-lived 5–15m JWTs, silently dropping unauthorized requests; `DecodeClaims<T>` verified under `PublishAot=true`) restricts each worker strictly to its own `ev`/`worker`/`fx.host`/`fx.pool`/read-only `CAPABILITIES` subjects.
 - Only the `governor` signing key holds publish permission to `<p>.inbox.<sid>`, guaranteeing agents cannot spoof each other or bypass hop limits.
 
-### 5.2 Edge Resilience (Leaf Nodes)
-- Intermittent hosts (e.g., macOS hardware workers for Xcode/Swift builds) connect to the central NATS hub as **leaf nodes** with preloaded credentials and local JetStream mirroring for small read-only buckets (`<P>_CAPABILITIES`).
+### 5.2 Edge Resilience (Leaf Nodes, `JetStreamDomain` & ADR-60) *(M10.6 `#64`, M12.6 `#78`)*
+- Intermittent hosts (e.g., macOS hardware workers for Xcode/Swift builds) connect to the central NATS hub as **leaf nodes** with `jetstream { domain: edge_<wid> }`, `compression: off`, `write_deadline: "120s"`, `ping_interval: "15s"`, and `Active` health checks on sources/mirrors.
+- `NatsFabricProvisioner` supports `JetStreamDomain`/`JsApiPrefix` and **skip-primary** mode on edge nodes so leaves mirror `<P>_CAPABILITIES` (`NatsKVConfig.Mirror`) and `<P>_ARTIFACTS` (`StreamConfig.Mirror`) using leaf-scoped bucket names (e.g., `<P>_ARTIFACTS_<NODE>`) to avoid hub/leaf Object Store shadow-copy corruption, plus ADR-60 `WorkQueue` mirroring/sourcing (`nats-server v2.14+`) and server-side canary `mappings`.
 - Long-running cloud/on-prem work never runs solely on a laptop; if a leaf disconnects mid-session, core factory runs keep progressing on server workers and the client catches up cleanly via `AttachRequest(afterSeq, epoch)`.
 
 ### 5.3 Multi-Host Workspace Transport
 - **Same host (`Warm`, `Resume`, `Fork`):** Isolated per-session git clone borrowing from a local read-only git object mirror (fast, zero network copy, hard file boundary vs linked worktrees).
-- **Cross-host handoff (`Implement` on Host A → `Review` / macOS build on Host B):**
-  - Tracked code moves via git branch (`factory/<run-id>`) or compressed git bundles uploaded to `<P>_ARTIFACTS`.
+- **Cross-host handoff (`Implement` on Host A → `Review` / macOS build on Host B, `M11.5` `#70`):**
+  - Tracked code + dirty state moves via streaming `IWorkspaceSynchronizer` (`git bundle create`/`verify`, `tracked.patch`, capped symlink-free `untracked.zip` with APFS case-collision guard) uploaded to `<P>_ARTIFACTS` (`MaxChunkSize = 512 KiB`, `AddLinkAsync` aliases) and restored via `SafeGitWorkspaceCloner.ApplyVerifiedBundleAsync` (`git bundle unbundle`, preserving `protocol.file.allow=never`).
   - Non-git context (`BRIEF.md`, `PLAN.md`, `FINDINGS.json`, review reports) moves exclusively via `<P>_ARTIFACTS`.
-  - Session transcript checkpoints (for deliberate cross-host migration) are compressed and SHA-256 verified in `<P>_ARTIFACTS`. For Antigravity (`agy 1.6.3`), M0 `P-04` `[CONFIRMED]` that the minimal cross-host checkpoint is the single SQLite file **`conversations/<sessionId>.db`** (restores via `session/load` with 2 replay updates or `session/resume` with 0 replay updates).
+  - Session transcript checkpoints (for deliberate cross-host migration on `SleepAsync()`) are compressed, credential-stripped, and SHA-256 verified at `ckpt.<sid>.<agentEpoch>.<sha256>` with `ckpt.latest.<sid>` alias, remapping `<encoded-cwd>` for `claude`/`grok`. For Antigravity (`agy 1.6.3`), M0 `P-04` `[CONFIRMED]` that the minimal cross-host checkpoint is the single SQLite file **`conversations/<sessionId>.db`** (restores via `session/load` with 2 replay updates or `session/resume` with 0 replay updates).
 
 ### 5.4 End-to-End Multi-Host Software Factory Sequence
 

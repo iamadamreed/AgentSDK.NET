@@ -1,6 +1,6 @@
 # 08 · Integration Patterns & Implementation Roadmap
 
-This document shows the three canonical ways open-source adopters integrate **AgentSDK.NET** — from a zero-broker local CLI to a multi-host event-driven software factory — followed by the restructured **M0–M9** implementation and verification roadmap.
+This document shows the canonical ways open-source adopters integrate **AgentSDK.NET** — from a zero-broker local CLI to a symmetric multi-host peer mesh and event-driven software factory — followed by the **M0–M12** implementation and verification roadmap.
 
 ---
 
@@ -16,9 +16,9 @@ Ideal for CLI utilities, desktop applications, CI steps, and fast deterministic 
 
 ---
 
-### Pattern 2 · Stateless Web/Chat Gateway + Distributed Worker Fleet (`NatsAgentClient` + `AgentSdk.Worker`)
+### Pattern 2 · Symmetric Peer Mesh or Split Gateway + Worker Fleet (`NatsAgentClient` + `AgentSdk.Worker`)
 
-The standard pattern for upgrading any single-host agent or bot server into a resilient, horizontally scaled fleet:
+**Host modularity is capable, not required.** By default, every peer host in a multi-node fleet can stay **symmetric** — registering `AddAgentSdk()`, local harness drivers, `AddAgentNats()`, and `AddAgentWorker()` so any node can both submit/orchestrate runs and execute local or remote turns. When a deployment wants strict perimeter isolation (e.g., separating public web/chat traffic from build machines), the exact same packages allow stripping a node down to a **CLI-free stateless gateway** or a **headless worker**:
 
 | Single-Host Anti-Pattern | Distributed Pattern with AgentSDK.NET |
 |---|---|
@@ -100,9 +100,9 @@ flowchart LR
 
 ---
 
-## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
+## 2. Phased Implementation & Verification Roadmap (`M0`–`M12`)
 
-Verified baseline at **M9 (All Milestones Complete)**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`938` passing / `20` skipped / `0` failed** across 7 `TUnit` suites × `net10.0;net11.0`, **`84.6%` line / `78.6%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, M6 holder/sandbox, M7 NATS/wire JSON, M8 OSS/BCL, and M9 Protobuf v3 checks).
+Verified baseline at **M9 (All M0–M9 Milestones Closed)**: **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`940` passing / `20` skipped / `0` failed** across 7 `TUnit` suites × `net10.0;net11.0`, **`84.6%` line / `78.6%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, and `AgentSdk.AotSmoke` (including M5 containment/resilience, M5.5 multi-account, M6 holder/sandbox, M7 NATS/wire JSON, M8 OSS/BCL, and M9 Protobuf v3 checks).
 
 ### M0–M6 · Closed Foundation (`#1`–`#5`, `#8`, `#10`, `#11`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
@@ -138,3 +138,11 @@ Verified baseline at **M9 (All Milestones Complete)**: **18 NuGet packages** (`1
 - `#24` — Reference workflow templates under `templates/` ([`chat-gateway-mcp-bridge`](../templates/chat-gateway-mcp-bridge/README.md) and [`issue-to-pr-factory`](../templates/issue-to-pr-factory/README.md)).
 - `#45` — OpenTelemetry `gen_ai.*` & `process.*` collector configuration, Grafana dashboard panels, and alerting rules ([`deploy/observability/README.md`](../deploy/observability/README.md)).
 - `#38` — Upstream OSS SDK readiness, CLI/SDK watchlist, and keep-vs-adopt ADR ([`adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md`](adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md)).
+
+### M10–M12 · Open Roadmap (Hardening, JetStream Multi-Host Mesh & Zero-Trust Fabric)
+
+> **CLI Version Probe-Gate Rule:** Historical observations from older CLI releases are re-verified against current pinned binaries (`claude 2.1.357`, `agy 1.6.3`, `grok 1.0.116`) before adding CLI-specific flags or guards (`#60`, `#73`, `#75`); SDK-owned C# runtime, sandbox, stage-gate, NATS, and wire-leniency fixes proceed independently.
+
+- **M10 · Correctness, Isolation, Sandbox & Gate Hardening (`milestone/12`, Epic `#65`, `#59`–`#64`):** Cost delta + `IModelPricingCatalog`, human-wait watchdog exemptions, off-actor `can_use_tool`, two-epoch separation (`#59`); cross-`ConfigDirectory` `ForkAsync` + probe-gated CLI parity fixes (`#60`); out-of-process `HolderDaemon` + Linux `bwrap`/`pasta`/`seccomp` + macOS Seatbelt fixes (`#61`); complete SSRF IP classifier, DNS check, container-socket guard & non-Bearer redaction (`#62`); `CommandStageGate` `executed > 0`, `DiffRatchetStageGate` BLOCK test-integrity rules & `CrossModelReviewStageGate` / `StatechartEngine` hardening (`#63`); revision-gated capability watches, consumer-leak fix, CAS session fencing, APFS case-collision guard & Protobuf/JSON wire leniency (`#64`).
+- **M11 · First-Class JetStream Multi-Host Agent Mesh (`milestone/13`, Epic `#72`, `#66`–`#71`):** `nats-server 2.15.1` CI bump, single `<P>_EVENTS` stream, full 17-field `AgentSessionOptions` forwarding, `Overflow` affinity & `AckOpts.NakDelay` (`#66`); `<P>_LEASES`, reactive quota sync, distributed OAuth mutex & dead-worker takeover (`#67`); `ICollaborationBusHandler`, `<P>_INBOX`, `ISubagentBusHandler` & KV CAS fan-in barriers (`#68`); leaderless `<P>_RUN_IN` statechart fold, `<P>_GATES`, `IGovernanceLedger` & `AgentWorkItemExecutor` (`#69`); streaming `NatsArtifactStore`, `IWorkspaceSynchronizer` & cross-host `SleepAsync()` session migration (`#70`); zero-port NATS-tunneled MCP gateway, `NATS.Client.Services` discovery/drain & AOT-safe `AddNats` DI (`#71`).
+- **M12 · Operational Hardening, In-Loop Gates & Zero-Trust Fabric (`milestone/14`, Epic `#79`, `#73`–`#78`):** SHA-256 CLI pin store with pin-bump re-probe workflow, catalog validation & offline opt-outs (`#73`); `LockfileAdmissionStageGate`, `RiskyPathGlobs` & `AllowMsgSchedules` exact-bytes `UndoWindow` (`#74`); harness-agnostic egress credential-swap proxy & optional probe-gated in-loop hook shim (`#75`); proposal-first autonomy opt-in, authorized hop reset, cache-safe `SkillStatusProbe` & tail lessons injection (`#76`); OTel `gen_ai.*` semconv, per-call `llm_request` spans, `TRACEPARENT` propagation, supervised NATS reconnects & `pbver` immutable capability versions (`#77`); Auth Callout scoped JWT issuer, Edge Leaf Node mirroring & triage/chunking primitives (`#78`).

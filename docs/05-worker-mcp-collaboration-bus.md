@@ -38,6 +38,16 @@ Replaces single-vendor messaging (like Claude-only `SendMessage`) with cross-mod
 |---|---|---|
 | `send_message` | `(to: string, content: string, urgent?: bool) -> { status, messageId, hopRemaining }` | Routes through `IAgentGovernor` (checks roster ACL, stamps unforgeable sender identity, increments hop count, rejects cycles/over-budget sends). Delivers to target session's durable inbox — waking it via `Resume` if asleep. |
 | `read_inbox` | `() -> { messages: [{ id, from, sentAtUtc, hopCount, content }] }` | Drains unread governed messages delivered to this session. |
+| `broadcast_status` *(M11.3, `#68`)* | `(status: string, summary: string, progressPct?: int) -> { publishedAtUtc }` | Publishes latest status snapshot for this agent to `<p>.status.<runId>.<agentSlug>` (`LastPerSubject` on `<P>_INBOX`) or the in-memory bus so peers and UIs observe progress without polling transcripts. |
+
+#### Ring 1 (In-Memory) vs Ring 2 (NATS JetStream) Handler Mapping *(M11.3–M11.4, `#68`–`#69`)*
+
+| MCP Bus Interface | Ring 1 Broker-Free Default | Ring 2 `AgentSdk.Nats` Backend |
+|---|---|---|
+| `ICollaborationBusHandler` | `InMemoryCollaborationBusHandler` | `NatsCollaborationBusHandler` over `<P>_INBOX` (`ag.inbox.<sid>`, `ag.status.<runId>.<agentSlug>`, coalesced `p0` wake `wake:{sid}:cursor:{lastAckedSeq}`, batch drain Acked after `SendAdmittedEvent`) |
+| `ISubagentBusHandler` | `DirectYieldHandler` (preserves `Brief`, `ArtifactRefs`, `Branch`, `taskPrompt`) | `NatsSubagentBusHandler` + `<P>_META` KV CAS `barrier.<groupId>` (`all`/`quorum`, created pre-enqueue, single-winner wake before child Ack) |
+| `IHumanGateBusHandler` | In-memory pending interaction store | `NatsHumanGateBusHandler` over `<P>_GATES` (`DeliverPolicy.LastPerSubject`, preserves `allowFreeText`/`taskDagJson`, resolves via `p0` `session.resolve_interaction`) |
+| `IStatechartDecisionHandler` | In-memory `StatechartEngine` runner | `NatsStatechartRunCoordinator` (leaderless OCC fold on `<P>_RUN_IN` with deterministic `fx-<runId>-<seq>-<i>` effect IDs) |
 
 ### Pack 2 · Fabric Subagents (`subagents`)
 Enables controlled multi-host, cross-model delegation using any canonical `AgentPackage` slug (details & bounds in [06-orchestration-gates-and-queues.md](06-orchestration-gates-and-queues.md)):
@@ -106,3 +116,19 @@ sequenceDiagram
     RT->>CLI: Wake via Resume(vendorSessionId) (cache preserved!)
     CLI->>RT: Continues seamlessly with "[Interaction Resolved: approved] Ship with backup"
 ```
+
+---
+
+## 4. Zero-Port Cross-Host MCP Tunneling over NATS *(M11.6, `#71`)*
+
+Local CLIs always speak loopback `http://127.0.0.1:<port>/mcp-gateway/{token}/{serverName}` to their host's `WorkerMcpServer`. When an upstream MCP server lives on another peer or gateway host (holding external API/chat tokens in memory), `AgentSdk.Nats` tunnels the call over **Core NATS** so **zero inbound HTTP ports or mTLS reverse proxies** are required:
+
+- **Subject routing:** `ag.mcp.req.<nodeOrPool>.<serverName>`.
+- **Unary JSON calls:** `INatsClient.RequestAsync<byte[], byte[]>` using raw byte serialization bounded by `ServerInfo.MaxPayload`.
+- **Streaming (SSE / chunked) calls:** Caller creates a reply `NewInbox()` and subscribes with `StopOnEmptyMsg = true`, `IdleTimeout`, and `StartUpTimeout`; responder emits framed chunks carrying `Mcp-Frame`, `Mcp-Seq`, and `Mcp-Content-Type`, terminated by an empty sentinel frame.
+- **Security invariants:**
+  1. Never transmit the loopback `{token}` over NATS.
+  2. Enforce `McpGatewayFilter` on **both** caller and responder sides.
+  3. Resolve `CredentialRef` strictly in memory on the owning host via `ICredentialResolver`.
+  4. Clamp bodies to `MaxRequestBodyBytes` and frames below `ServerInfo.MaxPayload`.
+  5. Keep SSRF-safe `CreateSafeHttpHandler` on the responder and redact errors via `SecretRedactor`.

@@ -54,7 +54,8 @@ Every worker enforces (implemented by `AgentGovernor` and `RunTreeCoordinator` i
 2. **Hop budgets:** Only a human reply or an explicit statechart stage transition resets `HopCount`.
 3. **Unforgeable provenance:** Sender identity (`FromSession`, `FromAgentSlug`) is stamped by the worker/NATS identity — never parsed from LLM-generated `[from @...]` text.
 4. **Budget carving:** Child runs draw from the parent `RootRunId`'s remaining USD/turn budget.
-5. **Cascading tree cancellation:** Aborting or parking a parent run cancels/parks every live descendant across all hosts.
+5. **Cascading tree cancellation:** Aborting or parking a parent run cancels/parks every live descendant across all hosts (via `<p>.run.cancel.<sid>` broadcast when distributed).
+6. **Shared atomic ledger & proposal-first defaults *(M11.4 `#69`, M12.4 `#76`)*:** `IGovernanceLedger` persists `RemainingBudgetUsd`, `SpentTurns`, `MaxDepth`, `MaxFanOut`, `ActiveChildrenByParent`, and `HopCountBySession` locally in memory or atomically across hosts in `<P>_META` (`gov.run.<rootRunId>` CAS). Autonomous modes (`AutoApprove`, `AskOnRiskTrigger`) require explicit proposal-first opt-in, `ResetHopCountForStageOrHuman` checks caller authorization, and `AllowedPeerSlugs` defaults to deny-all when unconfigured.
 
 ---
 
@@ -145,6 +146,9 @@ stateDiagram-v2
    - `Done` / `Ship` is unreachable without passing `VerifyGate` and required approval gates.
    - Every non-terminal state has a valid exit (no dead-end traps).
    - Every retry loop is strictly bounded by a counter or budget guard.
+7. **Hardening & Leaderless Multi-Host Execution *(M10.5 `#63`, M11.4 `#69`)*:**
+   - `MachineState` records `DefinitionId`, `DefinitionVersion`, and `StateHash` (failing closed on replay drift), clears `PassedGates` on subsequent build transitions, supports `By`/`byOwner` guards plus global `ABORT`/`ESCALATE`, guarded `RESUME`, and `CLOCK` inputs, and expands `StatechartPathChecker` to cover `Variables`, history maps, and park/resume edges.
+   - In distributed fleets, any peer worker folds `<P>_RUN_IN` via OCC (`ExpectedLastSubjectSequence` + optional `run.snap.<runId>` checkpoint in `<P>_META`), emitting effects with deterministic `IdempotencyKey = fx-{runId}-{seq}-{i}` executed by the built-in `AgentWorkItemExecutor` (`fx.spawn_agent`, `fx.evaluate_gate`, `fx.park_for_human`/`escalate`/`complete_run`, `subagent.spawn`/`fork`, `session.wake_inbox`/`resolve_interaction`).
 
 ---
 
@@ -190,6 +194,13 @@ public interface IStageGate
    - `AutoApprove` — enabled explicitly only after a workflow earns measured confidence.
 
 > **Current implementation (M8, `#35` & `#37` — Implemented & Tested):** `CommandStageGate`, `DiffRatchetStageGate`, `ArtifactSchemaStageGate`, `CrossModelReviewStageGate`, `HumanApprovalStageGate`, and `CompositeStageGate` are implemented in `src/AgentSdk.StageGates/`. `ArtifactSchemaStageGate` validates Draft 2020-12 schemas via `Corvus.Text.Json.Validator 5.8.15` (`JsonSchemaEvaluator.Compile` with `JsonSchemaCodeGeneration.Disabled` — collision-free across `$id`-less schemas and NativeAOT-safe), `CrossModelReviewStageGate` exports `ReviewVerdictSchemaJson` via BCL `System.Text.Json.Schema.JsonSchemaExporter` (`StageGatesJsonContext.Default.ReviewVerdict`), `DiffRatchetStageGate` and `HumanApprovalStageGate` share streaming `UnifiedDiffScanner`, and `GlobMatcher` delegates to `AgentSdk.Capabilities.Tools.PathGlobMatcher` (`Microsoft.Extensions.FileSystemGlobbing 11.0.1`).
+>
+> **Planned M10 & M12 Gate Hardening (`#63`, `#74`, `#75`):**
+> - `CommandStageGate` (`#63`): structured `TRX`/MTP/`go test -json` parsing requiring `executed > 0`, surfacing skipped suites, and failing closed on output truncation (>4 MiB).
+> - `DiffRatchetStageGate` (`#63`): fail closed on empty `CandidateDiffText`, language-aware **BLOCK** test-integrity rules (`unconditional skip`, `test-moved-out`, `assert-nothing`, `mock-replaces-unit`), per-file/per-family suppression ratchet (`#pragma`, `<NoWarn>`, `as unknown as`, `#nosec`, `gitleaks:allow`), and `.gitattributes` `-diff`/`binary` checks.
+> - `CrossModelReviewStageGate` (`#63`): fail closed on missing `BRIEF.md`/`PLAN.md`/diff and enforce read-only tool policy strictly in code.
+> - `LockfileAdmissionStageGate` & exact-bytes `UndoWindow` (`#74`): metadata-based admission (`DENY` missing/security-holder, `HOLD` `<7d`, `REVIEW` `<90d`/install-scripts/typosquat, private-mirror routing), lockfiles/manifests/`.gitattributes` in `RiskTriggerPolicy.RiskyPathGlobs`, and SHA-256-verified `UndoWindow` bytes persisted with typed `ReleaseAtUtc` backed by JetStream `AllowMsgSchedules`.
+> - Optional in-loop `PostToolUse` / `PostToolBatch` hook shim (`#75`): sub-20ms Unix-socket file-hash tamper + `<=3s` check, gated strictly on verified public CLI hook contracts (kernel sandboxes + `StageGate`s remain the hard boundary).
 
 ### Circuit-Broken Retry Loop
 - `FailedRetryable(findings)` wakes/continues the **same builder session** (`Warm` or `Resume` → warm prompt cache) with exact structured `GateFinding[]` — never raw 5,000-line log dumps.
