@@ -1,10 +1,13 @@
 using System.Text;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Extensions.DependencyInjection;
+using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Testing;
 using AgentSdk.Nats.Client;
 using AgentSdk.Nats.DependencyInjection;
@@ -73,6 +76,109 @@ public sealed class NatsWorkerAndClientEndToEndTests
         {
             DeleteDirectorySafe(tempRoot);
         }
+    }
+
+    [Test]
+    public async Task AddAgentWorker_Forwards_AccountCredentialStore_To_Worker_Sessions()
+    {
+        string tempRoot = CreateTempDirectory();
+        try
+        {
+            HarnessStartSpec? observedSpec = null;
+            ServiceProvider sp = await BuildAndStartCredentialWorkerAsync(
+                tempRoot,
+                spec => observedSpec = spec).ConfigureAwait(false);
+            await using (sp.ConfigureAwait(false))
+            {
+                AgentWorkerService worker = sp.GetRequiredService<AgentWorkerService>();
+                try
+                {
+                    IAgentClient client = sp.GetRequiredService<IAgentClient>();
+                    await client.RunAsync(new AgentRunRequest
+                    {
+                        Session = new AgentSessionOptions
+                        {
+                            WorkingDirectory = tempRoot,
+                            ProviderOverride = AgentProviderId.Claude,
+                            AccountId = new AccountId("main"),
+                        },
+                        Prompt = PromptInput.FromText("ping"),
+                        CloseAfterRun = true,
+                    }).ConfigureAwait(false);
+
+                    await Assert.That(observedSpec).IsNotNull();
+                    await Assert.That(observedSpec!.AccountId).IsEqualTo(new AccountId("main"));
+                    await Assert.That(observedSpec.AccountAuth).IsNotNull();
+                    await Assert.That(observedSpec.AccountAuth!.Kind).IsEqualTo(AccountAuthKind.StaticOAuthToken);
+                }
+                finally
+                {
+                    await worker.StopAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+            }
+        }
+        finally
+        {
+            DeleteDirectorySafe(tempRoot);
+        }
+    }
+
+    private static async Task<ServiceProvider> BuildAndStartCredentialWorkerAsync(
+        string tempRoot,
+        Action<HarnessStartSpec> onOpened)
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        string prefix = $"cred{Guid.NewGuid():N}"[..10];
+        FakeProcessHost processHost = new(TimeProvider.System, _ => CreateEchoProcessScript());
+
+        InMemoryAccountCredentialStore credentialStore = new();
+        credentialStore.Set(new AccountAuthMaterial
+        {
+            Provider = AgentProviderId.Claude,
+            AccountId = new AccountId("main"),
+            Kind = AccountAuthKind.StaticOAuthToken,
+            SecretBytes = Encoding.UTF8.GetBytes("tok-test"),
+        });
+
+        InMemoryHarnessDriver driver = CreateEchoDriver(AgentProviderId.Claude);
+        Action<InMemoryHarnessConnection, ILineWriter, IRuntimePermissionCallback>? innerOpened = driver.ConnectionOpened;
+        driver.ConnectionOpened = (connection, stdin, permissions) =>
+        {
+            onOpened(connection.Spec);
+            innerOpened?.Invoke(connection, stdin, permissions);
+        };
+
+        ServiceCollection services = new();
+        services.AddSingleton<IProcessHost>(processHost);
+        services.AddSingleton<IAccountCredentialStore>(credentialStore);
+        services.AddAgentSdk(opts => opts.RegisterLocalProcessHost = false);
+        services.AddHarnessDriver(_ => driver);
+        services.AddAgentNats(opts =>
+        {
+            opts.Url = broker.Url;
+            opts.SubjectPrefix = prefix;
+            opts.Storage = StreamStorage.Memory;
+            opts.Replicas = 1;
+            opts.UseNatsAgentClient = true;
+        });
+        services.AddAgentWorker(opts =>
+        {
+            opts.WorkerId = new WorkerId("w-cred-1");
+            opts.Profile = "test";
+            opts.Os = "linux";
+            opts.ToolchainsToProbe = [];
+            opts.MaxConcurrency = 2;
+            opts.HeartbeatInterval = TimeSpan.FromMilliseconds(200);
+            opts.HeartbeatTtl = TimeSpan.FromSeconds(10);
+            opts.BundleCacheRootDirectory = Path.Combine(tempRoot, "bundles");
+            opts.WorkingDirectoryRoot = tempRoot;
+            opts.EnableSessionRpcServer = true;
+            opts.EnableWorkQueueConsumer = false;
+        });
+
+        ServiceProvider sp = services.BuildServiceProvider();
+        await sp.GetRequiredService<AgentWorkerService>().StartAsync(CancellationToken.None).ConfigureAwait(false);
+        return sp;
     }
 
     [Test]

@@ -4,10 +4,12 @@
 
 using System.Globalization;
 using System.Runtime.InteropServices;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Extensions.DependencyInjection;
 using AgentSdk.Harness.Antigravity;
 using AgentSdk.Harness.Claude;
 using AgentSdk.Harness.Grok;
+using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Holder;
 using AgentSdk.Nats.DependencyInjection;
 using AgentSdk.Worker;
@@ -22,6 +24,7 @@ bool dryRun = args.Any(static arg => string.Equals(arg, "--dry-run", StringCompa
 
 ServiceCollection services = new();
 services.AddAgentSdk();
+services.AddSingleton<IAccountCredentialStore>(new EnvironmentAccountCredentialStore());
 services.AddHarnessDriver(static sp => new ClaudeHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
 services.AddHarnessDriver(static sp => new AntigravityHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));
 services.AddHarnessDriver(static sp => new GrokHarnessDriver(timeProvider: sp.GetRequiredService<TimeProvider>()));

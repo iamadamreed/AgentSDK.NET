@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -69,7 +70,9 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         ICrashLoopBreaker? crashLoopBreaker = null,
         IHostAdmissionController? admissionController = null,
         TimeProvider? timeProvider = null,
-        ILogger<AgentWorkerService>? logger = null)
+        ILogger<AgentWorkerService>? logger = null,
+        IAccountCredentialStore? accountCredentialStore = null,
+        IAccountPool? accountPool = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(connection);
@@ -122,7 +125,9 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
             mcpServer,
             crashLoopBreaker,
             admissionController,
-            _timeProvider);
+            _timeProvider,
+            accountCredentialStore,
+            accountPool);
 
         _currentAdvertisement = BuildAdvertisement(maxConcurrency: options.MaxConcurrency);
     }

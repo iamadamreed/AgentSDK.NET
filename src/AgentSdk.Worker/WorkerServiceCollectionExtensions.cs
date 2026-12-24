@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Resilience;
@@ -74,7 +75,9 @@ public static class WorkerServiceCollectionExtensions
             sp.GetService<ICrashLoopBreaker>(),
             sp.GetService<IHostAdmissionController>(),
             sp.GetService<TimeProvider>(),
-            sp.GetService<ILogger<AgentWorkerService>>()));
+            sp.GetService<ILogger<AgentWorkerService>>(),
+            sp.GetService<IAccountCredentialStore>(),
+            sp.GetService<IAccountPool>()));
 
         services.AddSingleton<IHostedService>(static sp => sp.GetRequiredService<AgentWorkerService>());
         return services;

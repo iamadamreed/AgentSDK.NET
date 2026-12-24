@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
@@ -72,7 +73,9 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         WorkerMcpServer? mcpServer = null,
         ICrashLoopBreaker? crashLoopBreaker = null,
         IHostAdmissionController? admissionController = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IAccountCredentialStore? accountCredentialStore = null,
+        IAccountPool? accountPool = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(subjects);
@@ -118,6 +121,8 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             DefaultWorkingDirectory = _defaultWorkingDirectory,
             DefaultIdleSleepTimeout = workerOptions.DefaultIdleSleepTimeout,
             SessionStateRootDirectory = sessionStateRoot,
+            AccountCredentialStore = accountCredentialStore,
+            AccountPool = accountPool,
         });
     }
 

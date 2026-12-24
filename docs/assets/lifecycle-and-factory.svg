@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="640" viewBox="0 0 1200 640" role="img" aria-labelledby="flow-title flow-desc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title id="flow-title">Session lifecycle and software factory pipeline</title>
+  <desc id="flow-desc">Top: a warm session sleeps at 0 MB of RAM, then resumes or forks. Bottom: work moves through plan, build, deterministic stage gates, cross-model review and ship, with failed gates and requested changes returning to build.</desc>
+  <defs>
+    <linearGradient id="flow-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f172a"/>
+      <stop offset="1" stop-color="#1b1840"/>
+    </linearGradient>
+    <marker id="flow-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#a5b4fc"/>
+    </marker>
+    <marker id="flow-retry" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0 L10 5 L0 10 z" fill="#fbbf24"/>
+    </marker>
+  </defs>
+
+  <rect x="1" y="1" width="1198" height="638" rx="24" fill="url(#flow-bg)" stroke="#334155" stroke-width="2"/>
+
+  <!-- Lifecycle -->
+  <text x="48" y="64" font-size="28" font-weight="700" fill="#f8fafc">Sleep while you wait</text>
+  <text x="48" y="95" font-size="20" fill="#cbd5e1">Waiting on a person, CI or another agent? The CLI exits and the session is saved.</text>
+
+  <g fill="#1e293b" stroke-width="2">
+    <rect x="48" y="150" width="290" height="110" rx="16" stroke="#fb923c"/>
+    <rect x="430" y="150" width="290" height="110" rx="16" stroke="#818cf8" stroke-dasharray="7 6"/>
+    <rect x="842" y="124" width="310" height="76" rx="16" stroke="#34d399"/>
+    <rect x="842" y="214" width="310" height="76" rx="16" stroke="#38bdf8"/>
+  </g>
+  <g font-size="26" font-weight="700" fill="#f8fafc">
+    <text x="193" y="198" text-anchor="middle">Warm</text>
+    <text x="575" y="198" text-anchor="middle">Sleep</text>
+    <text x="866" y="171">Resume</text>
+    <text x="866" y="261">Fork</text>
+  </g>
+  <g font-size="19" fill="#cbd5e1">
+    <text x="193" y="232" text-anchor="middle">CLI running, streaming</text>
+    <text x="575" y="232" text-anchor="middle" fill="#c7d2fe" font-weight="700">0 MB RAM, state saved</text>
+    <text x="1130" y="170" text-anchor="end">same session</text>
+    <text x="1130" y="260" text-anchor="end">new branch</text>
+  </g>
+  <g fill="none" stroke="#a5b4fc" stroke-width="2.5" marker-end="url(#flow-arrow)">
+    <path d="M344 205 H422"/>
+    <path d="M726 205 C780 205 780 162 834 162"/>
+    <path d="M726 205 C780 205 780 252 834 252"/>
+  </g>
+
+  <path d="M48 330 H1152" stroke="#334155" stroke-width="2"/>
+
+  <!-- Factory -->
+  <text x="48" y="384" font-size="28" font-weight="700" fill="#f8fafc">Check everything before it ships</text>
+  <text x="48" y="415" font-size="20" fill="#cbd5e1">Gates run in code, outside the model, so agents never grade their own work.</text>
+
+  <g fill="#1e293b" stroke="#475569" stroke-width="2">
+    <rect x="48" y="450" width="150" height="100" rx="16"/>
+    <rect x="246" y="450" width="150" height="100" rx="16"/>
+    <rect x="444" y="450" width="236" height="100" rx="16" stroke="#fbbf24"/>
+    <rect x="728" y="450" width="226" height="100" rx="16" stroke="#a78bfa"/>
+    <rect x="1002" y="450" width="150" height="100" rx="16" stroke="#34d399"/>
+  </g>
+  <g font-size="24" font-weight="700" fill="#f8fafc" text-anchor="middle">
+    <text x="123" y="494">Plan</text>
+    <text x="321" y="494">Build</text>
+    <text x="562" y="494">Stage gates</text>
+    <text x="841" y="494">Review</text>
+    <text x="1077" y="494">Ship</text>
+  </g>
+  <g font-size="19" fill="#cbd5e1" text-anchor="middle">
+    <text x="123" y="525">planner</text>
+    <text x="321" y="525">builder</text>
+    <text x="562" y="525">build · test · diff</text>
+    <text x="841" y="525">a different model</text>
+    <text x="1077" y="525">pull request</text>
+  </g>
+  <g stroke="#a5b4fc" stroke-width="2.5" marker-end="url(#flow-arrow)">
+    <path d="M202 500 H240"/>
+    <path d="M400 500 H438"/>
+    <path d="M684 500 H722"/>
+    <path d="M958 500 H996"/>
+  </g>
+  <g fill="none" stroke="#fbbf24" stroke-width="2.5" stroke-dasharray="7 6">
+    <path d="M841 554 V580 Q841 592 829 592 H333 Q321 592 321 580 V558" marker-end="url(#flow-retry)"/>
+    <path d="M562 554 V592"/>
+  </g>
+  <text x="581" y="620" font-size="19" fill="#fcd34d" text-anchor="middle">Failed a check? Back to build, up to a retry limit.</text>
+</svg>
