@@ -248,7 +248,79 @@ classDiagram
 
 ### Safe Workspace Isolation Rules (`IProcessHost`)
 - Clone each agent workspace via `git clone --no-local --reference <readonly-mirror>` rather than linked git worktrees so parallel agents never corrupt shared metadata or escape directory boundaries.
-- Any host-side `git` command invoked against an agent-writable directory must disable agent-controlled hooks and fsmonitor (`-c core.hooksPath=/dev/null -c core.fsmonitor=false`) or operate through a runner-owned `GIT_DIR` outside the writable tree.
+- Any host-side `git` command invoked against an agent-writable directory must disable agent-controlled hooks, fsmonitor, symlinks, external diff/pager, credential helpers, and unsafe protocols (`-c core.hooksPath=/dev/null -c core.fsmonitor=false -c core.symlinks=false -c safe.bareRepository=explicit -c protocol.file.allow=never -c protocol.ext.allow=never -c diff.external= -c core.pager=cat -c credential.helper= -c gc.auto=0`, `--no-ext-diff`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_ALLOW_PROTOCOL=https:ssh`) or operate through a runner-owned `GIT_DIR` outside the writable tree.
+
+---
+
+### 1.5 Process Supervision, Resource Governance, Watchdogs & Circuit Breakers *(M5–M6)*
+
+Autonomous CLI agents run arbitrary tools, compilers, and subprocesses. Ring 0 (`AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`) and Ring 1 (`AgentSdk.Session`, `AgentSdk.WorkQueue`) treat `IProcessHost` as a full supervisor, resource governor, and security boundary — not a bare `Process.Start` wrapper.
+
+#### Cross-Platform Containment & Resource Limits (`#49`)
+| Platform | Tree Containment (Zero Double-Fork Orphans) | Resource Caps & Telemetry | Hardening & Credential Delivery |
+|---|---|---|---|
+| **Linux** | Rootless **`cgroups v2`** scope (`systemd-run --user --scope` / delegated cgroupfs) with `memory.oom.group=1` and atomic **`cgroup.kill`**; fallback `-pgid` (`setpgid(0,0)`). | `memory.high`, `memory.max`, `memory.events` (`oom_kill` via `inotify`), `cpu.max`, `pids.max` (preferred over per-UID `RLIMIT_NPROC`), `prlimit64` (`RLIMIT_CORE=0`, `RLIMIT_NOFILE`, `RLIMIT_FSIZE`). | `prctl(PR_SET_NO_NEW_PRIVS, 1)`, `PR_SET_DUMPABLE=0`, `.NET 11` `KillOnParentExit` (parent-death anonymous pipe on `net10.0`; avoid `PR_SET_PDEATHSIG` on ThreadPool threads). Real Unix **`CredentialDeliveryMode.FileDescriptor`** via anonymous pipe + `.NET 11` `InheritedHandles`. |
+| **Windows** | NativeAOT-safe `[LibraryImport]` Win32 **Job Object** (`SafeJobHandle`) with zero-race birth (`PROC_THREAD_ATTRIBUTE_JOB_LIST` on `.NET 11`, `CREATE_SUSPENDED` on `net10.0`) and `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. | `JOB_OBJECT_LIMIT_JOB_MEMORY`, `PROCESS_MEMORY`, `ACTIVE_PROCESS`, `DIE_ON_UNHANDLED_EXCEPTION` (suppresses WER dialogs), `JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP`. | Owner-only **NTFS `DirectorySecurity`/`FileSecurity` DACLs** (current user SID, inheritance disabled) and reparse-point checks on `.secrets`; classify Win32 memory exits (`0xC0000017`, `0xC000012D`, `8`) as `Oom`. |
+| **macOS** | `POSIX_SPAWN_SETPGROUP` / `setpgid(0,0)` + `libproc` `proc_listchildpids` descendant tree reaper. | `proc_pid_rusage` (`RUSAGE_INFO_V4`) active polling of `ri_phys_footprint` & CPU time across descendants; `setrlimit(RLIMIT_CORE=0, RLIMIT_NOFILE, RLIMIT_FSIZE)`. | Terminate via `kill(-pgid, sig)` + descendant sweep; never rely solely on `Process.TotalProcessorTime` on ARM64 macOS (`dotnet/runtime#98121`). |
+
+- **Signal escalation & exit classification:** `SIGINT`/`SIGTERM` targets the full cgroup/`-pgid`/Job → `GracefulShutdownTimeout` → `SIGKILL`/`TerminateJobObject`. `MonitorExitAsync` awaits bounded `_stdoutPumpTask` drain before resolving, distinguishes `SIGINT` from forced termination (clean exit `0` stays `Normal`), reads `memory.events` `oom_kill` before `status.Signal`, and maps `SIGSEGV`/`SIGABRT`/`SIGBUS`/`SIGILL`/`SIGFPE`/`SIGSYS` to `ProcessExitReason.Crash`.
+
+#### Additive Contracts (`Abstractions.Hosting` & `Abstractions.Resilience`)
+
+```csharp
+public sealed record ProcessResourceLimits
+{
+    public long? MemoryHighBytes { get; init; }
+    public long? MemoryMaxBytes { get; init; }
+    public int? CpuQuotaPercent { get; init; }
+    public int? PidsMax { get; init; }
+    public int? MaxOpenFiles { get; init; }
+    public long? MaxFileSizeBytes { get; init; }
+    public long? MaxWorkspaceBytes { get; init; }
+    public bool DisableCoreDumps { get; init; } = true;
+}
+
+public sealed record ProcessContainmentPolicy
+{
+    public ProcessResourceLimits Limits { get; init; } = new();
+    public bool KillOnParentExit { get; init; } = true;
+    public bool IsolateProcessGroup { get; init; } = true;
+    public TimeSpan GracefulShutdownTimeout { get; init; } = TimeSpan.FromSeconds(5);
+}
+
+public readonly record struct ProcessIdentity(
+    long ProcessId,
+    long StartTimeUtcTicks,
+    long? HolderProcessId = null);
+
+public interface IHostAdmissionController
+{
+    ValueTask<AdmissionDecision> TryAdmitProcessAsync(
+        string workingDirectory, string? tempDirectory, CancellationToken ct = default);
+    void ReleaseProcessSlot();
+}
+
+public interface ICrashLoopBreaker
+{
+    CircuitState GetState(string key);
+    bool TryAcquireAttempt(string key, out CircuitLease? lease, out DateTimeOffset? retryAfterUtc);
+    void RecordOutcome(CircuitLease lease, bool succeeded, bool isFastCrash, bool countsAsFailure);
+}
+```
+
+#### Backpressure, 4-Tier Watchdogs & Circuit Breakers (`#50`)
+- **Bounded pipes & priority control channel:** `LocalProcessHandle` bounds `_stdoutChannel` (`Wait` for OS pipe flow control) and `_stderrChannel` (`DropOldest` + capped `Utf8LinePipeReader`, eliminating unbounded `StreamReader.ReadLineAsync`). `SessionRuntime` separates priority control commands (`ProcessExited`, `WatchdogExpired`, `Close`, `Send`) from bounded `InboundLine` frames so stdout floods can **never** drop `ProcessExitedCommand`. `JsonRpcConnection` enforces `MaxPendingRequests` & `DefaultRequestTimeout`; `SessionRuntime`/`AcpHarnessConnectionBase` bound `MaxTurnOutputBytes`, `_cachedTurnResults`, `_pendingPrompts`, and prune `_toolNamesByCallId`.
+- **4-tier `TimeProvider` watchdogs:** (1) `HandshakeTimeout` (spawn + ACP `initialize`/`session/*`/`session/set_config_option`); (2) `TurnStallTimeout` (`IProcessHandle.LastIoActivityUtc` + `PermissionEvaluationTimeout`); (3) `TurnTimeout` (`SendOptions.Timeout ?? DefaultTurnTimeout` → cancel → terminate → kill); (4) `MaxSessionLifetime` & `MaxProcessUptime`.
+- **Crash-loop breakers (zero-dep NativeAOT-safe):** Sliding-window failure rate + `<2s` fast-crash streak keyed by both `session:<id>` and `provider:<id>`, exponential cooldown, and strict Half-Open single-probe exclusion (excludes quota, budget, interrupt, and normal exits). `InMemoryWorkQueue` enforces redelivery backoff, `MaxLeaseDuration`, periodic `ITimer` reaping, and bounded DLQ/idempotency retention.
+- **Host admission control:** Pre-launch and `WorkQueue` checks enforce `MaxConcurrentProcesses`, `GC.GetGCMemoryInfo()` memory load watermarks, and `DriveInfo.AvailableFreeSpace` across `WorkingDirectory`, `TempDirectory`, and `.secrets` volumes.
+
+#### Kernel Sandboxing (`SandboxedProcessHost`, M6.2 / `#43`) & Crash-Surviving Holders (`HolderProcessHost`, M6.1 / `#23`)
+- **Linux sandbox:** `bwrap --die-with-parent --unshare-all --clearenv --new-session --proc /proc --dev /dev`, read-only system roots, explicit writable workspace mounts, optional read-only `.git`, `seccomp-bpf` (`PR_SET_NO_NEW_PRIVS`, block `mknod`/`ptrace`/raw host `AF_UNIX`), and `ProxySocketAllowlist` (host HTTP/SOCKS5 domain-allowlist proxy bridged via Unix socket + `socat`) or `PastaUserspaceNat` (`pasta`). Detects Ubuntu 24.04 AppArmor `kernel.apparmor_restrict_unprivileged_userns`; **fails closed** when isolation is required.
+- **macOS sandbox:** Seatbelt (`sandbox-exec -p`) SBPL profile with `(deny default)`, read-only system/runtime roots, writable workspace/temp allowlist, `(deny file-write* (subpath "<WORKDIR>/.git"))`, credential read denials (`~/.ssh`, `~/.aws`, `~/.gnupg`), and loopback/proxy-only egress.
+- **Detached holder (`conmon`/`containerd-shim` pattern):** Per-session holder with `PR_SET_CHILD_SUBREAPER` (Linux) / Job Object (Windows), single-user IPC (`0600` UDS `<104B` `sun_path` with `SO_PEERCRED`/`getpeereid`, or `PipeOptions.CurrentUserOnly` named pipe), CRC32-framed append-only journal with `ftruncate` torn-write recovery, PID-reuse guards (`pidfd_open` / `proc_pidinfo` / `GetProcessTimes` + `ProcessIdentity.StartTimeUtcTicks`), `DetachAsync()` / `RenewLeaseAsync()`, and a **dead-man parent lease TTL** that kills the child tree and zeroes `.secrets` if no worker reattaches.
+
+#### Process & Resilience OpenTelemetry (`#52`)
+Zero-dependency BCL `Meter`/`ActivitySource` constants in `AgentSdkDiagnostics`: `process.cpu.time`, `process.memory.usage`, `agentsdk.process.launches`, `agentsdk.process.exits`, `agentsdk.process.watchdog_kills`, `agentsdk.process.reattaches`, `agentsdk.circuit_breaker.transitions`, `error.type`, `process.exit.reason`, `watchdog.reason`, `circuit_breaker.state` *(keep `SessionId` and `process.pid` strictly on spans/logs — never as metric tags)*.
 
 ---
 

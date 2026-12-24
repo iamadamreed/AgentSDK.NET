@@ -41,8 +41,9 @@ Standing engineering rules for contributors and coding agents working in **Agent
 
 - Enforce security boundaries, tool/bash allowlists and denylists, protected paths, subagent depth/fanout/hop budgets, and spending caps in **deterministic code outside the LLM**, never solely in prose system prompts.
 - Enforce stage transitions through `IStageGate` checks (build, test, diff/ratchet, schema, cross-model review, risk-triggered human approval) executed outside the builder agent process.
-- **Git host safety:** Clone per-agent workspaces with `git clone --no-local --reference <mirror>` (never linked worktrees). Any host-side `git` command run against an agent-writable working tree must pass `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (or use an isolated runner-owned `GIT_DIR`).
-- Fail closed: missing permission rules, unknown stream limits (`0` instead of explicit value or `FabricLimits.Unlimited`), or conflicting JetStream/KV revisions must throw/reject rather than proceed permissively.
+- **Git host safety:** Clone per-agent workspaces with `git clone --no-local --reference <mirror>` (never linked worktrees). Any host-side `git` command run against an agent-writable working tree must pass `-c core.hooksPath=/dev/null -c core.fsmonitor=false` (and M5.3 full hardening: `core.symlinks=false`, `safe.bareRepository=explicit`, `protocol.file.allow=never`, `protocol.ext.allow=never`, `diff.external=`, `core.pager=cat`, `credential.helper=`, `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, or an isolated runner-owned `GIT_DIR`).
+- **Process containment, watchdogs & SSRF hygiene:** Treat `IProcessHost` as a supervisor and security boundary — never add unbounded stdio/control channels, drop `ProcessExitedCommand` under load, disable core-dump prevention (`RLIMIT_CORE=0` / `PR_SET_DUMPABLE=0`), follow unverified symlinks across workspace boundaries, or allow redirects/private/IMDS IP egress in `McpGateway`. Never silently fall back to unsandboxed execution when a sandbox policy requires isolation.
+- Fail closed: missing permission rules, unknown stream limits (`0` instead of explicit value or `FabricLimits.Unlimited`), missing `tools/call` `params.name` under a `ToolFilter`, or conflicting JetStream/KV revisions must throw/reject rather than proceed permissively.
 
 ## 5. Compute, Token & JetStream Discipline
 

@@ -9,7 +9,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 - **Packaging Baseline:** **`18 .nupkg` + `18 .snupkg`** verified via [`scripts/verify-packages.sh`](../scripts/verify-packages.sh) (includes `README.md`, `net10.0`/`net11.0` DLLs, XML docs, and portable PDBs)
 - **Benchmarks & NativeAOT Smoke:** [`benchmarks/AgentSdk.Benchmarks`](../benchmarks/AgentSdk.Benchmarks) (`BenchmarkDotNet 0.15.8`, `net10.0`; `SessionFoldBenchmarks` `ReplayEvents(100)` `6.864 us` / `60.23 KB`, `ReplayEvents(1000)` `192.242 us` / `1,347.2 KB`) & [`samples/AgentSdk.AotSmoke`](../samples/AgentSdk.AotSmoke)
 - **Publishing:** GitHub Packages (`https://nuget.pkg.github.com/iamadamreed/index.json`) via [`.github/workflows/publish.yml`](../.github/workflows/publish.yml)
-- **Next Active Milestone:** **M5 · NATS Distributed Fabric & Worker Fleet** → **M6 · Official OSS SDK Adoption**
+- **Next Active Milestone:** **M5 · Process Control, Resource Governance, Resilience & Safety** → **M6 · OS Kernel Sandboxing & Crash-Surviving Holders** → **M7 · NATS Distributed Fabric & Worker Fleet**
 
 ---
 
@@ -22,10 +22,11 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M2 · Lean Harnesses & Cross-Provider Parity](https://github.com/iamadamreed/AgentSDK.NET/milestone/3) | [#27](https://github.com/iamadamreed/AgentSDK.NET/issues/27) | 3 / 3 | **Closed** |
 | [M3 · Stage Gates, Statechart, WorkQueue & In-Memory Factory](https://github.com/iamadamreed/AgentSDK.NET/milestone/4) | [#28](https://github.com/iamadamreed/AgentSDK.NET/issues/28) | 4 / 4 | **Closed** |
 | [M4 · Verification, Live Harness Parity & Benchmarks](https://github.com/iamadamreed/AgentSDK.NET/milestone/5) | [#46](https://github.com/iamadamreed/AgentSDK.NET/issues/46) | 5 / 5 | **Closed** |
-| [M5 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open (Next)** |
-| [M6 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open** |
-| [M7 · Process Sandboxing & Crash Survival](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 0 / 3 | **Open** |
-| [M8 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
+| [M5 · Process Control, Resource Governance, Resilience & Safety](https://github.com/iamadamreed/AgentSDK.NET/milestone/10) | [#53](https://github.com/iamadamreed/AgentSDK.NET/issues/53) | 0 / 4 | **Open (Next)** |
+| [M6 · OS Kernel Sandboxing & Crash-Surviving Holders](https://github.com/iamadamreed/AgentSDK.NET/milestone/8) | [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48) | 0 / 3 | **Open** |
+| [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 0 / 4 | **Open** |
+| [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 0 / 5 | **Open** |
+| [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 0 / 4 | **Open** |
 
 ---
 
@@ -48,9 +49,9 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | **Ring 2** | `AgentSdk.Extensions.AI` | **Implemented & Tested** | Optional `IChatClient` adapter (`AsIChatClient`) |
 | **Ring 2** | `AgentSdk.Extensions.DependencyInjection` | **Implemented & Tested** | `AddAgentSdk()` & `AddHarnessDriver()` helpers |
 | **Ring 2** | `AgentSdk.Testing` | **Implemented & Tested** | `FakeAgentClient`, `InMemoryHarnessDriver`, `InMemoryHarnessConnection`, `FaultInjectingProcessHost`, `SessionTestFixtures` |
-| **Ring 2** | `AgentSdk.Nats` | **Scaffolded (M5)** | JetStream/KV/ObjectStore fabric & `NatsAgentClient` |
-| **Ring 2** | `AgentSdk.Worker` | **Scaffolded (M5)** | Distributed worker daemon & on-demand bundle cache |
-| **Ring 2** | `AgentSdk.Serialization.Protobuf` | **Scaffolded (M8)** | Optional Protobuf v3 wire interop (`agentsdk.session.v1` / `agentsdk.effect.v1`) |
+| **Ring 2** | `AgentSdk.Nats` | **Scaffolded (M7)** | JetStream/KV/ObjectStore fabric & `NatsAgentClient` |
+| **Ring 2** | `AgentSdk.Worker` | **Scaffolded (M7)** | Distributed worker daemon & on-demand bundle cache |
+| **Ring 2** | `AgentSdk.Serialization.Protobuf` | **Scaffolded (M9)** | Optional Protobuf v3 wire interop (`agentsdk.session.v1` / `agentsdk.effect.v1`) |
 
 ---
 
@@ -127,38 +128,47 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [#41](https://github.com/iamadamreed/AgentSDK.NET/issues/41) | M4.4: Run Stryker.NET mutation testing on Ring 0–1 core and close surviving mutant gaps | `testing`, `ring-0`, `ring-1`, `priority:p1` | **Done** |
 | [#42](https://github.com/iamadamreed/AgentSDK.NET/issues/42) | M4.5: Expand CI matrix with Windows validation and Linux NativeAOT PublishAot smoke gate | `testing`, `ci-cd`, `ring-0`, `ring-1`, `priority:p1` | **Done** |
 
-### M5 · NATS Distributed Fabric & Worker Fleet (Epic [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29))
+### M5 · Process Control, Resource Governance, Resilience & Safety (Epic [#53](https://github.com/iamadamreed/AgentSDK.NET/issues/53))
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#18](https://github.com/iamadamreed/AgentSDK.NET/issues/18) | M5.1: Implement AgentSdk.Nats fabric specs, SubjectRegistry, SessionJournal (CAS + lost-ack recovery) & KV registries | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#19](https://github.com/iamadamreed/AgentSDK.NET/issues/19) | M5.2: Implement NATS WorkQueue, 10s AckProgress loop, MAX_DELIVERIES advisory Term, W3C baggage & NatsAgentClient | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#20](https://github.com/iamadamreed/AgentSDK.NET/issues/20) | M5.3: Implement AgentSdk.Worker daemon, on-demand capability bundle cache, AddAgentNats/AddAgentWorker & Worker.Host | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
-| [#21](https://github.com/iamadamreed/AgentSDK.NET/issues/21) | M5.4: Add tests/AgentSdk.Nats.Tests integration suite (Testcontainers.Nats + ephemeral nats-server -js) | `testing`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#49](https://github.com/iamadamreed/AgentSDK.NET/issues/49) | M5.1: Implement cross-platform process-tree containment, OS resource quotas, signal escalation & exit classification | `feature`, `security`, `ring-0`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#50](https://github.com/iamadamreed/AgentSDK.NET/issues/50) | M5.2: Implement bounded pipe/actor backpressure, 4-tier watchdogs, crash-loop circuit breakers & host admission control | `feature`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#51](https://github.com/iamadamreed/AgentSDK.NET/issues/51) | M5.3: Harden workspace symlink/TOCTOU checks, untrusted Git execution, MCP SSRF/IMDS defenses & secret redaction | `feature`, `security`, `ring-0`, `ring-1`, `mcp`, `capabilities`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#52](https://github.com/iamadamreed/AgentSDK.NET/issues/52) | M5.4: Add process & resilience OpenTelemetry (process.*) instruments and cross-platform fault/security test suite | `testing`, `security`, `ring-0`, `ring-1`, `area:processes`, `priority:p0`, `status:ready-for-agent` | **Open** |
 
-### M6 · Official OSS SDK Adoption (Epic [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47))
-
-| Issue | Title | Labels | Status |
-|---|---|---|---|
-| [#32](https://github.com/iamadamreed/AgentSDK.NET/issues/32) | M6.1: Refactor WorkerMcpServer onto official ModelContextProtocol.AspNetCore SDK (2.5.0) | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#34](https://github.com/iamadamreed/AgentSDK.NET/issues/34) | M6.2: Replace hand-rolled McpGateway SSE parser with BCL System.Net.ServerSentEvents.SseParser & evaluate McpClient bridge | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#35](https://github.com/iamadamreed/AgentSDK.NET/issues/35) | M6.3: Adopt Corvus.Text.Json.Validator (Draft 2020-12), BCL JsonSchemaExporter & unified diff deduplication in AgentSdk.StageGates | `feature`, `ring-1`, `security`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#36](https://github.com/iamadamreed/AgentSDK.NET/issues/36) | M6.4: Adopt ModelContextProtocol.Extensions.Skills / VYaml for YAML frontmatter & evaluate Semver v3 in AgentSdk.Capabilities | `feature`, `ring-1`, `capabilities`, `priority:p1`, `status:ready-for-agent` | **Open** |
-| [#37](https://github.com/iamadamreed/AgentSDK.NET/issues/37) | M6.5: Unify duplicated path glob matching onto Microsoft.Extensions.FileSystemGlobbing | `feature`, `ring-1`, `security`, `priority:p2`, `status:ready-for-agent` | **Open** |
-
-### M7 · Process Sandboxing & Crash Survival (Epic [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48))
+### M6 · OS Kernel Sandboxing & Crash-Surviving Holders (Epic [#48](https://github.com/iamadamreed/AgentSDK.NET/issues/48))
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#23](https://github.com/iamadamreed/AgentSDK.NET/issues/23) | M7.1: Implement HolderProcessHost detached crash-survival & journal re-attachment | `feature`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
-| [#43](https://github.com/iamadamreed/AgentSDK.NET/issues/43) | M7.2: Implement SandboxedProcessHost for Linux (bwrap + pasta) and macOS (Seatbelt) with read-only root & egress controls | `feature`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
-| [#44](https://github.com/iamadamreed/AgentSDK.NET/issues/44) | M7.3: Add adversarial sandbox isolation, secret-leak & process crash-recovery test suite | `testing`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
+| [#23](https://github.com/iamadamreed/AgentSDK.NET/issues/23) | M6.1: Implement HolderProcessHost detached crash-survival, dead-man leases & PID-reuse-safe reattachment | `feature`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
+| [#43](https://github.com/iamadamreed/AgentSDK.NET/issues/43) | M6.2: Implement SandboxedProcessHost for Linux (bwrap + seccomp + egress proxy/pasta) and macOS (Seatbelt) | `feature`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
+| [#44](https://github.com/iamadamreed/AgentSDK.NET/issues/44) | M6.3: Add adversarial sandbox escape, filesystem-bomb, secret-leak & holder crash-recovery test suite | `testing`, `ring-0`, `security`, `area:processes`, `priority:p1` | **Open** |
 
-### M8 · Polyglot Interop, Templates & Ecosystem (Epic [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30))
+### M7 · NATS Distributed Fabric & Worker Fleet (Epic [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29))
 
 | Issue | Title | Labels | Status |
 |---|---|---|---|
-| [#22](https://github.com/iamadamreed/AgentSDK.NET/issues/22) | M8.1: Implement AgentSdk.Serialization.Protobuf (agentsdk.session.v1 & agentsdk.effect.v1) with wire compatibility tests | `feature`, `ring-2`, `area:protobuf`, `priority:p1` | **Open** |
-| [#24](https://github.com/iamadamreed/AgentSDK.NET/issues/24) | M8.2: Add reference workflow templates for GitHub Issue-to-PR software factory & Chat MCP bridges | `docs`, `ring-2`, `priority:p2` | **Open** |
-| [#45](https://github.com/iamadamreed/AgentSDK.NET/issues/45) | M8.3: Add OpenTelemetry gen_ai.* collector config, Grafana dashboards & alert rules for worker fleets | `docs`, `ring-2`, `priority:p2` | **Open** |
-| [#38](https://github.com/iamadamreed/AgentSDK.NET/issues/38) | M8.4: Evaluate Stately C# XState port (1.0) & track OSS protocol SDK readiness (ACP, Claude Agent, StreamJsonRpc) | `feature`, `ring-1`, `statechart`, `priority:p2` | **Open** |
+| [#18](https://github.com/iamadamreed/AgentSDK.NET/issues/18) | M7.1: Implement AgentSdk.Nats fabric specs, SubjectRegistry, SessionJournal (CAS + lost-ack recovery) & KV registries | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#19](https://github.com/iamadamreed/AgentSDK.NET/issues/19) | M7.2: Implement NATS WorkQueue, 10s AckProgress loop, MAX_DELIVERIES advisory Term, W3C baggage & NatsAgentClient | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#20](https://github.com/iamadamreed/AgentSDK.NET/issues/20) | M7.3: Implement AgentSdk.Worker daemon, on-demand capability bundle cache, AddAgentNats/AddAgentWorker & Worker.Host | `feature`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#21](https://github.com/iamadamreed/AgentSDK.NET/issues/21) | M7.4: Add tests/AgentSdk.Nats.Tests integration suite (Testcontainers.Nats + ephemeral nats-server -js) | `testing`, `ring-2`, `nats`, `priority:p0`, `status:ready-for-agent` | **Open** |
+
+### M8 · Official OSS SDK Adoption (Epic [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47))
+
+| Issue | Title | Labels | Status |
+|---|---|---|---|
+| [#32](https://github.com/iamadamreed/AgentSDK.NET/issues/32) | M8.1: Refactor WorkerMcpServer onto official ModelContextProtocol.AspNetCore SDK (2.5.0) | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
+| [#34](https://github.com/iamadamreed/AgentSDK.NET/issues/34) | M8.2: Replace hand-rolled McpGateway SSE parser with BCL System.Net.ServerSentEvents.SseParser & evaluate McpClient bridge | `feature`, `ring-1`, `mcp`, `priority:p1`, `status:ready-for-agent` | **Open** |
+| [#35](https://github.com/iamadamreed/AgentSDK.NET/issues/35) | M8.3: Adopt Corvus.Text.Json.Validator (Draft 2020-12), BCL JsonSchemaExporter & unified diff deduplication in AgentSdk.StageGates | `feature`, `ring-1`, `security`, `priority:p1`, `status:ready-for-agent` | **Open** |
+| [#36](https://github.com/iamadamreed/AgentSDK.NET/issues/36) | M8.4: Adopt ModelContextProtocol.Extensions.Skills / VYaml for YAML frontmatter & evaluate Semver v3 in AgentSdk.Capabilities | `feature`, `ring-1`, `capabilities`, `priority:p1`, `status:ready-for-agent` | **Open** |
+| [#37](https://github.com/iamadamreed/AgentSDK.NET/issues/37) | M8.5: Unify duplicated path glob matching onto Microsoft.Extensions.FileSystemGlobbing | `feature`, `ring-1`, `security`, `priority:p2`, `status:ready-for-agent` | **Open** |
+
+### M9 · Polyglot Interop, Templates & Ecosystem (Epic [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30))
+
+| Issue | Title | Labels | Status |
+|---|---|---|---|
+| [#22](https://github.com/iamadamreed/AgentSDK.NET/issues/22) | M9.1: Implement AgentSdk.Serialization.Protobuf (agentsdk.session.v1 & agentsdk.effect.v1) with wire compatibility tests | `feature`, `ring-2`, `area:protobuf`, `priority:p1` | **Open** |
+| [#24](https://github.com/iamadamreed/AgentSDK.NET/issues/24) | M9.2: Add reference workflow templates for GitHub Issue-to-PR software factory & Chat MCP bridges | `docs`, `ring-2`, `priority:p2` | **Open** |
+| [#45](https://github.com/iamadamreed/AgentSDK.NET/issues/45) | M9.3: Add OpenTelemetry gen_ai.* & process.* collector config, Grafana dashboards & alert rules for worker fleets | `docs`, `ring-2`, `priority:p2` | **Open** |
+| [#38](https://github.com/iamadamreed/AgentSDK.NET/issues/38) | M9.4: Evaluate Stately C# XState port (1.0) & track OSS protocol SDK readiness (ACP, Claude Agent, StreamJsonRpc) | `feature`, `ring-1`, `statechart`, `priority:p2` | **Open** |

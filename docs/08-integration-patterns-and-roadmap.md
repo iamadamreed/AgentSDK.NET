@@ -96,36 +96,36 @@ flowchart LR
 
 ---
 
-## 2. Phased Implementation & Verification Roadmap (`M0`–`M8`)
+## 2. Phased Implementation & Verification Roadmap (`M0`–`M9`)
 
-Verified baseline at `main` (`d4c1879`): **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`416` passing / `8` opt-in skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`84.7%` line / `84.3%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), green CI run `51359687321`.
+Verified baseline at `main` (`5e791d5`): **18 NuGet packages** (`18 .nupkg` + `18 .snupkg`), **`566` passing / `14` opt-in skipped / `0` failed** across 6 `TUnit` suites × `net10.0;net11.0`, **`90.1%` line / `92.0%` branch** merged hand-written coverage (`eng/coverage.settings.xml`), `AgentSdk.Benchmarks`, `AgentSdk.AotSmoke`, and green Linux/Windows/NativeAOT/Hygiene CI (run `51447882202`; `macos-15` hit external GitHub runner capacity outage twice while passing locally).
 
-### M0–M3 · Closed Foundation (`#1`–`#4`)
+### M0–M4 · Closed Foundation (`#1`–`#5`)
 - **M0 · Live Protocol & Universal Bundle Probes (`#1`, `[CONFIRMED]` 2026-12-23):** Executed scratch-isolated probes against `claude 2.1.357`, `agy 1.6.3`, and `grok 1.0.116`, resolving `P-01`–`P-05` (see [01-charter-and-first-principles.md](01-charter-and-first-principles.md)) and committing 7 scrubbed golden fixtures under `tests/AgentSdk.Harness.Tests/Fixtures/`.
 - **M1 · Solution Scaffold, Abstractions, Hosting, Capabilities, MCP & Session (`#2`):** `AgentSDK.slnx` (`net10.0;net11.0`, CPM, `TreatWarningsAsErrors`, `IsAotCompatible`), `AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`, `AgentSdk.Capabilities`, `AgentSdk.Mcp`, `AgentSdk.Session`, and `ArchitectureTests`.
-- **M2 · All Three Lean Harnesses & Cross-Provider Parity Suite (`#3`):** `AgentSdk.Harness.Acp`, `AgentSdk.Harness.Antigravity`, `AgentSdk.Harness.Grok`, `AgentSdk.Harness.Claude`, shared `HarnessConformanceSuite<TDriver>`, and opt-in `AgentSdk.LiveProbes.Tests` (gated on `AGENTSDK_RUN_LIVE_AUTH_PROBES=1`).
+- **M2 · All Three Lean Harnesses & Cross-Provider Parity Suite (`#3`):** `AgentSdk.Harness.Acp`, `AgentSdk.Harness.Antigravity`, `AgentSdk.Harness.Grok`, `AgentSdk.Harness.Claude`, shared `HarnessConformanceSuite<TDriver>`, and opt-in `AgentSdk.LiveProbes.Tests`.
 - **M3 · Stage Gates, Statechart, Work Queue & Governor (`#4`):** In-memory `AgentSdk.StageGates`, `AgentSdk.Statechart` (fluent DSL, JSON IR, static BFS Path Checker), `AgentSdk.WorkQueue`, plus `AgentSdk.Extensions.AI`, `AgentSdk.Extensions.DependencyInjection`, `AgentSdk.Testing`, and GitHub Actions CI/CD.
+- **M4 · Verification, Live Harness Parity & Benchmarks (`#5`, Epic `#46`):** Antigravity `session/set_config_option` & Grok `--reasoning-effort` (`#39`), guarded cheapest-model live C# smoke suite (`#40`), `BenchmarkDotNet` hot-path benchmarks + importer/DI fixes (`#33`), `Stryker.NET 5.2.0` mutation closure (`+11.2 pp` to `+31.0 pp` across 5 targets + 2 real bug fixes, `#41`), and Windows CI + Linux NativeAOT smoke gate (`#42`).
 
-### M4 · Verification, Live Harness Parity & Benchmarks (Milestone 5, Epic `#46`, **Next**)
-- `#39` — Antigravity `session/set_config_option` + Grok `--reasoning-effort` parity.
-- `#40` — Cheapest-model live C# smoke suite (`haiku` / `gemini-helium` / `grok-4.5` @ `low`).
-- `#33` — `BenchmarkDotNet` micro-benchmarks for hot paths (`SessionFold`, NDJSON framing, BFS path checking).
-- `#41` — `Stryker.NET` mutation testing (`--test-runner mtp`).
-- `#42` — Windows CI matrix coverage + Linux `PublishAot=true` verification.
+### M5 · Process Control, Resource Governance, Resilience & Safety (Milestone 10, Epic `#53`, **Next**)
+- `#49` — Cross-platform process-tree containment (`cgroups v2`, Win32 Job Objects + NTFS `.secrets` DACLs, macOS `libproc`/`PGID`), resource caps, `SIGINT`/`SIGTERM`→`SIGKILL` escalation, exit classification fixes, and real Unix FD credential delivery.
+- `#50` — Bounded pipe/actor backpressure, priority control channel, 4-tier `TimeProvider` watchdogs, zero-dep `ICrashLoopBreaker`, `WorkQueue` backoff, and `IHostAdmissionController`.
+- `#51` — Workspace symlink/TOCTOU & APFS case-sensitivity checks, default `.git/**` protection, full untrusted-git hardening, `McpGateway` DNS-rebinding & IMDS SSRF `ConnectCallback`, `SkillFileEntry` SHA-256 verification, stage-gate caps, and secret redaction.
+- `#52` — Zero-dep OTel `process.*` & circuit-breaker diagnostics and cross-platform fault/security test suite.
 
-### M5 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`)
-- `#18`–`#21` — Implement `AgentSdk.Nats` (explicit `DuplicatesWindow`, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory handling, W3C `traceparent` + `baggage` propagation), `AgentSdk.Worker` (`WorkerToolchainProbe`, lazy `<P>_CAPABILITIES`/`<P>_ARTIFACTS` bundle caching), `samples/AgentSdk.Worker.Host`, `samples/AgentSdk.Sample.Cli`, and ephemeral `nats-server -js` integration tests (`AgentSdk.Nats.Tests`).
+### M6 · OS Kernel Sandboxing & Crash-Surviving Holders (Milestone 8, Epic `#48`)
+- `#23` — `HolderProcessHost` detached crash survival, `PR_SET_CHILD_SUBREAPER`, `0600` UDS / `CurrentUserOnly` pipe, CRC32 frame journal, PID-reuse guards (`ProcessIdentity`), and dead-man parent lease TTL.
+- `#43` — `SandboxedProcessHost` decorator (Linux `bwrap` + `seccomp-bpf` + egress proxy/`pasta`, macOS Seatbelt).
+- `#44` — Adversarial sandbox escape, filesystem-bomb, secret-leak, and holder crash-recovery test suite.
 
-### M6 · Official OSS SDK Adoption (Milestone 7, Epic `#47`)
+### M7 · NATS Distributed Fabric & Worker Fleet (Milestone 6, Epic `#29`)
+- `#18`–`#21` — Implement `AgentSdk.Nats` (explicit `DuplicatesWindow`, `10s AckProgress` timer loop, `MAX_DELIVERIES` advisory handling, W3C `traceparent` + `baggage` propagation), `AgentSdk.Worker` integrated with M5 admission/breakers and M6 holders/sandboxes, `samples/AgentSdk.Worker.Host`, and ephemeral `nats-server -js` integration tests (`AgentSdk.Nats.Tests`).
+
+### M8 · Official OSS SDK Adoption (Milestone 7, Epic `#47`)
 - `#32`, `#34`–`#37` — Adopt official upstream SDKs where they reduce maintenance without weakening agnostic parity or AOT/trim compatibility.
 
-### M7 · Process Sandboxing & Crash Survival (Milestone 8, Epic `#48`)
-- `#23` — `HolderProcessHost` (out-of-process crash survival).
-- `#43` — `SandboxedProcessHost` decorator (Linux `bwrap`/`pasta`, macOS Seatbelt).
-- `#44` — Adversarial isolation and crash-recovery test suite.
-
-### M8 · Polyglot Interop, Templates & Ecosystem (Milestone 9, Epic `#30`)
+### M9 · Polyglot Interop, Templates & Ecosystem (Milestone 9, Epic `#30`)
 - `#22` — Optional `AgentSdk.Serialization.Protobuf` (`agentsdk.session.v1` / `agentsdk.effect.v1` wire interop).
 - `#24` — Reference workflow templates (GitHub issue/PR automation, chat gateway MCP bridges).
-- `#45` — OpenTelemetry dashboards, Grafana panels, and alerting rules.
+- `#45` — OpenTelemetry `gen_ai.*` & `process.*` collector config, Grafana panels, and alerting rules.
 - `#38` — Upstream CLI/SDK watchlist and upgrade cadence.

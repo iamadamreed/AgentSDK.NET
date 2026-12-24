@@ -229,6 +229,8 @@ public enum AgentErrorCode
     GovernanceViolation = 11,
     FabricUnavailable = 12,
     GateFailed = 13,
+    CircuitOpen = 14,      // Planned M5.2 (#50)
+    HostOverloaded = 15,   // Planned M5.2 (#50)
 }
 
 public class AgentSdkException(
@@ -314,6 +316,12 @@ public sealed class CapabilityNotSupportedException(AgentProviderId provider, st
 public sealed class FabricUnavailableException(string message, Exception? inner = null)
     : AgentSdkException(AgentErrorCode.FabricUnavailable, isTransient: true, message, inner);
 ```
+
+**Planned `ProcessExitReason` Extensions (M5–M6, `#49`/`#23`):**
+- `WatchdogKilled = 6` — terminated by startup handshake, stall, turn wall-clock, or max-lifetime watchdog.
+- `LeaseExpired = 7` — terminated by `HolderProcessHost` dead-man parent lease expiry after worker disconnect.
+- `HolderLost = 8` — detached holder IPC lost unexpectedly.
+- `MemoryLimitExceeded = 9` / `OutputLimitExceeded = 10` — killed cleanly on resource or pipe-flood limit breach.
 
 ---
 

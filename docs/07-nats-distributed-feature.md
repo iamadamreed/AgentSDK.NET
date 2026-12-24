@@ -2,7 +2,7 @@
 
 **NATS is strictly an optional Ring 2 feature library.** Every Ring 0 and Ring 1 primitive operates against narrow abstract interfaces (`ISessionJournal`, `ISessionRegistry`, `IWorkQueue`, `ICapabilityRegistry`, `IArtifactStore`, `IAgentGovernor`). Installing `AgentSdk.Nats` + `AgentSdk.Worker` plugs the entire distributed fleet underneath those exact interfaces without changing a line of consumer, capability, gate, or statechart code.
 
-> **Current implementation status (M5, `#18`–`#21`):** `src/AgentSdk.Nats/` currently contains project scaffolding (`AgentSdk.Nats.csproj` referencing `NATS.Net 3.4.1`). The JetStream, KV, Object Store, and `AgentSdk.Worker` implementations described below are scheduled for **M5 (`#18`–`#21`)**.
+> **Current implementation status (M7, `#18`–`#21`):** `src/AgentSdk.Nats/` currently contains project scaffolding (`AgentSdk.Nats.csproj` referencing `NATS.Net 3.4.1`). The JetStream, KV, Object Store, and `AgentSdk.Worker` implementations described below are scheduled for **M7 (`#18`–`#21`)**, after process control/resilience (M5) and OS sandboxing/holders (M6).
 
 ---
 
@@ -49,8 +49,9 @@ Because JetStream evaluates `ExpectLastSequence` **before** checking the `Nats-M
 1. **Explicit `DuplicatesWindow` everywhere:** JetStream defaults `duplicate_window` to `0` on sourced/aggregated streams — always set `DuplicatesWindow > 0` explicitly on every `StreamSpec`.
 2. **Explicit `10s AckProgress` timer loop:** No major NATS SDK (`nats.go`, `NATS.Net`, `async-nats`) automatically sends `AckProgress` heartbeats for long-running handlers. `AgentSdk.Worker` runs a dedicated timer extending the `30s AckWait` lease every `10s` while the child CLI process is alive.
 3. **Poison-message advisory handling (no stalled ack floor):** Messages exhausting `MaxDeliver` remain in the stream unless explicitly handled. Workers subscribe to `$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES`, emit an escalation event, and `Term` the poison item so healthy queues never stall.
-4. **W3C `traceparent` + `baggage` propagation:** The repo pins `NATS.Net 3.4.1`; during **M5 (`#18`–`#21`)**, verify whether W3C `baggage` propagation and JetStream pull-consumer `FetchAsync` spans are built in, and ship a `CompositeTextMapPropagator` helper plus manual pull-span instrumentation wherever needed.
+4. **W3C `traceparent` + `baggage` propagation:** The repo pins `NATS.Net 3.4.1`; during **M7 (`#18`–`#21`)**, verify whether W3C `baggage` propagation and JetStream pull-consumer `FetchAsync` spans are built in, and ship a `CompositeTextMapPropagator` helper plus manual pull-span instrumentation wherever needed.
 5. **Auth Callout best practice:** Pair Operator Mode JWT/NKeys with a standard framework such as `Synadia.AuthCallout` (avoiding hand-rolled server-key audience and XKey bugs). Drop unauthorized auth-callout requests silently rather than replying.
+6. **Admission, circuit-breaker & holder integration (`M5` / `M6`):** `AgentSdk.Worker` pull loops consult `IHostAdmissionController` and `ICrashLoopBreaker` before fetching new work (pausing fetches instead of burning `MAX_DELIVERIES` when RAM/disk or provider breakers trip), and compose `SandboxedProcessHost` + `HolderProcessHost` (`TryReattachAsync`) for zero-dropped-turn rolling worker restarts.
 
 ### On-Demand Universal Bundle Distribution
 Workers **never** bake skill catalogs or agent folders into their Docker images:
