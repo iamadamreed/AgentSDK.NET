@@ -11,4 +11,10 @@
     <PackageReference Include="Google.Protobuf" />
     <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="Protos/agentsdk/session/v1/session.proto" ProtoRoot="Protos" Access="Internal" GrpcServices="None" Condition="Exists('Protos/agentsdk/session/v1/session.proto')" />
+    <Protobuf Include="Protos/agentsdk/effect/v1/effect.proto" ProtoRoot="Protos" Access="Internal" GrpcServices="None" Condition="Exists('Protos/agentsdk/effect/v1/effect.proto')" />
+    <None Include="Protos/**/*.proto" Pack="true" PackagePath="protos/" />
+  </ItemGroup>
 </Project>

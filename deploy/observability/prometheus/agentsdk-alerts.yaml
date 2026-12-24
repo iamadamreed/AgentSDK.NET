@@ -1,0 +1,114 @@
+# Prometheus alerting rules for AgentSDK.NET worker fleets (M9.3 / Issue #45).
+#
+# Built-in metrics are exported from the shared "AgentSdk" Meter via OpenTelemetry
+# Collector's Prometheus exporter (default port 8889). Two fleet-level rules
+# (AgentSdkWorkQueueDeadLetterSpike and AgentSdkWorkerHeartbeatStalled) consume
+# companion work-queue / worker-registry exporter series; see ../README.md for
+# metric mapping and runbook details.
+
+groups:
+  - name: agentsdk.worker.fleet
+    rules:
+      - alert: AgentSdkWorkQueueDeadLetterSpike
+        expr: "sum(increase(agentsdk_workqueue_dead_letters_total[15m])) > 5"
+        for: 5m
+        labels:
+          severity: critical
+          component: workqueue
+        annotations:
+          summary: "AgentSDK work-queue dead-letter spike detected"
+          description: "More than 5 work items moved to the dead-letter queue in the last 15m (current: {{ $value }}). Inspect NATS JetStream DLQ messages, error.type span attributes, and agentsdk_flow_control_drops_total."
+
+      - alert: AgentSdkWorkerHeartbeatStalled
+        expr: "(time() - agentsdk_worker_last_heartbeat_timestamp_seconds) > 90"
+        for: 2m
+        labels:
+          severity: critical
+          component: worker
+        annotations:
+          summary: "AgentSDK worker heartbeat stalled on {{ $labels.worker_id }}"
+          description: "Worker {{ $labels.worker_id }} has not refreshed its presence heartbeat for {{ $value | humanizeDuration }}. Verify worker host health, NATS connectivity, and agentsdk_process_reattaches_total{reattach_outcome=\"missed\"}."
+
+      - alert: AgentSdkTurnCostOrTokenSpike
+        expr: |
+          (
+            sum by (gen_ai_provider_name) (rate(gen_ai_client_token_usage_sum[15m]))
+            > 3 * clamp_min(sum by (gen_ai_provider_name) (rate(gen_ai_client_token_usage_sum[6h] offset 1h)), 1000)
+          )
+          and
+          sum by (gen_ai_provider_name) (rate(gen_ai_client_token_usage_sum[15m])) > 5000
+        for: 10m
+        labels:
+          severity: warning
+          component: session
+        annotations:
+          summary: "AgentSDK token burn spike for provider {{ $labels.gen_ai_provider_name }}"
+          description: "Token consumption rate for provider {{ $labels.gen_ai_provider_name }} exceeded 3x its prior 6h baseline (current: {{ $value | humanize }} tokens/s). Break down by gen_ai_token_type (input, output, cache_read, cache_write) and check for runaway loops or cache misses."
+
+      - alert: AgentSdkTurnLatencyHigh
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le, gen_ai_provider_name, gen_ai_operation_name) (
+              rate(gen_ai_client_operation_duration_seconds_bucket[10m])
+            )
+          ) > 120
+        for: 10m
+        labels:
+          severity: warning
+          component: session
+        annotations:
+          summary: "AgentSDK turn p95 latency high for {{ $labels.gen_ai_provider_name }}"
+          description: "p95 duration for {{ $labels.gen_ai_operation_name }} on provider {{ $labels.gen_ai_provider_name }} exceeded 120s over 10m (current: {{ $value | humanizeDuration }}). Filter traces by error.type and inspect upstream provider latency or watchdog turn stalls."
+
+      - alert: AgentSdkCrashLoopBreakerOpen
+        expr: |
+          sum by (circuit_breaker_name) (
+            increase(agentsdk_circuit_breaker_transitions_total{circuit_breaker_state="Open"}[10m])
+          ) > 0
+        for: 1m
+        labels:
+          severity: critical
+          component: process_supervisor
+        annotations:
+          summary: "AgentSDK crash-loop circuit breaker opened for {{ $labels.circuit_breaker_name }}"
+          description: "Circuit breaker {{ $labels.circuit_breaker_name }} transitioned to Open {{ $value }} time(s) in the last 10m. Check agentsdk_process_exits_total by process_exit_reason and worker crash logs before resetting."
+
+      - alert: AgentSdkWatchdogKillSurge
+        expr: |
+          sum by (gen_ai_provider_name, watchdog_reason) (
+            increase(agentsdk_process_watchdog_kills_total[15m])
+          ) >= 3
+        for: 5m
+        labels:
+          severity: warning
+          component: process_supervisor
+        annotations:
+          summary: "AgentSDK watchdog kill surge ({{ $labels.watchdog_reason }})"
+          description: "{{ $value }} process watchdog termination(s) occurred in the last 15m (provider: {{ $labels.gen_ai_provider_name }}, reason: {{ $labels.watchdog_reason }}). Investigate memory pressure, turn_stall, permission_timeout, or handshake_timeout regressions."
+
+      - alert: AgentSdkPromptCacheHitRatioLow
+        expr: |
+          (
+            sum by (gen_ai_provider_name) (
+              rate(gen_ai_client_token_usage_sum{gen_ai_token_type="cache_read"}[30m])
+            )
+            /
+            clamp_min(
+              sum by (gen_ai_provider_name) (
+                rate(gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|cache_read|cache_write"}[30m])
+              ),
+              1
+            )
+          ) < 0.25
+          and
+          sum by (gen_ai_provider_name) (
+            rate(gen_ai_client_token_usage_sum{gen_ai_token_type=~"input|cache_read|cache_write"}[30m])
+          ) > 100
+        for: 15m
+        labels:
+          severity: warning
+          component: session
+        annotations:
+          summary: "AgentSDK prompt cache hit ratio low for {{ $labels.gen_ai_provider_name }}"
+          description: "Prompt cache read ratio for provider {{ $labels.gen_ai_provider_name }} dropped below 25% over 30m (current: {{ $value | humanizePercentage }}). Check for cache.miss_on_resume notices, unstable system prompt prefixes, or TTL churn."

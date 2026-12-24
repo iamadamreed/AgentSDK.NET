@@ -1,0 +1,109 @@
+syntax = "proto3";
+
+package agentsdk.effect.v1;
+
+option csharp_namespace = "AgentSdk.Serialization.Protobuf.Generated.Effect.V1";
+
+// Standalone timestamp with exact UTC ticks and offset minutes.
+message EffectTimestampOffsetProto {
+  int64 utc_ticks = 1;
+  int32 offset_minutes = 2;
+}
+
+// Discriminator for workflow effect wire payloads.
+enum EffectKindProto {
+  EFFECT_KIND_PROTO_UNSPECIFIED = 0;
+  EFFECT_KIND_PROTO_SPAWN_AGENT = 1;
+  EFFECT_KIND_PROTO_EVALUATE_GATE = 2;
+  EFFECT_KIND_PROTO_PARK_FOR_HUMAN = 3;
+  EFFECT_KIND_PROTO_ESCALATE = 4;
+  EFFECT_KIND_PROTO_COMPLETE_RUN = 5;
+  EFFECT_KIND_PROTO_CUSTOM_WORK = 6;
+}
+
+message SpawnAgentEffectProto {
+  string agent_slug = 1;
+  string state_id = 2;
+  bool has_prompt_template = 3;
+  string prompt_template = 4;
+}
+
+message EvaluateGateEffectProto {
+  string gate_name = 1;
+  string state_id = 2;
+}
+
+message ParkForHumanEffectProto {
+  string reason = 1;
+  bool has_resume_state_id = 2;
+  string resume_state_id = 3;
+}
+
+message EscalateEffectProto {
+  string reason = 1;
+  bool has_state_id = 2;
+  string state_id = 3;
+}
+
+message CompleteRunEffectProto {
+  string outcome = 1;
+  bool has_state_id = 2;
+  string state_id = 3;
+}
+
+message CustomWorkEffectProto {
+  string payload_type = 1;
+  string payload_json = 2;
+}
+
+message EffectEnvelopeProto {
+  string effect_id = 1;
+  string idempotency_key = 2;
+  string root_run_id = 3;
+  int32 priority_lane = 4;
+  int32 routing_mode = 5;
+  bool has_preferred_worker_id = 6;
+  string preferred_worker_id = 7;
+  bool has_preferred_account_id = 8;
+  string preferred_account_id = 9;
+  bool has_required_provider = 10;
+  string required_provider = 11;
+  repeated string fallback_providers = 12;
+  repeated string placement_tags = 13;
+  repeated string required_host_capabilities = 14;
+  int32 max_deliver = 15;
+  int64 ack_wait_ms = 16;
+  bool has_cache_warm_until = 17;
+  EffectTimestampOffsetProto cache_warm_until = 18;
+
+  oneof effect {
+    SpawnAgentEffectProto spawn_agent = 19;
+    EvaluateGateEffectProto evaluate_gate = 20;
+    ParkForHumanEffectProto park_for_human = 21;
+    EscalateEffectProto escalate = 22;
+    CompleteRunEffectProto complete_run = 23;
+    CustomWorkEffectProto custom_work = 24;
+  }
+}
+
+message GateFindingProto {
+  string check = 1;
+  string severity = 2;
+  string message = 3;
+  bool has_path = 4;
+  string path = 5;
+  bool has_line = 6;
+  int32 line = 7;
+}
+
+message EffectResultProto {
+  string effect_id = 1;
+  string idempotency_key = 2;
+  bool succeeded = 3;
+  bool has_output_json = 4;
+  string output_json = 5;
+  bool has_error_message = 6;
+  string error_message = 7;
+  EffectTimestampOffsetProto completed_at = 8;
+  repeated GateFindingProto findings = 9;
+}

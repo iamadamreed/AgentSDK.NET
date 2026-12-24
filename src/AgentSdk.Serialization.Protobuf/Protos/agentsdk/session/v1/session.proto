@@ -1,0 +1,294 @@
+syntax = "proto3";
+
+package agentsdk.session.v1;
+
+option csharp_namespace = "AgentSdk.Serialization.Protobuf.Generated.Session.V1";
+
+// Lossless representation of .NET DateTimeOffset (UTC ticks + whole-minute offset).
+message TimestampOffsetProto {
+  int64 utc_ticks = 1;
+  int32 offset_minutes = 2;
+}
+
+message ProcessIdentityProto {
+  int64 process_id = 1;
+  int64 start_time_utc_ticks = 2;
+  optional int64 holder_process_id = 3;
+}
+
+message InteractionOptionProto {
+  string id = 1;
+  string label = 2;
+  optional string description = 3;
+}
+
+enum SessionStateProto {
+  SESSION_STATE_PROTO_UNSPECIFIED = 0;
+  SESSION_STATE_PROTO_STARTING = 1;
+  SESSION_STATE_PROTO_WARM_IDLE = 2;
+  SESSION_STATE_PROTO_RUNNING_TURN = 3;
+  SESSION_STATE_PROTO_WAITING_EXTERNAL = 4;
+  SESSION_STATE_PROTO_ASLEEP_IDLE = 5;
+  SESSION_STATE_PROTO_CLOSED = 6;
+}
+
+enum TurnOutcomeProto {
+  TURN_OUTCOME_PROTO_UNSPECIFIED = 0;
+  TURN_OUTCOME_PROTO_SUCCESS = 1;
+  TURN_OUTCOME_PROTO_ERROR = 2;
+  TURN_OUTCOME_PROTO_INTERRUPTED = 3;
+  TURN_OUTCOME_PROTO_QUOTA_LIMIT = 4;
+  TURN_OUTCOME_PROTO_MAX_TURNS = 5;
+  TURN_OUTCOME_PROTO_BUDGET_EXCEEDED = 6;
+  TURN_OUTCOME_PROTO_YIELDED = 7;
+  TURN_OUTCOME_PROTO_PROCESS_EXIT = 8;
+}
+
+enum ProcessExitReasonProto {
+  PROCESS_EXIT_REASON_PROTO_NORMAL = 0;
+  PROCESS_EXIT_REASON_PROTO_NON_ZERO_EXIT = 1;
+  PROCESS_EXIT_REASON_PROTO_SIGNALED = 2;
+  PROCESS_EXIT_REASON_PROTO_TIMEOUT = 3;
+  PROCESS_EXIT_REASON_PROTO_CRASH = 4;
+  PROCESS_EXIT_REASON_PROTO_OOM = 5;
+  PROCESS_EXIT_REASON_PROTO_WATCHDOG_KILLED = 6;
+  PROCESS_EXIT_REASON_PROTO_LEASE_EXPIRED = 7;
+  PROCESS_EXIT_REASON_PROTO_HOLDER_LOST = 8;
+  PROCESS_EXIT_REASON_PROTO_MEMORY_LIMIT_EXCEEDED = 9;
+  PROCESS_EXIT_REASON_PROTO_OUTPUT_LIMIT_EXCEEDED = 10;
+}
+
+message AgentEventEnvelopeProto {
+  string session_id = 1;
+  uint64 sequence = 2;
+  string journal_epoch = 3;
+  uint64 worker_epoch = 4;
+  uint64 agent_epoch = 5;
+  uint64 source_line = 6;
+  TimestampOffsetProto source_timestamp_utc = 7;
+  TimestampOffsetProto published_at_utc = 8;
+  string event_id = 9;
+
+  oneof payload {
+    SessionStateChangedPayloadProto session_state_changed = 10;
+    TurnPayloadProto turn = 11;
+    TranscriptItemPayloadProto transcript_item = 12;
+    ContentDeltaPayloadProto content_delta = 13;
+    InteractionRequestedPayloadProto interaction_requested = 14;
+    InteractionResolvedPayloadProto interaction_resolved = 15;
+    SendAdmittedPayloadProto send_admitted = 16;
+    UsageObservedPayloadProto usage_observed = 17;
+    QuotaObservedPayloadProto quota_observed = 18;
+    AgentProcessPayloadProto agent_process = 19;
+    NoticePayloadProto notice = 20;
+    FlowControlPayloadProto flow_control = 21;
+  }
+}
+
+message SessionStateChangedPayloadProto {
+  SessionStateProto state = 1;
+  optional string detail = 2;
+  optional string sleep_reason = 3;
+  TimestampOffsetProto wake_at_utc = 4;
+}
+
+message TurnPayloadProto {
+  string turn_id = 1;
+  bool is_completed = 2;
+  optional string prompt_key = 3;
+  TurnOutcomeProto outcome = 4;
+  optional string stop_reason = 5;
+  int64 duration_ms = 6;
+  TimestampOffsetProto quota_reset_at_utc = 7;
+  optional string structured_output_json = 8;
+}
+
+message TranscriptItemPayloadProto {
+  string item_id = 1;
+  string kind = 2;
+  bool is_completed = 3;
+  optional string text = 4;
+  optional string tool_name = 5;
+  optional string tool_input_json = 6;
+  bool is_error = 7;
+  optional string tool_call_id = 8;
+}
+
+message ContentDeltaPayloadProto {
+  string item_id = 1;
+  uint64 byte_offset = 2;
+  string delta_text = 3;
+}
+
+message InteractionRequestedPayloadProto {
+  string interaction_id = 1;
+  string kind = 2;
+  string title = 3;
+  optional string payload_json = 4;
+  repeated InteractionOptionProto options = 5;
+}
+
+message InteractionResolvedPayloadProto {
+  string interaction_id = 1;
+  string outcome = 2;
+  optional string option_id = 3;
+  optional string resolved_by = 4;
+  optional string feedback_json = 5;
+}
+
+message SendAdmittedPayloadProto {
+  string send_key = 1;
+  string verb = 2;
+  optional string text = 3;
+  optional string sender_id = 4;
+  int32 hop_count = 5;
+}
+
+message UsageObservedPayloadProto {
+  string turn_id = 1;
+  string model = 2;
+  uint64 input_tokens = 3;
+  uint64 output_tokens = 4;
+  uint64 cache_read_tokens = 5;
+  uint64 cache_write_5m_tokens = 6;
+  uint64 cache_write_1h_tokens = 7;
+  uint64 context_window_tokens = 8;
+  string estimated_cost_usd = 9;
+  bool has_estimated_cost_usd = 10;
+  bool is_turn_total = 11;
+}
+
+message QuotaObservedPayloadProto {
+  string provider = 1;
+  string account_id = 2;
+  string status = 3;
+  optional string limiting_window = 4;
+  optional double utilization = 5;
+  TimestampOffsetProto resets_at_utc = 6;
+}
+
+message AgentProcessPayloadProto {
+  string phase = 1;
+  optional int64 process_id = 2;
+  ProcessIdentityProto process_identity = 3;
+  optional string vendor_session_id = 4;
+  optional string agent_version = 5;
+  ProcessExitReasonProto exit_reason = 6;
+  optional int32 exit_code = 7;
+}
+
+message NoticePayloadProto {
+  string level = 1;
+  string code = 2;
+  string message = 3;
+  optional string data_json = 4;
+}
+
+message FlowControlPayloadProto {
+  string kind = 1;
+  uint64 head_sequence = 2;
+  optional string detail = 3;
+}
+
+message PendingInteractionProto {
+  string interaction_id = 1;
+  string kind = 2;
+  string title = 3;
+  optional string payload_json = 4;
+  repeated InteractionOptionProto options = 5;
+  TimestampOffsetProto requested_at_utc = 6;
+}
+
+message InteractionResolutionProto {
+  string interaction_id = 1;
+  string outcome = 2;
+  optional string option_id = 3;
+  optional string resolved_by = 4;
+  optional string feedback_json = 5;
+}
+
+message TurnUsageProto {
+  uint64 input_tokens = 1;
+  uint64 output_tokens = 2;
+  uint64 cache_read_tokens = 3;
+  uint64 cache_write_tokens = 4;
+  string estimated_cost_usd = 5;
+  bool has_estimated_cost_usd = 6;
+}
+
+message TurnResultProto {
+  string session_id = 1;
+  string turn_id = 2;
+  string send_key = 3;
+  TurnOutcomeProto outcome = 4;
+  string response_text = 5;
+  optional string structured_output_json = 6;
+  int64 duration_ms = 7;
+  TurnUsageProto usage = 8;
+  repeated PendingInteractionProto pending_interactions = 9;
+}
+
+message SessionSnapshotProto {
+  string session_id = 1;
+  string provider = 2;
+  optional string run_id = 3;
+  optional string agent_slug = 4;
+  optional string account_id = 5;
+  SessionStateProto state = 6;
+  uint64 last_sequence = 7;
+  string journal_epoch = 8;
+  uint64 worker_epoch = 9;
+  uint64 agent_epoch = 10;
+  optional string vendor_session_id = 11;
+  optional string active_turn_id = 12;
+  int32 completed_turns = 13;
+  uint64 total_input_tokens = 14;
+  uint64 total_output_tokens = 15;
+  uint64 total_cache_read_tokens = 16;
+  uint64 total_cache_write_tokens = 17;
+  string total_spent_usd = 18;
+  double last_cache_read_ratio = 19;
+  optional string sleep_reason = 20;
+  TimestampOffsetProto wake_at_utc = 21;
+  map<string, PendingInteractionProto> pending_interactions = 22;
+  repeated string admitted_send_keys = 23;
+  optional string last_detail = 24;
+  TimestampOffsetProto updated_at_utc = 25;
+  optional string parent_session_id = 26;
+  int32 depth = 27;
+  ProcessIdentityProto active_process = 28;
+  uint64 last_processed_source_line = 29;
+  int32 consecutive_process_failures = 30;
+}
+
+message SessionSummaryProto {
+  string session_id = 1;
+  string provider = 2;
+  optional string agent_slug = 3;
+  SessionStateProto state = 4;
+  int32 completed_turns = 5;
+  uint64 last_sequence = 6;
+  string total_spent_usd = 7;
+  TimestampOffsetProto updated_at_utc = 8;
+}
+
+message SessionSummaryListProto {
+  repeated SessionSummaryProto items = 1;
+}
+
+message SessionFilterProto {
+  optional string provider = 1;
+  optional string agent_slug = 2;
+  optional SessionStateProto state = 3;
+  optional string run_id = 4;
+}
+
+message WorkerNodeInfoProto {
+  string worker_id = 1;
+  repeated string supported_providers = 2;
+  repeated string placement_tags = 3;
+  repeated string host_capabilities = 4;
+  int32 max_concurrency = 5;
+  int32 active_slots = 6;
+  TimestampOffsetProto last_heartbeat_utc = 7;
+}

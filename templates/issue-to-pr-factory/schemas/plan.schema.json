@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentsdk.example.com/schemas/issue-to-pr/plan.schema.json",
+  "title": "Issue-to-PR Implementation Plan",
+  "description": "Structured implementation plan emitted by planner-agent as PLAN.json and verified by ArtifactSchemaStageGate before task dispatch.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "risk",
+    "tasks"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "minLength": 5,
+      "description": "Concise summary of the planned change and why it resolves the issue."
+    },
+    "risk": {
+      "$ref": "#/$defs/riskLevel"
+    },
+    "tasks": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/taskItem"
+      },
+      "description": "Ordered, bounded implementation tasks to execute against the repository."
+    }
+  },
+  "$defs": {
+    "riskLevel": {
+      "type": "string",
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "description": "Overall risk classification used to inform human approval and review depth."
+    },
+    "taskItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "files"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Stable identifier for the task (for example T1, T2)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Short imperative description of the task deliverable."
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": "Repository-relative file paths expected to be created or modified."
+        }
+      }
+    }
+  }
+}

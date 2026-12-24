@@ -2,7 +2,7 @@
 
 Modular `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives for multi-harness agent sessions (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) and distributed software factories, with **NATS** as an optional composable feature library.
 
-> **Status:** Milestones **M0–M8** implemented and verified (`894` passing, `20` skipped, `0` failed across 7 `TUnit` suites × `net10.0;net11.0`; **`84.0%` line / `77.9%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows, `nats-server`, & Linux NativeAOT). Next active milestone: **M9 · Polyglot Interop, Templates & Ecosystem** (Epic `#30`). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
+> **Status:** All **11 Milestones (`M0–M9`)** and all **18 packages** implemented and verified (`938` passing, `20` skipped, `0` failed across 7 `TUnit` suites × `net10.0;net11.0`; **`84.6%` line / `78.6%` branch** merged coverage; Stryker.NET mutation scores `+11.2 pp` to `+31.0 pp` across 5 core targets; `18 .nupkg` + `18 .snupkg`; `benchmarks/AgentSdk.Benchmarks` & `samples/AgentSdk.AotSmoke`; 5-job CI matrix including Windows, `nats-server`, & Linux NativeAOT). See [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md).
 
 ---
 
@@ -83,5 +83,8 @@ flowchart TB
 - [docs/08-integration-patterns-and-roadmap.md](docs/08-integration-patterns-and-roadmap.md) — Three canonical OSS integration patterns (embedded local SDK, stateless gateway + distributed worker fleet, event-driven issue-to-PR software factory) and M0–M9 implementation & verification roadmap.
 - [docs/09-dev-tooling-skills-and-best-practices.md](docs/09-dev-tooling-skills-and-best-practices.md) — Official `.NET` team Agent Skills (`dotnet/skills`, `TUnit`), `.slnx`/`global.json`/CPM/AOT/SourceLink packaging, 4-plane Roslyn & `ArchUnitNET` gates, `System.IO.Pipelines` & `Channel<T>` runtime patterns, `TUnit` + `FakeTimeProvider` testing, `gen_ai.*` OTel, and NuGet OIDC Trusted Publishing.
 - [docs/10-implementation-tracker.md](docs/10-implementation-tracker.md) — Live milestone, epic, issue, package maturity, and test-baseline tracker synced with GitHub Issues.
+- [docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md](docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md) — Upstream OSS SDK readiness evaluation (`XState`, `StreamJsonRpc`, ACP, Anthropic, `CliWrap`) and keep-vs-adopt ADR.
+- [templates/README.md](templates/README.md) — Reference workflow templates (`chat-gateway-mcp-bridge` and `issue-to-pr-factory`).
+- [deploy/observability/README.md](deploy/observability/README.md) — OpenTelemetry `gen_ai.*` & `process.*` collector config, Prometheus alert rules, and Grafana worker-fleet dashboard.
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Architecture rules, local setup, 5-axis label taxonomy, `MinVer` release tag conventions, and PR workflow.
 - [SECURITY.md](SECURITY.md) — Vulnerability reporting policy and defense-in-depth process/credential isolation boundaries.

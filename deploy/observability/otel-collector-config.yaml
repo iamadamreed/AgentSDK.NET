@@ -1,0 +1,87 @@
+# OpenTelemetry Collector configuration for AgentSDK.NET worker fleets (M9.3 / Issue #45).
+#
+# Environment variables:
+#   OTEL_LISTEN_ADDR       - Local bind address for OTLP receivers (default: 0.0.0.0)
+#   OTEL_HEALTH_ADDR       - Local bind address for health check endpoint (default: 0.0.0.0)
+#   PROMETHEUS_LISTEN_ADDR - Local bind address for Prometheus scrape endpoint (default: 0.0.0.0)
+#   OTLP_UPSTREAM_ENDPOINT - Upstream OTLP gRPC backend host:port (default: otel-backend:4317)
+#   OTLP_INSECURE          - Set to true only for plaintext local/dev upstreams (default: false)
+#   DEPLOYMENT_ENVIRONMENT - Value inserted for deployment.environment.name when absent (default: production)
+
+extensions:
+  health_check:
+    endpoint: "${env:OTEL_HEALTH_ADDR:-0.0.0.0}:13133"
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: "${env:OTEL_LISTEN_ADDR:-0.0.0.0}:4317"
+      http:
+        endpoint: "${env:OTEL_LISTEN_ADDR:-0.0.0.0}:4318"
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 512
+    spike_limit_mib: 128
+
+  # Non-destructive attribute processing: preserves all gen_ai.*, process.*,
+  # circuit_breaker.*, account.*, watchdog.*, reattach.*, flow_control.*,
+  # error.type, cpu.mode, and W3C baggage dimensions emitted by AgentSdkDiagnostics
+  # and NatsTracePropagator. Do NOT promote high-cardinality span attributes
+  # (gen_ai.conversation.id, gen_ai.tool.call.id, process.pid) onto metric series.
+  attributes:
+    actions:
+      - key: deployment.environment.name
+        action: insert
+        value: "${env:DEPLOYMENT_ENVIRONMENT:-production}"
+      - key: service.namespace
+        action: insert
+        value: agentsdk
+      - key: telemetry.pipeline
+        action: upsert
+        value: agentsdk-worker-fleet
+
+  batch:
+    timeout: 5s
+    send_batch_size: 1024
+    send_batch_max_size: 2048
+
+exporters:
+  prometheus:
+    endpoint: "${env:PROMETHEUS_LISTEN_ADDR:-0.0.0.0}:8889"
+    send_timestamps: true
+    metric_expiration: 5m
+    enable_open_metrics: true
+    resource_to_telemetry_conversion:
+      enabled: true
+
+  otlp:
+    endpoint: "${env:OTLP_UPSTREAM_ENDPOINT:-otel-backend:4317}"
+    tls:
+      insecure: ${env:OTLP_INSECURE:-false}
+
+service:
+  extensions:
+    - health_check
+  pipelines:
+    traces:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - attributes
+        - batch
+      exporters:
+        - otlp
+    metrics:
+      receivers:
+        - otlp
+      processors:
+        - memory_limiter
+        - attributes
+        - batch
+      exporters:
+        - prometheus
+        - otlp

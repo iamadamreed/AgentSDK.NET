@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Serialization.Protobuf/AgentSdk.Serialization.Protobuf.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.AI/AgentSdk.Extensions.AI.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.DependencyInjection/AgentSdk.Extensions.DependencyInjection.csproj" />

@@ -1,1 +1,198 @@
 #nullable enable
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.CompleteRunWireEffect(string! Outcome, string? StateId = null) -> void
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Deconstruct(out string! Outcome, out string? StateId) -> void
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Outcome.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Outcome.init -> void
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.StateId.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.StateId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.CustomWorkWireEffect(string! PayloadType, string! PayloadJson) -> void
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.Deconstruct(out string! PayloadType, out string! PayloadJson) -> void
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.PayloadJson.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.PayloadJson.init -> void
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.PayloadType.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.PayloadType.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.AckWaitMs.get -> long
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.AckWaitMs.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CacheWarmUntilUtc.get -> System.DateTimeOffset?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CacheWarmUntilUtc.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CompleteRun.get -> AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CompleteRun.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CustomWork.get -> AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.CustomWork.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.EffectId.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.EffectId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.EffectWireEnvelope() -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Equals(AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Escalate.get -> AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Escalate.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.EvaluateGate.get -> AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.EvaluateGate.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.FallbackProviders.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.FallbackProviders.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.IdempotencyKey.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.IdempotencyKey.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Kind.get -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Kind.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.MaxDeliver.get -> int
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.MaxDeliver.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.ParkForHuman.get -> AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.ParkForHuman.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PlacementTags.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PreferredAccountId.get -> AgentSdk.Abstractions.Identifiers.AccountId?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PreferredAccountId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PreferredWorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PreferredWorkerId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PriorityLane.get -> int
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.PriorityLane.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RequiredHostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RequiredHostCapabilities.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RequiredProvider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RequiredProvider.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RootRunId.get -> AgentSdk.Abstractions.Identifiers.RunId
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RootRunId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RoutingMode.get -> int
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.RoutingMode.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.SpawnAgent.get -> AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.SpawnAgent.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.CompleteRun = 5 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.CustomWork = 6 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.Escalate = 4 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.EvaluateGate = 2 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.ParkForHuman = 3 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.SpawnAgent = 1 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireKind.Unspecified = 0 -> AgentSdk.Serialization.Protobuf.Effects.EffectWireKind
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.EffectWireResult!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.CompletedAtUtc.get -> System.DateTimeOffset
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.CompletedAtUtc.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.EffectId.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.EffectId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.EffectWireResult() -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Equals(AgentSdk.Serialization.Protobuf.Effects.EffectWireResult? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.ErrorMessage.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.ErrorMessage.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Findings.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem!>!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Findings.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.IdempotencyKey.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.IdempotencyKey.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.OutputJson.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.OutputJson.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Succeeded.get -> bool
+AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Succeeded.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.Deconstruct(out string! Reason, out string? StateId) -> void
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.EscalateWireEffect(string! Reason, string? StateId = null) -> void
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.Reason.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.Reason.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.StateId.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.StateId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.Deconstruct(out string! GateName, out string! StateId) -> void
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.EvaluateGateWireEffect(string! GateName, string! StateId) -> void
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.GateName.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.GateName.init -> void
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.StateId.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.StateId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem!
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Check.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Check.init -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Deconstruct(out string! Check, out string! Severity, out string! Message, out string? Path, out int? Line) -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Equals(AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.GateFindingWireItem(string! Check, string! Severity, string! Message, string? Path = null, int? Line = null) -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Line.get -> int?
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Line.init -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Message.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Message.init -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Path.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Path.init -> void
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Severity.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Severity.init -> void
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.Deconstruct(out string! Reason, out string? ResumeStateId) -> void
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.ParkForHumanWireEffect(string! Reason, string? ResumeStateId = null) -> void
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.Reason.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.Reason.init -> void
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.ResumeStateId.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.ResumeStateId.init -> void
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.<Clone>$() -> AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect!
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.AgentSlug.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.AgentSlug.init -> void
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.Deconstruct(out string! AgentSlug, out string! StateId, out string? PromptTemplate) -> void
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.Equals(AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect? other) -> bool
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.PromptTemplate.get -> string?
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.PromptTemplate.init -> void
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.SpawnAgentWireEffect(string! AgentSlug, string! StateId, string? PromptTemplate = null) -> void
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.StateId.get -> string!
+AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.StateId.init -> void
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.ContentType.get -> string!
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Deserialize<T>(System.ReadOnlySpan<byte> payload) -> T
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.ProtobufAgentSerializer() -> void
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.SchemaVersion.get -> string!
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+const AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.DefaultContentType = "application/x-protobuf" -> string!
+const AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.DefaultSchemaVersion = "agentsdk.protobuf.v1" -> string!
+override AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.ToString() -> string!
+override AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.Equals(object? obj) -> bool
+override AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.GetHashCode() -> int
+override AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.ToString() -> string!
+static AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.CustomWorkWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.operator !=(AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope? left, AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope.operator ==(AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope? left, AgentSdk.Serialization.Protobuf.Effects.EffectWireEnvelope? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.operator !=(AgentSdk.Serialization.Protobuf.Effects.EffectWireResult? left, AgentSdk.Serialization.Protobuf.Effects.EffectWireResult? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EffectWireResult.operator ==(AgentSdk.Serialization.Protobuf.Effects.EffectWireResult? left, AgentSdk.Serialization.Protobuf.Effects.EffectWireResult? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.EscalateWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.EvaluateGateWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.operator !=(AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem? left, AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem.operator ==(AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem? left, AgentSdk.Serialization.Protobuf.Effects.GateFindingWireItem? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.ParkForHumanWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.operator !=(AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect.operator ==(AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect? left, AgentSdk.Serialization.Protobuf.Effects.SpawnAgentWireEffect? right) -> bool
+static AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Default.get -> AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer!

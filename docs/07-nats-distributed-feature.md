@@ -106,7 +106,7 @@ public interface IAgentSerializer
 ```
 
 - **Default:** `SystemTextJsonAgentSerializer` using `[JsonSerializable]` source-generated `JsonSerializerContext` (AOT/trim-safe, zero reflection, unknown-field tolerant for rolling upgrades).
-- **Optional Interop *(M8)*:** `AgentSdk.Serialization.Protobuf` implements `IAgentSerializer` for **`agentsdk.session.v1`** and **`agentsdk.effect.v1`**, allowing `.NET` clients and workers to interoperate directly with Go, Rust, Swift, or TypeScript services over NATS.
+- **Optional Interop *(M9.1, `#22` — Implemented & Tested)*:** `AgentSdk.Serialization.Protobuf` provides `ProtobufAgentSerializer` (`ContentType`: `application/x-protobuf`) implementing `IAgentSerializer` for **`agentsdk.session.v1`** (`Protos/agentsdk/session/v1/session.proto`) and **`agentsdk.effect.v1`** (`Protos/agentsdk/effect/v1/effect.proto`), allowing `.NET` clients and workers to interoperate directly with Go, Rust, Swift, or TypeScript services over NATS. Both `.proto` contracts are packed under `protos/` in the NuGet package.
 - Every NATS message carries `Content-Type` and `X-AgentSdk-Schema` headers so mixed-version readers fail gracefully or skip unknown variants.
 
 ---
