@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
 using AgentSdk.Abstractions.Errors;
@@ -132,30 +133,120 @@ public sealed class NatsSessionJournal : ISessionJournal
         }
 
         ulong startSeq = Math.Max(afterSequence + 1, Math.Max(1UL, stream.Info.State.FirstSeq));
-        INatsJSConsumer consumer = await stream.CreateOrderedConsumerAsync(
-            new NatsJSOrderedConsumerOpts
-            {
-                DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
-                OptStartSeq = startSeq,
-            },
-            ct).ConfigureAwait(false);
+        ulong lastSeq = stream.Info.State.LastSeq;
 
-        List<AgentEvent> results = [];
-        await foreach (INatsJSMsg<byte[]> msg in consumer
-            .FetchNoWaitAsync(new NatsJSFetchOpts { MaxMsgs = maxCount }, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false))
+        if (stream.Info.Config.AllowDirect)
         {
-            if (msg.Data is null)
+            return await ReadRangeDirectAsync(stream, sessionId, startSeq, lastSeq, maxCount, ct)
+                .ConfigureAwait(false);
+        }
+
+        return await ReadRangeViaConsumerAsync(stream, startSeq, maxCount, ct).ConfigureAwait(false);
+    }
+
+    private async Task<IReadOnlyList<AgentEvent>> ReadRangeDirectAsync(
+        INatsJSStream stream,
+        SessionId sessionId,
+        ulong startSeq,
+        ulong lastSeq,
+        int maxCount,
+        CancellationToken ct)
+    {
+        string subject = _subjects.SessionEventSubject(sessionId);
+        List<AgentEvent> results = [];
+        ulong nextSeq = startSeq;
+
+        while (results.Count < maxCount && nextSeq <= lastSeq)
+        {
+            ct.ThrowIfCancellationRequested();
+            NatsMsg<byte[]> msg = await stream.GetDirectAsync(
+                new StreamMsgGetRequest { Seq = nextSeq, NextBySubj = subject },
+                NatsRawSerializer<byte[]>.Default,
+                ct).ConfigureAwait(false);
+
+            if (msg.Headers?.Code == StreamNotFoundHttpCode || msg.Data is null)
             {
-                continue;
+                break;
             }
 
-            ulong seq = msg.Metadata?.Sequence.Stream ?? 0;
+            if (msg.Headers?.Code is >= 400)
+            {
+                throw new FabricUnavailableException(
+                    $"JetStream DirectGet failed for session '{sessionId.Value}' at sequence {nextSeq}: " +
+                    $"{msg.Headers.Code} {msg.Headers.MessageText}.");
+            }
+
+            ulong seq = TryReadSequenceHeader(msg.Headers) ?? nextSeq;
             AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
             results.Add(deserialized with { Sequence = seq });
+            nextSeq = seq + 1;
         }
 
         return results;
+    }
+
+    private async Task<IReadOnlyList<AgentEvent>> ReadRangeViaConsumerAsync(
+        INatsJSStream stream,
+        ulong startSeq,
+        int maxCount,
+        CancellationToken ct)
+    {
+        string consumerName = $"read-{Guid.NewGuid():N}";
+        ConsumerConfig config = new(consumerName)
+        {
+            DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
+            OptStartSeq = startSeq,
+            AckPolicy = ConsumerConfigAckPolicy.None,
+            InactiveThreshold = TimeSpan.FromSeconds(10),
+        };
+
+        INatsJSConsumer consumer = await stream.CreateOrUpdateConsumerAsync(config, ct).ConfigureAwait(false);
+        try
+        {
+            List<AgentEvent> results = [];
+            await foreach (INatsJSMsg<byte[]> msg in consumer
+                .FetchNoWaitAsync(new NatsJSFetchOpts { MaxMsgs = maxCount }, NatsRawSerializer<byte[]>.Default, ct)
+                .ConfigureAwait(false))
+            {
+                if (msg.Data is null)
+                {
+                    continue;
+                }
+
+                ulong seq = msg.Metadata?.Sequence.Stream ?? 0;
+                AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
+                results.Add(deserialized with { Sequence = seq });
+            }
+
+            return results;
+        }
+        finally
+        {
+            try
+            {
+                _ = await stream.DeleteConsumerAsync(consumerName, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (NatsJSApiException)
+            {
+                // Best-effort ephemeral consumer cleanup.
+            }
+            catch (NatsException)
+            {
+                // Best-effort ephemeral consumer cleanup.
+            }
+        }
+    }
+
+    private static ulong? TryReadSequenceHeader(NatsHeaders? headers)
+    {
+        if (headers is not null
+            && headers.TryGetLastValue("Nats-Sequence", out string? rawSeq)
+            && ulong.TryParse(rawSeq, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong seq))
+        {
+            return seq;
+        }
+
+        return null;
     }
 
     /// <inheritdoc />

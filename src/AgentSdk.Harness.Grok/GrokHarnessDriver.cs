@@ -19,16 +19,20 @@ namespace AgentSdk.Harness.Grok;
 /// default external compatibility discovery cannot load host configuration files.
 /// </para>
 /// <para>
-/// CLI flag ordering follows the <c>grok agent stdio</c> grammar: top-level flags (<c>--no-memory</c>,
-/// optional <c>--disable-web-search</c>) precede <c>agent</c>; agent flags (<c>--no-leader</c>, optional
-/// <c>--model</c>, optional <c>--reasoning-effort</c>, optional <c>--plugin-dir</c>) sit between <c>agent</c> and <c>stdio</c>.
+/// CLI flag ordering follows the verified <c>grok 1.0.116</c> grammar: top-level-only flags (<c>--no-memory</c>,
+/// <c>--no-plan</c>, optional <c>--no-subagents</c>, optional <c>--disable-web-search</c>, optional
+/// <c>--system-prompt-file</c>, optional <c>--rules</c>) precede <c>agent</c>; agent flags (<c>--no-leader</c>,
+/// optional <c>--model</c>, optional <c>--reasoning-effort</c>, optional <c>--plugin-dir</c>) sit between
+/// <c>agent</c> and <c>stdio</c>.
 /// </para>
 /// </remarks>
-public sealed class GrokHarnessDriver : AcpHarnessDriverBase
+public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 {
     private const string DefaultExecutableName = "grok";
     private const string AuthFileName = "auth.json";
     private const string ConfigFileName = "config.toml";
+    private const string SystemPromptFileName = "system-prompt.txt";
+    private const string RulesEnvironmentVariable = "AGENTSDK_GROK_RULES";
 
     private static readonly string[] s_authEnvVars =
     [
@@ -75,6 +79,53 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
     public override AgentCapabilities StaticCapabilities => Capabilities;
 
     /// <inheritdoc />
+    void IHarnessDriver.StageForkSessionFiles(
+        string sourceConfigDirectory,
+        string targetConfigDirectory,
+        string vendorSessionId) =>
+        StageForkSessionFiles(sourceConfigDirectory, targetConfigDirectory, vendorSessionId);
+
+    /// <summary>
+    /// Copies the minimal Grok session files needed to fork <paramref name="vendorSessionId"/>
+    /// across isolated <see cref="HarnessStartSpec.ConfigDirectory"/> roots.
+    /// </summary>
+    /// <param name="sourceConfigDir">Source session's isolated configuration root directory.</param>
+    /// <param name="targetConfigDir">Target forked session's isolated configuration root directory.</param>
+    /// <param name="vendorSessionId">The parent vendor session identifier to stage.</param>
+    public static void StageForkSessionFiles(string sourceConfigDir, string targetConfigDir, string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceConfigDir);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetConfigDir);
+        ValidateSessionIdentifierSegment(vendorSessionId);
+
+        string fullSource = Path.GetFullPath(sourceConfigDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullTarget = Path.GetFullPath(targetConfigDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(fullSource, fullTarget, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string sourceSessionsDir = Path.Combine(fullSource, "grok-home", "sessions");
+        if (!Directory.Exists(sourceSessionsDir))
+        {
+            return;
+        }
+
+        string targetSessionsDir = Path.Combine(fullTarget, "grok-home", "sessions");
+        foreach (string cwdDir in Directory.EnumerateDirectories(sourceSessionsDir))
+        {
+            string sourceSessionDir = Path.Combine(cwdDir, vendorSessionId);
+            if (!Directory.Exists(sourceSessionDir))
+            {
+                continue;
+            }
+
+            string targetSessionDir = Path.Combine(targetSessionsDir, Path.GetFileName(cwdDir), vendorSessionId);
+            CopySessionDirectoryWithoutLocks(sourceSessionDir, targetSessionDir);
+        }
+    }
+
+    /// <inheritdoc />
     protected override bool SupportsLegacySseMcp => true;
 
     /// <inheritdoc />
@@ -113,7 +164,14 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
             ApplyAccountAuth(auth, grokHomeDir, environment, preLaunchFiles, credentials);
         }
 
-        IReadOnlyList<string> arguments = BuildArguments(spec);
+        string? systemPromptPath = null;
+        if (!string.IsNullOrWhiteSpace(spec.SystemPromptSnapshot))
+        {
+            systemPromptPath = Path.Combine(grokHomeDir, SystemPromptFileName);
+            preLaunchFiles[systemPromptPath] = Encoding.UTF8.GetBytes(spec.SystemPromptSnapshot);
+        }
+
+        IReadOnlyList<string> arguments = BuildArguments(spec, systemPromptPath);
 
         return new AgentLaunchPlan
         {
@@ -285,14 +343,32 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
         return [.. candidates];
     }
 
-    private static List<string> BuildArguments(HarnessStartSpec spec)
+    private static List<string> BuildArguments(HarnessStartSpec spec, string? systemPromptPath)
     {
-        // Grok 1.0.116 CLI grammar: top-level flags precede 'agent'; agent flags precede 'stdio'.
-        List<string> args = ["--no-memory"];
+        // Grok 1.0.116 CLI grammar: top-level-only flags precede 'agent'; agent flags precede 'stdio'.
+        List<string> args = ["--no-memory", "--no-plan"];
+
+        if (string.IsNullOrWhiteSpace(spec.Bundle?.AgentsFilePath))
+        {
+            args.Add("--no-subagents");
+        }
 
         if (IsWebSearchDisallowed(spec.DisallowedTools))
         {
             args.Add("--disable-web-search");
+        }
+
+        if (!string.IsNullOrWhiteSpace(systemPromptPath))
+        {
+            args.Add("--system-prompt-file");
+            args.Add(systemPromptPath);
+        }
+
+        if (spec.Bundle?.ExtraEnvironment.TryGetValue(RulesEnvironmentVariable, out string? rules) == true
+            && !string.IsNullOrWhiteSpace(rules))
+        {
+            args.Add("--rules");
+            args.Add(rules);
         }
 
         args.Add("agent");
@@ -318,6 +394,39 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase
 
         args.Add("stdio");
         return args;
+    }
+
+    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
+        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
+            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
+            || vendorSessionId.Contains('/', StringComparison.Ordinal)
+            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
+            || vendorSessionId.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
+        }
+    }
+
+    private static void CopySessionDirectoryWithoutLocks(string sourceDir, string targetDir)
+    {
+        Directory.CreateDirectory(targetDir);
+        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
+        {
+            string fileName = Path.GetFileName(filePath);
+            if (fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            File.Copy(filePath, Path.Combine(targetDir, fileName), overwrite: true);
+        }
+
+        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        {
+            CopySessionDirectoryWithoutLocks(subDir, Path.Combine(targetDir, Path.GetFileName(subDir)));
+        }
     }
 
     private static bool IsWebSearchDisallowed(IReadOnlyList<string> disallowedTools)

@@ -39,4 +39,30 @@ public sealed record MachineDefinition
     /// Gets the optional global event name that resumes execution from stored deep history.
     /// </summary>
     public string? GlobalResumeEvent { get; init; } = "RESUME";
+
+    /// <summary>
+    /// Gets the optional global event name that aborts execution immediately from any non-completed state.
+    /// </summary>
+    public string? GlobalAbortEvent { get; init; } = "ABORT";
+
+    /// <summary>
+    /// Gets the optional global event name that escalates execution immediately from any non-completed state.
+    /// </summary>
+    public string? GlobalEscalateEvent { get; init; } = "ESCALATE";
+
+    /// <summary>
+    /// Gets the optional global clock tick event name accepted cleanly when no explicit transition matches.
+    /// </summary>
+    public string? GlobalClockEvent { get; init; } = "CLOCK";
+
+    /// <summary>
+    /// Gets the optional guard evaluated before accepting <see cref="GlobalResumeEvent"/>.
+    /// </summary>
+    public TransitionGuardSpec? GlobalResumeGuard { get; init; }
+
+    /// <summary>
+    /// Computes the deterministic SHA-256 hex digest of this definition's canonical JSON representation.
+    /// </summary>
+    /// <returns>The lowercase hexadecimal SHA-256 hash string.</returns>
+    public string ComputeHash() => MachineDefinitionHasher.ComputeHash(this);
 }

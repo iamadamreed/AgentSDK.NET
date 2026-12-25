@@ -7,6 +7,7 @@ using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Capabilities.Tools;
 
 namespace AgentSdk.StageGates;
 
@@ -23,6 +24,26 @@ namespace AgentSdk.StageGates;
 /// </remarks>
 public sealed class CrossModelReviewStageGate : IStageGate
 {
+    /// <summary>
+    /// Standard required handoff artifacts for adversarial cross-model reviews.
+    /// </summary>
+    public static readonly IReadOnlyList<string> DefaultRequiredArtifacts = ["BRIEF.md", "PLAN.md"];
+
+    /// <summary>
+    /// Context metadata key that indicates whether a reviewer session may write files.
+    /// </summary>
+    public const string ReviewerAllowWriteMetadataKey = "reviewer.allow_write";
+
+    /// <summary>
+    /// Context metadata key that indicates whether a reviewer session may execute shell commands.
+    /// </summary>
+    public const string ReviewerAllowShellMetadataKey = "reviewer.allow_shell";
+
+    /// <summary>
+    /// Context metadata key that indicates whether a reviewer session is restricted to read-only access.
+    /// </summary>
+    public const string ReviewerReadOnlyMetadataKey = "reviewer.read_only";
+
     internal static readonly string ReviewVerdictSchemaJson = ExportReviewVerdictSchema();
 
     private static string ExportReviewVerdictSchema()
@@ -46,6 +67,9 @@ public sealed class CrossModelReviewStageGate : IStageGate
     private readonly string? _reviewerAgentSlug;
     private readonly string? _modelOverride;
     private readonly TimeProvider _timeProvider;
+    private readonly string[] _requiredArtifacts;
+    private readonly bool _requireCandidateDiff;
+    private readonly ToolPolicySpec? _reviewerToolPolicy;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CrossModelReviewStageGate"/> class.
@@ -56,13 +80,26 @@ public sealed class CrossModelReviewStageGate : IStageGate
     /// <param name="reviewerAgentSlug">Optional canonical reviewer agent slug (defaults to <c>"pr-reviewer"</c>).</param>
     /// <param name="modelOverride">Optional explicit model override for the reviewer session.</param>
     /// <param name="timeProvider">Optional time provider for duration measurement.</param>
+    /// <param name="requiredArtifacts">
+    /// Optional artifact names that must exist and be non-empty before launching the reviewer session
+    /// (for example <see cref="DefaultRequiredArtifacts"/>). Defaults to empty to preserve callers that omit an artifact store.
+    /// </param>
+    /// <param name="requireCandidateDiff">
+    /// Whether non-empty <see cref="StageGateContext.CandidateDiffText"/> is required before launching the reviewer session.
+    /// </param>
+    /// <param name="reviewerToolPolicy">
+    /// Optional tool policy for the reviewer session; policies granting write, edit, or shell-execution capability are rejected.
+    /// </param>
     public CrossModelReviewStageGate(
         string name,
         IAgentClient agentClient,
         AgentProviderId reviewerProvider,
         string? reviewerAgentSlug = "pr-reviewer",
         string? modelOverride = null,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        IReadOnlyList<string>? requiredArtifacts = null,
+        bool requireCandidateDiff = false,
+        ToolPolicySpec? reviewerToolPolicy = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(agentClient);
@@ -73,10 +110,22 @@ public sealed class CrossModelReviewStageGate : IStageGate
         _reviewerAgentSlug = reviewerAgentSlug;
         _modelOverride = modelOverride;
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _requiredArtifacts = requiredArtifacts is null ? [] : [.. requiredArtifacts];
+        _requireCandidateDiff = requireCandidateDiff;
+        _reviewerToolPolicy = reviewerToolPolicy;
     }
 
     /// <inheritdoc />
     public string Name { get; }
+
+    /// <summary>Gets the configured required artifact names checked before review execution.</summary>
+    public IReadOnlyList<string> RequiredArtifacts => _requiredArtifacts;
+
+    /// <summary>Gets a value indicating whether a non-empty candidate diff is required.</summary>
+    public bool RequireCandidateDiff => _requireCandidateDiff;
+
+    /// <summary>Gets the optional tool policy enforced as read-only for the reviewer session.</summary>
+    public ToolPolicySpec? ReviewerToolPolicy => _reviewerToolPolicy;
 
     /// <inheritdoc />
     public async Task<GateVerdict> EvaluateAsync(StageGateContext context, CancellationToken ct = default)
@@ -91,14 +140,159 @@ public sealed class CrossModelReviewStageGate : IStageGate
             return independenceFailure;
         }
 
+        GateVerdict? readOnlyFailure = CheckReadOnlyToolPolicy(context, startTimestamp);
+        if (readOnlyFailure is not null)
+        {
+            return readOnlyFailure;
+        }
+
         string? briefContent = await TryReadArtifactAsync(context, "BRIEF.md", ct).ConfigureAwait(false);
         string? planContent = await TryReadArtifactAsync(context, "PLAN.md", ct).ConfigureAwait(false);
+
+        GateVerdict? inputFailure = await CheckRequiredInputsAsync(context, briefContent, planContent, startTimestamp, ct)
+            .ConfigureAwait(false);
+        if (inputFailure is not null)
+        {
+            return inputFailure;
+        }
+
         string promptText = BuildReviewPrompt(briefContent, planContent, context.CandidateDiffText);
 
         AgentRunRequest request = CreateReviewRequest(context, promptText);
         AgentRunResult result = await _agentClient.RunAsync(request, ct).ConfigureAwait(false);
         return ParseReviewOutcome(result.Turn, startTimestamp);
     }
+
+    private GateVerdict? CheckReadOnlyToolPolicy(StageGateContext context, long startTimestamp)
+    {
+        if (_reviewerToolPolicy is not null && GrantsMutationCapability(_reviewerToolPolicy, out string? policyReason))
+        {
+            return CreateReadOnlyViolationVerdict(policyReason!, startTimestamp);
+        }
+
+        if (IsMetadataFlagTrue(context.Metadata, ReviewerAllowWriteMetadataKey)
+            || IsMetadataFlagTrue(context.Metadata, "review.allow_write"))
+        {
+            return CreateReadOnlyViolationVerdict(
+                "Context metadata grants file-write capability to the cross-model reviewer.",
+                startTimestamp);
+        }
+
+        if (IsMetadataFlagTrue(context.Metadata, ReviewerAllowShellMetadataKey)
+            || IsMetadataFlagTrue(context.Metadata, "review.allow_shell"))
+        {
+            return CreateReadOnlyViolationVerdict(
+                "Context metadata grants shell-execution capability to the cross-model reviewer.",
+                startTimestamp);
+        }
+
+        if (IsMetadataFlagFalse(context.Metadata, ReviewerReadOnlyMetadataKey)
+            || IsMetadataFlagFalse(context.Metadata, "review.read_only"))
+        {
+            return CreateReadOnlyViolationVerdict(
+                "Context metadata disables read-only mode for the cross-model reviewer.",
+                startTimestamp);
+        }
+
+        return null;
+    }
+
+    private GateVerdict CreateReadOnlyViolationVerdict(string reason, long startTimestamp) =>
+        new(
+            Name,
+            GateStatus.FailedTerminal,
+            [new GateFinding("review.read_only_violation", "error", null, null, reason)],
+            GetElapsedMs(startTimestamp),
+            "Cross-model review failed closed: reviewer must remain strictly read-only.");
+
+    private static bool GrantsMutationCapability(ToolPolicySpec policy, out string? reason)
+    {
+        HashSet<ToolCapability> denied = new(policy.Denied);
+        if (policy.Allowed.Contains(ToolCapability.FileWrite) && !denied.Contains(ToolCapability.FileWrite))
+        {
+            reason = "Reviewer tool policy grants FileWrite capability.";
+            return true;
+        }
+
+        if (policy.Allowed.Contains(ToolCapability.ShellExec) && !denied.Contains(ToolCapability.ShellExec))
+        {
+            reason = "Reviewer tool policy grants ShellExec capability.";
+            return true;
+        }
+
+        if (policy.AllowedShellPrefixes.Count > 0)
+        {
+            reason = "Reviewer tool policy specifies AllowedShellPrefixes, granting shell execution.";
+            return true;
+        }
+
+        reason = null;
+        return false;
+    }
+
+    private async Task<GateVerdict?> CheckRequiredInputsAsync(
+        StageGateContext context,
+        string? briefContent,
+        string? planContent,
+        long startTimestamp,
+        CancellationToken ct)
+    {
+        List<GateFinding> missingFindings = [];
+
+        if (_requireCandidateDiff && string.IsNullOrWhiteSpace(context.CandidateDiffText))
+        {
+            missingFindings.Add(new GateFinding(
+                "review.missing_diff",
+                "error",
+                null,
+                null,
+                "Candidate diff is missing or empty."));
+        }
+
+        foreach (string artifactName in _requiredArtifacts)
+        {
+            if (string.IsNullOrWhiteSpace(artifactName))
+            {
+                continue;
+            }
+
+            string? content = artifactName.Equals("BRIEF.md", StringComparison.Ordinal)
+                ? briefContent
+                : artifactName.Equals("PLAN.md", StringComparison.Ordinal)
+                    ? planContent
+                    : await TryReadArtifactAsync(context, artifactName, ct).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(content))
+            {
+                missingFindings.Add(new GateFinding(
+                    "review.missing_artifact",
+                    "error",
+                    artifactName,
+                    null,
+                    $"Required review artifact '{artifactName}' is missing or empty."));
+            }
+        }
+
+        if (missingFindings.Count == 0)
+        {
+            return null;
+        }
+
+        return new GateVerdict(
+            Name,
+            GateStatus.FailedRetryable,
+            missingFindings,
+            GetElapsedMs(startTimestamp),
+            "Cross-model review failed closed: required review inputs are missing or empty.");
+    }
+
+    private static bool IsMetadataFlagTrue(IReadOnlyDictionary<string, string> metadata, string key) =>
+        metadata.TryGetValue(key, out string? value)
+        && value.Equals("true", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsMetadataFlagFalse(IReadOnlyDictionary<string, string> metadata, string key) =>
+        metadata.TryGetValue(key, out string? value)
+        && value.Equals("false", StringComparison.OrdinalIgnoreCase);
 
     private GateVerdict? CheckProviderIndependence(AgentProviderId? builderProvider, long startTimestamp)
     {

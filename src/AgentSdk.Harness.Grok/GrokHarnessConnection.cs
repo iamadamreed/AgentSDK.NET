@@ -13,9 +13,11 @@ namespace AgentSdk.Harness.Grok;
 /// </summary>
 /// <remarks>
 /// Adapts Grok's ACP extensions: forking via <c>_x.ai/session/fork</c> (<c>sourceSessionId</c>/<c>sourceCwd</c>/<c>newCwd</c>
-/// returning <c>newSessionId</c>), unwrapping <c>use_tool</c> MCP calls via <c>rawInput.tool_name</c> while keeping
-/// permission classification as <see cref="CanonicalToolKind.McpTool"/>, sending <c>_meta.reasoningEffort</c> on
-/// session open, and surfacing <c>_x.ai/session/setup</c> notifications as <see cref="NoticeEvent"/> records.
+/// returning <c>newSessionId</c>) followed by <c>session/load</c> (required on <c>grok 1.0.116</c> before prompting),
+/// unwrapping <c>use_tool</c> MCP calls via <c>rawInput.tool_name</c> while keeping permission classification as
+/// <see cref="CanonicalToolKind.McpTool"/>, converting <c>_meta.usage.costUsdTicks</c> (<c>10^10</c> ticks/USD),
+/// sending <c>_meta.reasoningEffort</c> on session open, and surfacing <c>_x.ai/session/setup</c> notifications as
+/// <see cref="NoticeEvent"/> records.
 /// </remarks>
 public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
 {
@@ -86,6 +88,10 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
 
     /// <inheritdoc />
     protected override string ForkRpcMethod => "_x.ai/session/fork";
+
+    /// <inheritdoc />
+    // Live-verified on grok 1.0.116: prompting immediately after _x.ai/session/fork fails with -32602 until session/load runs.
+    protected override bool RequiresPostForkSessionLoad => true;
 
     /// <inheritdoc />
     protected override void WriteForkSessionParams(Utf8JsonWriter writer, HarnessStartSpec spec)

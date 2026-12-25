@@ -133,6 +133,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <summary>Gets the JSON-RPC method used when <see cref="StartMode.Fork"/> is requested.</summary>
     protected virtual string ForkRpcMethod => "session/fork";
 
+    /// <summary>
+    /// Gets a value indicating whether a forked session must be explicitly loaded via <c>session/load</c>
+    /// before sending prompts or configuring session options.
+    /// </summary>
+    protected virtual bool RequiresPostForkSessionLoad => false;
+
     /// <summary>Gets the time provider associated with this connection.</summary>
     protected TimeProvider TimeProvider => _timeProvider;
 
@@ -179,6 +185,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         else if (_phase == ConnectionPhase.OpeningSession && _sessionOpenTask is { } openTask && (openTask.IsCompleted || completedPendingRequest))
         {
             await HandleSessionOpenCompletedAsync(openTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
+        }
+        else if (_phase == ConnectionPhase.LoadingForkedSession && _sessionOpenTask is { } loadTask && (loadTask.IsCompleted || completedPendingRequest))
+        {
+            await HandlePostForkSessionLoadCompletedAsync(loadTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
         else if (_phase == ConnectionPhase.ConfiguringSession && _pendingConfigTasks.Count > 0 && completedPendingRequest)
         {
@@ -750,6 +760,45 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             _vendorSessionId = sessionId;
         }
 
+        if (_spec.Mode == StartMode.Fork && RequiresPostForkSessionLoad && !string.IsNullOrWhiteSpace(_vendorSessionId))
+        {
+            _phase = ConnectionPhase.LoadingForkedSession;
+            CancellationToken loadToken = ReplaceHandshakeTimeout();
+            Task<JsonElement> loadTask = _rpc.SendRequestAsync(
+                "session/load",
+                writer => WriteSessionOpenParams(writer, _vendorSessionId, includeMeta: false),
+                loadToken);
+            ObserveFaults(loadTask);
+            _sessionOpenTask = loadTask;
+            return;
+        }
+
+        CompleteSessionOpen(lineNumber, readAtUtc, events);
+    }
+
+    private async ValueTask HandlePostForkSessionLoadCompletedAsync(
+        Task<JsonElement> loadTask,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        List<AgentEvent> events)
+    {
+        try
+        {
+            _ = await loadTask.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            DisposeHandshakeTimeout();
+            _phase = ConnectionPhase.Failed;
+            EmitErrorNotice(events, lineNumber, readAtUtc, "session_load", ex);
+            return;
+        }
+
+        CompleteSessionOpen(lineNumber, readAtUtc, events);
+    }
+
+    private void CompleteSessionOpen(ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    {
         _hasOpenedSession = true;
         IReadOnlyList<KeyValuePair<string, string>> configOptions = GetInitialSessionConfigOptions(_spec);
         if (configOptions.Count == 0)
@@ -1499,6 +1548,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             ?? GetOptionalUInt64(usage, "input_tokens"u8)
             ?? GetOptionalUInt64(usage, "used"u8)
             ?? 0;
+        // Note: thoughtTokens/reasoningTokens are subsets of outputTokens on agy 1.6.3 and grok 1.0.116; do not double-count.
         ulong outputTokens = GetOptionalUInt64(usage, "outputTokens"u8)
             ?? GetOptionalUInt64(usage, "output_tokens"u8)
             ?? 0;
@@ -1575,6 +1625,14 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             && amountElement.TryGetDecimal(out decimal parsedAmount))
         {
             return parsedAmount;
+        }
+
+        if (usage.TryGetProperty("costUsdTicks"u8, out JsonElement ticksElement)
+            && ticksElement.ValueKind == JsonValueKind.Number
+            && ticksElement.TryGetDecimal(out decimal ticks))
+        {
+            // Verified on grok 1.0.116 (17-sessions.md:342): 10^10 ticks per USD.
+            return ticks / 10_000_000_000m;
         }
 
         return usage.TryGetProperty("estimatedCostUsd"u8, out JsonElement directCost)
@@ -1821,10 +1879,11 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         Uninitialized = 0,
         Initializing = 1,
         OpeningSession = 2,
-        ConfiguringSession = 3,
-        Ready = 4,
-        Failed = 5,
-        Closed = 6,
+        LoadingForkedSession = 3,
+        ConfiguringSession = 4,
+        Ready = 5,
+        Failed = 6,
+        Closed = 7,
     }
 
     private sealed record QueuedPrompt(PromptInput Prompt, string SendKey);

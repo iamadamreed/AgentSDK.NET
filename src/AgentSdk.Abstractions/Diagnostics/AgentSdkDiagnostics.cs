@@ -116,6 +116,24 @@ public static class AgentSdkDiagnostics
     /// <summary>Counter metric name for account failover events.</summary>
     public const string AccountFailoversMetricName = "agentsdk.account_pool.failovers";
 
+    /// <summary>Activity span name emitted for individual LLM request attempts.</summary>
+    public const string LlmRequestSpanName = "llm_request";
+
+    /// <summary>Span event name emitted when an LLM request is retried.</summary>
+    public const string LlmRequestRetryEventName = "llm_request.retry";
+
+    /// <summary>Semantic tag recording the attempt number on per-call LLM spans.</summary>
+    public const string RequestAttemptTag = "agentsdk.request.attempt";
+
+    /// <summary>Environment variable controlling OTLP metrics temporality preference for child CLIs.</summary>
+    public const string OtelMetricsTemporalityEnvVar = "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE";
+
+    /// <summary>Cumulative temporality value recommended for agent OTel metrics.</summary>
+    public const string CumulativeTemporalityValue = "cumulative";
+
+    /// <summary>Counter metric name for unrecognized wire events decoded leniently.</summary>
+    public const string UnknownEventsMetricName = "agentsdk.wire.unknown_events";
+
     /// <summary>Shared activity source for tracing agent turns and tool calls.</summary>
     public static readonly ActivitySource ActivitySource = new(InstrumentationName);
 
@@ -169,4 +187,23 @@ public static class AgentSdkDiagnostics
     /// <summary>Counter recording account failover events.</summary>
     public static readonly Counter<long> AccountFailovers =
         Meter.CreateCounter<long>(AccountFailoversMetricName, unit: "{failover}");
+
+    /// <summary>Counter recording unrecognized wire events decoded leniently.</summary>
+    public static readonly Counter<long> UnknownEvents =
+        Meter.CreateCounter<long>(UnknownEventsMetricName, unit: "{event}");
+
+    /// <summary>
+    /// Computes the OTel-semconv inclusive input token count (uncached + cache read + cache writes).
+    /// </summary>
+    /// <param name="uncachedInputTokens">Uncached input token count.</param>
+    /// <param name="cacheReadTokens">Prompt-cache read token count.</param>
+    /// <param name="cacheWrite5mTokens">5-minute prompt-cache write token count.</param>
+    /// <param name="cacheWrite1hTokens">1-hour prompt-cache write token count.</param>
+    /// <returns>Total inclusive input tokens.</returns>
+    public static long ComputeInclusiveInputTokens(
+        ulong uncachedInputTokens,
+        ulong cacheReadTokens,
+        ulong cacheWrite5mTokens = 0,
+        ulong cacheWrite1hTokens = 0) =>
+        checked((long)(uncachedInputTokens + cacheReadTokens + cacheWrite5mTokens + cacheWrite1hTokens));
 }

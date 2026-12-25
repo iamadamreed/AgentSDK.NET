@@ -48,6 +48,24 @@ public sealed class NatsFabricOptions
     /// <summary>Gets or sets a value indicating whether DI registers <c>NatsAgentClient</c> as the default <c>IAgentClient</c>.</summary>
     public bool UseNatsAgentClient { get; set; }
 
+    /// <summary>
+    /// Gets or sets an optional JetStream domain used for multi-region or hub/leaf routing.
+    /// Mutually exclusive with <see cref="JsApiPrefix"/>.
+    /// </summary>
+    public string? JetStreamDomain { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional custom JetStream API prefix (for example <c>"$JS.hub.API"</c>).
+    /// Mutually exclusive with <see cref="JetStreamDomain"/>.
+    /// </summary>
+    public string? JsApiPrefix { get; set; }
+
+    /// <summary>
+    /// Gets or sets an optional leaf-node identifier appended to Object Store bucket names so hub
+    /// and leaf nodes never share identical bucket names.
+    /// </summary>
+    public string? LeafNodeId { get; set; }
+
     /// <summary>Gets or sets an optional callback transforming the immutable <see cref="NatsOpts"/> record prior to connecting.</summary>
     public Func<NatsOpts, NatsOpts>? ConfigureConnection { get; set; }
 }

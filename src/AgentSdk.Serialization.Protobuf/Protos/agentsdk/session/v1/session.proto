@@ -44,6 +44,8 @@ enum TurnOutcomeProto {
   TURN_OUTCOME_PROTO_PROCESS_EXIT = 8;
 }
 
+// Wire numbers 0..10 match AgentSdk.Abstractions.Hosting.ProcessExitReason and MUST NOT be
+// renumbered (0 remains NORMAL for backward wire compatibility with existing serialized logs).
 enum ProcessExitReasonProto {
   PROCESS_EXIT_REASON_PROTO_NORMAL = 0;
   PROCESS_EXIT_REASON_PROTO_NON_ZERO_EXIT = 1;
@@ -82,7 +84,13 @@ message AgentEventEnvelopeProto {
     AgentProcessPayloadProto agent_process = 19;
     NoticePayloadProto notice = 20;
     FlowControlPayloadProto flow_control = 21;
+    UnknownEventPayloadProto unknown_event = 22;
   }
+}
+
+message UnknownEventPayloadProto {
+  string raw_discriminator = 1;
+  optional string raw_payload_json = 2;
 }
 
 message SessionStateChangedPayloadProto {

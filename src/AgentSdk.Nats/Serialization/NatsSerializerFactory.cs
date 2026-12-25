@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Serialization;
 
 namespace AgentSdk.Nats.Serialization;
@@ -11,11 +12,26 @@ namespace AgentSdk.Nats.Serialization;
 public static class NatsSerializerFactory
 {
     /// <summary>
-    /// Creates a <see cref="SystemTextJsonAgentSerializer"/> backed by <see cref="NatsJsonContext"/>
-    /// combined with <see cref="AgentSdkJsonContext.Default"/>.
+    /// Creates an AOT-safe serializer backed by <see cref="NatsJsonContext"/> combined with
+    /// <see cref="AgentSdkJsonContext.Default"/> and lenient <see cref="AgentEvent"/> discriminator decoding.
     /// </summary>
     /// <returns>The default AOT-safe serializer.</returns>
-    public static IAgentSerializer CreateDefault()
+    public static IAgentSerializer CreateDefault() =>
+        new NatsLenientAgentEventSerializer(CreateInnerSerializer());
+
+    /// <summary>
+    /// Decodes an <see cref="AgentEvent"/> JSON payload leniently, converting unrecognized polymorphic
+    /// <c>$type</c> discriminators into <see cref="UnknownAgentEvent"/> instead of throwing <see cref="JsonException"/>.
+    /// </summary>
+    /// <param name="payload">UTF-8 JSON payload bytes.</param>
+    /// <param name="serializer">Optional inner serializer; defaults to the base JSON serializer.</param>
+    /// <returns>The decoded <see cref="AgentEvent"/> or <see cref="UnknownAgentEvent"/>.</returns>
+    public static AgentEvent DeserializeAgentEventLenient(
+        ReadOnlySpan<byte> payload,
+        IAgentSerializer? serializer = null) =>
+        NatsLenientAgentEventSerializer.DeserializeAgentEventLenient(payload, serializer ?? CreateInnerSerializer());
+
+    private static SystemTextJsonAgentSerializer CreateInnerSerializer()
     {
         JsonSerializerOptions converterOptions = CreateBaseOptions();
         NatsJsonContext natsContext = new(converterOptions);

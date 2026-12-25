@@ -157,6 +157,7 @@ public static class AgentSdkServiceCollectionExtensions
             SessionStateRootDirectory = resolvedOptions.SessionStateRootDirectory,
             DefaultIdleSleepTimeout = resolvedOptions.IdleSleepTimeout,
             AccountCredentialStore = sp.GetService<IAccountCredentialStore>(),
+            OAuthRefreshCoordinator = sp.GetService<IOAuthRefreshCoordinator>(),
             AccountPool = sp.GetService<IAccountPool>(),
             CrashLoopBreaker = sp.GetService<ICrashLoopBreaker>(),
             AdmissionController = sp.GetService<IHostAdmissionController>(),

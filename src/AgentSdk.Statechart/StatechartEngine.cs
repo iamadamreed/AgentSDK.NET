@@ -73,6 +73,9 @@ public sealed class StatechartEngine : IStatechartEngine
             Context = context,
             IsCompleted = ComputeIsCompleted(definition, initialLeaves, parkedFromStateId: null),
             ParkedFromStateId = null,
+            DefinitionId = definition.Id,
+            DefinitionVersion = definition.Version,
+            StateHash = definition.ComputeHash(),
         };
     }
 
@@ -86,28 +89,21 @@ public sealed class StatechartEngine : IStatechartEngine
         ArgumentNullException.ThrowIfNull(currentState);
         ArgumentNullException.ThrowIfNull(input);
 
+        string? compatibilityError = ValidateStateCompatibility(definition, currentState);
+        if (compatibilityError is not null)
+        {
+            return Reject(currentState, compatibilityError);
+        }
+
         if (currentState.IsCompleted)
         {
             return Reject(currentState, "Machine is already completed.");
         }
 
-        if (!string.IsNullOrEmpty(definition.GlobalResumeEvent) &&
-            string.Equals(input.EventName, definition.GlobalResumeEvent, StringComparison.Ordinal))
+        MachineTransitionResult? globalResult = TryHandleGlobalEvent(definition, currentState, input);
+        if (globalResult is not null)
         {
-            return HandleGlobalResume(definition, currentState);
-        }
-
-        if (currentState.ParkedFromStateId is not null)
-        {
-            return Reject(
-                currentState,
-                $"Machine is parked from '{currentState.ParkedFromStateId}'; send '{definition.GlobalResumeEvent ?? "RESUME"}' to resume.");
-        }
-
-        if (!string.IsNullOrEmpty(definition.GlobalParkEvent) &&
-            string.Equals(input.EventName, definition.GlobalParkEvent, StringComparison.Ordinal))
-        {
-            return HandleGlobalPark(definition, currentState);
+            return globalResult;
         }
 
         var candidateContext = ApplyInputPreMerge(currentState.Context, input);
@@ -118,6 +114,12 @@ public sealed class StatechartEngine : IStatechartEngine
 
         if (matchedGroups.Count == 0)
         {
+            if (!string.IsNullOrEmpty(definition.GlobalClockEvent) &&
+                string.Equals(input.EventName, definition.GlobalClockEvent, StringComparison.Ordinal))
+            {
+                return HandleGlobalClockTick(currentState, input);
+            }
+
             string activeSummary = string.Join(", ", currentState.ActiveLeafIds.Order(StringComparer.Ordinal));
             return Reject(
                 currentState,
@@ -138,6 +140,72 @@ public sealed class StatechartEngine : IStatechartEngine
             candidateContext,
             input,
             selectedTransitions);
+    }
+
+    private MachineTransitionResult? TryHandleGlobalEvent(
+        MachineDefinition definition,
+        MachineState currentState,
+        MachineInput input)
+    {
+        if (!string.IsNullOrEmpty(definition.GlobalAbortEvent) &&
+            string.Equals(input.EventName, definition.GlobalAbortEvent, StringComparison.Ordinal))
+        {
+            return HandleGlobalAbort(definition, currentState);
+        }
+
+        if (!string.IsNullOrEmpty(definition.GlobalEscalateEvent) &&
+            string.Equals(input.EventName, definition.GlobalEscalateEvent, StringComparison.Ordinal))
+        {
+            return HandleGlobalEscalate(definition, currentState);
+        }
+
+        if (!string.IsNullOrEmpty(definition.GlobalResumeEvent) &&
+            string.Equals(input.EventName, definition.GlobalResumeEvent, StringComparison.Ordinal))
+        {
+            return HandleGlobalResume(definition, currentState, input);
+        }
+
+        if (currentState.ParkedFromStateId is not null)
+        {
+            if (!string.IsNullOrEmpty(definition.GlobalClockEvent) &&
+                string.Equals(input.EventName, definition.GlobalClockEvent, StringComparison.Ordinal))
+            {
+                return HandleGlobalClockTick(currentState, input);
+            }
+
+            return Reject(
+                currentState,
+                $"Machine is parked from '{currentState.ParkedFromStateId}'; send '{definition.GlobalResumeEvent ?? "RESUME"}' to resume.");
+        }
+
+        if (!string.IsNullOrEmpty(definition.GlobalParkEvent) &&
+            string.Equals(input.EventName, definition.GlobalParkEvent, StringComparison.Ordinal))
+        {
+            return HandleGlobalPark(definition, currentState);
+        }
+
+        return null;
+    }
+
+    private static string? ValidateStateCompatibility(MachineDefinition definition, MachineState state)
+    {
+        if (!string.Equals(state.DefinitionId, definition.Id, StringComparison.Ordinal))
+        {
+            return $"State DefinitionId '{state.DefinitionId ?? "(null)"}' does not match definition '{definition.Id}'.";
+        }
+
+        if (!string.Equals(state.DefinitionVersion, definition.Version, StringComparison.Ordinal))
+        {
+            return $"State DefinitionVersion '{state.DefinitionVersion ?? "(null)"}' does not match definition version '{definition.Version}'.";
+        }
+
+        string expectedHash = definition.ComputeHash();
+        if (!string.Equals(state.StateHash, expectedHash, StringComparison.Ordinal))
+        {
+            return $"State hash '{state.StateHash ?? "(null)"}' does not match definition hash '{expectedHash}'.";
+        }
+
+        return null;
     }
 
     private (List<TransitionDefinition> Selected, string? FirstError) SelectAcceptedTransitions(
@@ -215,6 +283,9 @@ public sealed class StatechartEngine : IStatechartEngine
             Context = nextContext,
             IsCompleted = ComputeIsCompleted(definition, nextLeaves, parkedFromStateId: null),
             ParkedFromStateId = null,
+            DefinitionId = definition.Id,
+            DefinitionVersion = definition.Version,
+            StateHash = currentState.StateHash,
         };
 
         return new MachineTransitionResult(nextState, emittedEffects);
@@ -487,9 +558,86 @@ public sealed class StatechartEngine : IStatechartEngine
             [new ParkForHumanEffect("Global park requested.", parkedFromId)]);
     }
 
-    private static MachineTransitionResult HandleGlobalResume(
+    private static MachineTransitionResult HandleGlobalAbort(
         MachineDefinition definition,
         MachineState currentState)
+    {
+        string fromStateId = currentState.ParkedFromStateId
+            ?? SummarizeActiveState(definition, currentState.ActiveLeafIds);
+
+        string targetId = definition.States.ContainsKey("Aborted")
+            ? "Aborted"
+            : definition.States.ContainsKey("Escalated")
+                ? "Escalated"
+                : "Aborted";
+
+        HashSet<string> nextLeaves = definition.States.ContainsKey(targetId)
+            ? ResolveEntryLeaves(definition, targetId, currentState.ShallowHistory, currentState.DeepHistory)
+            : new HashSet<string>(StringComparer.Ordinal) { targetId };
+
+        MachineState nextState = currentState with
+        {
+            ActiveLeafIds = nextLeaves,
+            IsCompleted = true,
+            ParkedFromStateId = null,
+        };
+
+        return new MachineTransitionResult(
+            nextState,
+            [new CompleteRunEffect("aborted", targetId)]);
+    }
+
+    private static MachineTransitionResult HandleGlobalEscalate(
+        MachineDefinition definition,
+        MachineState currentState)
+    {
+        string fromStateId = currentState.ParkedFromStateId
+            ?? SummarizeActiveState(definition, currentState.ActiveLeafIds);
+
+        const string targetId = "Escalated";
+        HashSet<string> nextLeaves = definition.States.ContainsKey(targetId)
+            ? ResolveEntryLeaves(definition, targetId, currentState.ShallowHistory, currentState.DeepHistory)
+            : new HashSet<string>(StringComparer.Ordinal) { targetId };
+
+        MachineState nextState = currentState with
+        {
+            ActiveLeafIds = nextLeaves,
+            IsCompleted = true,
+            ParkedFromStateId = null,
+        };
+
+        return new MachineTransitionResult(
+            nextState,
+            [new EscalateEffect("Global escalation requested.", fromStateId)]);
+    }
+
+    private static MachineTransitionResult HandleGlobalClockTick(
+        MachineState currentState,
+        MachineInput input)
+    {
+        Dictionary<string, string> nextVars = new(currentState.Context.Variables, StringComparer.Ordinal);
+        int tick = nextVars.TryGetValue("clock_tick", out string? rawTick)
+            && int.TryParse(rawTick, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int parsed)
+            ? parsed + 1
+            : 1;
+        nextVars["clock_tick"] = tick.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (!string.IsNullOrWhiteSpace(input.PayloadJson))
+        {
+            nextVars["last_clock_at"] = input.PayloadJson;
+        }
+
+        MachineState nextState = currentState with
+        {
+            Context = currentState.Context with { Variables = nextVars },
+        };
+
+        return new MachineTransitionResult(nextState, []);
+    }
+
+    private MachineTransitionResult HandleGlobalResume(
+        MachineDefinition definition,
+        MachineState currentState,
+        MachineInput input)
     {
         if (currentState.ParkedFromStateId is null)
         {
@@ -497,36 +645,77 @@ public sealed class StatechartEngine : IStatechartEngine
         }
 
         string parkedFrom = currentState.ParkedFromStateId;
-        HashSet<string> restoredLeaves;
+        MachineContext nextContext = ApplyInputPreMerge(currentState.Context, input);
 
-        if (currentState.DeepHistory.TryGetValue(parkedFrom, out IReadOnlySet<string>? savedLeaves) &&
-            savedLeaves.Count > 0)
+        string? guardError = EvaluateGlobalResumeGuard(definition, parkedFrom, nextContext, input);
+        if (guardError is not null)
         {
-            restoredLeaves = new HashSet<string>(savedLeaves, StringComparer.Ordinal);
+            return Reject(currentState, guardError);
         }
-        else if (definition.States.ContainsKey(parkedFrom))
-        {
-            restoredLeaves = ResolveEntryLeaves(
-                definition,
-                parkedFrom,
-                currentState.ShallowHistory,
-                currentState.DeepHistory);
-        }
-        else
+
+        HashSet<string>? restoredLeaves = ResolveResumedLeaves(definition, currentState, parkedFrom);
+        if (restoredLeaves is null)
         {
             return Reject(
                 currentState,
                 $"Cannot resume: no saved history found for '{parkedFrom}'.");
         }
 
+        if (input.CostSpentUsd is { } inputCost && inputCost != 0m)
+        {
+            nextContext = nextContext with
+            {
+                RemainingBudgetUsd = nextContext.RemainingBudgetUsd - inputCost,
+            };
+        }
+
         var nextState = currentState with
         {
             ActiveLeafIds = restoredLeaves,
+            Context = nextContext,
             IsCompleted = ComputeIsCompleted(definition, restoredLeaves, parkedFromStateId: null),
             ParkedFromStateId = null,
         };
 
         return new MachineTransitionResult(nextState, []);
+    }
+
+    private string? EvaluateGlobalResumeGuard(
+        MachineDefinition definition,
+        string parkedFrom,
+        MachineContext nextContext,
+        MachineInput input)
+    {
+        if (definition.GlobalResumeGuard is null)
+        {
+            return null;
+        }
+
+        TransitionDefinition synthetic = new()
+        {
+            EventName = input.EventName,
+            SourceStateId = "Parked",
+            TargetStateId = parkedFrom,
+            Guard = definition.GlobalResumeGuard,
+        };
+
+        return EvaluateGuard(synthetic, nextContext, input);
+    }
+
+    private static HashSet<string>? ResolveResumedLeaves(
+        MachineDefinition definition,
+        MachineState currentState,
+        string parkedFrom)
+    {
+        if (currentState.DeepHistory.TryGetValue(parkedFrom, out IReadOnlySet<string>? savedLeaves) &&
+            savedLeaves.Count > 0)
+        {
+            return new HashSet<string>(savedLeaves, StringComparer.Ordinal);
+        }
+
+        return definition.States.ContainsKey(parkedFrom)
+            ? ResolveEntryLeaves(definition, parkedFrom, currentState.ShallowHistory, currentState.DeepHistory)
+            : null;
     }
 
     private static void ResolveEntryLeavesRecursive(
@@ -958,7 +1147,36 @@ public sealed class StatechartEngine : IStatechartEngine
             }
         }
 
+        if (!string.IsNullOrWhiteSpace(guard.RequiredActorRole))
+        {
+            return EvaluateActorRoleGuard(guard.RequiredActorRole, context, input);
+        }
+
         return null;
+    }
+
+    private static string? EvaluateActorRoleGuard(
+        string requiredRole,
+        MachineContext context,
+        MachineInput input)
+    {
+        if (string.IsNullOrWhiteSpace(input.By))
+        {
+            return $"Transition requires actor role '{requiredRole}'.";
+        }
+
+        if (string.Equals(requiredRole, "owner", StringComparison.OrdinalIgnoreCase)
+            && context.Variables.TryGetValue("owner", out string? owner)
+            && !string.IsNullOrWhiteSpace(owner))
+        {
+            return string.Equals(input.By, owner, StringComparison.Ordinal)
+                ? null
+                : $"Actor '{input.By}' does not match owner '{owner}'.";
+        }
+
+        return string.Equals(input.By, requiredRole, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : $"Actor '{input.By}' does not match required role '{requiredRole}'.";
     }
 
     private static MachineContext ApplyInputPreMerge(MachineContext context, MachineInput input)
@@ -1013,12 +1231,15 @@ public sealed class StatechartEngine : IStatechartEngine
         }
 
         HashSet<string>? nextGates = null;
+        if (transition.ClearPassedGates)
+        {
+            nextGates = new HashSet<string>(StringComparer.Ordinal);
+        }
+
         if (!string.IsNullOrEmpty(transition.MarkGatePassed))
         {
-            nextGates = new HashSet<string>(context.PassedGates, StringComparer.Ordinal)
-            {
-                transition.MarkGatePassed,
-            };
+            nextGates ??= new HashSet<string>(context.PassedGates, StringComparer.Ordinal);
+            nextGates.Add(transition.MarkGatePassed);
         }
 
         HashSet<string>? nextArtifacts = null;

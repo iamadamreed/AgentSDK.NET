@@ -16,6 +16,7 @@ using AgentSdk.Capabilities.Materialization;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;
+using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Execution;
 using AgentSdk.Mcp;
 using AgentSdk.Session.Permissions;
@@ -58,6 +59,7 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly ICrashLoopBreaker? _crashLoopBreaker;
     private readonly IHostAdmissionController? _admissionController;
     private readonly IAccountCredentialStore? _accountCredentialStore;
+    private readonly IOAuthRefreshCoordinator? _oauthRefreshCoordinator;
     private readonly IAccountPool? _accountPool;
     private readonly bool _allowAccountSwitchOnResume;
     private readonly bool _allowPreOutputAccountFailover;
@@ -91,6 +93,10 @@ public sealed class DirectAgentClient : IAgentClient
         _crashLoopBreaker = options.CrashLoopBreaker;
         _admissionController = options.AdmissionController;
         _accountCredentialStore = options.AccountCredentialStore;
+        _oauthRefreshCoordinator = options.OAuthRefreshCoordinator
+            ?? (options.AccountCredentialStore is { } credentialStore
+                ? new SingleFlightOAuthRefreshCoordinator(credentialStore)
+                : null);
         _accountPool = options.AccountPool;
         _allowAccountSwitchOnResume = options.AllowAccountSwitchOnResume;
         _allowPreOutputAccountFailover = options.AllowPreOutputAccountFailover;
@@ -248,6 +254,7 @@ public sealed class DirectAgentClient : IAgentClient
             Effort = effort,
             AccountId = options.AccountId,
             AccountCredentialStore = _accountCredentialStore,
+            OAuthRefreshCoordinator = _oauthRefreshCoordinator,
             AccountPool = _accountPool,
             AllowAccountSwitchOnResume = options.AllowAccountSwitchOnResume || _allowAccountSwitchOnResume,
             AllowPreOutputAccountFailover = options.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
@@ -340,6 +347,7 @@ public sealed class DirectAgentClient : IAgentClient
             InitialStartMode = string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
             AccountId = replayed.AccountId,
             AccountCredentialStore = _accountCredentialStore,
+            OAuthRefreshCoordinator = _oauthRefreshCoordinator,
             AccountPool = _accountPool,
             AllowAccountSwitchOnResume = _allowAccountSwitchOnResume,
             AllowPreOutputAccountFailover = _allowPreOutputAccountFailover,

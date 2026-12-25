@@ -322,6 +322,60 @@ internal static unsafe partial class LinuxContainment
             ulong limit = (ulong)maxFileSize;
             _ = TrySetLimit(processId, RlimitFsize, limit, limit);
         }
+
+        if (limits.MemoryMaxBytes is > 0 || limits.MemoryHighBytes is > 0)
+        {
+            string? cgroupPath = TryGetCgroupV2Path(processId);
+            _ = TryApplyCgroupMemoryLimits(cgroupPath, limits);
+        }
+    }
+
+    internal static bool TryApplyCgroupMemoryLimits(
+        string? cgroupPath,
+        ProcessResourceLimits limits,
+        bool requireDedicatedScope = true)
+    {
+        if (string.IsNullOrWhiteSpace(cgroupPath))
+        {
+            return false;
+        }
+
+        if (requireDedicatedScope && !IsDedicatedScope(cgroupPath))
+        {
+            return false;
+        }
+
+        bool applied = false;
+        if (limits.MemoryMaxBytes is long memoryMax && memoryMax > 0)
+        {
+            applied |= TryWriteCgroupFile(cgroupPath, "memory.max", memoryMax.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (limits.MemoryHighBytes is long memoryHigh && memoryHigh > 0)
+        {
+            applied |= TryWriteCgroupFile(cgroupPath, "memory.high", memoryHigh.ToString(CultureInfo.InvariantCulture));
+        }
+
+        return applied;
+    }
+
+    private static bool TryWriteCgroupFile(string cgroupPath, string fileName, string value)
+    {
+        try
+        {
+            string path = Path.Combine(cgroupPath, fileName);
+            if (!File.Exists(path))
+            {
+                return false;
+            }
+
+            File.WriteAllText(path, value);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool TrySetLimit(int processId, int resource, ulong softLimit, ulong hardLimit)

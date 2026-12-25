@@ -28,7 +28,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [M7 · NATS Distributed Fabric & Worker Fleet](https://github.com/iamadamreed/AgentSDK.NET/milestone/6) | [#29](https://github.com/iamadamreed/AgentSDK.NET/issues/29) | 4 / 4 | **Closed** |
 | [M8 · Official OSS SDK Adoption](https://github.com/iamadamreed/AgentSDK.NET/milestone/7) | [#47](https://github.com/iamadamreed/AgentSDK.NET/issues/47) | 5 / 5 | **Closed** |
 | [M9 · Polyglot Interop, Templates & Ecosystem](https://github.com/iamadamreed/AgentSDK.NET/milestone/9) | [#30](https://github.com/iamadamreed/AgentSDK.NET/issues/30) | 4 / 4 | **Closed** |
-| [M10 · Correctness, Isolation, Sandbox & Gate Hardening](https://github.com/iamadamreed/AgentSDK.NET/milestone/12) | [#65](https://github.com/iamadamreed/AgentSDK.NET/issues/65) | 0 / 6 | **Open** |
+| [M10 · Correctness, Isolation, Sandbox & Gate Hardening](https://github.com/iamadamreed/AgentSDK.NET/milestone/12) | [#65](https://github.com/iamadamreed/AgentSDK.NET/issues/65) | 0 / 7 | **Open** |
 | [M11 · First-Class JetStream Multi-Host Agent Mesh](https://github.com/iamadamreed/AgentSDK.NET/milestone/13) | [#72](https://github.com/iamadamreed/AgentSDK.NET/issues/72) | 0 / 6 | **Open** |
 | [M12 · Operational Hardening, In-Loop Gates & Zero-Trust Fabric](https://github.com/iamadamreed/AgentSDK.NET/milestone/14) | [#79](https://github.com/iamadamreed/AgentSDK.NET/issues/79) | 0 / 6 | **Open** |
 
@@ -197,6 +197,7 @@ Live tracking mirror of milestones, epics, and issues in [`iamadamreed/AgentSDK.
 | [#62](https://github.com/iamadamreed/AgentSDK.NET/issues/62) | M10.4: Harden SSRF IP blocklists, DNS checks, container-socket guards & secret redaction | `bug`, `security`, `ring-0`, `ring-1`, `mcp`, `priority:p0`, `status:ready-for-agent` | **Open** |
 | [#63](https://github.com/iamadamreed/AgentSDK.NET/issues/63) | M10.5: Close silent-pass gaps in CommandStageGate, DiffRatchetStageGate & CrossModelReviewStageGate | `bug`, `security`, `ring-1`, `testing`, `priority:p0`, `status:ready-for-agent` | **Open** |
 | [#64](https://github.com/iamadamreed/AgentSDK.NET/issues/64) | M10.6: Fix NATS revision-gated watches, consumer leaks, CAS session fences, APFS collisions & wire leniency | `bug`, `security`, `ring-2`, `area:nats`, `area:worker`, `area:protobuf`, `priority:p0`, `status:ready-for-agent` | **Open** |
+| [#80](https://github.com/iamadamreed/AgentSDK.NET/issues/80) | M10.7: Enable concurrent Antigravity OAuth accounts via isolated file token storage | `feature`, `probe`, `testing`, `security`, `ring-0`, `harness:antigravity`, `priority:p1`, `status:ready-for-agent` | **Open** |
 
 ### M11 · First-Class JetStream Multi-Host Agent Mesh (Epic [#72](https://github.com/iamadamreed/AgentSDK.NET/issues/72))
 

@@ -171,7 +171,8 @@ public sealed class SandboxAdversarialTests
         string loopbackAll = MacOsSeatbeltProfileBuilder.BuildProfile(
             plan,
             new SandboxPolicy { NetworkMode = SandboxNetworkMode.LoopbackOnly });
-        await Assert.That(loopbackAll).Contains("(allow network-outbound (remote ip \"localhost:*\"))", StringComparison.Ordinal);
+        await Assert.That(loopbackAll).DoesNotContain("(allow network-outbound (remote ip \"localhost:*\"))", StringComparison.Ordinal);
+        await Assert.That(loopbackAll).Contains("(deny network-outbound", StringComparison.Ordinal);
 
         string loopbackPort = MacOsSeatbeltProfileBuilder.BuildProfile(
             plan,

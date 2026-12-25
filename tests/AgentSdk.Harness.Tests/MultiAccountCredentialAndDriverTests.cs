@@ -657,8 +657,9 @@ public sealed class MultiAccountCredentialAndDriverTests
             AgentLaunchPlan apiKeyPlan = driver.PlanLaunch(BuildStartSpec(tempRoot, StartMode.New,
                 CreateMaterial(AgentProviderId.Claude, "k1", AccountAuthKind.ApiKey, keyBytes)));
             await Assert.That(apiKeyPlan.Credentials.Count).IsEqualTo(1);
-            await Assert.That(apiKeyPlan.Credentials[0].TargetEnvVar).IsEqualTo("ANTHROPIC_API_KEY");
-            await Assert.That(apiKeyPlan.Credentials[0].Mode).IsEqualTo(CredentialDeliveryMode.EnvironmentValue);
+            await Assert.That(apiKeyPlan.Credentials[0].TargetEnvVar).IsEqualTo("CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR");
+            await Assert.That(apiKeyPlan.Credentials[0].Mode).IsEqualTo(CredentialDeliveryMode.FileDescriptor);
+            await Assert.That(apiKeyPlan.Credentials[0].FallbackValueEnvVar).IsEqualTo("ANTHROPIC_API_KEY");
 
             AgentLaunchPlan authFilePlan = driver.PlanLaunch(BuildStartSpec(tempRoot, StartMode.New,
                 CreateMaterial(AgentProviderId.Claude, "f1", AccountAuthKind.AuthFile, authFileBytes)));
@@ -725,9 +726,13 @@ public sealed class MultiAccountCredentialAndDriverTests
             string fakeExe = CreateFakeExecutable(tempRoot, "fake-agy");
             AntigravityHarnessDriver driver = new(fakeExe, new FakeTimeProvider(s_fixedNow));
 
-            await Assert.That(driver.StaticCapabilities.SupportsConcurrentOAuthAccounts).IsFalse();
+            await Assert.That(driver.StaticCapabilities.SupportsConcurrentOAuthAccounts).IsTrue();
 
             AgentLaunchPlan plan = driver.PlanLaunch(BuildStartSpec(tempRoot, StartMode.New));
+            string expectedHome = Path.GetFullPath(Path.Combine(tempRoot, "cfg", "home"));
+            string expectedGeminiDir = Path.Combine(expectedHome, ".gemini");
+            await Assert.That(plan.Environment["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]).IsEqualTo("1");
+            await Assert.That(plan.Environment["HOME"]).IsEqualTo(expectedHome);
             await Assert.That(plan.Arguments.ToArray()).IsEquivalentTo(
             [
                 "acp",
@@ -736,7 +741,7 @@ public sealed class MultiAccountCredentialAndDriverTests
                 "--app-data-dir",
                 "antigravity-cli",
                 "--gemini-dir",
-                ".gemini",
+                expectedGeminiDir,
             ]);
         }
         finally
@@ -1099,6 +1104,165 @@ public sealed class MultiAccountCredentialAndDriverTests
         }
 
         return output;
+    }
+
+    [Test]
+    public async Task AntigravityDriver_FileIsolated_Legacy_And_Unified_OAuth_Never_Calls_Security()
+    {
+        string tempRoot = CreateTempDirectory();
+        try
+        {
+            string fakeBin = Path.Combine(tempRoot, "bin");
+            Directory.CreateDirectory(fakeBin);
+            string sentinel = Path.Combine(tempRoot, "security-called.marker");
+            if (!OperatingSystem.IsWindows())
+            {
+                string fakeSecurity = Path.Combine(fakeBin, "security");
+                await File.WriteAllTextAsync(fakeSecurity, $"#!/bin/sh\necho called > '{sentinel}'\nexit 99\n").ConfigureAwait(false);
+                File.SetUnixFileMode(fakeSecurity, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            AntigravityHarnessDriver driver = new(CreateFakeExecutable(tempRoot, "fake-agy"), new FakeTimeProvider(s_fixedNow));
+            byte[] legacyBytes = Encoding.UTF8.GetBytes("""{"auth_method":"oauth","token":{"refresh_token":"r1"}}""");
+            byte[] unifiedBytes = Encoding.UTF8.GetBytes("""{"unified":true,"custom_extra":"keep","token":{"refresh_token":"r2"}}""");
+            string cfgA = Path.Combine(tempRoot, "cfg-a");
+            string cfgB = Path.Combine(tempRoot, "cfg-b");
+            Dictionary<string, string> envWithShim = new(StringComparer.Ordinal) { ["PATH"] = fakeBin };
+
+            AgentLaunchPlan planA = driver.PlanLaunch(BuildStartSpec(tempRoot, StartMode.New,
+                CreateMaterial(AgentProviderId.Antigravity, "acct-a", AccountAuthKind.AuthFile, legacyBytes, extraEnv: envWithShim)) with
+            { ConfigDirectory = cfgA });
+            AgentLaunchPlan planB = driver.PlanLaunch(BuildStartSpec(tempRoot, StartMode.New,
+                CreateMaterial(AgentProviderId.Antigravity, "acct-b", AccountAuthKind.AuthFile, unifiedBytes, extraEnv: envWithShim)) with
+            { ConfigDirectory = cfgB });
+
+            string homeA = Path.GetFullPath(Path.Combine(cfgA, "home"));
+            string homeB = Path.GetFullPath(Path.Combine(cfgB, "home"));
+            await Assert.That(planA.Environment["HOME"]).IsNotEqualTo(planB.Environment["HOME"]);
+            await Assert.That(planA.Environment["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]).IsEqualTo("1");
+            await Assert.That(planB.Environment["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]).IsEqualTo("1");
+            await Assert.That(Path.IsPathRooted(planA.Arguments[^1])).IsTrue();
+            await Assert.That(Path.IsPathRooted(planB.Arguments[^1])).IsTrue();
+
+            string legacyPathA = Path.Combine(homeA, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+            string unifiedPathA = Path.Combine(homeA, ".gemini", "antigravity-cli", "antigravity-oauth-token-unified");
+            await Assert.That(planA.PreLaunchFiles[legacyPathA].Span.SequenceEqual(legacyBytes)).IsTrue();
+            await Assert.That(planA.PreLaunchFiles.ContainsKey(unifiedPathA)).IsFalse();
+
+            string legacyPathB = Path.Combine(homeB, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+            string unifiedPathB = Path.Combine(homeB, ".gemini", "antigravity-cli", "antigravity-oauth-token-unified");
+            string markerPathB = Path.Combine(homeB, ".gemini", "antigravity-unified-session");
+            await Assert.That(planB.PreLaunchFiles[legacyPathB].Span.SequenceEqual(unifiedBytes)).IsTrue();
+            await Assert.That(planB.PreLaunchFiles[unifiedPathB].Span.SequenceEqual(unifiedBytes)).IsTrue();
+            await Assert.That(planB.PreLaunchFiles[markerPathB].Length).IsEqualTo(0);
+
+            await AssertUnixFileModesAndRefreshReadBackAsync(planB, cfgB, unifiedBytes, unifiedPathB, markerPathB, sentinel)
+                .ConfigureAwait(false);
+        }
+        finally
+        {
+            DeleteDirectoryQuietly(tempRoot);
+        }
+    }
+
+    private static async Task AssertUnixFileModesAndRefreshReadBackAsync(
+        AgentLaunchPlan planB,
+        string cfgB,
+        byte[] unifiedBytes,
+        string unifiedPathB,
+        string markerPathB,
+        string sentinel)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            await File.WriteAllTextAsync(planB.ExecutablePath, "#!/bin/sh\nexit 0\n").ConfigureAwait(false);
+            File.SetUnixFileMode(planB.ExecutablePath, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            LocalProcessHost host = new(new FakeTimeProvider(s_fixedNow));
+            IProcessHandle handle = await host
+                .LaunchAsync(new ProcessLaunchRequest(new SessionId("agy-mode-check"), 1, planB))
+                .ConfigureAwait(false);
+            await using (handle.ConfigureAwait(false))
+            {
+                _ = await handle.WaitForExitAsync().ConfigureAwait(false);
+            }
+
+            UnixFileMode tokenMode = File.GetUnixFileMode(unifiedPathB);
+            UnixFileMode markerMode = File.GetUnixFileMode(markerPathB);
+            await Assert.That(tokenMode).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+            await Assert.That(markerMode).IsEqualTo(UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
+        await Assert.That(File.Exists(sentinel)).IsFalse();
+
+        byte[] rotatedBytes = Encoding.UTF8.GetBytes("""{"unified":true,"custom_extra":"keep","token":{"refresh_token":"r3"}}""");
+        Directory.CreateDirectory(Path.GetDirectoryName(unifiedPathB)!);
+        await File.WriteAllBytesAsync(unifiedPathB, rotatedBytes).ConfigureAwait(false);
+        await File.WriteAllBytesAsync(markerPathB, []).ConfigureAwait(false);
+        AccountAuthMaterial launched = CreateMaterial(AgentProviderId.Antigravity, "acct-b", AccountAuthKind.AuthFile, unifiedBytes);
+        byte[]? readBack = AntigravityHarnessDriver.TryReadRefreshedAuthFile(cfgB, launched);
+        await Assert.That(readBack is not null && readBack.AsSpan().SequenceEqual(rotatedBytes)).IsTrue();
+    }
+
+    [Test]
+    public async Task AntigravityUsageQuotaProbe_Stages_AuthFile_And_Parses_Agy163_Groups_Schema()
+    {
+        FakeProcessHost host = new(new FakeTimeProvider(s_fixedNow));
+        InMemoryAccountCredentialStore store = new();
+        byte[] unifiedToken = Encoding.UTF8.GetBytes("""{"unified":true,"token":{"refresh_token":"probe-r1"}}""");
+        store.Set(CreateMaterial(AgentProviderId.Antigravity, "agy-groups", AccountAuthKind.AuthFile, unifiedToken));
+        AntigravityUsageQuotaProbe probe = new(host, store, executablePath: "agy", timeProvider: new FakeTimeProvider(s_fixedNow));
+
+        const string agy163Json =
+            """
+            {
+              "status": "SUCCESS",
+              "command": {
+                "name": "usage",
+                "data": {
+                  "groups": [
+                    {
+                      "name": "Gemini Models",
+                      "buckets": [
+                        { "id": "weekly", "window": "weekly", "remaining_fraction": 0.70, "reset_time": "2026-12-29T21:46:18Z" },
+                        { "id": "five_hour", "window": "five_hour", "remaining_fraction": 0.15, "reset_time": "2026-12-25T04:23:27Z" }
+                      ]
+                    },
+                    {
+                      "name": "Claude and GPT models",
+                      "buckets": [
+                        { "id": "weekly", "name": "Weekly Limit Remaining", "remaining_fraction": 0.0, "reset_time": "2026-12-25T17:06:23Z" }
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+            """;
+
+        host.EnqueueScript(new FakeProcessSessionScript
+        {
+            InitialStdoutLines = [FakeProcessSessionScript.Utf8(agy163Json)],
+            ExitCode = 0,
+        });
+
+        IReadOnlyList<QuotaObservedEvent> events = await probe
+            .ProbeQuotaAsync(AgentProviderId.Antigravity, new AccountId("agy-groups"))
+            .ConfigureAwait(false);
+
+        AgentLaunchPlan plan = host.LaunchRequests[0].Plan;
+        string home = plan.Environment["HOME"];
+        await Assert.That(plan.Environment["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"]).IsEqualTo("1");
+        await Assert.That(plan.PreLaunchFiles.ContainsKey(Path.Combine(home, ".gemini", "antigravity-cli", "antigravity-oauth-token"))).IsTrue();
+        await Assert.That(plan.PreLaunchFiles.ContainsKey(Path.Combine(home, ".gemini", "antigravity-cli", "antigravity-oauth-token-unified"))).IsTrue();
+        await Assert.That(plan.PreLaunchFiles.ContainsKey(Path.Combine(home, ".gemini", "antigravity-unified-session"))).IsTrue();
+
+        await Assert.That(events.Count).IsEqualTo(3);
+        await Assert.That(events[0].LimitingWindow).IsEqualTo("Gemini Models:weekly");
+        await Assert.That(events[0].Status).IsEqualTo("allowed");
+        await Assert.That(events[1].LimitingWindow).IsEqualTo("Gemini Models:five_hour");
+        await Assert.That(events[1].Status).IsEqualTo("warning");
+        await Assert.That(events[2].LimitingWindow).IsEqualTo("Claude and GPT models:weekly");
+        await Assert.That(events[2].Status).IsEqualTo("rejected");
     }
 
     private static string CreateTempDirectory()

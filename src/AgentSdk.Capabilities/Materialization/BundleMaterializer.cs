@@ -18,8 +18,9 @@ namespace AgentSdk.Capabilities.Materialization;
 /// <remarks>
 /// <para>
 /// <b>Zero-repo-pollution staging:</b> all generated files, skill trees, agent definitions, and
-/// <c>mcp_config.json</c> manifests are written strictly under <see cref="BundleMaterializationRequest.ConfigDirectory"/>,
-/// leaving the target repository working tree untouched.
+/// provider-consumed <c>mcp_config.json</c> manifests (Claude and Antigravity; Grok receives MCP servers
+/// directly via ACP <c>mcpServers</c>) are written strictly under
+/// <see cref="BundleMaterializationRequest.ConfigDirectory"/>, leaving the target repository working tree untouched.
 /// </para>
 /// <para>
 /// <b>Determinism:</b> skills, MCP servers, subagents, and JSON/YAML object keys are sorted with
@@ -84,6 +85,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
             sortedSkills,
             resolvedMcpConfigs,
             sortedSubagents,
+            _toolPolicyCompiler,
             ct).ConfigureAwait(false);
 
         return new BundleMaterializationResult(bundle, resolvedMcpConfigs, toolPolicy);
@@ -120,21 +122,22 @@ public sealed class BundleMaterializer : IBundleMaterializer
         List<SkillPackage> sortedSkills,
         List<McpServerConfig> resolvedMcpConfigs,
         List<AgentPackage> sortedSubagents,
+        IToolPolicyCompiler toolPolicyCompiler,
         CancellationToken ct)
     {
         if (provider == AgentProviderId.Claude)
         {
-            return MaterializeClaudeAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+            return MaterializeClaudeAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, toolPolicyCompiler, ct);
         }
 
         if (provider == AgentProviderId.Antigravity)
         {
-            return MaterializeAntigravityAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+            return MaterializeAntigravityAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, toolPolicyCompiler, ct);
         }
 
         if (provider == AgentProviderId.Grok)
         {
-            return MaterializeGrokAsync(configRoot, sortedSkills, resolvedMcpConfigs, sortedSubagents, ct);
+            return MaterializeGrokAsync(configRoot, sortedSkills, sortedSubagents, toolPolicyCompiler, ct);
         }
 
         throw new NotSupportedException($"Unsupported harness provider '{provider}'.");
@@ -145,6 +148,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         List<SkillPackage> sortedSkills,
         List<McpServerConfig> resolvedMcpConfigs,
         List<AgentPackage> sortedSubagents,
+        IToolPolicyCompiler toolPolicyCompiler,
         CancellationToken ct)
     {
         string claudeDir = Path.Combine(configRoot, "claude");
@@ -161,7 +165,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         if (sortedSubagents.Count > 0)
         {
             agentsFilePath = Path.Combine(claudeDir, "agents.json");
-            byte[] agentsJson = BuildAgentsJson(sortedSubagents);
+            byte[] agentsJson = BuildAgentsJson(AgentProviderId.Claude, sortedSubagents, toolPolicyCompiler);
             await File.WriteAllBytesAsync(agentsFilePath, agentsJson, ct).ConfigureAwait(false);
         }
 
@@ -194,6 +198,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         List<SkillPackage> sortedSkills,
         List<McpServerConfig> resolvedMcpConfigs,
         List<AgentPackage> sortedSubagents,
+        IToolPolicyCompiler toolPolicyCompiler,
         CancellationToken ct)
     {
         string skillsDir = Path.Combine(configRoot, "skills");
@@ -218,7 +223,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         if (sortedSubagents.Count > 0)
         {
             agentsFilePath = Path.Combine(geminiConfigDir, "agents.json");
-            byte[] agentsJson = BuildAgentsJson(sortedSubagents);
+            byte[] agentsJson = BuildAgentsJson(AgentProviderId.Antigravity, sortedSubagents, toolPolicyCompiler);
             await File.WriteAllBytesAsync(agentsFilePath, agentsJson, ct).ConfigureAwait(false);
         }
 
@@ -226,7 +231,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         if (resolvedMcpConfigs.Count > 0)
         {
             mcpConfigPath = Path.Combine(geminiConfigDir, "mcp_config.json");
-            // Antigravity omits the "type" field in mcp_config.json, unlike Claude and Grok.
+            // Antigravity omits the "type" field in mcp_config.json, unlike Claude.
             byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: false);
             await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
         }
@@ -250,8 +255,8 @@ public sealed class BundleMaterializer : IBundleMaterializer
     private static async Task<MaterializedBundle> MaterializeGrokAsync(
         string configRoot,
         List<SkillPackage> sortedSkills,
-        List<McpServerConfig> resolvedMcpConfigs,
         List<AgentPackage> sortedSubagents,
+        IToolPolicyCompiler toolPolicyCompiler,
         CancellationToken ct)
     {
         string pluginDir = Path.Combine(configRoot, "plugin");
@@ -277,19 +282,12 @@ public sealed class BundleMaterializer : IBundleMaterializer
                 ct.ThrowIfCancellationRequested();
                 ValidateSafeFileName(subagent.Slug);
                 string agentPath = EnsureSafeChildWritePath(agentsDir, string.Concat(subagent.Slug, ".md"));
-                string agentMarkdown = RenderAgentMarkdown(subagent);
+                string agentMarkdown = RenderAgentMarkdown(subagent, toolPolicyCompiler);
                 await File.WriteAllTextAsync(agentPath, agentMarkdown, Utf8NoBom, ct).ConfigureAwait(false);
             }
         }
 
-        string? mcpConfigPath = null;
-        if (resolvedMcpConfigs.Count > 0)
-        {
-            mcpConfigPath = Path.Combine(grokHomeDir, "mcp_config.json");
-            byte[] mcpJson = BuildMcpConfigJson(resolvedMcpConfigs, includeTypeField: true);
-            await File.WriteAllBytesAsync(mcpConfigPath, mcpJson, ct).ConfigureAwait(false);
-        }
-
+        // Grok receives MCP servers over ACP session/new mcpServers (verified in P-05); do not emit dead grok-home/mcp_config.json.
         string? skillBinDir = GetSkillBinDirectoryIfPresent(configRoot);
         SortedDictionary<string, string> env = new(StringComparer.Ordinal)
         {
@@ -302,7 +300,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
             PluginDirectory: pluginDir,
             SkillBinDirectory: skillBinDir,
             AgentsFilePath: agentsDir,
-            McpConfigPath: mcpConfigPath,
+            McpConfigPath: null,
             ExtraEnvironment: env);
     }
 
@@ -465,7 +463,10 @@ public sealed class BundleMaterializer : IBundleMaterializer
         return AppendTrailingNewline(buffer.WrittenSpan);
     }
 
-    private static byte[] BuildAgentsJson(List<AgentPackage> sortedSubagents)
+    private static byte[] BuildAgentsJson(
+        AgentProviderId provider,
+        List<AgentPackage> sortedSubagents,
+        IToolPolicyCompiler toolPolicyCompiler)
     {
         ArrayBufferWriter<byte> buffer = new();
         using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
@@ -475,19 +476,34 @@ public sealed class BundleMaterializer : IBundleMaterializer
             {
                 writer.WriteStartObject(agent.Slug);
                 writer.WriteString("description", agent.Description);
+
+                string? model = ResolveSubagentModel(provider, agent.Model);
+                if (!string.IsNullOrWhiteSpace(model))
+                {
+                    writer.WriteString("model", model);
+                }
+
                 writer.WriteString("prompt", agent.SystemPrompt);
 
                 List<string> sortedSkills = [.. agent.Skills];
                 sortedSkills.Sort(StringComparer.Ordinal);
                 if (sortedSkills.Count > 0)
                 {
-                    writer.WriteStartArray("skills");
-                    foreach (string skill in sortedSkills)
+                    WriteStringArray(writer, "skills", sortedSkills);
+                }
+
+                CompiledLaunchToolPolicy? compiledTools = CompileSubagentTools(provider, agent, toolPolicyCompiler);
+                if (compiledTools is not null)
+                {
+                    if (compiledTools.AllowedTools.Count > 0)
                     {
-                        writer.WriteStringValue(skill);
+                        WriteStringArray(writer, "tools", compiledTools.AllowedTools);
                     }
 
-                    writer.WriteEndArray();
+                    if (compiledTools.DisallowedTools.Count > 0)
+                    {
+                        WriteStringArray(writer, "disallowedTools", compiledTools.DisallowedTools);
+                    }
                 }
 
                 writer.WriteEndObject();
@@ -499,22 +515,28 @@ public sealed class BundleMaterializer : IBundleMaterializer
         return AppendTrailingNewline(buffer.WrittenSpan);
     }
 
-    private static string RenderAgentMarkdown(AgentPackage agent)
+    private static string RenderAgentMarkdown(AgentPackage agent, IToolPolicyCompiler toolPolicyCompiler)
     {
         StringBuilder sb = new();
         sb.Append("---\n");
         sb.Append("description: ").Append(YamlScalarFormatter.Format(agent.Description)).Append('\n');
+        AppendYamlList(sb, "disallowedTools", CompileSubagentTools(AgentProviderId.Grok, agent, toolPolicyCompiler)?.DisallowedTools);
+
+        string? model = ResolveSubagentModel(AgentProviderId.Grok, agent.Model);
+        if (!string.IsNullOrWhiteSpace(model))
+        {
+            sb.Append("model: ").Append(YamlScalarFormatter.Format(model)).Append('\n');
+        }
+
         sb.Append("name: ").Append(YamlScalarFormatter.Format(agent.Slug)).Append('\n');
         if (agent.Skills.Count > 0)
         {
             List<string> sortedSkills = [.. agent.Skills];
             sortedSkills.Sort(StringComparer.Ordinal);
-            sb.Append("skills:\n");
-            foreach (string skill in sortedSkills)
-            {
-                sb.Append("  - ").Append(YamlScalarFormatter.Format(skill)).Append('\n');
-            }
+            AppendYamlList(sb, "skills", sortedSkills);
         }
+
+        AppendYamlList(sb, "tools", CompileSubagentTools(AgentProviderId.Grok, agent, toolPolicyCompiler)?.AllowedTools);
 
         sb.Append("---\n\n");
         string prompt = agent.SystemPrompt.Replace("\r\n", "\n", StringComparison.Ordinal)
@@ -526,6 +548,73 @@ public sealed class BundleMaterializer : IBundleMaterializer
         }
 
         return sb.ToString();
+    }
+
+    private static string? ResolveSubagentModel(AgentProviderId provider, ModelIntent model)
+    {
+        if (model.ProviderModelOverrides is not null
+            && model.ProviderModelOverrides.TryGetValue(provider, out string? overrideModel)
+            && !string.IsNullOrWhiteSpace(overrideModel))
+        {
+            return overrideModel;
+        }
+
+        if (provider == AgentProviderId.Claude)
+        {
+            return model.Tier switch
+            {
+                ModelTier.FrontierReasoning => "opus",
+                ModelTier.BalancedCoding => "sonnet",
+                ModelTier.FastScout => "haiku",
+                _ => null,
+            };
+        }
+
+        return null;
+    }
+
+    private static CompiledLaunchToolPolicy? CompileSubagentTools(
+        AgentProviderId provider,
+        AgentPackage agent,
+        IToolPolicyCompiler toolPolicyCompiler)
+    {
+        if (agent.Tools.Allowed.Count == 0
+            && agent.Tools.Denied.Count == 0
+            && !agent.Tools.ReadOnlyWorkspace)
+        {
+            return null;
+        }
+
+        return toolPolicyCompiler.Compile(
+            provider,
+            agent.Tools,
+            extraAllowedShellPrefixes: null,
+            mcpServerNames: agent.McpServers);
+    }
+
+    private static void WriteStringArray(Utf8JsonWriter writer, string propertyName, IReadOnlyList<string> values)
+    {
+        writer.WriteStartArray(propertyName);
+        foreach (string value in values)
+        {
+            writer.WriteStringValue(value);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void AppendYamlList(StringBuilder sb, string key, IReadOnlyList<string>? values)
+    {
+        if (values is null || values.Count == 0)
+        {
+            return;
+        }
+
+        sb.Append(key).Append(":\n");
+        foreach (string value in values)
+        {
+            sb.Append("  - ").Append(YamlScalarFormatter.Format(value)).Append('\n');
+        }
     }
 
     private static void WriteSortedStringMap(

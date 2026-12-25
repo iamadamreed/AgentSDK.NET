@@ -1,0 +1,18 @@
+{
+  "$type": "turn",
+  "sessionId": { "value": "sess-corpus-01" },
+  "sequence": 12,
+  "journalEpoch": "j1",
+  "workerEpoch": 2,
+  "agentEpoch": 1,
+  "sourceLine": 40,
+  "sourceTimestampUtc": "2026-12-25T10:15:30+00:00",
+  "publishedAtUtc": "2026-12-25T10:15:31+00:00",
+  "eventId": "evt-corpus-turn-1",
+  "turnId": "turn-7",
+  "isCompleted": true,
+  "promptKey": "send-7",
+  "outcome": "Success",
+  "stopReason": "end_turn",
+  "durationMs": 4200
+}

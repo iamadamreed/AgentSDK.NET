@@ -9,6 +9,8 @@ namespace AgentSdk.Mcp;
 [JsonSerializable(typeof(IReadOnlyList<McpToolDefinition>))]
 [JsonSerializable(typeof(McpToolCallResult))]
 [JsonSerializable(typeof(CollaborationMessageResult))]
+[JsonSerializable(typeof(BroadcastStatusResult))]
+[JsonSerializable(typeof(McpStatusSnapshot))]
 [JsonSerializable(typeof(InboxMessageItem))]
 [JsonSerializable(typeof(IReadOnlyList<InboxMessageItem>))]
 [JsonSerializable(typeof(SpawnSubagentRequest))]

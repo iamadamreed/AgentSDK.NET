@@ -21,11 +21,13 @@ namespace AgentSdk.Harness.Claude;
 /// </para>
 /// <para>
 /// Pure skills are staged under <c>$CLAUDE_CONFIG_DIR/skills</c>; this driver intentionally never passes
-/// <c>--plugin-dir</c>. Launches disable nonessential traffic, telemetry, auto-updates, and claude.ai MCP servers,
-/// and set <c>CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1</c> when <see cref="HarnessStartSpec.DisableBackgroundTasks"/> is enabled.
+/// <c>--plugin-dir</c> or undocumented <c>--session-mirror</c>. Launches disable nonessential traffic, telemetry,
+/// auto-updates, auto-memory (<c>CLAUDE_CODE_DISABLE_AUTO_MEMORY=1</c>), and claude.ai MCP servers, pass
+/// <c>--setting-sources ""</c>, and set <c>CLAUDE_CODE_DISABLE_BACKGROUND_TASKS=1</c> plus default denies for
+/// background/cron tools when <see cref="HarnessStartSpec.DisableBackgroundTasks"/> is enabled.
 /// </para>
 /// </remarks>
-public sealed class ClaudeHarnessDriver : HarnessDriverBase
+public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 {
     private const string DefaultExecutableName = "claude";
     private const string SystemPromptFileName = "system-prompt.txt";
@@ -38,8 +40,22 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
     [
         "ANTHROPIC_API_KEY",
         "ANTHROPIC_AUTH_TOKEN",
+        "ANTHROPIC_PROFILE",
+        "ANTHROPIC_CONFIG_DIR",
+        "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
         "CLAUDE_CODE_OAUTH_TOKEN",
         "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    ];
+
+    // Confirmed present in live claude 2.1.357 init.tools; denied when DisableBackgroundTasks is true.
+    private static readonly string[] s_backgroundTaskTools =
+    [
+        "CronCreate",
+        "CronDelete",
+        "CronList",
+        "Monitor",
+        "PushNotification",
+        "ScheduleWakeup",
     ];
 
     private static readonly byte[] s_onboardingSeedJson = "{\"hasCompletedOnboarding\":true}"u8.ToArray();
@@ -83,6 +99,62 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
 
     /// <inheritdoc />
     public override AgentCapabilities StaticCapabilities => Capabilities;
+
+    /// <inheritdoc />
+    void IHarnessDriver.StageForkSessionFiles(
+        string sourceConfigDirectory,
+        string targetConfigDirectory,
+        string vendorSessionId) =>
+        StageForkSessionFiles(sourceConfigDirectory, targetConfigDirectory, vendorSessionId);
+
+    /// <summary>
+    /// Copies the minimal Claude session transcript files needed to fork <paramref name="vendorSessionId"/>
+    /// across isolated <see cref="HarnessStartSpec.ConfigDirectory"/> roots.
+    /// </summary>
+    /// <param name="sourceConfigDir">Source session's isolated configuration root directory.</param>
+    /// <param name="targetConfigDir">Target forked session's isolated configuration root directory.</param>
+    /// <param name="vendorSessionId">The parent vendor session identifier to stage.</param>
+    public static void StageForkSessionFiles(string sourceConfigDir, string targetConfigDir, string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceConfigDir);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetConfigDir);
+        ValidateSessionIdentifierSegment(vendorSessionId);
+
+        string fullSource = CanonicalizeDirectoryPath(sourceConfigDir);
+        string fullTarget = CanonicalizeDirectoryPath(targetConfigDir);
+        if (string.Equals(fullSource, fullTarget, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string sourceProjectsDir = Path.Combine(fullSource, "claude", "projects");
+        if (!Directory.Exists(sourceProjectsDir))
+        {
+            return;
+        }
+
+        string targetProjectsDir = Path.Combine(fullTarget, "claude", "projects");
+        string transcriptFileName = string.Concat(vendorSessionId, ".jsonl");
+
+        foreach (string projectDir in Directory.EnumerateDirectories(sourceProjectsDir))
+        {
+            string projectName = Path.GetFileName(projectDir);
+            string targetProjectDir = Path.Combine(targetProjectsDir, projectName);
+
+            string sourceTranscript = Path.Combine(projectDir, transcriptFileName);
+            if (File.Exists(sourceTranscript))
+            {
+                Directory.CreateDirectory(targetProjectDir);
+                File.Copy(sourceTranscript, Path.Combine(targetProjectDir, transcriptFileName), overwrite: true);
+            }
+
+            string sourceSidecarDir = Path.Combine(projectDir, vendorSessionId);
+            if (Directory.Exists(sourceSidecarDir))
+            {
+                CopyDirectoryRecursive(sourceSidecarDir, Path.Combine(targetProjectDir, vendorSessionId));
+            }
+        }
+    }
 
     /// <inheritdoc />
     public override async Task<IHarnessConnection> OpenConnectionAsync(
@@ -138,6 +210,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
             ["HOME"] = homeDir,
             ["CLAUDE_CONFIG_DIR"] = claudeConfigDir,
             ["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1",
+            ["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1",
             ["DISABLE_TELEMETRY"] = "1",
             ["DISABLE_AUTOUPDATER"] = "1",
             ["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false",
@@ -163,6 +236,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
         }
 
         IReadOnlyList<string> arguments = BuildArguments(spec, mcpConfigPath, systemPromptPath);
+        ValidateBareModeAuthCompatibility(arguments, environment, credentials);
 
         return new AgentLaunchPlan
         {
@@ -266,11 +340,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
                 break;
 
             case AccountAuthKind.ApiKey:
-                credentials.Add(new CredentialBinding(
-                    "anthropic-api-key",
-                    "ANTHROPIC_API_KEY",
-                    CredentialDeliveryMode.EnvironmentValue,
-                    auth.SecretBytes));
+                ApplyApiKeyAuth(auth, credentials);
                 break;
 
             case AccountAuthKind.AuthFile:
@@ -293,6 +363,30 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
                 environment[kvp.Key] = kvp.Value;
             }
         }
+    }
+
+    private static void ApplyApiKeyAuth(AccountAuthMaterial auth, List<CredentialBinding> credentials)
+    {
+        if (auth.PreferFileDescriptor)
+        {
+            // Live-verified on claude 2.1.357: FD API key delivery works in normal mode only;
+            // ValidateBareModeAuthCompatibility rejects combining it with --bare.
+            credentials.Add(new CredentialBinding(
+                "anthropic-api-key",
+                "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+                CredentialDeliveryMode.FileDescriptor,
+                auth.SecretBytes)
+            {
+                FallbackValueEnvVar = "ANTHROPIC_API_KEY",
+            });
+            return;
+        }
+
+        credentials.Add(new CredentialBinding(
+            "anthropic-api-key",
+            "ANTHROPIC_API_KEY",
+            CredentialDeliveryMode.EnvironmentValue,
+            auth.SecretBytes));
     }
 
     private static byte[] SerializeOAuthCredentials(ReadOnlySpan<byte> accessTokenUtf8)
@@ -318,12 +412,92 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
         return buffer.WrittenMemory.ToArray();
     }
 
+    /// <summary>
+    /// Validates that <c>CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR</c> is never combined with <c>--bare</c> mode,
+    /// where <c>claude 2.1.357</c> silently ignores file-descriptor API-key delivery.
+    /// </summary>
+    /// <param name="arguments">Planned Claude CLI launch arguments.</param>
+    /// <param name="environment">Planned child environment variables.</param>
+    /// <param name="credentials">Planned credential bindings.</param>
+    /// <exception cref="InvalidOperationException">Thrown when <c>--bare</c> is combined with FD API-key delivery.</exception>
+    public static void ValidateBareModeAuthCompatibility(
+        IReadOnlyList<string> arguments,
+        IReadOnlyDictionary<string, string> environment,
+        IReadOnlyList<CredentialBinding> credentials)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(credentials);
+
+        bool usesBareMode = false;
+        foreach (string arg in arguments)
+        {
+            if (string.Equals(arg, "--bare", StringComparison.Ordinal))
+            {
+                usesBareMode = true;
+                break;
+            }
+        }
+
+        if (!usesBareMode)
+        {
+            return;
+        }
+
+        bool hasFdApiKey = environment.ContainsKey("CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR");
+        if (!hasFdApiKey)
+        {
+            foreach (CredentialBinding binding in credentials)
+            {
+                if (binding.Mode == CredentialDeliveryMode.FileDescriptor
+                    && string.Equals(binding.TargetEnvVar, "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR", StringComparison.Ordinal))
+                {
+                    hasFdApiKey = true;
+                    break;
+                }
+            }
+        }
+
+        if (hasFdApiKey)
+        {
+            throw new InvalidOperationException(
+                "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR cannot be combined with --bare (claude 2.1.357 silently ignores FD API-key delivery in --bare mode).");
+        }
+    }
+
+    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
+        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
+            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
+            || vendorSessionId.Contains('/', StringComparison.Ordinal)
+            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
+            || vendorSessionId.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
+        }
+    }
+
+    private static void CopyDirectoryRecursive(string sourceDir, string targetDir)
+    {
+        Directory.CreateDirectory(targetDir);
+        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
+        {
+            File.Copy(filePath, Path.Combine(targetDir, Path.GetFileName(filePath)), overwrite: true);
+        }
+
+        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        {
+            CopyDirectoryRecursive(subDir, Path.Combine(targetDir, Path.GetFileName(subDir)));
+        }
+    }
+
     private static List<string> BuildArguments(
         HarnessStartSpec spec,
         string mcpConfigPath,
         string systemPromptPath)
     {
-        // Note: Pure skills live under $CLAUDE_CONFIG_DIR/skills — never pass --plugin-dir.
+        // Note: Pure skills live under $CLAUDE_CONFIG_DIR/skills — never pass --plugin-dir or --session-mirror.
         List<string> args =
         [
             "-p",
@@ -331,6 +505,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
             "--output-format", "stream-json",
             "--verbose",
             "--include-partial-messages",
+            "--setting-sources", "",
             "--strict-mcp-config",
             "--mcp-config", mcpConfigPath,
             "--system-prompt-file", systemPromptPath,
@@ -358,7 +533,10 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase
         }
 
         AddToolListFlag(args, "--allowedTools", spec.AllowedTools);
-        AddToolListFlag(args, "--disallowedTools", spec.DisallowedTools);
+        IReadOnlyList<string> disallowedTools = spec.DisableBackgroundTasks
+            ? [.. spec.DisallowedTools, .. s_backgroundTaskTools]
+            : spec.DisallowedTools;
+        AddToolListFlag(args, "--disallowedTools", disallowedTools);
 
         return args;
     }

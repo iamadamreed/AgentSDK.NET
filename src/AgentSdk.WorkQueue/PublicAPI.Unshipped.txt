@@ -28,6 +28,32 @@ AgentSdk.WorkQueue.Governance.GovernanceDecision.DenialReason.get -> string?
 AgentSdk.WorkQueue.Governance.GovernanceDecision.DenialReason.init -> void
 AgentSdk.WorkQueue.Governance.GovernanceDecision.Equals(AgentSdk.WorkQueue.Governance.GovernanceDecision? other) -> bool
 AgentSdk.WorkQueue.Governance.GovernanceDecision.GovernanceDecision(bool Allowed, string? DenialReason = null) -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState
+AgentSdk.WorkQueue.Governance.GovernanceRunState.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernanceRunState!
+AgentSdk.WorkQueue.Governance.GovernanceRunState.ActiveChildrenByParent.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>!
+AgentSdk.WorkQueue.Governance.GovernanceRunState.ActiveChildrenByParent.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.CancelReason.get -> string?
+AgentSdk.WorkQueue.Governance.GovernanceRunState.CancelReason.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.Equals(AgentSdk.WorkQueue.Governance.GovernanceRunState? other) -> bool
+AgentSdk.WorkQueue.Governance.GovernanceRunState.GovernanceRunState() -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.HopCountBySession.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>!
+AgentSdk.WorkQueue.Governance.GovernanceRunState.HopCountBySession.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.IsCancelled.get -> bool
+AgentSdk.WorkQueue.Governance.GovernanceRunState.IsCancelled.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.MaxDepth.get -> int
+AgentSdk.WorkQueue.Governance.GovernanceRunState.MaxDepth.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.MaxFanOut.get -> int
+AgentSdk.WorkQueue.Governance.GovernanceRunState.MaxFanOut.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.RemainingBudgetUsd.get -> decimal
+AgentSdk.WorkQueue.Governance.GovernanceRunState.RemainingBudgetUsd.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.Revision.get -> ulong
+AgentSdk.WorkQueue.Governance.GovernanceRunState.Revision.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.RootRunId.get -> AgentSdk.Abstractions.Identifiers.RunId
+AgentSdk.WorkQueue.Governance.GovernanceRunState.RootRunId.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.SpentTurns.get -> int
+AgentSdk.WorkQueue.Governance.GovernanceRunState.SpentTurns.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceRunState.UpdatedAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.Governance.GovernanceRunState.UpdatedAtUtc.init -> void
 AgentSdk.WorkQueue.Governance.GovernedEnvelope
 AgentSdk.WorkQueue.Governance.GovernedEnvelope.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernedEnvelope!
 AgentSdk.WorkQueue.Governance.GovernedEnvelope.Content.get -> string!
@@ -72,6 +98,14 @@ AgentSdk.WorkQueue.Governance.GovernorPolicy.MaxHops.init -> void
 AgentSdk.WorkQueue.Governance.IAgentGovernor
 AgentSdk.WorkQueue.Governance.IAgentGovernor.AuthorizeMessage(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope, AgentSdk.Capabilities.Agents.AgentPackage! sender) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 AgentSdk.WorkQueue.Governance.IAgentGovernor.AuthorizeSpawn(AgentSdk.Abstractions.Identifiers.SessionId parent, AgentSdk.Capabilities.Agents.AgentPackage! parentAgent, AgentSdk.Capabilities.Agents.AgentPackage! targetAgent, int currentDepth, int activeFanOut, decimal requestedBudgetUsd) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.CancelRunAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, string! reason, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.GetOrCreateAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, decimal initialBudgetUsd, int maxDepth = 3, int maxFanOut = 8, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceRunState!>!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.IncrementHopCountAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.ReleaseChildAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.ResetHopCountAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.TryGetAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceRunState?>!
+AgentSdk.WorkQueue.Governance.IGovernanceLedger.TryReserveSpawnAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, int currentDepth, decimal requestedBudgetUsd, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceDecision!>!
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.CancelSubtree(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string? reason = null) -> int
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetChildren(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>!
@@ -79,6 +113,15 @@ AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetDescendants(AgentSdk.Abstra
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.GetToken(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> System.Threading.CancellationToken?
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.RegisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Identifiers.SessionId? parentSessionId = null, System.Threading.CancellationToken externalCancellation = default(System.Threading.CancellationToken)) -> System.Threading.CancellationToken
 AgentSdk.WorkQueue.Governance.IRunTreeCoordinator.UnregisterSession(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> bool
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.CancelRunAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, string! reason, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.GetOrCreateAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, decimal initialBudgetUsd, int maxDepth = 3, int maxFanOut = 8, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceRunState!>!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.InMemoryGovernanceLedger(System.TimeProvider? timeProvider = null) -> void
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.IncrementHopCountAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.ReleaseChildAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.ResetHopCountAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.TryGetAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceRunState?>!
+AgentSdk.WorkQueue.Governance.InMemoryGovernanceLedger.TryReserveSpawnAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, int currentDepth, decimal requestedBudgetUsd, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.Governance.GovernanceDecision!>!
 AgentSdk.WorkQueue.Governance.RunTreeCoordinator
 AgentSdk.WorkQueue.Governance.RunTreeCoordinator.CancelSubtree(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string? reason = null) -> int
 AgentSdk.WorkQueue.Governance.RunTreeCoordinator.Dispose() -> void
@@ -245,6 +288,9 @@ override AgentSdk.WorkQueue.DeadLetterAdvisory.ToString() -> string!
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.GetHashCode() -> int
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.ToString() -> string!
+override AgentSdk.WorkQueue.Governance.GovernanceRunState.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Governance.GovernanceRunState.GetHashCode() -> int
+override AgentSdk.WorkQueue.Governance.GovernanceRunState.ToString() -> string!
 override AgentSdk.WorkQueue.Governance.GovernedEnvelope.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.Governance.GovernedEnvelope.GetHashCode() -> int
 override AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToString() -> string!
@@ -273,6 +319,8 @@ static AgentSdk.WorkQueue.Governance.GovernanceDecision.Deny(string! reason) -> 
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.Permit.get -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.operator !=(AgentSdk.WorkQueue.Governance.GovernanceDecision? left, AgentSdk.WorkQueue.Governance.GovernanceDecision? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.operator ==(AgentSdk.WorkQueue.Governance.GovernanceDecision? left, AgentSdk.WorkQueue.Governance.GovernanceDecision? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernanceRunState.operator !=(AgentSdk.WorkQueue.Governance.GovernanceRunState? left, AgentSdk.WorkQueue.Governance.GovernanceRunState? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernanceRunState.operator ==(AgentSdk.WorkQueue.Governance.GovernanceRunState? left, AgentSdk.WorkQueue.Governance.GovernanceRunState? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator !=(AgentSdk.WorkQueue.Governance.GovernedEnvelope? left, AgentSdk.WorkQueue.Governance.GovernedEnvelope? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernedEnvelope.operator ==(AgentSdk.WorkQueue.Governance.GovernedEnvelope? left, AgentSdk.WorkQueue.Governance.GovernedEnvelope? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernorPolicy.operator !=(AgentSdk.WorkQueue.Governance.GovernorPolicy? left, AgentSdk.WorkQueue.Governance.GovernorPolicy? right) -> bool

@@ -23,12 +23,35 @@ namespace AgentSdk.Session;
 public static class SessionFold
 {
     /// <summary>
+    /// Default maximum number of idempotency send keys retained in <see cref="SessionSnapshot.AdmittedSendKeys"/>.
+    /// </summary>
+    public const int DefaultMaxAdmittedSendKeys = 1024;
+
+    /// <summary>
     /// Folds a single <see cref="AgentEvent"/> into the given <see cref="SessionSnapshot"/> without side effects.
     /// </summary>
     /// <param name="state">The current session snapshot.</param>
     /// <param name="evt">The event to apply.</param>
     /// <returns>The next immutable session snapshot.</returns>
-    public static SessionSnapshot Apply(SessionSnapshot state, AgentEvent evt)
+    public static SessionSnapshot Apply(SessionSnapshot state, AgentEvent evt) =>
+        Apply(state, evt, treatProcessCostAsCumulative: false, DefaultMaxAdmittedSendKeys);
+
+    /// <summary>
+    /// Folds a single <see cref="AgentEvent"/> into the given <see cref="SessionSnapshot"/> without side effects.
+    /// </summary>
+    /// <param name="state">The current session snapshot.</param>
+    /// <param name="evt">The event to apply.</param>
+    /// <param name="treatProcessCostAsCumulative">
+    /// When <see langword="true"/>, turn-total <see cref="UsageObservedEvent.EstimatedCostUsd"/> values are
+    /// normalized as deltas against <see cref="SessionSnapshot.LastCumulativeProcessCostUsd"/> within an agent epoch.
+    /// </param>
+    /// <param name="maxAdmittedSendKeys">Maximum number of send keys retained in <see cref="SessionSnapshot.AdmittedSendKeys"/>.</param>
+    /// <returns>The next immutable session snapshot.</returns>
+    public static SessionSnapshot Apply(
+        SessionSnapshot state,
+        AgentEvent evt,
+        bool treatProcessCostAsCumulative,
+        int maxAdmittedSendKeys = DefaultMaxAdmittedSendKeys)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(evt);
@@ -49,6 +72,9 @@ public static class SessionFold
         string journalEpoch = string.IsNullOrEmpty(evt.JournalEpoch) ? state.JournalEpoch : evt.JournalEpoch;
         ulong workerEpoch = evt.WorkerEpoch > state.WorkerEpoch ? evt.WorkerEpoch : state.WorkerEpoch;
         ulong agentEpoch = evt.AgentEpoch > state.AgentEpoch ? evt.AgentEpoch : state.AgentEpoch;
+        decimal? lastCumulativeCost = evt.AgentEpoch > 0 && evt.AgentEpoch != state.AgentEpoch
+            ? null
+            : state.LastCumulativeProcessCostUsd;
         ulong lastSourceLine = evt.AgentEpoch > state.AgentEpoch
             ? evt.SourceLine
             : evt.SourceLine > state.LastProcessedSourceLine
@@ -66,14 +92,20 @@ public static class SessionFold
             JournalEpoch = journalEpoch,
             WorkerEpoch = workerEpoch,
             AgentEpoch = agentEpoch,
+            LastCumulativeProcessCostUsd = lastCumulativeCost,
             LastProcessedSourceLine = lastSourceLine,
             UpdatedAtUtc = updatedAt,
         };
 
-        return ApplyDurableEvent(updated, evt, updatedAt);
+        return ApplyDurableEvent(updated, evt, updatedAt, treatProcessCostAsCumulative, maxAdmittedSendKeys);
     }
 
-    private static SessionSnapshot ApplyDurableEvent(SessionSnapshot updated, AgentEvent evt, DateTimeOffset updatedAt) =>
+    private static SessionSnapshot ApplyDurableEvent(
+        SessionSnapshot updated,
+        AgentEvent evt,
+        DateTimeOffset updatedAt,
+        bool treatProcessCostAsCumulative,
+        int maxAdmittedSendKeys) =>
         evt switch
         {
             SessionStateChangedEvent stateChanged => updated with
@@ -91,7 +123,7 @@ public static class SessionFold
                 WakeAtUtc = null,
             },
             TurnEvent turn => ApplyCompletedTurn(updated, turn),
-            UsageObservedEvent usage => ApplyUsage(updated, usage),
+            UsageObservedEvent usage => ApplyUsage(updated, usage, treatProcessCostAsCumulative),
             QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase) => updated with
             {
                 State = SessionState.AsleepIdle,
@@ -112,9 +144,10 @@ public static class SessionFold
             },
             SendAdmittedEvent admitted when !string.IsNullOrEmpty(admitted.SendKey) => updated with
             {
-                AdmittedSendKeys = AddSendKey(updated.AdmittedSendKeys, admitted.SendKey),
+                AdmittedSendKeys = AddSendKey(updated.AdmittedSendKeys, admitted.SendKey, maxAdmittedSendKeys),
             },
             NoticeEvent notice => updated with { LastDetail = notice.Message },
+            UnknownAgentEvent => updated with { UnknownEventCount = updated.UnknownEventCount + 1 },
             _ => updated,
         };
 
@@ -133,6 +166,7 @@ public static class SessionFold
             {
                 VendorSessionId = vendorSessionId,
                 ActiveProcess = resolvedIdentity,
+                LastCumulativeProcessCostUsd = null,
             };
         }
 
@@ -175,16 +209,42 @@ public static class SessionFold
         return updated with { VendorSessionId = vendorSessionId };
     }
 
-    private static SessionSnapshot ApplyUsage(SessionSnapshot state, UsageObservedEvent usage) =>
-        state with
+    private static SessionSnapshot ApplyUsage(
+        SessionSnapshot state,
+        UsageObservedEvent usage,
+        bool treatProcessCostAsCumulative)
+    {
+        decimal costDelta = 0m;
+        decimal? lastCumulative = state.LastCumulativeProcessCostUsd;
+
+        if (usage.EstimatedCostUsd is decimal reportedCost)
+        {
+            if (treatProcessCostAsCumulative && usage.IsTurnTotal)
+            {
+                costDelta = lastCumulative is decimal prev && reportedCost >= prev
+                    ? reportedCost - prev
+                    : reportedCost;
+                lastCumulative = reportedCost;
+            }
+            else
+            {
+                costDelta = reportedCost;
+            }
+        }
+
+        return state with
         {
             TotalInputTokens = state.TotalInputTokens + usage.InputTokens,
             TotalOutputTokens = state.TotalOutputTokens + usage.OutputTokens,
             TotalCacheReadTokens = state.TotalCacheReadTokens + usage.CacheReadTokens,
+            TotalCacheWrite5mTokens = state.TotalCacheWrite5mTokens + usage.CacheWrite5mTokens,
+            TotalCacheWrite1hTokens = state.TotalCacheWrite1hTokens + usage.CacheWrite1hTokens,
             TotalCacheWriteTokens = state.TotalCacheWriteTokens + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens,
-            TotalSpentUsd = state.TotalSpentUsd + (usage.EstimatedCostUsd ?? 0m),
+            TotalSpentUsd = state.TotalSpentUsd + costDelta,
+            LastCumulativeProcessCostUsd = lastCumulative,
             LastCacheReadRatio = usage.CacheReadRatio,
         };
+    }
 
     /// <summary>
     /// Replays a sequence of events starting from <paramref name="initial"/>.
@@ -192,7 +252,25 @@ public static class SessionFold
     /// <param name="initial">The starting snapshot.</param>
     /// <param name="events">The ordered events to apply.</param>
     /// <returns>The resulting immutable session snapshot.</returns>
-    public static SessionSnapshot Replay(SessionSnapshot initial, IEnumerable<AgentEvent> events)
+    public static SessionSnapshot Replay(SessionSnapshot initial, IEnumerable<AgentEvent> events) =>
+        Replay(initial, events, treatProcessCostAsCumulative: false, DefaultMaxAdmittedSendKeys);
+
+    /// <summary>
+    /// Replays a sequence of events starting from <paramref name="initial"/>.
+    /// </summary>
+    /// <param name="initial">The starting snapshot.</param>
+    /// <param name="events">The ordered events to apply.</param>
+    /// <param name="treatProcessCostAsCumulative">
+    /// When <see langword="true"/>, turn-total <see cref="UsageObservedEvent.EstimatedCostUsd"/> values are
+    /// normalized as deltas against <see cref="SessionSnapshot.LastCumulativeProcessCostUsd"/> within an agent epoch.
+    /// </param>
+    /// <param name="maxAdmittedSendKeys">Maximum number of send keys retained in <see cref="SessionSnapshot.AdmittedSendKeys"/>.</param>
+    /// <returns>The resulting immutable session snapshot.</returns>
+    public static SessionSnapshot Replay(
+        SessionSnapshot initial,
+        IEnumerable<AgentEvent> events,
+        bool treatProcessCostAsCumulative,
+        int maxAdmittedSendKeys = DefaultMaxAdmittedSendKeys)
     {
         ArgumentNullException.ThrowIfNull(initial);
         ArgumentNullException.ThrowIfNull(events);
@@ -200,7 +278,7 @@ public static class SessionFold
         SessionSnapshot current = initial;
         foreach (AgentEvent evt in events)
         {
-            current = Apply(current, evt);
+            current = Apply(current, evt, treatProcessCostAsCumulative, maxAdmittedSendKeys);
         }
 
         return current;
@@ -231,7 +309,9 @@ public static class SessionFold
         }
         else if (state.State == SessionState.RunningTurn)
         {
-            nextState = SessionState.WarmIdle;
+            nextState = state.PendingInteractions.Count > 0
+                ? SessionState.WaitingExternal
+                : SessionState.WarmIdle;
             sleepReason = null;
             wakeAtUtc = null;
         }
@@ -304,19 +384,40 @@ public static class SessionFold
         return copy;
     }
 
-    private static HashSet<string> AddSendKey(IReadOnlySet<string> existing, string sendKey)
+    private static HashSet<string> AddSendKey(IReadOnlySet<string> existing, string sendKey, int maxAdmittedSendKeys)
     {
+        int limit = maxAdmittedSendKeys > 0 ? maxAdmittedSendKeys : DefaultMaxAdmittedSendKeys;
         if (existing.Contains(sendKey))
         {
-            return existing is HashSet<string> existingSet
+            return existing is HashSet<string> existingSet && existingSet.Count <= limit
                 ? existingSet
-                : new HashSet<string>(existing, StringComparer.Ordinal);
+                : CopyBoundedSet(existing, limit, newKey: null);
         }
 
-        HashSet<string> copy = new(existing, StringComparer.Ordinal)
+        return CopyBoundedSet(existing, limit, sendKey);
+    }
+
+    private static HashSet<string> CopyBoundedSet(IReadOnlySet<string> existing, int limit, string? newKey)
+    {
+        int requiredNew = newKey is null ? 0 : 1;
+        int skip = existing.Count + requiredNew > limit
+            ? existing.Count + requiredNew - limit
+            : 0;
+        HashSet<string> copy = new(Math.Min(existing.Count + requiredNew, limit), StringComparer.Ordinal);
+        int index = 0;
+        foreach (string key in existing)
         {
-            sendKey,
-        };
+            if (index++ >= skip)
+            {
+                copy.Add(key);
+            }
+        }
+
+        if (newKey is not null)
+        {
+            copy.Add(newKey);
+        }
+
         return copy;
     }
 }

@@ -246,10 +246,18 @@ public sealed class LiveHarnessCompatibilitySmokeTests
                 await Assert.That(forked.CurrentSnapshot.State).IsEqualTo(SessionState.AsleepIdle);
                 await Assert.That(forked.CurrentSnapshot.Depth).IsEqualTo(session.CurrentSnapshot.Depth + 1);
                 await Assert.That(session.CurrentSnapshot.State).IsEqualTo(SessionState.AsleepIdle);
+
+                TurnObservation forkTurn = await ExecuteStreamedTurnAsync(
+                    forked,
+                    "Reply with the single word FORK_OK.")
+                    .ConfigureAwait(false);
+                await Assert.That(forkTurn.Outcome).IsEqualTo(TurnOutcome.Success);
+                await Assert.That(forkTurn.ResponseText.Contains("FORK_OK", StringComparison.OrdinalIgnoreCase)).IsTrue();
             }
         }
 
-        string gitStatus = await RunGitAsync(repoDir, ["status", "--porcelain"], lifecycleCts.Token)
+        using CancellationTokenSource gitCts = new(TimeSpan.FromSeconds(15));
+        string gitStatus = await RunGitAsync(repoDir, ["status", "--porcelain"], gitCts.Token)
             .ConfigureAwait(false);
         await Assert.That(gitStatus.Trim()).IsEmpty();
     }

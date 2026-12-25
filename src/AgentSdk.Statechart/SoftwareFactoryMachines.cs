@@ -88,7 +88,8 @@ public static class SoftwareFactoryMachines
                 },
                 incrementRetryKey: "plan_retry",
                 budgetCostUsd: retryCost,
-                effects: [new SpawnAgentEffect("planner-agent", "Plan")])
+                effects: [new SpawnAgentEffect("planner-agent", "Plan")],
+                clearPassedGates: true)
             .AddTransition(
                 "PlanGate",
                 "gate.approved",
@@ -105,6 +106,16 @@ public static class SoftwareFactoryMachines
         MachineBuilder builder,
         int maxVerifyRetries,
         int maxReviewRetries,
+        decimal minBudgetGuard,
+        decimal retryCost)
+    {
+        AddTaskVerifyTransitions(builder, maxVerifyRetries, minBudgetGuard, retryCost);
+        AddReviewTransitions(builder, maxReviewRetries, minBudgetGuard, retryCost);
+    }
+
+    private static void AddTaskVerifyTransitions(
+        MachineBuilder builder,
+        int maxVerifyRetries,
         decimal minBudgetGuard,
         decimal retryCost) =>
         builder
@@ -125,7 +136,8 @@ public static class SoftwareFactoryMachines
                 },
                 incrementRetryKey: "verify_retry",
                 budgetCostUsd: retryCost,
-                effects: [new SpawnAgentEffect("dotnet-expert", "TaskImplement")])
+                effects: [new SpawnAgentEffect("dotnet-expert", "TaskImplement")],
+                clearPassedGates: true)
             .AddTransition(
                 "TaskVerifyGate",
                 "verify.pass",
@@ -140,7 +152,14 @@ public static class SoftwareFactoryMachines
                 "TaskVerifyGate",
                 "verify.escalated",
                 "Escalated",
-                effects: [new EscalateEffect("Task verify gate escalated.", "TaskVerifyGate")])
+                effects: [new EscalateEffect("Task verify gate escalated.", "TaskVerifyGate")]);
+
+    private static void AddReviewTransitions(
+        MachineBuilder builder,
+        int maxReviewRetries,
+        decimal minBudgetGuard,
+        decimal retryCost) =>
+        builder
             .AddTransition("CodeReview", "code_review.approved", "CodeReviewDone")
             .AddTransition("SecurityAudit", "security_audit.approved", "SecurityAuditDone")
             .AddTransition(
@@ -161,7 +180,8 @@ public static class SoftwareFactoryMachines
                 },
                 incrementRetryKey: "review_retry",
                 budgetCostUsd: retryCost,
-                effects: [new SpawnAgentEffect("dotnet-expert", "TaskImplement")])
+                effects: [new SpawnAgentEffect("dotnet-expert", "TaskImplement")],
+                clearPassedGates: true)
             .AddTransition(
                 "ReviewFanOut",
                 "review.escalated",

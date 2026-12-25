@@ -125,8 +125,8 @@ flowchart BT
 | `AgentSdk.StageGates` | `Abstractions`, `Capabilities` | `NATS.*`, concrete harnesses |
 | `AgentSdk.Statechart` | `Abstractions` | `NATS.*`, `Hosting.Processes`, `Session`, I/O libraries |
 | `AgentSdk.WorkQueue` | `Abstractions`, `Capabilities`, `Session` | `NATS.*`, concrete harnesses |
-| `AgentSdk.Nats` | `Abstractions`, `Session`, `Capabilities`, `WorkQueue`, `Statechart`, `NATS.Net` | Concrete harnesses (`Claude`/`Agy`/`Grok`), `Protobuf` |
-| `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `StageGates`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
+| `AgentSdk.Nats` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `Capabilities`, `StageGates`, `WorkQueue`, `Statechart`, `NATS.Net`, `NATS.Jwt`, `NATS.NKeys` | Concrete harnesses (`Claude`/`Agy`/`Grok`), `Protobuf` |
+| `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Capabilities`, `Session`, `StageGates`, `Statechart`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
 | `AgentSdk.Serialization.Protobuf` | `Abstractions`, `Google.Protobuf` | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Extensions.AI` | `Abstractions`, `Microsoft.Extensions.AI.Abstractions` | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Extensions.DependencyInjection` | `Abstractions`, `Hosting.Processes`, `Session`, `Mcp`, `Capabilities`, `StageGates`, `Statechart`, `WorkQueue` (+ `Microsoft.Extensions.DependencyInjection.Abstractions` on `net10.0`) | `NATS.*`, `Protobuf`, concrete harnesses, `Worker` |

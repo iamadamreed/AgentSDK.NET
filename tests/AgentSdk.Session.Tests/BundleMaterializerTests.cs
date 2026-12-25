@@ -167,9 +167,7 @@ public sealed class BundleMaterializerTests
         await Assert.That(grokResult.Bundle.PluginDirectory).IsEqualTo(Path.Combine(grokConfigDir, "plugin"));
         await Assert.That(File.Exists(Path.Combine(grokConfigDir, "plugin", "skills", "bitwarden", "SKILL.md"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(grokConfigDir, "grok-home", "agents", "reviewer.md"))).IsTrue();
-        await Assert.That(grokResult.Bundle.McpConfigPath).IsNotNull();
-        string grokMcpJson = await File.ReadAllTextAsync(grokResult.Bundle.McpConfigPath!, Encoding.UTF8).ConfigureAwait(false);
-        await Assert.That(grokMcpJson).Contains("\"type\": \"http\"");
+        await Assert.That(grokResult.Bundle.McpConfigPath).IsNull();
         await VerifyUnixExecutableAndSymlinkAsync(
             grokConfigDir,
             Path.Combine(grokConfigDir, "plugin", "skills", "bitwarden", "bin", "bw-run"),

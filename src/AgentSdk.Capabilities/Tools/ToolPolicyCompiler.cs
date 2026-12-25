@@ -179,64 +179,76 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
     {
         if (capability == ToolCapability.McpAccess)
         {
-            if (sortedMcpServers.Length == 0)
-            {
-                return isDeny ? ["mcp__*"] : [];
-            }
-
-            string[] mcpNames = new string[sortedMcpServers.Length];
-            for (int i = 0; i < sortedMcpServers.Length; i++)
-            {
-                mcpNames[i] = string.Concat("mcp__", sortedMcpServers[i], "__*");
-            }
-
-            return mcpNames;
+            return ExpandMcpCapability(sortedMcpServers, isDeny);
         }
 
         if (provider == AgentProviderId.Claude)
         {
-            return capability switch
-            {
-                ToolCapability.FileRead => ["Read"],
-                ToolCapability.FileSearch => ["Glob", "Grep"],
-                ToolCapability.FileWrite => ["Edit", "NotebookEdit", "Write"],
-                ToolCapability.ShellExec => ["Bash"],
-                ToolCapability.WebFetch => ["WebFetch"],
-                ToolCapability.WebSearch => ["WebSearch"],
-                _ => [],
-            };
+            return ExpandClaudeCapability(capability);
         }
 
         if (provider == AgentProviderId.Antigravity)
         {
-            return capability switch
-            {
-                ToolCapability.FileRead => ["read_file"],
-                ToolCapability.FileSearch => ["find_by_name", "grep_search"],
-                ToolCapability.FileWrite => ["edit_file", "write_file"],
-                ToolCapability.ShellExec => ["run_command"],
-                ToolCapability.WebFetch => ["fetch_url"],
-                ToolCapability.WebSearch => ["search_web"],
-                _ => [],
-            };
+            return ExpandAntigravityCapability(capability);
         }
 
         if (provider == AgentProviderId.Grok)
         {
-            return capability switch
-            {
-                ToolCapability.FileRead => ["read_file"],
-                ToolCapability.FileSearch => ["glob", "grep", "list_files"],
-                ToolCapability.FileWrite => ["edit_file", "write_file"],
-                ToolCapability.ShellExec => ["bash"],
-                ToolCapability.WebFetch => ["web_fetch"],
-                ToolCapability.WebSearch => ["web_search"],
-                _ => [],
-            };
+            // Verified against grok 1.0.116 fixtures & 14-headless-mode.md (use_tool is mapped via MapGrokTool / mcp__*).
+            return ExpandGrokCapability(capability);
         }
 
         return [];
     }
+
+    private static string[] ExpandMcpCapability(string[] sortedMcpServers, bool isDeny)
+    {
+        if (sortedMcpServers.Length == 0)
+        {
+            return isDeny ? ["mcp__*"] : [];
+        }
+
+        string[] mcpNames = new string[sortedMcpServers.Length];
+        for (int i = 0; i < sortedMcpServers.Length; i++)
+        {
+            mcpNames[i] = string.Concat("mcp__", sortedMcpServers[i], "__*");
+        }
+
+        return mcpNames;
+    }
+
+    private static string[] ExpandClaudeCapability(ToolCapability capability) => capability switch
+    {
+        ToolCapability.FileRead => ["Read"],
+        ToolCapability.FileSearch => ["Glob", "Grep"],
+        ToolCapability.FileWrite => ["Edit", "NotebookEdit", "Write"],
+        ToolCapability.ShellExec => ["Bash"],
+        ToolCapability.WebFetch => ["WebFetch"],
+        ToolCapability.WebSearch => ["WebSearch"],
+        _ => [],
+    };
+
+    private static string[] ExpandAntigravityCapability(ToolCapability capability) => capability switch
+    {
+        ToolCapability.FileRead => ["read_file"],
+        ToolCapability.FileSearch => ["find_by_name", "grep_search"],
+        ToolCapability.FileWrite => ["edit_file", "write_file"],
+        ToolCapability.ShellExec => ["run_command"],
+        ToolCapability.WebFetch => ["fetch_url"],
+        ToolCapability.WebSearch => ["search_web"],
+        _ => [],
+    };
+
+    private static string[] ExpandGrokCapability(ToolCapability capability) => capability switch
+    {
+        ToolCapability.FileRead => ["read_file"],
+        ToolCapability.FileSearch => ["grep", "list_dir"],
+        ToolCapability.FileWrite => ["search_replace"],
+        ToolCapability.ShellExec => ["run_terminal_command"],
+        ToolCapability.WebFetch => ["web_fetch"],
+        ToolCapability.WebSearch => ["web_search"],
+        _ => [],
+    };
 
     private static CanonicalToolKind MapClaudeTool(string name)
     {

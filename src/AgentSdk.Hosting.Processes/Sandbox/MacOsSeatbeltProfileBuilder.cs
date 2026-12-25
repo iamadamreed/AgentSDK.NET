@@ -50,16 +50,33 @@ public static class MacOsSeatbeltProfileBuilder
     /// <param name="policy">The sandbox isolation policy.</param>
     /// <param name="hostHomeDirectory">Optional host user home directory whose credential stores are explicitly denied.</param>
     /// <returns>A complete <c>(version 1)</c> Seatbelt profile string.</returns>
-    public static string BuildProfile(AgentLaunchPlan plan, SandboxPolicy policy, string? hostHomeDirectory = null)
+    public static string BuildProfile(AgentLaunchPlan plan, SandboxPolicy policy, string? hostHomeDirectory) =>
+        BuildProfile(plan, policy, hostHomeDirectory, protectedPaths: null);
+
+    /// <summary>
+    /// Generates an SBPL profile string enforcing <paramref name="policy"/> for <paramref name="plan"/>,
+    /// including write/unlink protections for optional <paramref name="protectedPaths"/>.
+    /// </summary>
+    /// <param name="plan">The child launch plan.</param>
+    /// <param name="policy">The sandbox isolation policy.</param>
+    /// <param name="hostHomeDirectory">Optional host user home directory whose credential stores are explicitly denied.</param>
+    /// <param name="protectedPaths">Optional protected file or directory paths pinned against write and ancestor rename.</param>
+    /// <returns>A complete <c>(version 1)</c> Seatbelt profile string.</returns>
+    public static string BuildProfile(
+        AgentLaunchPlan plan,
+        SandboxPolicy policy,
+        string? hostHomeDirectory = null,
+        IReadOnlyList<string>? protectedPaths = null)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(policy);
+        LinuxBwrapSandboxBuilder.ValidateContainerRuntimeSockets(policy);
 
-        StringBuilder sb = new(1024);
+        StringBuilder sb = new(1536);
         AppendBaseAllows(sb);
         AppendFilesystemAllows(sb, plan, policy, hostHomeDirectory);
         AppendNetworkRules(sb, policy);
-        AppendDenyAfterAllowRules(sb, plan, policy, hostHomeDirectory);
+        AppendDenyAfterAllowRules(sb, plan, policy, hostHomeDirectory, protectedPaths);
         return sb.ToString();
     }
 
@@ -200,13 +217,11 @@ public static class MacOsSeatbeltProfileBuilder
 
         if (policy.NetworkMode == SandboxNetworkMode.LoopbackOnly)
         {
-            if (policy.AllowedLoopbackPorts.Count == 0)
+            if (policy.AllowedLoopbackPorts.Count > 0)
             {
-                sb.AppendLine("(allow network-outbound (remote ip \"localhost:*\"))");
-                return;
+                AppendLoopbackPorts(sb, policy.AllowedLoopbackPorts);
             }
 
-            AppendLoopbackPorts(sb, policy.AllowedLoopbackPorts);
             return;
         }
 
@@ -240,21 +255,25 @@ public static class MacOsSeatbeltProfileBuilder
         StringBuilder sb,
         AgentLaunchPlan plan,
         SandboxPolicy policy,
-        string? hostHomeDirectory)
+        string? hostHomeDirectory,
+        IReadOnlyList<string>? protectedPaths)
     {
+        // Deny risky macOS desktop/keychain IPC and launcher binaries.
+        sb.AppendLine("(deny mach-lookup (global-name-prefix \"com.apple.coreservices.\"))");
+        sb.AppendLine("(deny process-exec (literal \"/usr/bin/security\"))");
+        sb.AppendLine("(deny process-exec (literal \"/usr/bin/open\"))");
+
+        List<string> unlinkProtectedAncestors = [];
+
         if (policy.ReadOnlyGitMetadata)
         {
-            List<string> workdirVariants = [];
-            AddPathVariants(plan.WorkingDirectory, workdirVariants);
-            foreach (string variant in workdirVariants)
-            {
-                string gitPath = string.Concat(variant, "/.git");
-                sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write* (subpath \"{EscapeSbplString(gitPath)}\"))");
+            AppendGitMetadataDenies(sb, plan.WorkingDirectory, unlinkProtectedAncestors);
+        }
 
-                // Block APFS case-insensitive variants such as .GIT/config.
-                string escapedRegexRoot = EscapeSbplRegex(variant);
-                sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write* (regex #\"^{escapedRegexRoot}/\\.[gG][iI][tT](/.*)?$\"))");
-            }
+        AppendWriteProtectedPaths(sb, policy.ExtraReadOnlyPaths, unlinkProtectedAncestors);
+        if (protectedPaths is not null)
+        {
+            AppendWriteProtectedPaths(sb, protectedPaths, unlinkProtectedAncestors);
         }
 
         List<string> deniedReadWrite = [];
@@ -275,13 +294,83 @@ public static class MacOsSeatbeltProfileBuilder
         {
             if (!string.IsNullOrWhiteSpace(denied))
             {
-                AddPathVariants(denied, deniedReadWrite);
+                List<string> deniedVariants = [];
+                AddPathVariants(denied, deniedVariants);
+                foreach (string variant in deniedVariants)
+                {
+                    AddUnique(deniedReadWrite, variant);
+                    AddAncestorDirectories(variant, unlinkProtectedAncestors);
+                }
             }
         }
 
         foreach (string deniedPath in deniedReadWrite)
         {
             sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-read* file-write* (subpath \"{EscapeSbplString(deniedPath)}\"))");
+        }
+
+        foreach (string ancestor in unlinkProtectedAncestors)
+        {
+            sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write-unlink (literal \"{EscapeSbplString(ancestor)}\"))");
+        }
+    }
+
+    private static void AppendGitMetadataDenies(
+        StringBuilder sb,
+        string workingDirectory,
+        List<string> unlinkProtectedAncestors)
+    {
+        List<string> workdirVariants = [];
+        AddPathVariants(workingDirectory, workdirVariants);
+        foreach (string variant in workdirVariants)
+        {
+            string gitPath = string.Concat(variant, "/.git");
+            sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write* (subpath \"{EscapeSbplString(gitPath)}\"))");
+            AddUnique(unlinkProtectedAncestors, gitPath);
+            AddAncestorDirectories(gitPath, unlinkProtectedAncestors);
+
+            // Block APFS case-insensitive variants such as .GIT/config.
+            string escapedRegexRoot = EscapeSbplRegex(variant);
+            sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write* (regex #\"^{escapedRegexRoot}/\\.[gG][iI][tT](/.*)?$\"))");
+        }
+    }
+
+    private static void AppendWriteProtectedPaths(
+        StringBuilder sb,
+        IReadOnlyList<string> paths,
+        List<string> unlinkProtectedAncestors)
+    {
+        foreach (string rawPath in paths)
+        {
+            if (string.IsNullOrWhiteSpace(rawPath))
+            {
+                continue;
+            }
+
+            List<string> variants = [];
+            AddPathVariants(rawPath, variants);
+            foreach (string variant in variants)
+            {
+                sb.AppendLine(CultureInfo.InvariantCulture, $"(deny file-write* (subpath \"{EscapeSbplString(variant)}\"))");
+                AddUnique(unlinkProtectedAncestors, variant);
+                AddAncestorDirectories(variant, unlinkProtectedAncestors);
+            }
+        }
+    }
+
+    private static void AddAncestorDirectories(string path, List<string> target)
+    {
+        string normalized = TrimTrailingSlash(path);
+        while (normalized.Length > 1)
+        {
+            int slash = normalized.LastIndexOf('/');
+            if (slash <= 0)
+            {
+                break;
+            }
+
+            normalized = normalized[..slash];
+            AddUnique(target, normalized);
         }
     }
 

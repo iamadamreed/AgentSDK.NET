@@ -87,7 +87,8 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
         || type == typeof(SessionStateChangedEvent)
         || type == typeof(TranscriptItemEvent)
         || type == typeof(TurnEvent)
-        || type == typeof(UsageObservedEvent);
+        || type == typeof(UsageObservedEvent)
+        || type == typeof(UnknownAgentEvent);
 
     private static object DeserializeNonEvent(Type targetType, ReadOnlySpan<byte> payload)
     {

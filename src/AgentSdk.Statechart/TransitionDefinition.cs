@@ -36,6 +36,11 @@ public sealed record TransitionDefinition
     public string? MarkGatePassed { get; init; }
 
     /// <summary>
+    /// Gets a value indicating whether all previously passed gates are cleared when the transition is taken.
+    /// </summary>
+    public bool ClearPassedGates { get; init; }
+
+    /// <summary>
     /// Gets the optional artifact name added to the context when the transition is taken.
     /// </summary>
     public string? RequiredArtifactAdded { get; init; }

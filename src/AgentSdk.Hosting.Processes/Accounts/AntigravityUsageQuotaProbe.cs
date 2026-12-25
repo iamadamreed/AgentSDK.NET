@@ -12,6 +12,11 @@ namespace AgentSdk.Hosting.Processes.Accounts;
 /// </summary>
 public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
 {
+    private const string ForceFileTokenStorageEnvVar = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+    private const string LegacyTokenFileName = "antigravity-oauth-token";
+    private const string UnifiedTokenFileName = "antigravity-oauth-token-unified";
+    private const string UnifiedSessionMarkerFileName = "antigravity-unified-session";
+
     private static readonly string[] s_usageArgs = ["usage", "--json"];
 
     private readonly IProcessHost _processHost;
@@ -81,13 +86,19 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
     private AgentLaunchPlan BuildLaunchPlan(string tempRoot, AccountAuthMaterial? material)
     {
         Dictionary<string, string> env = AccountProbeHelpers.BuildBaseEnvironment(_executablePath, tempRoot);
+        env[ForceFileTokenStorageEnvVar] = "1";
         List<CredentialBinding> credentials = [];
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
 
         if (material is not null)
         {
             if (material.Kind == AccountAuthKind.ManagedProfileDirectory && !string.IsNullOrWhiteSpace(material.ProfileDirectory))
             {
-                env["HOME"] = material.ProfileDirectory;
+                env["HOME"] = Path.GetFullPath(material.ProfileDirectory);
+            }
+            else if (material.Kind == AccountAuthKind.AuthFile && !material.SecretBytes.IsEmpty)
+            {
+                StageOAuthTokenFiles(env["HOME"], material.SecretBytes, preLaunchFiles);
             }
             else if ((material.Kind is AccountAuthKind.ApiKey or AccountAuthKind.StaticOAuthToken)
                 && !material.SecretBytes.IsEmpty)
@@ -100,6 +111,7 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
             }
 
             AccountProbeHelpers.ApplyExtraEnvironment(env, material);
+            env[ForceFileTokenStorageEnvVar] = "1";
         }
 
         return new AgentLaunchPlan
@@ -108,8 +120,40 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
             Arguments = s_usageArgs,
             WorkingDirectory = tempRoot,
             Environment = env,
+            PreLaunchFiles = preLaunchFiles,
             Credentials = credentials,
         };
+    }
+
+    private static void StageOAuthTokenFiles(
+        string homeDir,
+        ReadOnlyMemory<byte> secretBytes,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles)
+    {
+        string geminiDir = Path.Combine(Path.GetFullPath(homeDir), ".gemini");
+        string cliDir = Path.Combine(geminiDir, "antigravity-cli");
+        preLaunchFiles[Path.Combine(cliDir, LegacyTokenFileName)] = secretBytes;
+
+        if (IsUnifiedOAuthDocument(secretBytes))
+        {
+            preLaunchFiles[Path.Combine(cliDir, UnifiedTokenFileName)] = secretBytes;
+            preLaunchFiles[Path.Combine(geminiDir, UnifiedSessionMarkerFileName)] = ReadOnlyMemory<byte>.Empty;
+        }
+    }
+
+    private static bool IsUnifiedOAuthDocument(ReadOnlyMemory<byte> secretBytes)
+    {
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(secretBytes);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("unified", out JsonElement unified)
+                && unified.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static List<QuotaObservedEvent> ParseUsageJson(
@@ -127,17 +171,34 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
         try
         {
             using JsonDocument doc = JsonDocument.Parse(stdout);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object
-                || !doc.RootElement.TryGetProperty("models", out JsonElement models)
-                || models.ValueKind != JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return [];
             }
 
             List<QuotaObservedEvent> events = [];
-            foreach (JsonElement model in models.EnumerateArray())
+            if (doc.RootElement.TryGetProperty("command", out JsonElement command)
+                && command.ValueKind == JsonValueKind.Object
+                && command.TryGetProperty("data", out JsonElement data)
+                && data.ValueKind == JsonValueKind.Object
+                && data.TryGetProperty("groups", out JsonElement groups)
+                && groups.ValueKind == JsonValueKind.Array)
             {
-                AppendModelBuckets(model, provider, accountId, epoch, observedAtUtc, events);
+                foreach (JsonElement group in groups.EnumerateArray())
+                {
+                    AppendGroupBuckets(group, provider, accountId, epoch, observedAtUtc, events);
+                }
+
+                return events;
+            }
+
+            if (doc.RootElement.TryGetProperty("models", out JsonElement models)
+                && models.ValueKind == JsonValueKind.Array)
+            {
+                foreach (JsonElement model in models.EnumerateArray())
+                {
+                    AppendModelBuckets(model, provider, accountId, epoch, observedAtUtc, events);
+                }
             }
 
             return events;
@@ -145,6 +206,28 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
         catch (JsonException)
         {
             return [];
+        }
+    }
+
+    private static void AppendGroupBuckets(
+        JsonElement group,
+        AgentProviderId provider,
+        AccountId accountId,
+        ulong epoch,
+        DateTimeOffset observedAtUtc,
+        List<QuotaObservedEvent> events)
+    {
+        if (group.ValueKind != JsonValueKind.Object
+            || !group.TryGetProperty("buckets", out JsonElement buckets)
+            || buckets.ValueKind != JsonValueKind.Array)
+        {
+            return;
+        }
+
+        string? groupName = AccountProbeHelpers.GetOptionalString(group, "name");
+        foreach (JsonElement bucket in buckets.EnumerateArray())
+        {
+            AppendSingleBucket(bucket, groupName, provider, accountId, epoch, observedAtUtc, events);
         }
     }
 
@@ -165,30 +248,49 @@ public sealed class AntigravityUsageQuotaProbe : IQuotaProbe
 
         foreach (JsonElement bucket in buckets.EnumerateArray())
         {
-            if (bucket.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            double? remainingFraction = AccountProbeHelpers.GetOptionalDouble(bucket, "remainingFraction");
-            if (remainingFraction is not { } remaining)
-            {
-                continue;
-            }
-
-            string? window = AccountProbeHelpers.GetOptionalString(bucket, "window")
-                ?? AccountProbeHelpers.GetOptionalString(bucket, "bucketId");
-            DateTimeOffset? resetTime = AccountProbeHelpers.GetOptionalTimestampUtc(bucket, "resetTime");
-
-            events.Add(AccountProbeHelpers.CreateQuotaEvent(
-                provider,
-                accountId,
-                epoch,
-                observedAtUtc,
-                events.Count,
-                window,
-                remaining,
-                resetTime));
+            AppendSingleBucket(bucket, groupName: null, provider, accountId, epoch, observedAtUtc, events);
         }
+    }
+
+    private static void AppendSingleBucket(
+        JsonElement bucket,
+        string? groupName,
+        AgentProviderId provider,
+        AccountId accountId,
+        ulong epoch,
+        DateTimeOffset observedAtUtc,
+        List<QuotaObservedEvent> events)
+    {
+        if (bucket.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        double? remainingFraction = AccountProbeHelpers.GetOptionalDouble(bucket, "remaining_fraction")
+            ?? AccountProbeHelpers.GetOptionalDouble(bucket, "remainingFraction");
+        if (remainingFraction is not { } remaining)
+        {
+            return;
+        }
+
+        string? rawWindow = AccountProbeHelpers.GetOptionalString(bucket, "window")
+            ?? AccountProbeHelpers.GetOptionalString(bucket, "bucketId")
+            ?? AccountProbeHelpers.GetOptionalString(bucket, "id")
+            ?? AccountProbeHelpers.GetOptionalString(bucket, "name");
+        string? window = string.IsNullOrWhiteSpace(groupName) || string.IsNullOrWhiteSpace(rawWindow)
+            ? rawWindow ?? groupName
+            : $"{groupName}:{rawWindow}";
+        DateTimeOffset? resetTime = AccountProbeHelpers.GetOptionalTimestampUtc(bucket, "reset_time")
+            ?? AccountProbeHelpers.GetOptionalTimestampUtc(bucket, "resetTime");
+
+        events.Add(AccountProbeHelpers.CreateQuotaEvent(
+            provider,
+            accountId,
+            epoch,
+            observedAtUtc,
+            events.Count,
+            window,
+            remaining,
+            resetTime));
     }
 }

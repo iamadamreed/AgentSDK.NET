@@ -51,7 +51,7 @@ internal static class EffectProtoMapper
                 : null,
         };
 
-        return WithEffectPayload(envelope, proto);
+        return WithEffectPayload(envelope, proto, payload);
     }
 
     internal static byte[] SerializeResult(EffectWireResult result)
@@ -175,10 +175,13 @@ internal static class EffectProtoMapper
         }
     }
 
-    private static EffectWireEnvelope WithEffectPayload(EffectWireEnvelope envelope, EffectEnvelopeProto proto) =>
+    private static EffectWireEnvelope WithEffectPayload(
+        EffectWireEnvelope envelope,
+        EffectEnvelopeProto proto,
+        ReadOnlySpan<byte> payload) =>
         proto.EffectCase switch
         {
-            EffectEnvelopeProto.EffectOneofCase.None => envelope with { Kind = EffectWireKind.Unspecified },
+            EffectEnvelopeProto.EffectOneofCase.None => HandleNoneEffectCase(envelope, payload),
             EffectEnvelopeProto.EffectOneofCase.SpawnAgent => envelope with
             {
                 Kind = EffectWireKind.SpawnAgent,
@@ -218,8 +221,25 @@ internal static class EffectProtoMapper
                 Kind = EffectWireKind.CustomWork,
                 CustomWork = new CustomWorkWireEffect(proto.CustomWork.PayloadType, proto.CustomWork.PayloadJson),
             },
-            _ => throw new InvalidDataException($"Unsupported EffectEnvelopeProto oneof case '{proto.EffectCase}'."),
+            _ => HandleUnknownEffectCase(envelope, $"effect:{proto.EffectCase}"),
         };
+
+    private static EffectWireEnvelope HandleNoneEffectCase(EffectWireEnvelope envelope, ReadOnlySpan<byte> payload)
+    {
+        int? unknownField = SessionProtoMapper.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 24);
+        if (unknownField is { } fieldNumber)
+        {
+            return HandleUnknownEffectCase(envelope, $"effect:field_{fieldNumber}");
+        }
+
+        return envelope with { Kind = EffectWireKind.Unspecified };
+    }
+
+    private static EffectWireEnvelope HandleUnknownEffectCase(EffectWireEnvelope envelope, string discriminator)
+    {
+        SessionProtoMapper.RecordUnknownEvent(discriminator);
+        return envelope with { Kind = EffectWireKind.Unspecified };
+    }
 
     private static SpawnAgentEffectProto ToProtoSpawnAgent(SpawnAgentWireEffect effect)
     {

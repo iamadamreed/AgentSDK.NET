@@ -1,0 +1,15 @@
+{
+  "sessionId": { "value": "sess-corpus-01" },
+  "provider": { "value": "claude" },
+  "agentSlug": "coder",
+  "state": "WarmIdle",
+  "lastSequence": 14,
+  "journalEpoch": "j1",
+  "workerEpoch": 2,
+  "agentEpoch": 1,
+  "completedTurns": 3,
+  "totalInputTokens": 12000,
+  "totalOutputTokens": 4500,
+  "totalSpentUsd": 1.25,
+  "updatedAtUtc": "2026-12-25T10:17:01+00:00"
+}

@@ -13,10 +13,10 @@ namespace AgentSdk.Harness.Antigravity;
 /// </summary>
 /// <remarks>
 /// Appends <see cref="HarnessStartSpec.SystemPromptSnapshot"/> via <c>_meta.antigravity.systemPrompt.append</c>
-/// on <c>session/new</c>, maps <c>call_mcp_tool</c> to <see cref="CanonicalToolKind.McpTool"/>, and inspects
-/// both notifications and <c>session/prompt</c> responses for <c>_meta.antigravity.turnUsage</c> — inserting the
-/// resulting <see cref="UsageObservedEvent"/> immediately before the completing <see cref="TurnEvent"/> when the
-/// base connection did not already emit usage for that line.
+/// strictly on <see cref="StartMode.New"/> (verified on <c>agy 1.6.3</c> that <c>session/resume</c> and
+/// <c>session/fork</c> additively append on top of existing history), maps <c>call_mcp_tool</c> to
+/// <see cref="CanonicalToolKind.McpTool"/>, and inspects both notifications and <c>session/prompt</c> responses for
+/// <c>_meta.antigravity.turnUsage</c> without double-counting <c>thoughtTokens</c> into <c>OutputTokens</c>.
 /// </remarks>
 public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHarnessConnection
 {
@@ -152,7 +152,8 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHa
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(spec);
 
-        if (string.IsNullOrWhiteSpace(spec.SystemPromptSnapshot))
+        // Live-verified on agy 1.6.3: systemPrompt.append is additive on session/resume and session/fork.
+        if (spec.Mode != StartMode.New || string.IsNullOrWhiteSpace(spec.SystemPromptSnapshot))
         {
             return;
         }
@@ -343,6 +344,7 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase, IHa
             ?? GetOptionalUInt64(turnUsage, "prompt_tokens"u8)
             ?? GetOptionalUInt64(turnUsage, "used"u8)
             ?? 0;
+        // Live-verified on agy 1.6.3: totalTokens = inputTokens + cachedReadTokens + outputTokens; thoughtTokens is a subset of outputTokens.
         ulong outputTokens = GetOptionalUInt64(turnUsage, "outputTokens"u8)
             ?? GetOptionalUInt64(turnUsage, "output_tokens"u8)
             ?? GetOptionalUInt64(turnUsage, "completionTokens"u8)

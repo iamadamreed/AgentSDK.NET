@@ -36,4 +36,19 @@ public sealed record MachineState
     /// Gets the identifier or composite key from which the machine was globally parked, if parked.
     /// </summary>
     public string? ParkedFromStateId { get; init; }
+
+    /// <summary>
+    /// Gets the identifier of the <see cref="MachineDefinition"/> that produced this state snapshot.
+    /// </summary>
+    public string? DefinitionId { get; init; }
+
+    /// <summary>
+    /// Gets the version of the <see cref="MachineDefinition"/> that produced this state snapshot.
+    /// </summary>
+    public string? DefinitionVersion { get; init; }
+
+    /// <summary>
+    /// Gets the SHA-256 canonical JSON hash of the <see cref="MachineDefinition"/> that produced this state snapshot.
+    /// </summary>
+    public string? StateHash { get; init; }
 }

@@ -100,9 +100,11 @@ AgentSdk.Hosting.Processes.Holder.HolderProcessHandle.WriteLineAsync(System.Read
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost.EnumerateOrphansAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.OrphanProcessInfo!>!>!
-AgentSdk.Hosting.Processes.Holder.HolderProcessHost.HolderProcessHost(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? options = null, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Holder.HolderProcessHost!>? logger = null) -> void
+AgentSdk.Hosting.Processes.Holder.HolderProcessHost.HolderProcessHost(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? options = null, System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Holder.HolderProcessHost!>? logger = null, bool requireOutOfProcessHolder = false) -> void
+AgentSdk.Hosting.Processes.Holder.HolderProcessHost.HolderProcessHost(AgentSdk.Abstractions.Hosting.ProcessSupervisionOptions? options, System.TimeProvider? timeProvider, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Holder.HolderProcessHost!>? logger) -> void
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost.ReapOrphanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Hosting.Processes.Holder.HolderProcessHost.RequireOutOfProcessHolder.get -> bool
 AgentSdk.Hosting.Processes.Holder.HolderProcessHost.TryReattachAsync(AgentSdk.Abstractions.Hosting.ProcessReattachRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle?>!
 AgentSdk.Hosting.Processes.Holder.HolderServer
 AgentSdk.Hosting.Processes.Holder.HolderServer.ChildIdentity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity
@@ -124,20 +126,6 @@ AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.GetState(str
 AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.RecordOutcome(AgentSdk.Abstractions.Resilience.CircuitLease! lease, bool succeeded, bool isFastCrash, bool countsAsFailure) -> void
 AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.SlidingWindowCrashLoopBreaker(AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions? options = null, System.TimeProvider? timeProvider = null) -> void
 AgentSdk.Hosting.Processes.Resilience.SlidingWindowCrashLoopBreaker.TryAcquireAttempt(string! key, out AgentSdk.Abstractions.Resilience.CircuitLease? lease, out System.DateTimeOffset? retryAfterUtc) -> bool
-AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy
-AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.DisposeAsync() -> System.Threading.Tasks.ValueTask
-AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.Port.get -> int
-AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.ProxyUri.get -> System.Uri!
-AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.UnixSocketPath.get -> string?
-AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder
-AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder
-AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.CheckPreflightAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.SandboxPreflightResult!>!
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.Policy.get -> AgentSdk.Abstractions.Hosting.SandboxPolicy!
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.SandboxedProcessHost(AgentSdk.Abstractions.Hosting.IProcessHost! innerHost, AgentSdk.Abstractions.Hosting.SandboxPolicy? policy = null, System.TimeProvider? timeProvider = null) -> void
-AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
 AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler
 AgentSdk.Hosting.Processes.Rpc.IJsonRpcRequestHandler.HandleRequestAsync(string! method, System.Text.Json.JsonElement parameters, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.ReadOnlyMemory<byte>>
 AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection
@@ -163,6 +151,21 @@ AgentSdk.Hosting.Processes.Rpc.JsonRpcException
 AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Error.get -> AgentSdk.Hosting.Processes.Rpc.JsonRpcError!
 AgentSdk.Hosting.Processes.Rpc.JsonRpcException.JsonRpcException(AgentSdk.Hosting.Processes.Rpc.JsonRpcError! error, string? method = null) -> void
 AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Method.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator
+AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy
+AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.Port.get -> int
+AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.ProxyUri.get -> System.Uri!
+AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.UnixSocketPath.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder
+AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder
+AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.CheckPreflightAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.SandboxPreflightResult!>!
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.Policy.get -> AgentSdk.Abstractions.Hosting.SandboxPolicy!
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.SandboxedProcessHost(AgentSdk.Abstractions.Hosting.IProcessHost! innerHost, AgentSdk.Abstractions.Hosting.SandboxPolicy? policy = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost.EnqueueScript(AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript! script) -> void
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost.FakeProcessHost(System.TimeProvider? timeProvider = null, System.Func<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!, AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript!>? defaultScriptFactory = null) -> void
@@ -217,9 +220,8 @@ abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ProviderId.get -
 abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 const AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.DefaultMaxLineBytes = 16777216 -> int
 const AgentSdk.Hosting.Processes.Holder.HolderDaemon.HolderFlag = "--agentsdk-holder" -> string!
-~override AgentSdk.Hosting.Processes.Holder.HolderFrame.Equals(object obj) -> bool
+const AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.DefaultProxyBridgePort = 18080 -> int
 override AgentSdk.Hosting.Processes.Holder.HolderFrame.GetHashCode() -> int
-~override AgentSdk.Hosting.Processes.Holder.HolderFrame.ToString() -> string
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Equals(object? obj) -> bool
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.GetHashCode() -> int
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.ToString() -> string!
@@ -228,20 +230,37 @@ static AgentSdk.Hosting.Processes.Holder.HolderDaemon.TryRunFromArgsAsync(string
 static AgentSdk.Hosting.Processes.Holder.HolderFrame.operator !=(AgentSdk.Hosting.Processes.Holder.HolderFrame left, AgentSdk.Hosting.Processes.Holder.HolderFrame right) -> bool
 static AgentSdk.Hosting.Processes.Holder.HolderFrame.operator ==(AgentSdk.Hosting.Processes.Holder.HolderFrame left, AgentSdk.Hosting.Processes.Holder.HolderFrame right) -> bool
 static AgentSdk.Hosting.Processes.Holder.HolderFrameJournal.OpenOrRecover(string! path, long maxJournalBytes = 67108864) -> AgentSdk.Hosting.Processes.Holder.HolderFrameJournal!
+static AgentSdk.Hosting.Processes.Holder.HolderProcessHost.ResolveSelfHolderExecutable() -> string?
 static AgentSdk.Hosting.Processes.Holder.ProcessIdentityInspector.TryBecomeProcessGroupLeader() -> bool
 static AgentSdk.Hosting.Processes.Holder.ProcessIdentityInspector.TryEnableChildSubreaper() -> bool
 static AgentSdk.Hosting.Processes.Holder.ProcessIdentityInspector.TryInspect(int processId, int? holderProcessId = null) -> AgentSdk.Abstractions.Hosting.ProcessIdentity?
 static AgentSdk.Hosting.Processes.Holder.ProcessIdentityInspector.VerifyMatches(AgentSdk.Abstractions.Hosting.ProcessIdentity expected) -> bool
 static AgentSdk.Hosting.Processes.Rpc.JsonRpcError.operator !=(AgentSdk.Hosting.Processes.Rpc.JsonRpcError? left, AgentSdk.Hosting.Processes.Rpc.JsonRpcError? right) -> bool
 static AgentSdk.Hosting.Processes.Rpc.JsonRpcError.operator ==(AgentSdk.Hosting.Processes.Rpc.JsonRpcError? left, AgentSdk.Hosting.Processes.Rpc.JsonRpcError? right) -> bool
-static AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.StartAsync(System.Collections.Generic.IReadOnlyList<string!>! allowedEgressHosts, bool useUnixSocket = false, string? unixSocketPath = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy!>!
-static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildArguments(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? seccompFdText = null, string? proxySocketPath = null, System.Func<string!, bool>? pathExists = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.IsMacOsSystemRootAlias(string! linkPath, string! targetPath) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ResolveCanonicalPath(string! path, bool? treatAsMacOs = null) -> string!
+static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ValidateDirectory(string! path, string! parameterName, bool allowMacOsSystemAliases = true) -> string!
+static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ValidateLaunchDirectories(string! workingDirectory, string! configDirectory, bool allowMacOsSystemAliases = true) -> (string! CanonicalWorkingDirectory, string! CanonicalConfigDirectory)
+static AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.StartAsync(System.Collections.Generic.IReadOnlyList<string!>! allowedEgressHosts, bool useUnixSocket = false, string? unixSocketPath = null, System.Collections.Generic.IReadOnlySet<int>? allowedDestinationPorts = null, System.TimeSpan? idleTunnelTimeout = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy!>!
+static AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.StartAsync(System.Collections.Generic.IReadOnlyList<string!>! allowedEgressHosts, bool useUnixSocket, string? unixSocketPath, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy!>!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildArguments(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? seccompFdText = null, string? proxySocketPath = null, System.Func<string!, bool>? pathExists = null, string? secretEnvFdText = null, System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildArguments(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? seccompFdText, string? proxySocketPath, System.Func<string!, bool>? pathExists) -> System.Collections.Generic.IReadOnlyList<string!>!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildPastaArguments(System.Collections.Generic.IReadOnlyList<string!>! innerCommand, string? userNamespacePath = null, string? netNamespacePath = null) -> System.Collections.Generic.IReadOnlyList<string!>!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildProxyBridgeCommand(string! unixSocketPath, System.Collections.Generic.IReadOnlyList<string!>! innerCommand, int loopbackPort = 18080, string? socatPath = null) -> System.Collections.Generic.IReadOnlyList<string!>!
 static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.CheckPreflight(System.Func<string!, string?>? findExecutable = null, System.Func<bool>? isAppArmorUserNsRestricted = null, bool requirePasta = false) -> AgentSdk.Abstractions.Hosting.SandboxPreflightResult!
-static AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder.Build(AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, System.Runtime.InteropServices.Architecture? architecture = null) -> byte[]!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.FormatSecretEnvironmentScript(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! sensitiveEnvironment) -> string!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.IsSensitiveEnvironmentVariable(string! envVarName) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.PartitionEnvironment(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! environment) -> (System.Collections.Generic.IReadOnlyDictionary<string!, string!>! SafeEnvironment, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! SensitiveEnvironment)
+static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.ValidateContainerRuntimeSockets(AgentSdk.Abstractions.Hosting.SandboxPolicy! policy) -> void
+static AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder.Build(AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, System.Runtime.InteropServices.Architecture? architecture = null, string? allowlistedProxySocketPath = null) -> byte[]!
+static AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder.Build(AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, System.Runtime.InteropServices.Architecture? architecture) -> byte[]!
 static AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder.GetInstructionCount(byte[]! bpfBytes) -> int
-static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.BuildProfile(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? hostHomeDirectory = null) -> string!
+static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.BuildProfile(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? hostHomeDirectory = null, System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null) -> string!
+static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.BuildProfile(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? hostHomeDirectory) -> string!
 static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.CheckPreflight(System.Func<string!, bool>? fileExists = null) -> AgentSdk.Abstractions.Hosting.SandboxPreflightResult!
 static AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.Utf8(string! line) -> System.ReadOnlyMemory<byte>
 virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.BuildCleanEnvironment(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, string? executableDirectory = null) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.GetExecutableDirectory(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> string?
 virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ValidateSpec(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
+~override AgentSdk.Hosting.Processes.Holder.HolderFrame.Equals(object obj) -> bool
+~override AgentSdk.Hosting.Processes.Holder.HolderFrame.ToString() -> string

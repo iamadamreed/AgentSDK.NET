@@ -6,3 +6,4 @@ AgentSdk.Harness.Grok.GrokHarnessDriver.GrokHarnessDriver(string? executablePath
 override AgentSdk.Harness.Grok.GrokHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 override AgentSdk.Harness.Grok.GrokHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 static AgentSdk.Harness.Grok.GrokHarnessConnection.MapReasoningEffort(AgentSdk.Abstractions.Prompts.ReasoningEffort effort) -> string!
+static AgentSdk.Harness.Grok.GrokHarnessDriver.StageForkSessionFiles(string! sourceConfigDir, string! targetConfigDir, string! vendorSessionId) -> void

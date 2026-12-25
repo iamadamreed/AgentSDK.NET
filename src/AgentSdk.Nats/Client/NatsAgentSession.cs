@@ -169,13 +169,28 @@ public sealed class NatsAgentSession : IAgentSession
 
             _ = await sendTask.ConfigureAwait(false);
 
-            IReadOnlyList<AgentEvent> durableTail = await _journal
-                .ReadRangeAsync(Id, afterSequence: cursor, maxCount: 1000, ct)
-                .ConfigureAwait(false);
-            foreach (AgentEvent evt in durableTail)
+            const int pageSize = 1000;
+            while (true)
             {
-                cursor = ApplyAndAdvanceCursor(evt, cursor);
-                yield return evt;
+                IReadOnlyList<AgentEvent> durableTail = await _journal
+                    .ReadRangeAsync(Id, afterSequence: cursor, maxCount: pageSize, ct)
+                    .ConfigureAwait(false);
+                if (durableTail.Count == 0)
+                {
+                    break;
+                }
+
+                ulong previousCursor = cursor;
+                foreach (AgentEvent evt in durableTail)
+                {
+                    cursor = ApplyAndAdvanceCursor(evt, cursor);
+                    yield return evt;
+                }
+
+                if (durableTail.Count < pageSize || cursor <= previousCursor)
+                {
+                    break;
+                }
             }
         }
     }

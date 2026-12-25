@@ -1,9 +1,11 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Security;
 using AgentSdk.Capabilities.Tools;
 
 namespace AgentSdk.Session.Permissions;
@@ -88,9 +90,16 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.ExplicitCapture,
         RegexTimeout);
 
+    private static readonly Regex ContainerRuntimeSocketRegex = new(
+        @"(?:^|[\s'""=:/\\])(?:docker|podman|containerd)\.sock(?:$|[\s'""/:;&|<>),])",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.ExplicitCapture,
+        RegexTimeout);
+
     private readonly HashSet<ToolCapability> _allowed;
     private readonly HashSet<ToolCapability> _denied;
     private readonly bool _readOnlyWorkspace;
+    private readonly bool _allowContainerRuntimeSockets;
+    private readonly Func<string, CancellationToken, Task<IPAddress[]>>? _dnsResolver;
     private readonly string _normalizedWorkingDir;
     private readonly string _workingDirWithSeparator;
     private readonly StringComparison _pathComparison;
@@ -110,14 +119,40 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
     public CompiledToolPermissionPolicy(
         ToolPolicySpec policy,
         string workingDirectory,
+        IToolPolicyCompiler? compiler,
+        AgentProviderId? provider)
+        : this(policy, workingDirectory, compiler, provider, dnsResolver: null, allowContainerRuntimeSockets: false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="CompiledToolPermissionPolicy"/> with optional DNS resolution
+    /// and container runtime socket controls.
+    /// </summary>
+    /// <param name="policy">The canonical tool policy specification.</param>
+    /// <param name="workingDirectory">The workspace root directory used for containment checks.</param>
+    /// <param name="compiler">Optional tool policy compiler for mapping raw tool names.</param>
+    /// <param name="provider">Optional provider identifier for provider-specific raw tool mapping.</param>
+    /// <param name="dnsResolver">Optional injectable DNS resolver used during <c>WebFetch</c> SSRF validation.</param>
+    /// <param name="allowContainerRuntimeSockets">
+    /// Whether file and shell calls referencing container runtime sockets (<c>docker.sock</c>, <c>podman.sock</c>,
+    /// <c>containerd.sock</c>) are permitted.
+    /// </param>
+    public CompiledToolPermissionPolicy(
+        ToolPolicySpec policy,
+        string workingDirectory,
         IToolPolicyCompiler? compiler = null,
-        AgentProviderId? provider = null)
+        AgentProviderId? provider = null,
+        Func<string, CancellationToken, Task<IPAddress[]>>? dnsResolver = null,
+        bool allowContainerRuntimeSockets = false)
     {
         ArgumentNullException.ThrowIfNull(policy);
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
 
         _compiler = compiler ?? new ToolPolicyCompiler();
         _provider = provider;
+        _dnsResolver = dnsResolver;
+        _allowContainerRuntimeSockets = allowContainerRuntimeSockets;
         _readOnlyWorkspace = policy.ReadOnlyWorkspace;
         _denied = [.. policy.Denied];
         if (_readOnlyWorkspace)
@@ -188,7 +223,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
 
         if (cap == ToolCapability.WebFetch)
         {
-            return ValueTask.FromResult(EvaluateWebFetch(request.InputJson));
+            return EvaluateWebFetchAsync(request.InputJson, ct);
         }
 
         if (cap == ToolCapability.ShellExec)
@@ -258,6 +293,12 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             return Deny($"Invalid path '{rawPath}': {ex.Message}");
         }
 
+        if (!_allowContainerRuntimeSockets
+            && (TouchesContainerRuntimeSocket(rawPath) || TouchesContainerRuntimeSocket(candidate)))
+        {
+            return Deny($"Access to container runtime socket path '{rawPath}' is denied.");
+        }
+
         bool isInsideWorkspace = string.Equals(candidate, _normalizedWorkingDir, _pathComparison)
             || candidate.StartsWith(_workingDirWithSeparator, _pathComparison);
 
@@ -291,7 +332,25 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         return new ToolPermissionDecision(Allowed: true);
     }
 
-    private static ToolPermissionDecision EvaluateWebFetch(string inputJson)
+    /// <summary>
+    /// Validates a <c>WebFetch</c> URL against scheme restrictions, loopback names, IP literal SSRF ranges,
+    /// and DNS-resolved IP addresses via <see cref="SsrfAddressClassifier"/>.
+    /// </summary>
+    /// <param name="rawUrl">The candidate URL string to validate.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The permission decision allowing or denying the URL.</returns>
+    public async ValueTask<ToolPermissionDecision> ValidateWebFetchUrlAsync(string rawUrl, CancellationToken ct = default)
+    {
+        ToolPermissionDecision syncDecision = ValidateWebFetchUrl(rawUrl, out string host, out bool isIpLiteral);
+        if (!syncDecision.Allowed || isIpLiteral)
+        {
+            return syncDecision;
+        }
+
+        return await ValidateResolvedHostAsync(host, ct).ConfigureAwait(false);
+    }
+
+    private async ValueTask<ToolPermissionDecision> EvaluateWebFetchAsync(string inputJson, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(inputJson))
         {
@@ -316,7 +375,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
 
         foreach (string rawUrl in urls)
         {
-            ToolPermissionDecision decision = ValidateWebFetchUrl(rawUrl);
+            ToolPermissionDecision decision = await ValidateWebFetchUrlAsync(rawUrl, ct).ConfigureAwait(false);
             if (!decision.Allowed)
             {
                 return decision;
@@ -326,8 +385,11 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         return new ToolPermissionDecision(Allowed: true);
     }
 
-    private static ToolPermissionDecision ValidateWebFetchUrl(string rawUrl)
+    private static ToolPermissionDecision ValidateWebFetchUrl(string rawUrl, out string host, out bool isIpLiteral)
     {
+        host = string.Empty;
+        isIpLiteral = false;
+
         if (string.IsNullOrWhiteSpace(rawUrl)
             || !Uri.TryCreate(rawUrl.Trim(), UriKind.Absolute, out Uri? uri))
         {
@@ -340,7 +402,7 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             return Deny($"WebFetch scheme '{uri.Scheme}' is not allowed; only http and https are permitted.");
         }
 
-        string host = uri.DnsSafeHost.Trim().TrimEnd('.');
+        host = uri.DnsSafeHost.Trim().TrimEnd('.');
         if (host.Length == 0)
         {
             return Deny("Fail-closed: WebFetch URL has an empty host.");
@@ -352,46 +414,93 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             return Deny($"WebFetch to loopback host '{host}' is denied.");
         }
 
-        if (IPAddress.TryParse(host, out IPAddress? ipAddress) && IsBlockedIpAddress(ipAddress))
+        string candidateHost = host.Length >= 2 && host[0] == '[' && host[^1] == ']'
+            ? host[1..^1]
+            : host;
+
+        if (IPAddress.TryParse(candidateHost, out IPAddress? ipAddress))
         {
-            return Deny($"WebFetch to private, loopback, link-local, or mapped IP '{host}' is denied.");
+            isIpLiteral = true;
+            return SsrfAddressClassifier.IsBlockedAddress(ipAddress, allowLoopback: false, includeLocalInterfaces: true)
+                ? Deny($"WebFetch to private, loopback, link-local, or mapped IP '{host}' is denied.")
+                : new ToolPermissionDecision(Allowed: true);
         }
 
         return new ToolPermissionDecision(Allowed: true);
     }
 
-    private static bool IsBlockedIpAddress(IPAddress ip)
+    private async ValueTask<ToolPermissionDecision> ValidateResolvedHostAsync(string host, CancellationToken ct)
     {
-        if (ip.IsIPv4MappedToIPv6)
+        bool hasCustomResolver = _dnsResolver is not null;
+        IPAddress[] addresses;
+        try
         {
-            return true;
+            addresses = hasCustomResolver
+                ? await _dnsResolver!(host, ct).ConfigureAwait(false)
+                : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (SocketException ex)
+        {
+            // Explicitly injected resolvers fail closed; default system DNS tolerates offline/non-resolving domains
+            // because transport proxies/gateways enforce fail-closed connect-time validation.
+            return hasCustomResolver
+                ? Deny($"Fail-closed: DNS resolution failed for WebFetch host '{host}' ({ex.Message}).")
+                : new ToolPermissionDecision(Allowed: true);
+        }
+        catch (ArgumentException ex)
+        {
+            return Deny($"Fail-closed: invalid WebFetch host '{host}' ({ex.Message}).");
         }
 
-        if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
+        if (addresses.Length == 0)
         {
-            return true;
+            return hasCustomResolver
+                ? Deny($"Fail-closed: DNS resolution returned no addresses for WebFetch host '{host}'.")
+                : new ToolPermissionDecision(Allowed: true);
         }
 
-        byte[] bytes = ip.GetAddressBytes();
-        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && bytes.Length == 4)
+        foreach (IPAddress address in addresses)
         {
-            return bytes[0] == 0
-                || bytes[0] == 10
-                || bytes[0] == 127
-                || (bytes[0] == 169 && bytes[1] == 254)
-                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-                || (bytes[0] == 192 && bytes[1] == 168);
+            if (SsrfAddressClassifier.IsBlockedAddress(address, allowLoopback: false, includeLocalInterfaces: true))
+            {
+                return Deny($"WebFetch host '{host}' resolved to a blocked non-public, loopback, link-local, or local IP address.");
+            }
         }
 
-        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6 && bytes.Length == 16)
-        {
-            bool isLinkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
-            bool isUla = (bytes[0] & 0xfe) == 0xfc;
-            return isLinkLocal || isUla;
-        }
-
-        return true;
+        return new ToolPermissionDecision(Allowed: true);
     }
+
+    private static bool TouchesContainerRuntimeSocket(string path)
+    {
+        ReadOnlySpan<char> remaining = path.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            int sep = remaining.IndexOfAny('/', '\\');
+            ReadOnlySpan<char> segment = sep >= 0 ? remaining[..sep] : remaining;
+            if (IsContainerRuntimeSocketName(segment))
+            {
+                return true;
+            }
+
+            if (sep < 0)
+            {
+                break;
+            }
+
+            remaining = remaining[(sep + 1)..];
+        }
+
+        return false;
+    }
+
+    private static bool IsContainerRuntimeSocketName(ReadOnlySpan<char> segment) =>
+        segment.Equals("docker.sock", StringComparison.OrdinalIgnoreCase)
+        || segment.Equals("podman.sock", StringComparison.OrdinalIgnoreCase)
+        || segment.Equals("containerd.sock", StringComparison.OrdinalIgnoreCase);
 
     private ToolPermissionDecision EvaluateShellCommand(string inputJson)
     {
@@ -457,6 +566,12 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             }
         }
 
+        ToolPermissionDecision? socketDecision = CheckDeniedContainerSocketInShell(trimmed);
+        if (socketDecision is not null)
+        {
+            return socketDecision;
+        }
+
         if ((_readOnlyWorkspace || _allowedShellPrefixes.Length > 0)
             && ContainsUnquotedChainingOrSubstitution(trimmed))
         {
@@ -474,6 +589,25 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         }
 
         return new ToolPermissionDecision(Allowed: true);
+    }
+
+    private ToolPermissionDecision? CheckDeniedContainerSocketInShell(string trimmedCommand)
+    {
+        if (_allowContainerRuntimeSockets)
+        {
+            return null;
+        }
+
+        try
+        {
+            return ContainerRuntimeSocketRegex.IsMatch(trimmedCommand)
+                ? Deny("Shell command references a denied container runtime socket.")
+                : null;
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Deny("Fail-closed: container runtime socket check timed out.");
+        }
     }
 
     private bool MatchesAllowedPrefix(string trimmedCommand)

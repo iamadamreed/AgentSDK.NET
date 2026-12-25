@@ -17,6 +17,8 @@ AgentSdk.Worker.AgentWorkerOptions.HeartbeatInterval.get -> System.TimeSpan
 AgentSdk.Worker.AgentWorkerOptions.HeartbeatInterval.set -> void
 AgentSdk.Worker.AgentWorkerOptions.HeartbeatTtl.get -> System.TimeSpan
 AgentSdk.Worker.AgentWorkerOptions.HeartbeatTtl.set -> void
+AgentSdk.Worker.AgentWorkerOptions.HolderExecutablePath.get -> string?
+AgentSdk.Worker.AgentWorkerOptions.HolderExecutablePath.set -> void
 AgentSdk.Worker.AgentWorkerOptions.HostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Worker.AgentWorkerOptions.HostCapabilities.set -> void
 AgentSdk.Worker.AgentWorkerOptions.MaxConcurrency.get -> int
@@ -29,6 +31,8 @@ AgentSdk.Worker.AgentWorkerOptions.PollInterval.get -> System.TimeSpan
 AgentSdk.Worker.AgentWorkerOptions.PollInterval.set -> void
 AgentSdk.Worker.AgentWorkerOptions.Profile.get -> string!
 AgentSdk.Worker.AgentWorkerOptions.Profile.set -> void
+AgentSdk.Worker.AgentWorkerOptions.RequireOutOfProcessHolder.get -> bool
+AgentSdk.Worker.AgentWorkerOptions.RequireOutOfProcessHolder.set -> void
 AgentSdk.Worker.AgentWorkerOptions.SandboxPolicy.get -> AgentSdk.Abstractions.Hosting.SandboxPolicy?
 AgentSdk.Worker.AgentWorkerOptions.SandboxPolicy.set -> void
 AgentSdk.Worker.AgentWorkerOptions.ToolchainsToProbe.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -51,10 +55,18 @@ AgentSdk.Worker.IWorkItemExecutor
 AgentSdk.Worker.IWorkItemExecutor.ExecuteAsync(AgentSdk.WorkQueue.WorkLease! lease, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.WorkQueue.WorkResult!>!
 AgentSdk.Worker.OnDemandBundleArchiveCache
 AgentSdk.Worker.OnDemandBundleArchiveCache.CapabilityRegistry.get -> AgentSdk.Nats.Registries.NatsCapabilityRegistry?
+AgentSdk.Worker.OnDemandBundleArchiveCache.Dispose() -> void
 AgentSdk.Worker.OnDemandBundleArchiveCache.EnsureArchiveExtractedAsync(string! sha256Hex, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Worker.OnDemandBundleArchiveCache.EntryTtl.get -> System.TimeSpan
+AgentSdk.Worker.OnDemandBundleArchiveCache.EntryTtl.set -> void
+AgentSdk.Worker.OnDemandBundleArchiveCache.EvictExpiredAndOverflowAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 AgentSdk.Worker.OnDemandBundleArchiveCache.GetCachedHashesAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<string!>!>!
 AgentSdk.Worker.OnDemandBundleArchiveCache.IsCached(string! sha256Hex) -> bool
-AgentSdk.Worker.OnDemandBundleArchiveCache.OnDemandBundleArchiveCache(AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, string! cacheRootDirectory, AgentSdk.Nats.Registries.NatsCapabilityRegistry? capabilityRegistry = null) -> void
+AgentSdk.Worker.OnDemandBundleArchiveCache.MaxCachedBundles.get -> int
+AgentSdk.Worker.OnDemandBundleArchiveCache.MaxCachedBundles.set -> void
+AgentSdk.Worker.OnDemandBundleArchiveCache.MaxTotalCachedBytes.get -> long
+AgentSdk.Worker.OnDemandBundleArchiveCache.MaxTotalCachedBytes.set -> void
+AgentSdk.Worker.OnDemandBundleArchiveCache.OnDemandBundleArchiveCache(AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, string! cacheRootDirectory, AgentSdk.Nats.Registries.NatsCapabilityRegistry? capabilityRegistry = null, System.TimeProvider? timeProvider = null) -> void
 AgentSdk.Worker.WorkerServiceCollectionExtensions
 AgentSdk.Worker.WorkerSessionRpcServer
 AgentSdk.Worker.WorkerSessionRpcServer.ActiveTurnCount.get -> int

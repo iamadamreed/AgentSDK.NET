@@ -16,15 +16,25 @@ namespace AgentSdk.Harness.Claude;
 /// normalized <see cref="AgentEvent"/> records.
 /// </summary>
 /// <remarks>
+/// <para>
 /// On <c>result</c> frames, <c>usage.cache_creation.ephemeral_5m_input_tokens</c> and
 /// <c>ephemeral_1h_input_tokens</c> populate separate TTL buckets on <see cref="UsageObservedEvent"/>;
 /// if the breakdown object is absent, <c>cache_creation_input_tokens</c> falls back to the 5-minute bucket.
+/// </para>
+/// <para>
+/// <c>result.total_cost_usd</c> is cumulative per Claude CLI process epoch (verified on <c>claude 2.1.357</c>),
+/// so <see cref="UsageObservedEvent.EstimatedCostUsd"/> emits the non-negative delta since the previous
+/// <c>result</c> frame on this connection.
+/// </para>
 /// </remarks>
 public sealed class ClaudeHarnessConnection : IHarnessConnection
 {
     private const string InitRequestId = "init-1";
     private const string YieldWaitSentinel = "__YIELD_WAIT__";
     private static readonly AccountId s_defaultAccountId = new("default");
+    private static readonly string[] s_commandInputKeys = ["command", "cmd"];
+    private static readonly string[] s_pathOrUrlInputKeys = ["file_path", "path", "url", "pattern"];
+    private static readonly string[] s_shellSeparators = ["&&", "||", ";", "|", "\n"];
 
     private readonly HarnessStartSpec _spec;
     private readonly ILineWriter _stdin;
@@ -41,6 +51,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private string? _activePromptKey;
     private string? _currentModel;
     private DateTimeOffset? _lastQuotaResetAtUtc;
+    private decimal _lastCumulativeCostUsd;
     private bool _inTurn;
     private bool _yieldDetected;
 
@@ -635,9 +646,183 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         ToolPermissionRequest permissionRequest = new(requestId, rawToolName, canonicalKind, inputJson);
         ToolPermissionDecision decision = await _permissionCallback.EvaluateAsync(permissionRequest, ct).ConfigureAwait(false);
+        decision = RevalidateModifiedInputAgainstDenyRules(rawToolName, decision);
 
         await WritePermissionResponseAsync(requestId, decision, hasInput ? inputElement : null, ct).ConfigureAwait(false);
         return [];
+    }
+
+    private ToolPermissionDecision RevalidateModifiedInputAgainstDenyRules(
+        string rawToolName,
+        ToolPermissionDecision decision)
+    {
+        if (!decision.Allowed
+            || string.IsNullOrWhiteSpace(decision.ModifiedInputJson)
+            || _spec.DisallowedTools.Count == 0)
+        {
+            return decision;
+        }
+
+        string? deniedRule = FindMatchingDisallowedRule(rawToolName, decision.ModifiedInputJson, _spec.DisallowedTools);
+        return deniedRule is null
+            ? decision
+            : new ToolPermissionDecision(
+                Allowed: false,
+                Reason: $"Denied: modified input for '{rawToolName}' violates disallowed rule '{deniedRule}'.");
+    }
+
+    private static string? FindMatchingDisallowedRule(
+        string rawToolName,
+        string modifiedInputJson,
+        IReadOnlyList<string> disallowedTools)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(modifiedInputJson);
+        }
+        catch (JsonException)
+        {
+            return "<invalid-json-updatedInput>";
+        }
+
+        using (document)
+        {
+            foreach (string rawRule in disallowedTools)
+            {
+                if (string.IsNullOrWhiteSpace(rawRule))
+                {
+                    continue;
+                }
+
+                string rule = rawRule.Trim();
+                if (MatchesDisallowedRule(rawToolName, document.RootElement, rule))
+                {
+                    return rule;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private static bool MatchesDisallowedRule(string rawToolName, JsonElement inputRoot, string rule)
+    {
+        int openParen = rule.IndexOf('(', StringComparison.Ordinal);
+        if (openParen <= 0 || !rule.EndsWith(')'))
+        {
+            return MatchesToolNamePattern(rawToolName, rule);
+        }
+
+        string ruleTool = rule[..openParen].Trim();
+        if (!MatchesToolNamePattern(rawToolName, ruleTool))
+        {
+            return false;
+        }
+
+        string pattern = NormalizeRulePattern(rule[(openParen + 1)..^1].Trim());
+        if (pattern.Length == 0)
+        {
+            return true;
+        }
+
+        return MatchesInputValuesAgainstPattern(inputRoot, pattern);
+    }
+
+    private static bool MatchesToolNamePattern(string rawToolName, string rulePattern)
+    {
+        if (rulePattern.EndsWith('*'))
+        {
+            return rawToolName.StartsWith(rulePattern[..^1], StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(rawToolName, rulePattern, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeRulePattern(string inner)
+    {
+        if (inner.EndsWith(":*", StringComparison.Ordinal))
+        {
+            return inner[..^2].TrimEnd();
+        }
+
+        return inner;
+    }
+
+    private static bool MatchesInputValuesAgainstPattern(JsonElement inputRoot, string pattern)
+    {
+        if (inputRoot.ValueKind == JsonValueKind.String)
+        {
+            return MatchesCandidateValue(inputRoot.GetString(), pattern, splitShell: true);
+        }
+
+        if (inputRoot.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        foreach (string key in s_commandInputKeys)
+        {
+            if (inputRoot.TryGetProperty(key, out JsonElement val) && val.ValueKind == JsonValueKind.String
+                && MatchesCandidateValue(val.GetString(), pattern, splitShell: true))
+            {
+                return true;
+            }
+        }
+
+        foreach (string key in s_pathOrUrlInputKeys)
+        {
+            if (inputRoot.TryGetProperty(key, out JsonElement val) && val.ValueKind == JsonValueKind.String
+                && MatchesCandidateValue(val.GetString(), pattern, splitShell: false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesCandidateValue(string? value, string pattern, bool splitShell)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        string trimmed = value.Trim();
+        if (MatchesGlobOrPrefix(trimmed, pattern))
+        {
+            return true;
+        }
+
+        if (!splitShell)
+        {
+            return false;
+        }
+
+        string[] segments = trimmed.Split(s_shellSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string segment in segments)
+        {
+            if (MatchesGlobOrPrefix(segment, pattern))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool MatchesGlobOrPrefix(string candidate, string pattern)
+    {
+        if (pattern.EndsWith('*'))
+        {
+            string prefix = pattern[..^1];
+            return candidate.StartsWith(prefix, StringComparison.Ordinal)
+                || string.Equals(candidate, prefix.TrimEnd(), StringComparison.Ordinal);
+        }
+
+        return candidate.Equals(pattern, StringComparison.Ordinal)
+            || candidate.StartsWith(pattern + " ", StringComparison.Ordinal);
     }
 
     private async ValueTask WritePermissionResponseAsync(
@@ -749,6 +934,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         (ulong inputTokens, ulong outputTokens, ulong cacheReadTokens, ulong cacheWrite5mTokens, ulong cacheWrite1hTokens) =
             ExtractUsageTokens(root);
         (string model, ulong contextWindowTokens) = ExtractModelUsage(root);
+        decimal? estimatedCostUsd = NormalizeCumulativeCostUsd(GetOptionalDecimal(root, "total_cost_usd"));
 
         return new UsageObservedEvent
         {
@@ -768,9 +954,25 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             CacheWrite5mTokens = cacheWrite5mTokens,
             CacheWrite1hTokens = cacheWrite1hTokens,
             ContextWindowTokens = contextWindowTokens,
-            EstimatedCostUsd = GetOptionalDecimal(root, "total_cost_usd"),
+            EstimatedCostUsd = estimatedCostUsd,
             IsTurnTotal = true,
         };
+    }
+
+    private decimal? NormalizeCumulativeCostUsd(decimal? reportedTotalCostUsd)
+    {
+        if (reportedTotalCostUsd is not decimal reported)
+        {
+            return null;
+        }
+
+        decimal delta = reported - _lastCumulativeCostUsd;
+        if (reported > _lastCumulativeCostUsd)
+        {
+            _lastCumulativeCostUsd = reported;
+        }
+
+        return delta > 0m ? delta : 0m;
     }
 
     private static (ulong Input, ulong Output, ulong CacheRead, ulong CacheWrite5m, ulong CacheWrite1h) ExtractUsageTokens(JsonElement root)
@@ -838,6 +1040,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         string? subtype = GetOptionalString(root, "subtype");
         string? stopReason = GetOptionalString(root, "stop_reason");
+        string? terminalReason = GetOptionalString(root, "terminal_reason");
         bool isError = GetOptionalBool(root, "is_error") ?? false;
 
         if (string.Equals(subtype, "error_max_turns", StringComparison.Ordinal))
@@ -851,7 +1054,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         }
 
         if (string.Equals(stopReason, "interrupted", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(subtype, "error_interrupted", StringComparison.Ordinal))
+            string.Equals(subtype, "error_interrupted", StringComparison.Ordinal) ||
+            (terminalReason is not null && terminalReason.StartsWith("aborted_", StringComparison.OrdinalIgnoreCase)))
         {
             return TurnOutcome.Interrupted;
         }

@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
@@ -16,6 +17,7 @@ namespace AgentSdk.Nats.Storage;
 public sealed class NatsSessionRegistry : ISessionRegistry
 {
     private const int WrongLastSequenceErrCode = 10071;
+    private const int MaxEpochFenceCasAttempts = 5;
 
     private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
@@ -49,11 +51,95 @@ public sealed class NatsSessionRegistry : ISessionRegistry
     /// <inheritdoc />
     public async Task SaveAsync(SessionSnapshot snapshot, CancellationToken ct = default)
     {
+        _ = await SaveWithEpochFenceAsync(snapshot, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Persists <paramref name="snapshot"/> using revision-based compare-and-swap while rejecting stale
+    /// <see cref="SessionSnapshot.WorkerEpoch"/> writes from fenced zombie workers.
+    /// </summary>
+    /// <param name="snapshot">The snapshot payload to persist.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The resulting KV revision.</returns>
+    /// <exception cref="SessionConflictException">
+    /// Thrown when a persisted snapshot has a newer <see cref="SessionSnapshot.WorkerEpoch"/> or CAS retries are exhausted.
+    /// </exception>
+    public async Task<ulong> SaveWithEpochFenceAsync(SessionSnapshot snapshot, CancellationToken ct = default)
+    {
         ArgumentNullException.ThrowIfNull(snapshot);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = SubjectRegistry.SanitizeToken(snapshot.SessionId.Value);
-        byte[] payload = _serializer.Serialize(snapshot).ToArray();
-        await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        (bool saved, ulong revision) = await TrySaveWithEpochFenceAsync(snapshot, ct).ConfigureAwait(false);
+        if (!saved)
+        {
+            throw new SessionConflictException(
+                snapshot.SessionId,
+                $"Snapshot write for session '{snapshot.SessionId.Value}' with worker epoch {snapshot.WorkerEpoch} " +
+                $"was rejected by epoch/revision fence (current revision {revision}).");
+        }
+
+        return revision;
+    }
+
+    /// <summary>
+    /// Attempts to persist <paramref name="snapshot"/> via CAS while enforcing monotonic
+    /// <see cref="SessionSnapshot.WorkerEpoch"/> fencing.
+    /// </summary>
+    /// <param name="snapshot">The snapshot payload to persist.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Whether the write succeeded and the resulting or observed KV revision.</returns>
+    public async Task<(bool Saved, ulong Revision)> TrySaveWithEpochFenceAsync(
+        SessionSnapshot snapshot,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        ulong lastObservedRevision = 0;
+        for (int attempt = 0; attempt < MaxEpochFenceCasAttempts; attempt++)
+        {
+            (SessionSnapshot? existing, ulong revision) = await GetEntryAsync(snapshot.SessionId, ct)
+                .ConfigureAwait(false);
+            lastObservedRevision = revision;
+
+            if (existing is not null && snapshot.WorkerEpoch < existing.WorkerEpoch)
+            {
+                return (false, revision);
+            }
+
+            (bool saved, ulong newRevision) = await TrySaveCompareAndSwapAsync(snapshot, revision, ct)
+                .ConfigureAwait(false);
+            if (saved)
+            {
+                return (true, newRevision);
+            }
+        }
+
+        return (false, lastObservedRevision);
+    }
+
+    /// <summary>
+    /// Atomically increments <see cref="SessionSnapshot.WorkerEpoch"/> when the persisted epoch matches
+    /// <paramref name="expectedWorkerEpoch"/>.
+    /// </summary>
+    /// <param name="sessionId">Target session identifier.</param>
+    /// <param name="expectedWorkerEpoch">Expected current worker epoch.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Whether the epoch was incremented, the updated (or observed) snapshot, and the KV revision.</returns>
+    public async Task<(bool Advanced, SessionSnapshot? Snapshot, ulong Revision)> TryAdvanceWorkerEpochAsync(
+        SessionId sessionId,
+        ulong expectedWorkerEpoch,
+        CancellationToken ct = default)
+    {
+        (SessionSnapshot? existing, ulong revision) = await GetEntryAsync(sessionId, ct).ConfigureAwait(false);
+        if (existing is null || existing.WorkerEpoch != expectedWorkerEpoch)
+        {
+            return (false, existing, revision);
+        }
+
+        SessionSnapshot updated = existing with { WorkerEpoch = checked(expectedWorkerEpoch + 1) };
+        (bool saved, ulong newRevision) = await TrySaveCompareAndSwapAsync(updated, revision, ct)
+            .ConfigureAwait(false);
+        return saved
+            ? (true, updated, newRevision)
+            : (false, existing, revision);
     }
 
     /// <summary>

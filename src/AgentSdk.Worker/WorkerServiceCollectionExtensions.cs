@@ -121,8 +121,23 @@ public static class WorkerServiceCollectionExtensions
                 SubjectRegistry.SanitizeToken(workerOptions.WorkerId.Value),
                 "holders");
 
+            string? holderExecutablePath = workerOptions.HolderExecutablePath;
+            if (string.IsNullOrWhiteSpace(holderExecutablePath) && workerOptions.RequireOutOfProcessHolder)
+            {
+                holderExecutablePath = Environment.ProcessPath;
+                if (string.IsNullOrWhiteSpace(holderExecutablePath))
+                {
+                    throw new InvalidOperationException(
+                        "RequireOutOfProcessHolder is enabled, but neither AgentWorkerOptions.HolderExecutablePath nor Environment.ProcessPath is available.");
+                }
+            }
+
             return new HolderProcessHost(
-                new ProcessSupervisionOptions { StateRootDirectory = holderRoot },
+                new ProcessSupervisionOptions
+                {
+                    StateRootDirectory = holderRoot,
+                    HolderExecutablePath = holderExecutablePath,
+                },
                 timeProvider,
                 sp.GetService<ILogger<HolderProcessHost>>());
         }

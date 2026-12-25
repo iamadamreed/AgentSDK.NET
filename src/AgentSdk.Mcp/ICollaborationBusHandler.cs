@@ -32,4 +32,21 @@ public interface ICollaborationBusHandler
     Task<IReadOnlyList<InboxMessageItem>> ReadInboxAsync(
         SessionId sessionId,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Publishes a latest-value status snapshot for <paramref name="sessionId"/>.
+    /// </summary>
+    /// <param name="sessionId">Publishing session identifier.</param>
+    /// <param name="status">Short status token (for example <c>"running"</c>, <c>"blocked"</c>, <c>"done"</c>).</param>
+    /// <param name="summary">Human-readable status summary.</param>
+    /// <param name="progressPct">Optional 0..100 completion percentage.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The status publication acknowledgement.</returns>
+    Task<BroadcastStatusResult> BroadcastStatusAsync(
+        SessionId sessionId,
+        string status,
+        string summary,
+        int? progressPct = null,
+        CancellationToken ct = default) =>
+        Task.FromResult(new BroadcastStatusResult(status, DateTimeOffset.UtcNow));
 }

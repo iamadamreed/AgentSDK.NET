@@ -555,11 +555,12 @@ public sealed class MutationAndCoverageGapTests
         CompiledLaunchToolPolicy grok = compiler.Compile(
             AgentProviderId.Grok,
             new ToolPolicySpec { Allowed = [ToolCapability.FileSearch, ToolCapability.ShellExec, ToolCapability.WebFetch, ToolCapability.WebSearch] });
-        await Assert.That(grok.AllowedTools).Contains("glob");
-        await Assert.That(grok.AllowedTools).Contains("bash");
+        await Assert.That(grok.AllowedTools).Contains("grep");
+        await Assert.That(grok.AllowedTools).Contains("list_dir");
+        await Assert.That(grok.AllowedTools).Contains("run_terminal_command");
         await Assert.That(grok.AllowedTools).Contains("web_fetch");
         await Assert.That(grok.AllowedTools).Contains("web_search");
-        await Assert.That(grok.DisallowedTools).Contains("edit_file");
+        await Assert.That(grok.DisallowedTools).Contains("search_replace");
 
         // Unknown provider expands no native tool names but still handles mcp__*
         CompiledLaunchToolPolicy other = compiler.Compile(

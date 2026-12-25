@@ -64,6 +64,9 @@ public sealed class DirectAgentClientOptions
     /// <summary>Gets or sets the optional account credential store used to resolve per-account authentication material.</summary>
     public IAccountCredentialStore? AccountCredentialStore { get; init; }
 
+    /// <summary>Gets or sets the optional single-flight OAuth refresh coordinator used to commit rotated auth files.</summary>
+    public IOAuthRefreshCoordinator? OAuthRefreshCoordinator { get; init; }
+
     /// <summary>Gets or sets the optional multi-account pool coordinating leases, quotas, and cooldowns.</summary>
     public IAccountPool? AccountPool { get; init; }
 

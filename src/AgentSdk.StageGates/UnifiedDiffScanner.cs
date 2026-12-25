@@ -13,6 +13,32 @@ internal static partial class UnifiedDiffScanner
     public static bool IsDeletedFileMode(ReadOnlySpan<char> line) =>
         line.StartsWith("deleted file mode ", StringComparison.Ordinal);
 
+    public static bool TryParseRenameFrom(ReadOnlySpan<char> line, out string? oldPath)
+    {
+        oldPath = null;
+        if (!line.StartsWith("rename from ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string raw = UnquoteIfQuoted(line["rename from ".Length..].Trim());
+        oldPath = string.IsNullOrEmpty(raw) ? null : GlobMatcher.NormalizePath(raw);
+        return true;
+    }
+
+    public static bool TryParseRenameTo(ReadOnlySpan<char> line, out string? newPath)
+    {
+        newPath = null;
+        if (!line.StartsWith("rename to ", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string raw = UnquoteIfQuoted(line["rename to ".Length..].Trim());
+        newPath = string.IsNullOrEmpty(raw) ? null : GlobMatcher.NormalizePath(raw);
+        return true;
+    }
+
     public static bool IsHunkHeader(ReadOnlySpan<char> line) =>
         line.StartsWith("@@ ", StringComparison.Ordinal);
 

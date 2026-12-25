@@ -33,6 +33,7 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
     private readonly ConcurrentDictionary<string, AgentPackage> _agents = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SkillPackage> _skills = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CanonicalMcpServer> _mcpServers = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, ulong> _lastRevisions = new(StringComparer.Ordinal);
 
     private readonly Lock _watchGate = new();
     private CancellationTokenSource? _watchCts;
@@ -136,9 +137,12 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = AgentPrefix + SubjectRegistry.SanitizeToken(agent.Slug);
         byte[] payload = _serializer.Serialize(agent).ToArray();
-        await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        _agents[agent.Slug] = agent;
-        CapabilityChanged?.Invoke("agent", agent.Slug);
+        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        if (TryAdvanceRevision(key, revision))
+        {
+            _agents[agent.Slug] = agent;
+            CapabilityChanged?.Invoke("agent", agent.Slug);
+        }
     }
 
     /// <summary>Persists a <see cref="SkillPackage"/> to <c>&lt;P&gt;_CAPABILITIES</c> and updates the local cache.</summary>
@@ -148,9 +152,12 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = SkillPrefix + SubjectRegistry.SanitizeToken(skill.Name);
         byte[] payload = _serializer.Serialize(skill).ToArray();
-        await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        _skills[skill.Name] = skill;
-        CapabilityChanged?.Invoke("skill", skill.Name);
+        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        if (TryAdvanceRevision(key, revision))
+        {
+            _skills[skill.Name] = skill;
+            CapabilityChanged?.Invoke("skill", skill.Name);
+        }
     }
 
     /// <summary>Persists a <see cref="CanonicalMcpServer"/> to <c>&lt;P&gt;_CAPABILITIES</c> and updates the local cache.</summary>
@@ -160,9 +167,12 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = McpPrefix + SubjectRegistry.SanitizeToken(server.Name);
         byte[] payload = _serializer.Serialize(server).ToArray();
-        await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        _mcpServers[server.Name] = server;
-        CapabilityChanged?.Invoke("mcp", server.Name);
+        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        if (TryAdvanceRevision(key, revision))
+        {
+            _mcpServers[server.Name] = server;
+            CapabilityChanged?.Invoke("mcp", server.Name);
+        }
     }
 
     /// <summary>Deletes an agent definition from <c>&lt;P&gt;_CAPABILITIES</c> and removes it from the local cache.</summary>
@@ -307,6 +317,11 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
 
     private void ApplyEntry(NatsKVEntry<byte[]> entry, bool raiseEvent)
     {
+        if (!TryAdvanceRevision(entry.Key, entry.Revision))
+        {
+            return;
+        }
+
         if (entry.Key.StartsWith(AgentPrefix, StringComparison.Ordinal))
         {
             ApplyAgentEntry(entry, raiseEvent);
@@ -318,6 +333,34 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         else if (entry.Key.StartsWith(McpPrefix, StringComparison.Ordinal))
         {
             ApplyMcpEntry(entry, raiseEvent);
+        }
+    }
+
+    private bool TryAdvanceRevision(string key, ulong revision)
+    {
+        if (revision == 0)
+        {
+            return false;
+        }
+
+        while (true)
+        {
+            if (_lastRevisions.TryGetValue(key, out ulong existing))
+            {
+                if (revision <= existing)
+                {
+                    return false;
+                }
+
+                if (_lastRevisions.TryUpdate(key, revision, existing))
+                {
+                    return true;
+                }
+            }
+            else if (_lastRevisions.TryAdd(key, revision))
+            {
+                return true;
+            }
         }
     }
 

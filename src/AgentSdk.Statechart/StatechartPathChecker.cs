@@ -121,6 +121,7 @@ public sealed class StatechartPathChecker
         List<PathCheckViolation> violations)
     {
         Dictionary<string, int> maxRetryBounds = CollectMaxRetryBounds(definition);
+        HashSet<string> observableHistoryKeys = CollectObservableHistoryKeys(definition);
         bool tracksBudget = definition.Transitions.Any(static t => t.Guard?.MinRemainingBudgetUsd is not null);
         decimal minBudgetThreshold = definition.Transitions
             .Where(static t => t.Guard?.MinRemainingBudgetUsd is not null)
@@ -129,7 +130,7 @@ public sealed class StatechartPathChecker
             .Min();
 
         MachineState initialState = _engine.CreateInitialState(definition, initialBudgetUsd);
-        string initialKey = BuildStateKey(initialState, maxRetryBounds, tracksBudget, minBudgetThreshold);
+        string initialKey = BuildStateKey(initialState, maxRetryBounds, observableHistoryKeys, tracksBudget, minBudgetThreshold);
 
         var visited = new HashSet<string>(StringComparer.Ordinal) { initialKey };
         var reportedDeadEnds = new HashSet<string>(StringComparer.Ordinal);
@@ -162,7 +163,7 @@ public sealed class StatechartPathChecker
             }
 
             int acceptedTransitions = EnqueueSuccessors(
-                definition, current, path, maxRetryBounds, tracksBudget, minBudgetThreshold, visited, queue);
+                definition, current, path, maxRetryBounds, observableHistoryKeys, tracksBudget, minBudgetThreshold, visited, queue);
 
             if (checkDeadEnds && acceptedTransitions == 0)
             {
@@ -235,13 +236,14 @@ public sealed class StatechartPathChecker
         MachineState current,
         string[] path,
         Dictionary<string, int> maxRetryBounds,
+        HashSet<string> observableHistoryKeys,
         bool tracksBudget,
         decimal minBudgetThreshold,
         HashSet<string> visited,
         Queue<(MachineState State, string[] Path)> queue)
     {
         int acceptedTransitions = 0;
-        foreach (string eventName in CollectOutgoingEvents(definition, current.ActiveLeafIds))
+        foreach (string eventName in CollectOutgoingEvents(definition, current))
         {
             MachineTransitionResult step = _engine.Step(definition, current, new MachineInput(eventName));
             if (step.WasRejected)
@@ -249,8 +251,18 @@ public sealed class StatechartPathChecker
                 continue;
             }
 
-            acceptedTransitions++;
-            string nextKey = BuildStateKey(step.NextState, maxRetryBounds, tracksBudget, minBudgetThreshold);
+            bool isGlobalEscape =
+                (!string.IsNullOrEmpty(definition.GlobalParkEvent) &&
+                 string.Equals(eventName, definition.GlobalParkEvent, StringComparison.Ordinal)) ||
+                (!string.IsNullOrEmpty(definition.GlobalAbortEvent) &&
+                 string.Equals(eventName, definition.GlobalAbortEvent, StringComparison.Ordinal)) ||
+                (!string.IsNullOrEmpty(definition.GlobalEscalateEvent) &&
+                 string.Equals(eventName, definition.GlobalEscalateEvent, StringComparison.Ordinal));
+            if (!isGlobalEscape)
+            {
+                acceptedTransitions++;
+            }
+            string nextKey = BuildStateKey(step.NextState, maxRetryBounds, observableHistoryKeys, tracksBudget, minBudgetThreshold);
             if (visited.Add(nextKey))
             {
                 queue.Enqueue((step.NextState, [.. path, eventName]));
@@ -269,7 +281,7 @@ public sealed class StatechartPathChecker
     {
         string summary = StatechartEngine.SummarizeActiveState(definition, current.ActiveLeafIds);
         bool isParkedWithResume =
-            string.Equals(summary, "Parked", StringComparison.Ordinal) &&
+            (string.Equals(summary, "Parked", StringComparison.Ordinal) || current.ParkedFromStateId is not null) &&
             !string.IsNullOrEmpty(definition.GlobalResumeEvent);
 
         if (!isParkedWithResume && reportedDeadEnds.Add(summary))
@@ -504,10 +516,17 @@ public sealed class StatechartPathChecker
 
     private static List<string> CollectOutgoingEvents(
         MachineDefinition definition,
-        IReadOnlySet<string> activeLeafIds)
+        MachineState current)
     {
+        if (current.ParkedFromStateId is not null)
+        {
+            return string.IsNullOrEmpty(definition.GlobalResumeEvent)
+                ? []
+                : [definition.GlobalResumeEvent];
+        }
+
         var events = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (string leafId in activeLeafIds)
+        foreach (string leafId in current.ActiveLeafIds)
         {
             foreach (string ancestorId in StatechartEngine.GetAncestorChain(definition, leafId))
             {
@@ -523,7 +542,26 @@ public sealed class StatechartPathChecker
             }
         }
 
+        if (!string.IsNullOrEmpty(definition.GlobalParkEvent))
+        {
+            events.Add(definition.GlobalParkEvent);
+        }
+
         return [.. events];
+    }
+
+    private static HashSet<string> CollectObservableHistoryKeys(MachineDefinition definition)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (StateNode node in definition.States.Values)
+        {
+            if (node.Kind is StateNodeKind.ShallowHistory or StateNodeKind.DeepHistory && node.ParentId is not null)
+            {
+                keys.Add(node.ParentId);
+            }
+        }
+
+        return keys;
     }
 
     private static Dictionary<string, int> CollectMaxRetryBounds(MachineDefinition definition)
@@ -547,6 +585,7 @@ public sealed class StatechartPathChecker
     private static string BuildStateKey(
         MachineState state,
         Dictionary<string, int> maxRetryBounds,
+        HashSet<string> observableHistoryKeys,
         bool tracksBudget,
         decimal minBudgetThreshold)
     {
@@ -559,6 +598,18 @@ public sealed class StatechartPathChecker
 
         sb.Append("|A:");
         sb.AppendJoin(',', state.Context.PresentArtifacts.Order(StringComparer.Ordinal));
+
+        sb.Append("|V:");
+        AppendSortedDictionary(sb, state.Context.Variables);
+
+        sb.Append("|P:");
+        sb.Append(state.ParkedFromStateId ?? string.Empty);
+
+        sb.Append("|SH:");
+        AppendHistoryMap(sb, state.ShallowHistory, observableHistoryKeys, extraKey: null);
+
+        sb.Append("|DH:");
+        AppendHistoryMap(sb, state.DeepHistory, observableHistoryKeys, state.ParkedFromStateId);
 
         sb.Append("|R:");
         bool firstRetry = true;
@@ -587,5 +638,46 @@ public sealed class StatechartPathChecker
         }
 
         return sb.ToString();
+    }
+
+    private static void AppendSortedDictionary(StringBuilder sb, IReadOnlyDictionary<string, string> values)
+    {
+        bool first = true;
+        foreach (string key in values.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!first)
+            {
+                sb.Append(',');
+            }
+
+            first = false;
+            sb.Append(key).Append('=').Append(values[key]);
+        }
+    }
+
+    private static void AppendHistoryMap(
+        StringBuilder sb,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> history,
+        HashSet<string> observableKeys,
+        string? extraKey)
+    {
+        bool first = true;
+        foreach (string key in history.Keys.Order(StringComparer.Ordinal))
+        {
+            if (!observableKeys.Contains(key) && !string.Equals(key, extraKey, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!first)
+            {
+                sb.Append(';');
+            }
+
+            first = false;
+            sb.Append(key).Append("=[");
+            sb.AppendJoin(',', history[key].Order(StringComparer.Ordinal));
+            sb.Append(']');
+        }
     }
 }

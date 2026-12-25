@@ -10,6 +10,7 @@ using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Pricing;
 using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Security;
@@ -54,14 +55,18 @@ public sealed class SessionRuntime : IAgentSession
     private readonly Channel<SessionCommand> _controlCommands;
     private readonly Channel<InboundLineCommand> _inboundLines;
     private readonly Lock _cacheLock = new();
+    private readonly Lock _permissionLock = new();
     private readonly Dictionary<string, TurnResult> _cachedTurnResults = new(StringComparer.Ordinal);
     private readonly Queue<string> _cachedTurnOrder = new();
+    private readonly HashSet<string> _resolvedInteractionIds = new(StringComparer.Ordinal);
+    private readonly Queue<string> _resolvedInteractionOrder = new();
     private readonly Task _actorLoopTask;
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly TimeProvider _timeProvider;
     private readonly InMemorySessionStore? _inMemoryStore;
     private readonly TrackingPermissionPolicy _permissionCallback;
 
+    private CancellationTokenSource _permissionEvalCts = new();
     private SessionSnapshot _currentSnapshot;
     private IProcessHandle? _processHandle;
     private IHarnessConnection? _connection;
@@ -70,6 +75,8 @@ public sealed class SessionRuntime : IAgentSession
     private Task? _exitWatchTask;
     private Task<bool>? _pendingControlWait;
     private Task<bool>? _pendingInboundWait;
+    private long _nextInFlightInboundId;
+    private long _inFlightInboundId;
     private bool _controlCompleted;
     private bool _inboundCompleted;
     private ITimer? _idleTimer;
@@ -77,16 +84,22 @@ public sealed class SessionRuntime : IAgentSession
     private ITimer? _turnTimeoutTimer;
     private ITimer? _processUptimeTimer;
     private ITimer? _sessionLifetimeTimer;
+    private bool _sessionLifetimeDeferred;
+    private bool _stallCheckDeferred;
+    private bool _turnTimeoutDeferred;
     private CircuitLease? _sessionCircuitLease;
     private CircuitLease? _providerCircuitLease;
     private AccountId? _activeAccountId;
     private AccountLease? _activeAccountLease;
+    private AccountAuthMaterial? _launchedAccountAuth;
+    private string? _launchedConfigDirectory;
     private bool _allowAccountSwitchForNextLaunch;
     private int _admissionSlotHeld;
     private DateTimeOffset? _processStartedAtUtc;
     private bool _handshakeCompleted;
     private bool _recycleProcessAfterTurn;
     private TurnOutcome? _lastTurnOutcome;
+    private decimal? _lastCumulativeProcessCostUsd;
     private int _activePermissionCallbacks;
     private long _permissionStartedAtUtcTicks;
     private ActiveTurnState? _activeTurn;
@@ -108,10 +121,11 @@ public sealed class SessionRuntime : IAgentSession
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
         _timeProvider = options.TimeProvider;
-        _currentSnapshot = options.InitialSnapshot;
-        _activeAccountId = options.AccountId ?? options.InitialSnapshot.AccountId;
-        _agentEpoch = options.InitialSnapshot.AgentEpoch;
-        _lastProcessedSourceLine = options.InitialSnapshot.LastProcessedSourceLine;
+        _currentSnapshot = NormalizeInitialSnapshot(options.InitialSnapshot, options.WorkerEpoch);
+        _activeAccountId = options.AccountId ?? _currentSnapshot.AccountId;
+        _agentEpoch = _currentSnapshot.AgentEpoch;
+        _lastProcessedSourceLine = _currentSnapshot.LastProcessedSourceLine;
+        _lastCumulativeProcessCostUsd = _currentSnapshot.LastCumulativeProcessCostUsd;
         _inMemoryStore = options.Journal as InMemorySessionStore;
         _permissionCallback = new TrackingPermissionPolicy(this, options.PermissionPolicy);
         _pendingStartMode = options.InitialStartMode == StartMode.Unspecified ? StartMode.New : options.InitialStartMode;
@@ -282,21 +296,9 @@ public sealed class SessionRuntime : IAgentSession
         string childConfigDir = Path.Combine(stateRoot, childId.Value, "config");
         string childTempDir = Path.Combine(stateRoot, childId.Value, "tmp");
 
-        SessionSnapshot childSnapshot = new()
-        {
-            SessionId = childId,
-            Provider = parent.Provider,
-            RunId = parent.RunId,
-            AgentSlug = parent.AgentSlug,
-            AccountId = stickyAccount,
-            State = SessionState.AsleepIdle,
-            JournalEpoch = parent.JournalEpoch,
-            WorkerEpoch = parent.WorkerEpoch,
-            ParentSessionId = parent.SessionId,
-            Depth = parent.Depth + 1,
-            UpdatedAtUtc = _timeProvider.GetUtcNow(),
-        };
+        _options.Driver.StageForkSessionFiles(_options.ConfigDirectory, childConfigDir, parent.VendorSessionId);
 
+        SessionSnapshot childSnapshot = BuildForkChildSnapshot(parent, childId, stickyAccount);
         await _options.Registry.SaveAsync(childSnapshot, ct).ConfigureAwait(false);
 
         SessionRuntimeOptions childOptions = _options with
@@ -319,6 +321,24 @@ public sealed class SessionRuntime : IAgentSession
 
         return child;
     }
+
+    private SessionSnapshot BuildForkChildSnapshot(
+        SessionSnapshot parent,
+        SessionId childId,
+        AccountId? stickyAccount) => new()
+        {
+            SessionId = childId,
+            Provider = parent.Provider,
+            RunId = parent.RunId,
+            AgentSlug = parent.AgentSlug,
+            AccountId = stickyAccount,
+            State = SessionState.AsleepIdle,
+            JournalEpoch = parent.JournalEpoch,
+            WorkerEpoch = parent.WorkerEpoch,
+            ParentSessionId = parent.SessionId,
+            Depth = parent.Depth + 1,
+            UpdatedAtUtc = _timeProvider.GetUtcNow(),
+        };
 
     internal async Task<bool> TryReattachActiveProcessAsync(CancellationToken ct = default)
     {
@@ -410,6 +430,11 @@ public sealed class SessionRuntime : IAgentSession
                 await _options.OnClosed(Id).ConfigureAwait(false);
             }
 
+            lock (_permissionLock)
+            {
+                _permissionEvalCts.Dispose();
+            }
+
             _disposeCts.Dispose();
         }
     }
@@ -426,7 +451,7 @@ public sealed class SessionRuntime : IAgentSession
                     continue;
                 }
 
-                if (_inboundLines.Reader.TryRead(out InboundLineCommand? lineCmd))
+                if (_inFlightInboundId == 0 && _inboundLines.Reader.TryRead(out InboundLineCommand? lineCmd))
                 {
                     await HandleInboundLineAsync(lineCmd).ConfigureAwait(false);
                     continue;
@@ -456,23 +481,25 @@ public sealed class SessionRuntime : IAgentSession
             _pendingControlWait = _controlCommands.Reader.WaitToReadAsync(_disposeCts.Token).AsTask();
         }
 
-        if (!_inboundCompleted && _pendingInboundWait is null)
+        bool canWaitInbound = !_inboundCompleted && _inFlightInboundId == 0;
+        if (canWaitInbound && _pendingInboundWait is null)
         {
             _pendingInboundWait = _inboundLines.Reader.WaitToReadAsync(_disposeCts.Token).AsTask();
         }
 
-        if (_pendingControlWait is null && _pendingInboundWait is null)
+        Task<bool>? inboundWait = canWaitInbound ? _pendingInboundWait : null;
+        if (_pendingControlWait is null && inboundWait is null)
         {
             return false;
         }
 
-        if (_pendingControlWait is not null && _pendingInboundWait is not null)
+        if (_pendingControlWait is not null && inboundWait is not null)
         {
-            Task<bool> completed = await Task.WhenAny(_pendingControlWait, _pendingInboundWait).ConfigureAwait(false);
+            Task<bool> completed = await Task.WhenAny(_pendingControlWait, inboundWait).ConfigureAwait(false);
             return await ConsumeWaitResultAsync(completed).ConfigureAwait(false);
         }
 
-        return await ConsumeWaitResultAsync(_pendingControlWait ?? _pendingInboundWait!).ConfigureAwait(false);
+        return await ConsumeWaitResultAsync(_pendingControlWait ?? inboundWait!).ConfigureAwait(false);
     }
 
     private async Task<bool> ConsumeWaitResultAsync(Task<bool> completed)
@@ -507,6 +534,10 @@ public sealed class SessionRuntime : IAgentSession
         {
             case SendCommand send:
                 await HandleSendAsync(send).ConfigureAwait(false);
+                break;
+
+            case CompletedInboundLineCommand completed:
+                await HandleCompletedInboundLineAsync(completed).ConfigureAwait(false);
                 break;
 
             case ProcessExitedCommand exited:
@@ -731,12 +762,77 @@ public sealed class SessionRuntime : IAgentSession
             return;
         }
 
-        IReadOnlyList<AgentEvent> events = await _connection.OnLineAsync(
-            cmd.Line.LineNumber,
-            cmd.Line.Payload,
-            cmd.Line.ReadAtUtc,
-            _disposeCts.Token).ConfigureAwait(false);
+        ValueTask<IReadOnlyList<AgentEvent>> eventsTask;
+        try
+        {
+            eventsTask = _connection.OnLineAsync(
+                cmd.Line.LineNumber,
+                cmd.Line.Payload,
+                cmd.Line.ReadAtUtc,
+                _disposeCts.Token);
+        }
+        catch (OperationCanceledException) when (!_disposeCts.IsCancellationRequested && !_closed)
+        {
+            return;
+        }
 
+        if (eventsTask.IsCompletedSuccessfully)
+        {
+            await ProcessHarnessEventsAsync(eventsTask.Result).ConfigureAwait(false);
+            return;
+        }
+
+        long inFlightId = Interlocked.Increment(ref _nextInFlightInboundId);
+        _inFlightInboundId = inFlightId;
+        _ = CompleteInboundLineAsync(cmd.AgentEpoch, inFlightId, eventsTask);
+    }
+
+    private async Task CompleteInboundLineAsync(
+        ulong agentEpoch,
+        long inFlightId,
+        ValueTask<IReadOnlyList<AgentEvent>> eventsTask)
+    {
+        try
+        {
+            IReadOnlyList<AgentEvent> events = await eventsTask.ConfigureAwait(false);
+            EnqueueReliableControlCommand(new CompletedInboundLineCommand(agentEpoch, inFlightId, events, Error: null));
+        }
+        catch (Exception ex)
+        {
+            EnqueueReliableControlCommand(new CompletedInboundLineCommand(agentEpoch, inFlightId, Events: null, ex));
+        }
+    }
+
+    private async Task HandleCompletedInboundLineAsync(CompletedInboundLineCommand cmd)
+    {
+        if (cmd.InFlightId == _inFlightInboundId)
+        {
+            _inFlightInboundId = 0;
+        }
+
+        if (cmd.AgentEpoch != _agentEpoch || _connection is null || _closed)
+        {
+            return;
+        }
+
+        if (cmd.Error is OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cmd.Error is not null)
+        {
+            throw cmd.Error;
+        }
+
+        if (cmd.Events is not null)
+        {
+            await ProcessHarnessEventsAsync(cmd.Events).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ProcessHarnessEventsAsync(IReadOnlyList<AgentEvent> events)
+    {
         foreach (AgentEvent rawEvent in events)
         {
             await ProcessHarnessEventAsync(rawEvent).ConfigureAwait(false);
@@ -748,26 +844,14 @@ public sealed class SessionRuntime : IAgentSession
         // Volatile live-only events never touch the durable journal.
         if (rawEvent is ContentDeltaEvent or FlowControlEvent)
         {
-            AgentEvent volatileEvt = rawEvent with
-            {
-                Sequence = 0,
-                SessionId = Id,
-                JournalEpoch = CurrentSnapshot.JournalEpoch,
-                AgentEpoch = _agentEpoch,
-                PublishedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            if (volatileEvt is ContentDeltaEvent delta && _activeTurn is not null)
-            {
-                _activeTurn.EmittedOutput = true;
-                await AppendTurnResponseTextAsync(_activeTurn, delta.DeltaText).ConfigureAwait(false);
-            }
-
-            PublishVolatile(volatileEvt);
+            await PublishVolatileHarnessEventAsync(rawEvent).ConfigureAwait(false);
             return;
         }
 
-        AgentEvent stored = await AppendDurableAsync(rawEvent, _disposeCts.Token).ConfigureAwait(false);
+        AgentEvent eventToPersist = rawEvent is UsageObservedEvent rawUsage
+            ? NormalizeUsageEvent(rawUsage)
+            : rawEvent;
+        AgentEvent stored = await AppendDurableAsync(eventToPersist, _disposeCts.Token).ConfigureAwait(false);
 
         switch (stored)
         {
@@ -804,6 +888,64 @@ public sealed class SessionRuntime : IAgentSession
                 await HandleTurnCompletedAsync(turn).ConfigureAwait(false);
                 break;
         }
+    }
+
+    private async Task PublishVolatileHarnessEventAsync(AgentEvent rawEvent)
+    {
+        SessionSnapshot snap = CurrentSnapshot;
+        AgentEvent volatileEvt = rawEvent with
+        {
+            Sequence = 0,
+            SessionId = Id,
+            JournalEpoch = ResolveJournalEpoch(snap.JournalEpoch),
+            WorkerEpoch = EffectiveWorkerEpoch(snap.WorkerEpoch, rawEvent.WorkerEpoch),
+            AgentEpoch = _agentEpoch,
+            PublishedAtUtc = _timeProvider.GetUtcNow(),
+        };
+
+        if (volatileEvt is ContentDeltaEvent delta && _activeTurn is not null)
+        {
+            _activeTurn.EmittedOutput = true;
+            await AppendTurnResponseTextAsync(_activeTurn, delta.DeltaText).ConfigureAwait(false);
+        }
+
+        PublishVolatile(volatileEvt);
+    }
+
+    private UsageObservedEvent NormalizeUsageEvent(UsageObservedEvent usage)
+    {
+        IModelPricingCatalog catalog = _options.PricingCatalog ?? DefaultModelPricingCatalog.Instance;
+        decimal? catalogCost = catalog.EstimateCostUsd(usage);
+        ulong totalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadTokens
+            + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
+        decimal? processDelta = ComputeProcessCostDelta(usage);
+
+        decimal? normalizedCost = catalogCost.HasValue && (catalogCost.Value > 0m || totalTokens > 0)
+            ? catalogCost.Value
+            : processDelta;
+
+        return normalizedCost == usage.EstimatedCostUsd
+            ? usage
+            : usage with { EstimatedCostUsd = normalizedCost };
+    }
+
+    private decimal? ComputeProcessCostDelta(UsageObservedEvent usage)
+    {
+        if (usage.EstimatedCostUsd is not decimal reportedCost)
+        {
+            return null;
+        }
+
+        if (!_options.TreatProcessCostAsCumulative || !usage.IsTurnTotal)
+        {
+            return reportedCost;
+        }
+
+        decimal delta = _lastCumulativeProcessCostUsd is decimal prev && reportedCost >= prev
+            ? reportedCost - prev
+            : reportedCost;
+        _lastCumulativeProcessCostUsd = reportedCost;
+        return delta;
     }
 
     private async Task HandleUsageObservedAsync(UsageObservedEvent usage)
@@ -1080,10 +1222,20 @@ public sealed class SessionRuntime : IAgentSession
         {
             _recycleProcessAfterTurn = false;
             await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+            if (IsWaitingForHuman())
+            {
+                return;
+            }
+
             await AppendStateEventAsync(
                 SessionState.AsleepIdle,
                 sleepReason: "max_process_uptime",
                 detail: "Child process recycled after reaching maximum uptime.").ConfigureAwait(false);
+            return;
+        }
+
+        if (IsWaitingForHuman())
+        {
             return;
         }
 
@@ -1280,7 +1432,7 @@ public sealed class SessionRuntime : IAgentSession
             CompleteActiveTurn(_activeTurn, exitResult, exception: null);
         }
 
-        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle)
+        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
         {
             string? redactedDetail = string.IsNullOrEmpty(cmd.ExitInfo.StderrTail)
                 ? null
@@ -1304,6 +1456,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         try
         {
+            CancelPendingPermissionEvaluations();
             if (_connection is not null)
             {
                 await _connection.CancelTurnAsync(_disposeCts.Token).ConfigureAwait(false);
@@ -1381,11 +1534,25 @@ public sealed class SessionRuntime : IAgentSession
             }
 
             InteractionResolution res = cmd.Resolution;
+            if (string.IsNullOrWhiteSpace(res.InteractionId))
+            {
+                throw new ArgumentException("InteractionId must not be null or whitespace.", nameof(cmd));
+            }
+
+            if (IsInteractionAlreadyResolved(res.InteractionId))
+            {
+                cmd.Completion.TrySetResult();
+                return;
+            }
+
+            PendingInteraction pending = await GetValidPendingInteractionAsync(res.InteractionId).ConfigureAwait(false);
+            _ = pending;
+
             InteractionResolvedEvent resolved = new()
             {
                 SessionId = Id,
-                JournalEpoch = CurrentSnapshot.JournalEpoch,
-                WorkerEpoch = CurrentSnapshot.WorkerEpoch,
+                JournalEpoch = ResolveJournalEpoch(CurrentSnapshot.JournalEpoch),
+                WorkerEpoch = EffectiveWorkerEpoch(CurrentSnapshot.WorkerEpoch, 0),
                 AgentEpoch = _agentEpoch,
                 EventId = NextEventId(sourceLine: 0),
                 InteractionId = res.InteractionId,
@@ -1395,6 +1562,8 @@ public sealed class SessionRuntime : IAgentSession
                 FeedbackJson = res.FeedbackJson,
             };
             await AppendDurableAsync(resolved, _disposeCts.Token).ConfigureAwait(false);
+            TrackResolvedInteraction(res.InteractionId);
+            ResumeDeferredWatchdogsIfReady();
 
             // Wake via StartMode.Resume if parked.
             if (_connection is null && !string.IsNullOrEmpty(CurrentSnapshot.VendorSessionId))
@@ -1410,6 +1579,56 @@ public sealed class SessionRuntime : IAgentSession
         catch (Exception ex)
         {
             cmd.Completion.TrySetException(ex);
+        }
+    }
+
+    private bool IsInteractionAlreadyResolved(string interactionId) =>
+        _resolvedInteractionIds.Contains(interactionId)
+        || CurrentSnapshot.AdmittedSendKeys.Contains(string.Concat("resolve:", interactionId));
+
+    private async Task<PendingInteraction> GetValidPendingInteractionAsync(string interactionId)
+    {
+        if (!CurrentSnapshot.PendingInteractions.TryGetValue(interactionId, out PendingInteraction? pending))
+        {
+            throw new KeyNotFoundException($"Unknown interaction ID '{interactionId}' for session '{Id}'.");
+        }
+
+        if (_options.InteractionAnswerTtl is TimeSpan ttl
+            && ttl > TimeSpan.Zero
+            && pending.RequestedAtUtc != default
+            && _timeProvider.GetUtcNow() - pending.RequestedAtUtc > ttl)
+        {
+            NoticeEvent expired = new()
+            {
+                SessionId = Id,
+                JournalEpoch = ResolveJournalEpoch(CurrentSnapshot.JournalEpoch),
+                WorkerEpoch = EffectiveWorkerEpoch(CurrentSnapshot.WorkerEpoch, 0),
+                AgentEpoch = _agentEpoch,
+                EventId = NextEventId(sourceLine: 0),
+                Level = "warning",
+                Code = "interaction.expired",
+                Message = $"Interaction '{interactionId}' expired after {ttl}.",
+            };
+            await AppendDurableAsync(expired, _disposeCts.Token).ConfigureAwait(false);
+            throw new TimeoutException($"Interaction '{interactionId}' expired after {ttl}.");
+        }
+
+        return pending;
+    }
+
+    private void TrackResolvedInteraction(string interactionId)
+    {
+        if (!_resolvedInteractionIds.Add(interactionId))
+        {
+            return;
+        }
+
+        _resolvedInteractionOrder.Enqueue(interactionId);
+        int maxTracked = Math.Max(_options.MaxCachedTurnResults, SessionFold.DefaultMaxAdmittedSendKeys);
+        while (_resolvedInteractionOrder.Count > maxTracked)
+        {
+            string oldest = _resolvedInteractionOrder.Dequeue();
+            _resolvedInteractionIds.Remove(oldest);
         }
     }
 
@@ -1452,8 +1671,8 @@ public sealed class SessionRuntime : IAgentSession
                 return;
             }
 
-            // Do not interrupt an actively running turn on automatic idle timeout.
-            if (string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && _activeTurn is not null)
+            // Do not interrupt an actively running turn or human wait on automatic idle timeout.
+            if (string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && (_activeTurn is not null || IsWaitingForHuman()))
             {
                 cmd.Completion.TrySetResult();
                 return;
@@ -1572,9 +1791,16 @@ public sealed class SessionRuntime : IAgentSession
         await AppendStateEventAsync(SessionState.Starting).ConfigureAwait(false);
 
         HarnessStartSpec spec = BuildHarnessStartSpec(snap, mode, vendorSessionId, epoch, accountAuth);
-        _allowAccountSwitchForNextLaunch = false;
+        RecordLaunchAuthState(spec, accountAuth);
         AgentLaunchPlan plan = _options.Driver.PlanLaunch(spec);
         await LaunchAndAttachWithTimeoutAsync(spec, plan, epoch, ct).ConfigureAwait(false);
+    }
+
+    private void RecordLaunchAuthState(HarnessStartSpec spec, AccountAuthMaterial? accountAuth)
+    {
+        _allowAccountSwitchForNextLaunch = false;
+        _launchedAccountAuth = accountAuth;
+        _launchedConfigDirectory = spec.ConfigDirectory;
     }
 
     private async Task<AccountAuthMaterial?> AcquireAccountAndAuthAsync(
@@ -1827,6 +2053,7 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         _agentEpoch++;
+        _lastCumulativeProcessCostUsd = null;
         return (mode, vendorSessionId, _agentEpoch);
     }
 
@@ -2059,6 +2286,7 @@ public sealed class SessionRuntime : IAgentSession
         ConfirmAccountLeaseStarted();
 
         StartProcessPumpsAndTimers(handle, epoch, afterLine);
+        EmitFlowControlEvent("replay_complete", $"Reattached at line {afterLine}.");
         await AppendStateEventAsync(SessionState.WarmIdle).ConfigureAwait(false);
         ArmIdleTimer();
     }
@@ -2182,9 +2410,11 @@ public sealed class SessionRuntime : IAgentSession
         _processPumpCts = null;
         _linePumpTask = null;
         _exitWatchTask = null;
+        _inFlightInboundId = 0;
         _processStartedAtUtc = null;
         _handshakeCompleted = false;
         _recycleProcessAfterTurn = false;
+        CancelPendingPermissionEvaluations();
 
         if (pumpCts is not null)
         {
@@ -2211,6 +2441,7 @@ public sealed class SessionRuntime : IAgentSession
         await AwaitQuietlyAsync(exitWatch).ConfigureAwait(false);
 
         pumpCts?.Dispose();
+        await CommitRefreshedAuthFileIfChangedAsync().ConfigureAwait(false);
         RecordCircuitOutcome(succeeded: true, isFastCrash: false, countsAsFailure: false);
         ReleaseAccountLease();
         ReleaseAdmissionSlot();
@@ -2218,6 +2449,44 @@ public sealed class SessionRuntime : IAgentSession
         if (emitExitEvent && handle is not null)
         {
             await EmitNormalExitEventAsync(handle.ProcessId).ConfigureAwait(false);
+        }
+    }
+
+    private async Task CommitRefreshedAuthFileIfChangedAsync()
+    {
+        AccountAuthMaterial? launchedAuth = Interlocked.Exchange(ref _launchedAccountAuth, null);
+        string? configDir = Interlocked.Exchange(ref _launchedConfigDirectory, null);
+        if (launchedAuth is not { Kind: AccountAuthKind.AuthFile }
+            || string.IsNullOrWhiteSpace(configDir)
+            || _activeAccountId is not { } accountId)
+        {
+            return;
+        }
+
+        byte[]? updatedBytes = _options.Driver.TryReadRefreshedAuthFile(configDir, launchedAuth);
+        if (updatedBytes is not { Length: > 0 })
+        {
+            return;
+        }
+
+        if (_options.OAuthRefreshCoordinator is { } coordinator)
+        {
+            _ = await coordinator.RefreshSingleFlightAsync(
+                Provider,
+                accountId,
+                (current, _) => Task.FromResult(new OAuthRefreshResult(
+                    OAuthRefreshStatus.Refreshed,
+                    (current ?? launchedAuth) with { SecretBytes = updatedBytes })),
+                CancellationToken.None).ConfigureAwait(false);
+            return;
+        }
+
+        if (_options.AccountCredentialStore is { } store)
+        {
+            _ = await store.TryCommitRefreshedAsync(
+                launchedAuth with { SecretBytes = updatedBytes },
+                launchedAuth.VersionTag,
+                CancellationToken.None).ConfigureAwait(false);
         }
     }
 
@@ -2264,8 +2533,8 @@ public sealed class SessionRuntime : IAgentSession
         AgentEvent normalized = rawEvent with
         {
             SessionId = Id,
-            JournalEpoch = string.IsNullOrEmpty(rawEvent.JournalEpoch) ? current.JournalEpoch : rawEvent.JournalEpoch,
-            WorkerEpoch = rawEvent.WorkerEpoch == 0 ? current.WorkerEpoch : rawEvent.WorkerEpoch,
+            JournalEpoch = ResolveJournalEpoch(current.JournalEpoch),
+            WorkerEpoch = EffectiveWorkerEpoch(current.WorkerEpoch, rawEvent.WorkerEpoch),
             AgentEpoch = rawEvent.AgentEpoch == 0 ? _agentEpoch : rawEvent.AgentEpoch,
             PublishedAtUtc = rawEvent.PublishedAtUtc == default ? now : rawEvent.PublishedAtUtc,
             SourceTimestampUtc = rawEvent.SourceTimestampUtc == default ? now : rawEvent.SourceTimestampUtc,
@@ -2273,12 +2542,72 @@ public sealed class SessionRuntime : IAgentSession
         };
 
         AgentEvent stored = await _options.Journal.AppendAsync(normalized, current.LastSequence, ct).ConfigureAwait(false);
-        SessionSnapshot next = SessionFold.Apply(current, stored);
+        int maxKeys = _options.MaxAdmittedSendKeys > 0 ? _options.MaxAdmittedSendKeys : SessionFold.DefaultMaxAdmittedSendKeys;
+        bool evictedSendKey = stored is SendAdmittedEvent admitted
+            && !string.IsNullOrEmpty(admitted.SendKey)
+            && !current.AdmittedSendKeys.Contains(admitted.SendKey)
+            && current.AdmittedSendKeys.Count >= maxKeys;
+        bool sequenceGap = stored.Sequence > current.LastSequence + 1;
+
+        SessionSnapshot next = SessionFold.Apply(current, stored, treatProcessCostAsCumulative: false, maxKeys);
         Interlocked.Exchange(ref _currentSnapshot, next);
         await _options.Registry.SaveAsync(next, ct).ConfigureAwait(false);
 
         _activeTurn?.StreamSink?.TryWrite(stored);
+        if (evictedSendKey)
+        {
+            EmitFlowControlEvent("evicted", $"Evicted oldest admitted send key to retain at most {maxKeys}.");
+        }
+
+        if (sequenceGap)
+        {
+            EmitFlowControlEvent("resync_required", $"Sequence gap detected ({current.LastSequence} -> {stored.Sequence}).");
+        }
+
         return stored;
+    }
+
+    private void EmitFlowControlEvent(string kind, string? detail = null)
+    {
+        SessionSnapshot current = CurrentSnapshot;
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        PublishVolatile(new FlowControlEvent
+        {
+            SessionId = Id,
+            Sequence = 0,
+            JournalEpoch = ResolveJournalEpoch(current.JournalEpoch),
+            WorkerEpoch = EffectiveWorkerEpoch(current.WorkerEpoch, 0),
+            AgentEpoch = _agentEpoch,
+            EventId = NextEventId(sourceLine: 0),
+            PublishedAtUtc = now,
+            SourceTimestampUtc = now,
+            Kind = kind,
+            HeadSequence = current.LastSequence,
+            Detail = detail,
+        });
+    }
+
+    private static SessionSnapshot NormalizeInitialSnapshot(SessionSnapshot snapshot, ulong configuredWorkerEpoch)
+    {
+        string journalEpoch = ResolveJournalEpoch(snapshot.JournalEpoch);
+        ulong workerEpoch = configuredWorkerEpoch > snapshot.WorkerEpoch
+            ? configuredWorkerEpoch
+            : snapshot.WorkerEpoch;
+        return string.Equals(journalEpoch, snapshot.JournalEpoch, StringComparison.Ordinal) && workerEpoch == snapshot.WorkerEpoch
+            ? snapshot
+            : snapshot with { JournalEpoch = journalEpoch, WorkerEpoch = workerEpoch };
+    }
+
+    private static string ResolveJournalEpoch(string? journalEpoch) =>
+        string.IsNullOrWhiteSpace(journalEpoch) ? "j1" : journalEpoch;
+
+    private ulong EffectiveWorkerEpoch(ulong snapshotWorkerEpoch, ulong eventWorkerEpoch) =>
+        Math.Max(_options.WorkerEpoch, Math.Max(snapshotWorkerEpoch, eventWorkerEpoch));
+
+    private bool IsWaitingForHuman()
+    {
+        SessionSnapshot snap = CurrentSnapshot;
+        return snap.State == SessionState.WaitingExternal || snap.PendingInteractions.Count > 0;
     }
 
     private void PublishVolatile(AgentEvent volatileEvent)
@@ -2390,31 +2719,85 @@ public sealed class SessionRuntime : IAgentSession
             case WatchdogReason.TurnTimeout when cmd.AgentEpoch == _agentEpoch
                 && _activeTurn is { } timedOutTurn
                 && string.Equals(timedOutTurn.TurnId, cmd.TurnId, StringComparison.Ordinal):
-                await EscalateWatchdogKillAsync("turn_timeout", $"Turn '{timedOutTurn.TurnId}' exceeded wall-clock timeout.").ConfigureAwait(false);
+                await HandleTurnTimeoutAsync(timedOutTurn).ConfigureAwait(false);
                 break;
 
             case WatchdogReason.MaxProcessUptime when cmd.AgentEpoch == _agentEpoch && _processHandle is not null:
-                RecordWatchdogKill("max_process_uptime");
-                if (_activeTurn is not null)
-                {
-                    _recycleProcessAfterTurn = true;
-                }
-                else
-                {
-                    await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
-                    await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "max_process_uptime").ConfigureAwait(false);
-                }
-
+                await HandleMaxProcessUptimeAsync().ConfigureAwait(false);
                 break;
 
             case WatchdogReason.MaxSessionLifetime:
-                RecordWatchdogKill("max_session_lifetime");
-                _closed = true;
-                DisposeAllTimers();
-                FailActiveTurn(new TimeoutException("Session reached maximum lifetime."));
-                await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
-                await AppendStateEventAsync(SessionState.Closed, detail: "max_session_lifetime").ConfigureAwait(false);
+                await HandleMaxSessionLifetimeAsync().ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private async Task HandleTurnTimeoutAsync(ActiveTurnState timedOutTurn)
+    {
+        if (IsWaitingForHuman())
+        {
+            _turnTimeoutDeferred = true;
+            Interlocked.Exchange(ref _turnTimeoutTimer, null)?.Dispose();
+            EmitFlowControlEvent("heartbeat", "Turn timeout deferred while waiting for external interaction.");
+            return;
+        }
+
+        await EscalateWatchdogKillAsync("turn_timeout", $"Turn '{timedOutTurn.TurnId}' exceeded wall-clock timeout.").ConfigureAwait(false);
+    }
+
+    private async Task HandleMaxProcessUptimeAsync()
+    {
+        RecordWatchdogKill("max_process_uptime");
+        if (_activeTurn is not null)
+        {
+            _recycleProcessAfterTurn = true;
+            return;
+        }
+
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        if (!IsWaitingForHuman())
+        {
+            await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "max_process_uptime").ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleMaxSessionLifetimeAsync()
+    {
+        if (IsWaitingForHuman())
+        {
+            _sessionLifetimeDeferred = true;
+            Interlocked.Exchange(ref _sessionLifetimeTimer, null)?.Dispose();
+            EmitFlowControlEvent("heartbeat", "Session lifetime deferred while waiting for external interaction.");
+            return;
+        }
+
+        RecordWatchdogKill("max_session_lifetime");
+        _closed = true;
+        DisposeAllTimers();
+        FailActiveTurn(new TimeoutException("Session reached maximum lifetime."));
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        await AppendStateEventAsync(SessionState.Closed, detail: "max_session_lifetime").ConfigureAwait(false);
+    }
+
+    private void ResumeDeferredWatchdogsIfReady()
+    {
+        if (IsWaitingForHuman() || _closed)
+        {
+            return;
+        }
+
+        if (_sessionLifetimeDeferred)
+        {
+            _sessionLifetimeDeferred = false;
+            ArmSessionLifetimeTimer();
+        }
+
+        if (_activeTurn is { } turn && (_stallCheckDeferred || _turnTimeoutDeferred))
+        {
+            _stallCheckDeferred = false;
+            _turnTimeoutDeferred = false;
+            TimeSpan turnTimeout = turn.LastSendOptions?.Timeout ?? _options.DefaultTurnTimeout;
+            ArmTurnWatchdogs(turn.TurnId, turnTimeout);
         }
     }
 
@@ -2424,6 +2807,14 @@ public sealed class SessionRuntime : IAgentSession
             || _activeTurn is not { } turn
             || !string.Equals(turn.TurnId, cmd.TurnId, StringComparison.Ordinal))
         {
+            return;
+        }
+
+        if (IsWaitingForHuman())
+        {
+            _stallCheckDeferred = true;
+            Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
+            EmitFlowControlEvent("heartbeat", "Turn stall watchdog deferred while waiting for external interaction.");
             return;
         }
 
@@ -2485,7 +2876,7 @@ public sealed class SessionRuntime : IAgentSession
             CompleteActiveTurn(turn, BuildTurnResult(turn, TurnOutcome.Error, structuredOutputJson: null), new TimeoutException(message));
         }
 
-        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle)
+        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
         {
             await AppendStateEventAsync(
                 SessionState.AsleepIdle,
@@ -2644,6 +3035,48 @@ public sealed class SessionRuntime : IAgentSession
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
     }
 
+    private void CancelPendingPermissionEvaluations()
+    {
+        CancellationTokenSource oldCts;
+        lock (_permissionLock)
+        {
+            oldCts = _permissionEvalCts;
+            _permissionEvalCts = new CancellationTokenSource();
+        }
+
+        try
+        {
+            oldCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            oldCts.Dispose();
+        }
+    }
+
+    private (CancellationTokenSource? TimeoutCts, CancellationTokenSource LinkedCts) CreatePermissionEvalTokens(
+        CancellationToken callerCt,
+        out bool timeoutExempt)
+    {
+        timeoutExempt = IsWaitingForHuman();
+        CancellationTokenSource? timeoutCts = !timeoutExempt
+            && _options.PermissionEvaluationTimeout > TimeSpan.Zero
+            && _options.PermissionEvaluationTimeout != Timeout.InfiniteTimeSpan
+            ? new CancellationTokenSource(_options.PermissionEvaluationTimeout, _timeProvider)
+            : null;
+
+        lock (_permissionLock)
+        {
+            CancellationTokenSource linkedCts = timeoutCts is not null
+                ? CancellationTokenSource.CreateLinkedTokenSource(callerCt, _permissionEvalCts.Token, timeoutCts.Token)
+                : CancellationTokenSource.CreateLinkedTokenSource(callerCt, _permissionEvalCts.Token);
+            return (timeoutCts, linkedCts);
+        }
+    }
+
     private sealed class TrackingPermissionPolicy(SessionRuntime owner, IRuntimePermissionCallback inner)
         : IRuntimePermissionCallback
     {
@@ -2656,15 +3089,22 @@ public sealed class SessionRuntime : IAgentSession
                 Interlocked.Exchange(ref owner._permissionStartedAtUtcTicks, owner._timeProvider.GetUtcNow().UtcTicks);
             }
 
-            (CancellationTokenSource? timeoutCts, CancellationTokenSource? linkedCts, CancellationToken evalCt) =
-                owner.CreateTimeoutToken(owner._options.PermissionEvaluationTimeout, ct);
+            (CancellationTokenSource? timeoutCts, CancellationTokenSource linkedCts) =
+                owner.CreatePermissionEvalTokens(ct, out bool timeoutExempt);
             try
             {
-                return await inner.EvaluateAsync(request, evalCt).ConfigureAwait(false);
+                return await inner.EvaluateAsync(request, linkedCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                string reason = timeoutExempt
+                    ? "Permission evaluation cancelled."
+                    : "Permission evaluation cancelled or timed out.";
+                return new ToolPermissionDecision(Allowed: false, Reason: reason);
             }
             finally
             {
-                linkedCts?.Dispose();
+                linkedCts.Dispose();
                 timeoutCts?.Dispose();
                 if (Interlocked.Decrement(ref owner._activePermissionCallbacks) == 0)
                 {
@@ -2728,6 +3168,12 @@ public sealed class SessionRuntime : IAgentSession
         CancellationToken CancellationToken) : SessionCommand;
 
     private sealed record InboundLineCommand(ulong AgentEpoch, TimestampedLine Line);
+
+    private sealed record CompletedInboundLineCommand(
+        ulong AgentEpoch,
+        long InFlightId,
+        IReadOnlyList<AgentEvent>? Events,
+        Exception? Error) : SessionCommand;
 
     private sealed record ProcessExitedCommand(ulong AgentEpoch, ProcessExitInfo ExitInfo) : SessionCommand;
 

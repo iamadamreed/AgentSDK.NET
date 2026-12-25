@@ -243,7 +243,7 @@ public sealed class ClaudeHarnessConformanceTests : HarnessConformanceSuite<Clau
         await Assert.That(HasFlagPair(plan.Arguments, "--model", "claude-test")).IsTrue();
         await Assert.That(HasFlagPair(plan.Arguments, "--json-schema", """{"type":"object"}""")).IsTrue();
         await Assert.That(HasFlagPair(plan.Arguments, "--allowedTools", "Grep,Read")).IsTrue();
-        await Assert.That(HasFlagPair(plan.Arguments, "--disallowedTools", "Bash")).IsTrue();
+        await Assert.That(HasFlagPair(plan.Arguments, "--disallowedTools", "Bash,CronCreate,CronDelete,CronList,Monitor,PushNotification,ScheduleWakeup")).IsTrue();
 
         string claudeConfigDir = Path.Combine(spec.ConfigDirectory, "claude");
         string promptPath = Path.Combine(claudeConfigDir, "system-prompt.txt");

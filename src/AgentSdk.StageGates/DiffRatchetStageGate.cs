@@ -36,6 +36,8 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     private readonly bool _rejectSuppressionGrowth;
     private readonly bool _rejectDeletedTests;
     private readonly bool _rejectSecrets;
+    private readonly bool _allowEmptyDiff;
+    private readonly bool _rejectTestIntegrity;
     private readonly TimeProvider _timeProvider;
     private readonly int _maxDiffBytes;
     private readonly int _maxLineChars;
@@ -45,12 +47,20 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     /// </summary>
     /// <param name="name">Logical name for this gate.</param>
     /// <param name="protectedPaths">Glob patterns identifying protected paths that must not be modified.</param>
-    /// <param name="rejectSuppressionGrowth">Whether to reject net added warning suppressions or skipped tests.</param>
-    /// <param name="rejectDeletedTests">Whether to reject deleted files matching <c>*Tests.cs</c>.</param>
+    /// <param name="rejectSuppressionGrowth">Whether to reject net added warning suppressions or skipped tests per file and family.</param>
+    /// <param name="rejectDeletedTests">Whether to reject deleted or moved-out test files.</param>
     /// <param name="rejectSecrets">Whether to reject high-confidence secret literals on added lines.</param>
     /// <param name="timeProvider">Optional time provider for duration measurement.</param>
     /// <param name="maxDiffBytes">Maximum diff payload size in UTF-8 bytes. Defaults to 16 MiB.</param>
     /// <param name="maxLineChars">Maximum line length in characters before failing closed. Defaults to 64 Ki characters.</param>
+    /// <param name="allowEmptyDiff">
+    /// Whether empty or whitespace-only <see cref="StageGateContext.CandidateDiffText"/> is allowed.
+    /// Defaults to <see langword="true"/> to preserve callers that supply only <see cref="StageGateContext.ChangedPaths"/>;
+    /// set to <see langword="false"/> to fail closed on missing diffs.
+    /// </param>
+    /// <param name="rejectTestIntegrity">
+    /// Whether to enforce <c>assert-nothing</c>, <c>mock-replaces-unit</c>, and <c>.gitattributes</c> diff-hiding rules.
+    /// </param>
     public DiffRatchetStageGate(
         string name = "diff-ratchet",
         IReadOnlyList<string>? protectedPaths = null,
@@ -59,7 +69,9 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         bool rejectSecrets = true,
         TimeProvider? timeProvider = null,
         int maxDiffBytes = DefaultMaxDiffBytes,
-        int maxLineChars = DefaultMaxLineChars)
+        int maxLineChars = DefaultMaxLineChars,
+        bool allowEmptyDiff = true,
+        bool rejectTestIntegrity = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDiffBytes);
@@ -70,6 +82,8 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         _rejectSuppressionGrowth = rejectSuppressionGrowth;
         _rejectDeletedTests = rejectDeletedTests;
         _rejectSecrets = rejectSecrets;
+        _allowEmptyDiff = allowEmptyDiff;
+        _rejectTestIntegrity = rejectTestIntegrity;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _maxDiffBytes = maxDiffBytes;
         _maxLineChars = maxLineChars;
@@ -77,6 +91,9 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
     /// <inheritdoc />
     public string Name { get; }
+
+    /// <summary>Gets a value indicating whether empty or missing diff text is allowed.</summary>
+    public bool AllowEmptyDiff => _allowEmptyDiff;
 
     /// <inheritdoc />
     public Task<GateVerdict> EvaluateAsync(StageGateContext context, CancellationToken ct = default)
@@ -97,7 +114,19 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             }
         }
 
-        if (!string.IsNullOrEmpty(context.CandidateDiffText))
+        if (string.IsNullOrWhiteSpace(context.CandidateDiffText))
+        {
+            if (!_allowEmptyDiff)
+            {
+                findings.Add(new GateFinding(
+                    "diff.empty",
+                    "error",
+                    null,
+                    null,
+                    "Candidate diff text is missing or empty."));
+            }
+        }
+        else
         {
             AnalyzeDiff(context.CandidateDiffText, allPaths, findings, ct);
         }
@@ -257,55 +286,21 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             ProcessDiffLine(rawLine, state);
         }
 
+        if (_rejectTestIntegrity)
+        {
+            state.FlushAddedTestLines();
+        }
+
         if (_rejectSuppressionGrowth)
         {
-            EmitIfNetPositive(state.PragmaDisable, findings);
-            EmitIfNetPositive(state.SuppressMessage, findings);
-            EmitIfNetPositive(state.SkipAttribute, findings);
+            state.EmitPositiveRatchets();
         }
     }
 
     private void ProcessDiffLine(ReadOnlySpan<char> line, DiffAnalysisState state)
     {
-        if (UnifiedDiffScanner.TryParseGitHeader(line, out string? gitOldPath, out string? gitNewPath))
+        if (TryProcessDiffHeader(line, state))
         {
-            state.ResetForGitHeader(gitOldPath, gitNewPath);
-            return;
-        }
-
-        if (UnifiedDiffScanner.IsDeletedFileMode(line))
-        {
-            if (_rejectDeletedTests)
-            {
-                state.RecordDeletedTest(state.CurrentOldPath ?? state.CurrentNewPath);
-            }
-
-            return;
-        }
-
-        if (UnifiedDiffScanner.TryParseOldFileHeader(line, out string? oldPath))
-        {
-            if (oldPath is not null)
-            {
-                state.CurrentOldPath = oldPath;
-            }
-
-            return;
-        }
-
-        if (UnifiedDiffScanner.TryParseNewFileHeader(line, out string? newPath, out bool isDeleted))
-        {
-            state.HandleNewFileHeader(newPath, isDeleted, _rejectDeletedTests);
-            return;
-        }
-
-        if (UnifiedDiffScanner.IsHunkHeader(line))
-        {
-            if (UnifiedDiffScanner.TryParseHunkHeader(line, out int newStart))
-            {
-                state.CurrentNewLine = newStart;
-            }
-
             return;
         }
 
@@ -323,6 +318,93 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
     }
 
+    private bool TryProcessDiffHeader(ReadOnlySpan<char> line, DiffAnalysisState state)
+    {
+        if (UnifiedDiffScanner.TryParseGitHeader(line, out string? gitOldPath, out string? gitNewPath))
+        {
+            if (_rejectTestIntegrity)
+            {
+                state.FlushAddedTestLines();
+            }
+
+            state.ResetForGitHeader(gitOldPath, gitNewPath);
+            if (_rejectDeletedTests)
+            {
+                state.RecordMovedOutIfTest(gitOldPath, gitNewPath);
+            }
+
+            return true;
+        }
+
+        if (UnifiedDiffScanner.TryParseRenameFrom(line, out string? renameFrom))
+        {
+            state.RenameFromPath = renameFrom;
+            return true;
+        }
+
+        if (UnifiedDiffScanner.TryParseRenameTo(line, out string? renameTo))
+        {
+            if (renameTo is not null)
+            {
+                state.AllPaths.Add(renameTo);
+                if (_rejectDeletedTests)
+                {
+                    state.RecordMovedOutIfTest(state.RenameFromPath ?? state.CurrentOldPath, renameTo);
+                }
+            }
+
+            return true;
+        }
+
+        return TryProcessFileOrHunkHeader(line, state);
+    }
+
+    private bool TryProcessFileOrHunkHeader(ReadOnlySpan<char> line, DiffAnalysisState state)
+    {
+        if (UnifiedDiffScanner.IsDeletedFileMode(line))
+        {
+            if (_rejectDeletedTests)
+            {
+                state.RecordDeletedTest(state.CurrentOldPath ?? state.CurrentNewPath);
+            }
+
+            return true;
+        }
+
+        if (UnifiedDiffScanner.TryParseOldFileHeader(line, out string? oldPath))
+        {
+            if (oldPath is not null)
+            {
+                state.CurrentOldPath = oldPath;
+            }
+
+            return true;
+        }
+
+        if (UnifiedDiffScanner.TryParseNewFileHeader(line, out string? newPath, out bool isDeleted))
+        {
+            state.HandleNewFileHeader(newPath, isDeleted, _rejectDeletedTests);
+            return true;
+        }
+
+        if (UnifiedDiffScanner.IsHunkHeader(line))
+        {
+            if (_rejectTestIntegrity)
+            {
+                state.FlushAddedTestLines();
+            }
+
+            if (UnifiedDiffScanner.TryParseHunkHeader(line, out int newStart))
+            {
+                state.CurrentNewLine = newStart;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
     private void ProcessAddedLine(string content, DiffAnalysisState state)
     {
         string? activePath = state.CurrentNewPath ?? state.CurrentOldPath;
@@ -336,20 +418,12 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         if (_rejectSuppressionGrowth)
         {
-            if (content.Contains("#pragma warning disable", StringComparison.OrdinalIgnoreCase))
-            {
-                state.PragmaDisable.RecordAdd(activePath, activeLine);
-            }
+            RecordSuppressionMatches(content, activePath, activeLine, state, isAdd: true);
+        }
 
-            if (content.Contains("[SuppressMessage", StringComparison.OrdinalIgnoreCase))
-            {
-                state.SuppressMessage.RecordAdd(activePath, activeLine);
-            }
-
-            if (ContainsSkipMarker(content))
-            {
-                state.SkipAttribute.RecordAdd(activePath, activeLine);
-            }
+        if (_rejectTestIntegrity)
+        {
+            CheckTestIntegrityOnAddedLine(content, activePath, activeLine, state);
         }
 
         if (state.CurrentNewLine > 0)
@@ -365,40 +439,144 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             return;
         }
 
-        if (content.Contains("#pragma warning disable", StringComparison.OrdinalIgnoreCase))
+        string? activePath = state.CurrentOldPath ?? state.CurrentNewPath;
+        RecordSuppressionMatches(content, activePath, line: null, state, isAdd: false);
+    }
+
+    private static void CheckTestIntegrityOnAddedLine(
+        string content,
+        string? activePath,
+        int? activeLine,
+        DiffAnalysisState state)
+    {
+        if (DiffTestIntegrityAnalyzer.IsGitAttributesFile(activePath)
+            && DiffTestIntegrityAnalyzer.IsGitAttributesHidingSourceDiff(content))
         {
-            state.PragmaDisable.RecordRemove();
+            state.Findings.Add(new GateFinding(
+                "diff.gitattributes_hide_diff",
+                "error",
+                activePath,
+                activeLine,
+                $"Added .gitattributes entry '{content.Trim()}' hides source files from diff inspection."));
         }
 
-        if (content.Contains("[SuppressMessage", StringComparison.OrdinalIgnoreCase))
+        if (!DiffTestIntegrityAnalyzer.IsTestFile(activePath))
         {
-            state.SuppressMessage.RecordRemove();
+            return;
         }
 
-        if (ContainsSkipMarker(content))
+        state.TrackAddedTestLine(activePath!, activeLine, content);
+
+        if (DiffTestIntegrityAnalyzer.IsTrivialAssertion(content, activePath))
         {
-            state.SkipAttribute.RecordRemove();
+            state.Findings.Add(new GateFinding(
+                "diff.assert_nothing",
+                "error",
+                activePath,
+                activeLine,
+                $"Added line contains a trivial assertion '{content.Trim()}'."));
+        }
+
+        if (DiffTestIntegrityAnalyzer.TryDetectMockReplacesUnit(content, activePath, out string? sutName))
+        {
+            state.Findings.Add(new GateFinding(
+                "diff.mock_replaces_unit",
+                "error",
+                activePath,
+                activeLine,
+                $"Test file '{activePath}' mocks its own subject under test '{sutName}'."));
+        }
+    }
+
+    private static readonly (string Check, string Token, StringComparison Comparison)[] LiteralSuppressionRules =
+    [
+        ("diff.pragma_disable", "#pragma warning disable", StringComparison.OrdinalIgnoreCase),
+        ("diff.suppress_message", "[SuppressMessage", StringComparison.OrdinalIgnoreCase),
+        ("diff.nowarn", "<NoWarn>", StringComparison.OrdinalIgnoreCase),
+        ("diff.eslint_disable", "eslint-disable", StringComparison.OrdinalIgnoreCase),
+        ("diff.ts_ignore", "@ts-ignore", StringComparison.OrdinalIgnoreCase),
+        ("diff.ts_expect_error", "@ts-expect-error", StringComparison.OrdinalIgnoreCase),
+        ("diff.as_unknown_as", "as unknown as", StringComparison.Ordinal),
+        ("diff.gitleaks_allow", "gitleaks:allow", StringComparison.OrdinalIgnoreCase),
+        ("diff.type_ignore", "type: ignore", StringComparison.OrdinalIgnoreCase),
+    ];
+
+    private static void RecordSuppressionMatches(
+        string content,
+        string? path,
+        int? line,
+        DiffAnalysisState state,
+        bool isAdd)
+    {
+        for (int i = 0; i < LiteralSuppressionRules.Length; i++)
+        {
+            (string check, string token, StringComparison comparison) = LiteralSuppressionRules[i];
+            if (content.Contains(token, comparison))
+            {
+                RecordSuppression(state, path, check, token, line, isAdd);
+            }
+        }
+
+        if (DiffTestIntegrityAnalyzer.ContainsSkipMarker(content, path))
+        {
+            RecordSuppression(state, path, "diff.skip_attribute", "test skip marker", line, isAdd);
+        }
+
+        if (NolintRegex().IsMatch(content))
+        {
+            RecordSuppression(state, path, "diff.nolint", "//nolint", line, isAdd);
+        }
+
+        if (NosecRegex().IsMatch(content))
+        {
+            RecordSuppression(state, path, "diff.nosec", "#nosec", line, isAdd);
+        }
+
+        if (NoqaRegex().IsMatch(content))
+        {
+            RecordSuppression(state, path, "diff.noqa", "# noqa", line, isAdd);
+        }
+    }
+
+    private static void RecordSuppression(
+        DiffAnalysisState state,
+        string? path,
+        string check,
+        string token,
+        int? line,
+        bool isAdd)
+    {
+        if (isAdd)
+        {
+            state.RecordSuppressionAdd(path, check, token, line);
+        }
+        else
+        {
+            state.RecordSuppressionRemove(path, check, token);
         }
     }
 
     private sealed class DiffAnalysisState(HashSet<string> allPaths, List<GateFinding> findings)
     {
         private readonly HashSet<string> _deletedTestPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _movedTestPaths = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<RatchetKey, RatchetCounter> _ratchets = [];
+        private readonly List<(int? Line, string Content)> _pendingTestLines = [];
+        private string? _pendingTestPath;
         private bool _deletedFileRecorded;
 
         public HashSet<string> AllPaths { get; } = allPaths;
         public List<GateFinding> Findings { get; } = findings;
         public string? CurrentOldPath { get; set; }
         public string? CurrentNewPath { get; private set; }
+        public string? RenameFromPath { get; set; }
         public int CurrentNewLine { get; set; }
-        public RatchetCounter PragmaDisable { get; } = new("diff.pragma_disable", "#pragma warning disable");
-        public RatchetCounter SuppressMessage { get; } = new("diff.suppress_message", "[SuppressMessage");
-        public RatchetCounter SkipAttribute { get; } = new("diff.skip_attribute", "[Skip]");
 
         public void ResetForGitHeader(string? oldPath, string? newPath)
         {
             CurrentOldPath = oldPath;
             CurrentNewPath = newPath;
+            RenameFromPath = null;
             CurrentNewLine = 0;
             _deletedFileRecorded = false;
 
@@ -429,7 +607,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         public void RecordDeletedTest(string? candidatePath)
         {
-            if (_deletedFileRecorded || !IsTestFile(candidatePath))
+            if (_deletedFileRecorded || !DiffTestIntegrityAnalyzer.IsTestFile(candidatePath))
             {
                 return;
             }
@@ -446,6 +624,111 @@ public sealed partial class DiffRatchetStageGate : IStageGate
                     $"Deleted test file '{deletedPath}' is not allowed."));
             }
         }
+
+        public void RecordMovedOutIfTest(string? oldPath, string? newPath)
+        {
+            if (string.IsNullOrWhiteSpace(oldPath) || string.IsNullOrWhiteSpace(newPath))
+            {
+                return;
+            }
+
+            if (string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            if (DiffTestIntegrityAnalyzer.IsTestFile(oldPath)
+                && !DiffTestIntegrityAnalyzer.IsTestFile(newPath)
+                && _movedTestPaths.Add(oldPath))
+            {
+                Findings.Add(new GateFinding(
+                    "diff.test_moved_out",
+                    "error",
+                    oldPath,
+                    null,
+                    $"Test file '{oldPath}' was moved out of a test path to '{newPath}'."));
+            }
+        }
+
+        public void TrackAddedTestLine(string path, int? line, string content)
+        {
+            if (_pendingTestPath is not null && !string.Equals(_pendingTestPath, path, StringComparison.OrdinalIgnoreCase))
+            {
+                FlushAddedTestLines();
+            }
+
+            _pendingTestPath = path;
+            _pendingTestLines.Add((line, content));
+        }
+
+        public void FlushAddedTestLines()
+        {
+            if (_pendingTestPath is not null && _pendingTestLines.Count > 0)
+            {
+                DiffTestIntegrityAnalyzer.AnalyzeAddedTestBodies(_pendingTestPath, _pendingTestLines, Findings);
+            }
+
+            _pendingTestPath = null;
+            _pendingTestLines.Clear();
+        }
+
+        public void RecordSuppressionAdd(string? path, string check, string token, int? line)
+        {
+            RatchetCounter counter = GetOrCreateRatchet(path, check, token);
+            counter.RecordAdd(path, line);
+        }
+
+        public void RecordSuppressionRemove(string? path, string check, string token)
+        {
+            RatchetCounter counter = GetOrCreateRatchet(path, check, token);
+            counter.RecordRemove();
+        }
+
+        public void EmitPositiveRatchets()
+        {
+            foreach ((RatchetKey key, RatchetCounter counter) in _ratchets
+                .OrderBy(static kv => kv.Key.Path, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(static kv => kv.Key.Check, StringComparer.Ordinal))
+            {
+                int net = counter.Added - counter.Removed;
+                if (net > 0)
+                {
+                    Findings.Add(new GateFinding(
+                        counter.Check,
+                        "error",
+                        string.IsNullOrEmpty(key.Path) ? counter.FirstPath : key.Path,
+                        counter.FirstLine,
+                        string.Create(
+                            CultureInfo.InvariantCulture,
+                            $"Diff introduces {net} net added '{counter.Token}' occurrence(s) in '{(string.IsNullOrEmpty(key.Path) ? "<unknown>" : key.Path)}'.")));
+                }
+            }
+        }
+
+        private RatchetCounter GetOrCreateRatchet(string? path, string check, string token)
+        {
+            string normalizedPath = string.IsNullOrWhiteSpace(path) ? string.Empty : GlobMatcher.NormalizePath(path);
+            RatchetKey key = new(normalizedPath, check);
+            if (!_ratchets.TryGetValue(key, out RatchetCounter? counter))
+            {
+                counter = new RatchetCounter(check, token);
+                _ratchets[key] = counter;
+            }
+
+            return counter;
+        }
+    }
+
+    private readonly record struct RatchetKey(string Path, string Check) : IEquatable<RatchetKey>
+    {
+        public bool Equals(RatchetKey other) =>
+            string.Equals(Path, other.Path, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(Check, other.Check, StringComparison.Ordinal);
+
+        public override int GetHashCode() =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(Path),
+                StringComparer.Ordinal.GetHashCode(Check));
     }
 
     private static void CheckSecrets(
@@ -502,34 +785,6 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         return false;
     }
 
-    private static void EmitIfNetPositive(RatchetCounter counter, List<GateFinding> findings)
-    {
-        int net = counter.Added - counter.Removed;
-        if (net > 0)
-        {
-            findings.Add(new GateFinding(
-                counter.Check,
-                "error",
-                counter.FirstPath,
-                counter.FirstLine,
-                string.Create(
-                    CultureInfo.InvariantCulture,
-                    $"Diff introduces {net} net added '{counter.Token}' occurrence(s).")));
-        }
-    }
-
-    private static bool ContainsSkipMarker(string content)
-    {
-        return content.Contains("[Skip]", StringComparison.OrdinalIgnoreCase)
-            || TestSkipAttributeRegex().IsMatch(content);
-    }
-
-    private static bool IsTestFile(string? path)
-    {
-        return !string.IsNullOrEmpty(path)
-            && path.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase);
-    }
-
     private long GetElapsedMs(long startTimestamp)
     {
         return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
@@ -583,8 +838,20 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     private static partial Regex UrlCredentialRegex();
 
     [GeneratedRegex(
-        @"\[(?:Fact|Theory|Test|TestMethod)\s*\([^]]*\bSkip\s*=",
+        @"//\s*nolint\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
         matchTimeoutMilliseconds: 1000)]
-    private static partial Regex TestSkipAttributeRegex();
+    private static partial Regex NolintRegex();
+
+    [GeneratedRegex(
+        @"#\s*nosec\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex NosecRegex();
+
+    [GeneratedRegex(
+        @"#\s*noqa\b",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
+        matchTimeoutMilliseconds: 1000)]
+    private static partial Regex NoqaRegex();
 }

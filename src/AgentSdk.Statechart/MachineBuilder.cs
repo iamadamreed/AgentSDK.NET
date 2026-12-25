@@ -12,6 +12,10 @@ public sealed class MachineBuilder
     private string? _initialStateId;
     private string? _globalParkEvent = "PARK";
     private string? _globalResumeEvent = "RESUME";
+    private string? _globalAbortEvent = "ABORT";
+    private string? _globalEscalateEvent = "ESCALATE";
+    private string? _globalClockEvent = "CLOCK";
+    private TransitionGuardSpec? _globalResumeGuard;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="MachineBuilder"/> class.
@@ -48,6 +52,35 @@ public sealed class MachineBuilder
     {
         _globalParkEvent = parkEvent;
         _globalResumeEvent = resumeEvent;
+        return this;
+    }
+
+    /// <summary>
+    /// Configures the global abort, escalate, and clock event names. Pass <see langword="null"/> to disable any event.
+    /// </summary>
+    /// <param name="abortEvent">The event name that aborts execution.</param>
+    /// <param name="escalateEvent">The event name that escalates execution.</param>
+    /// <param name="clockEvent">The event name that records a clock tick.</param>
+    /// <returns>This builder instance.</returns>
+    public MachineBuilder WithGlobalEvents(
+        string? abortEvent = "ABORT",
+        string? escalateEvent = "ESCALATE",
+        string? clockEvent = "CLOCK")
+    {
+        _globalAbortEvent = abortEvent;
+        _globalEscalateEvent = escalateEvent;
+        _globalClockEvent = clockEvent;
+        return this;
+    }
+
+    /// <summary>
+    /// Configures an optional guard evaluated before accepting <see cref="MachineDefinition.GlobalResumeEvent"/>.
+    /// </summary>
+    /// <param name="resumeGuard">The guard specification, or <see langword="null"/> to allow unguarded resume.</param>
+    /// <returns>This builder instance.</returns>
+    public MachineBuilder WithGlobalResumeGuard(TransitionGuardSpec? resumeGuard)
+    {
+        _globalResumeGuard = resumeGuard;
         return this;
     }
 
@@ -199,7 +232,8 @@ public sealed class MachineBuilder
         string? markGatePassed = null,
         string? requiredArtifactAdded = null,
         decimal? budgetCostUsd = null,
-        IReadOnlyList<MachineEffect>? effects = null)
+        IReadOnlyList<MachineEffect>? effects = null,
+        bool clearPassedGates = false)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceStateId);
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
@@ -213,6 +247,7 @@ public sealed class MachineBuilder
             Guard = guard,
             IncrementRetryKey = incrementRetryKey,
             MarkGatePassed = markGatePassed,
+            ClearPassedGates = clearPassedGates,
             RequiredArtifactAdded = requiredArtifactAdded,
             BudgetCostUsd = budgetCostUsd,
             Effects = effects ?? [],
@@ -263,6 +298,10 @@ public sealed class MachineBuilder
             Transitions = _transitions.ToArray(),
             GlobalParkEvent = _globalParkEvent,
             GlobalResumeEvent = _globalResumeEvent,
+            GlobalAbortEvent = _globalAbortEvent,
+            GlobalEscalateEvent = _globalEscalateEvent,
+            GlobalClockEvent = _globalClockEvent,
+            GlobalResumeGuard = _globalResumeGuard,
         };
     }
 

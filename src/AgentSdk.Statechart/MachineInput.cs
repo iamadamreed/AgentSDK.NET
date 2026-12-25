@@ -8,9 +8,11 @@ namespace AgentSdk.Statechart;
 /// <param name="AddedArtifacts">Optional artifact names added when the event is accepted.</param>
 /// <param name="PassedGateName">Optional stage gate name marked passed when the event is accepted.</param>
 /// <param name="CostSpentUsd">Optional USD cost incurred by this event when accepted.</param>
+/// <param name="By">Optional actor identifier or role raising the event for <c>byOwner</c>/role guards.</param>
 public sealed record MachineInput(
     string EventName,
     string? PayloadJson = null,
     IReadOnlyList<string>? AddedArtifacts = null,
     string? PassedGateName = null,
-    decimal? CostSpentUsd = null);
+    decimal? CostSpentUsd = null,
+    string? By = null);

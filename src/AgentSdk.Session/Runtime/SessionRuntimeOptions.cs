@@ -2,6 +2,7 @@ using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Pricing;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Session.Permissions;
@@ -65,6 +66,9 @@ public sealed record SessionRuntimeOptions
     /// <summary>Gets the optional account credential store used to resolve auth material before launch.</summary>
     public IAccountCredentialStore? AccountCredentialStore { get; init; }
 
+    /// <summary>Gets the optional single-flight OAuth refresh coordinator used to commit rotated auth files.</summary>
+    public IOAuthRefreshCoordinator? OAuthRefreshCoordinator { get; init; }
+
     /// <summary>Gets the optional multi-account pool coordinating leases, quotas, and cooldowns.</summary>
     public IAccountPool? AccountPool { get; init; }
 
@@ -118,6 +122,21 @@ public sealed record SessionRuntimeOptions
 
     /// <summary>Gets the maximum number of idempotent turn results retained in memory.</summary>
     public int MaxCachedTurnResults { get; init; } = 256;
+
+    /// <summary>Gets the maximum number of admitted send keys retained in <see cref="SessionSnapshot.AdmittedSendKeys"/>.</summary>
+    public int MaxAdmittedSendKeys { get; init; } = SessionFold.DefaultMaxAdmittedSendKeys;
+
+    /// <summary>Gets the optional model pricing catalog used for token-first cost calculation; defaults to <see cref="DefaultModelPricingCatalog.Instance"/>.</summary>
+    public IModelPricingCatalog? PricingCatalog { get; init; }
+
+    /// <summary>Gets a value indicating whether provider-reported <c>EstimatedCostUsd</c> values on turn-total usage events are treated as cumulative per agent epoch.</summary>
+    public bool TreatProcessCostAsCumulative { get; init; } = true;
+
+    /// <summary>Gets the optional time-to-live for answering a pending external interaction before answers are rejected as expired.</summary>
+    public TimeSpan? InteractionAnswerTtl { get; init; }
+
+    /// <summary>Gets the configured worker host epoch stamped onto events emitted by this runtime when greater than zero.</summary>
+    public ulong WorkerEpoch { get; init; }
 
     /// <summary>Gets the optional crash-loop circuit breaker protecting session and provider process launches.</summary>
     public ICrashLoopBreaker? CrashLoopBreaker { get; init; }

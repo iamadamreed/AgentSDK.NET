@@ -31,6 +31,8 @@ public sealed partial class CommandStageGate : IStageGate
     /// </summary>
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(5);
 
+    private const int MaxReportedPerTestFinding = 20;
+
     private readonly IProcessHost _processHost;
     private readonly string _executablePath;
     private readonly string[] _arguments;
@@ -39,6 +41,9 @@ public sealed partial class CommandStageGate : IStageGate
     private readonly ulong _agentEpoch;
     private readonly int _maxOutputBytes;
     private readonly TimeSpan _timeout;
+    private readonly bool _requireExecutedTests;
+    private readonly bool _failOnSkippedSuites;
+    private readonly string? _trxPath;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="CommandStageGate"/> class.
@@ -52,6 +57,15 @@ public sealed partial class CommandStageGate : IStageGate
     /// <param name="agentEpoch">Optional epoch identifier attached to the process launch request.</param>
     /// <param name="maxOutputBytes">Maximum combined stdout/stderr bytes retained in memory. Defaults to 4 MiB.</param>
     /// <param name="timeout">Optional execution timeout. Defaults to 5 minutes.</param>
+    /// <param name="requireExecutedTests">
+    /// Optional flag requiring at least one executed test when exit code is 0. When <see langword="null"/>,
+    /// defaults to <see langword="true"/> when <paramref name="trxPath"/> is configured or the command is a
+    /// recognized test runner invocation.
+    /// </param>
+    /// <param name="failOnSkippedSuites">
+    /// Whether skipped tests or suites should produce error-severity findings and fail the gate.
+    /// </param>
+    /// <param name="trxPath">Optional path to a TRX XML results file produced by the command.</param>
     public CommandStageGate(
         string name,
         IProcessHost processHost,
@@ -61,7 +75,10 @@ public sealed partial class CommandStageGate : IStageGate
         TimeProvider? timeProvider = null,
         ulong agentEpoch = 1,
         int maxOutputBytes = DefaultMaxOutputBytes,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        bool? requireExecutedTests = null,
+        bool failOnSkippedSuites = false,
+        string? trxPath = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(processHost);
@@ -83,10 +100,23 @@ public sealed partial class CommandStageGate : IStageGate
         _agentEpoch = agentEpoch;
         _maxOutputBytes = maxOutputBytes;
         _timeout = effectiveTimeout;
+        _trxPath = string.IsNullOrWhiteSpace(trxPath) ? null : trxPath;
+        _failOnSkippedSuites = failOnSkippedSuites;
+        _requireExecutedTests = requireExecutedTests
+            ?? (_trxPath is not null || TestResultParser.IsTestCommand(_executablePath, _arguments));
     }
 
     /// <inheritdoc />
     public string Name { get; }
+
+    /// <summary>Gets a value indicating whether exit code 0 requires at least one executed test.</summary>
+    public bool RequireExecutedTests => _requireExecutedTests;
+
+    /// <summary>Gets a value indicating whether skipped tests or suites fail the gate.</summary>
+    public bool FailOnSkippedSuites => _failOnSkippedSuites;
+
+    /// <summary>Gets the optional TRX XML result path read after command execution.</summary>
+    public string? TrxPath => _trxPath;
 
     /// <inheritdoc />
     public async Task<GateVerdict> EvaluateAsync(StageGateContext context, CancellationToken ct = default)
@@ -124,7 +154,8 @@ public sealed partial class CommandStageGate : IStageGate
             await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
 
             bool wasTruncated = stdoutBuffer.Truncated || stderrBuffer.Truncated;
-            return BuildVerdict(stdoutBuffer.ToString(), stderrBuffer.ToString(), wasTruncated, exitInfo, startTimestamp);
+            string? trxContent = await TryReadTrxFileAsync(context.WorkingDirectory, linkedCts.Token).ConfigureAwait(false);
+            return BuildVerdict(stdoutBuffer.ToString(), stderrBuffer.ToString(), trxContent, wasTruncated, exitInfo, startTimestamp);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested && timeoutCts.IsCancellationRequested)
         {
@@ -143,6 +174,7 @@ public sealed partial class CommandStageGate : IStageGate
     private GateVerdict BuildVerdict(
         string stdout,
         string stderr,
+        string? trxContent,
         bool wasTruncated,
         ProcessExitInfo exitInfo,
         long startTimestamp)
@@ -158,7 +190,7 @@ public sealed partial class CommandStageGate : IStageGate
         {
             findings.Add(new GateFinding(
                 "command.output_truncated",
-                "warning",
+                "error",
                 null,
                 null,
                 string.Create(
@@ -166,8 +198,11 @@ public sealed partial class CommandStageGate : IStageGate
                     $"Command output exceeded the {_maxOutputBytes}-byte capture limit and was truncated.")));
         }
 
-        bool succeeded = exitInfo.Reason == ProcessExitReason.Normal && exitInfo.ExitCode == 0;
-        if (succeeded)
+        TestResultSummary? testSummary = TestResultParser.TryParse(stdout, stderr, trxContent);
+        bool failedByTestPolicy = AppendTestResultFindings(testSummary, trxContent is not null, exitInfo, findings);
+
+        bool processSucceeded = exitInfo.Reason == ProcessExitReason.Normal && exitInfo.ExitCode == 0;
+        if (processSucceeded && !wasTruncated && !failedByTestPolicy)
         {
             return new GateVerdict(
                 Name,
@@ -177,7 +212,18 @@ public sealed partial class CommandStageGate : IStageGate
                 $"Command '{_executablePath}' exited with code 0.");
         }
 
-        if (!findings.Any(static f => string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase)))
+        return BuildFailureVerdict(exitInfo, wasTruncated, failedByTestPolicy, findings, startTimestamp);
+    }
+
+    private GateVerdict BuildFailureVerdict(
+        ProcessExitInfo exitInfo,
+        bool wasTruncated,
+        bool failedByTestPolicy,
+        List<GateFinding> findings,
+        long startTimestamp)
+    {
+        bool processSucceeded = exitInfo.Reason == ProcessExitReason.Normal && exitInfo.ExitCode == 0;
+        if (!processSucceeded && !findings.Any(static f => string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase)))
         {
             string redactedTail = SecretRedactor.Redact(exitInfo.StderrTail).Trim();
             string message = !string.IsNullOrEmpty(redactedTail)
@@ -189,9 +235,13 @@ public sealed partial class CommandStageGate : IStageGate
             findings.Add(new GateFinding("command.exit", "error", null, null, message));
         }
 
-        string summary = string.Create(
-            CultureInfo.InvariantCulture,
-            $"Command '{_executablePath}' exited with code {exitInfo.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"} ({exitInfo.Reason}).");
+        string summary = wasTruncated && processSucceeded
+            ? $"Command '{_executablePath}' output was truncated; failing closed."
+            : failedByTestPolicy && processSucceeded
+                ? $"Command '{_executablePath}' exited with code 0 but failed test-result verification."
+                : string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Command '{_executablePath}' exited with code {exitInfo.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown"} ({exitInfo.Reason}).");
 
         return new GateVerdict(
             Name,
@@ -199,6 +249,142 @@ public sealed partial class CommandStageGate : IStageGate
             findings,
             GetElapsedMs(startTimestamp),
             summary);
+    }
+
+    private bool AppendTestResultFindings(
+        TestResultSummary? testSummary,
+        bool trxLoaded,
+        ProcessExitInfo exitInfo,
+        List<GateFinding> findings)
+    {
+        bool failedPolicy = false;
+        bool processSucceeded = exitInfo.Reason == ProcessExitReason.Normal && exitInfo.ExitCode == 0;
+
+        if (testSummary is not null)
+        {
+            if (testSummary.Failed > 0)
+            {
+                failedPolicy = true;
+                AppendFailedTestFindings(testSummary, findings);
+            }
+
+            if (testSummary.Skipped > 0)
+            {
+                failedPolicy |= _failOnSkippedSuites;
+                AppendSkippedTestFindings(testSummary, findings);
+            }
+        }
+
+        if (_requireExecutedTests && processSucceeded && (testSummary is null || testSummary.Executed == 0))
+        {
+            failedPolicy = true;
+            string reason = testSummary is null
+                ? _trxPath is not null && !trxLoaded
+                    ? $"Configured TRX result file '{_trxPath}' was missing or unreadable and no test summary was emitted."
+                    : "No structured test results were found and RequireExecutedTests is enabled."
+                : string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Test run reported 0 executed tests (format: {testSummary.Format}, total: {testSummary.Total}, skipped: {testSummary.Skipped}).");
+
+            findings.Add(new GateFinding("test.zero_executed", "error", _trxPath, null, reason));
+        }
+
+        return failedPolicy;
+    }
+
+    private void AppendFailedTestFindings(TestResultSummary testSummary, List<GateFinding> findings)
+    {
+        int count = Math.Min(testSummary.FailedNames.Count, MaxReportedPerTestFinding);
+        for (int i = 0; i < count; i++)
+        {
+            findings.Add(new GateFinding(
+                "test.failed",
+                "error",
+                _trxPath,
+                null,
+                $"Failed test: {SecretRedactor.Redact(testSummary.FailedNames[i])}"));
+        }
+
+        if (count == 0 || testSummary.Failed > count)
+        {
+            findings.Add(new GateFinding(
+                "test.failed",
+                "error",
+                _trxPath,
+                null,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Test summary ({testSummary.Format}) reported {testSummary.Failed} failed test(s).")));
+        }
+    }
+
+    private void AppendSkippedTestFindings(TestResultSummary testSummary, List<GateFinding> findings)
+    {
+        string severity = _failOnSkippedSuites ? "error" : "warning";
+        int count = Math.Min(testSummary.SkippedNames.Count, MaxReportedPerTestFinding);
+        for (int i = 0; i < count; i++)
+        {
+            findings.Add(new GateFinding(
+                "test.skipped",
+                severity,
+                _trxPath,
+                null,
+                $"Skipped test or suite: {SecretRedactor.Redact(testSummary.SkippedNames[i])}"));
+        }
+
+        if (count == 0 || testSummary.Skipped > count)
+        {
+            findings.Add(new GateFinding(
+                "test.skipped",
+                severity,
+                _trxPath,
+                null,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Test summary ({testSummary.Format}) reported {testSummary.Skipped} skipped test(s)/suite(s).")));
+        }
+    }
+
+    private async Task<string?> TryReadTrxFileAsync(string workingDirectory, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(_trxPath))
+        {
+            return null;
+        }
+
+        string candidatePath;
+        if (Path.IsPathRooted(_trxPath))
+        {
+            candidatePath = Path.GetFullPath(_trxPath);
+        }
+        else if (!string.IsNullOrWhiteSpace(workingDirectory))
+        {
+            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workingDirectory));
+            candidatePath = Path.GetFullPath(Path.Combine(root, _trxPath));
+            if (!candidatePath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+        else
+        {
+            return null;
+        }
+
+        try
+        {
+            FileInfo info = new(candidatePath);
+            if (!info.Exists || info.LinkTarget is not null || info.Attributes.HasFlag(FileAttributes.ReparsePoint))
+            {
+                return null;
+            }
+
+            return await File.ReadAllTextAsync(candidatePath, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

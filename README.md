@@ -127,7 +127,9 @@ A *harness* is the agent CLI that the SDK drives.
 | **Sleep, resume, fork, cancel** | ✅ | ✅ | ✅ |
 | **Shared agents, skills, and MCP** | ✅ | ✅ | ✅ |
 | **Isolated config per session** | ✅ | ✅ | ✅ |
-| **Several OAuth accounts at once** | ✅ | One at a time | ✅ |
+| **Several OAuth accounts at once** | ✅ | One at a time\* | ✅ |
+
+<sub>\* `agy 1.6.3` supports file-isolated OAuth per session via `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and per-account `HOME` token files (`SupportsConcurrentOAuthAccounts = true`). This cell stays "One at a time" until an opt-in live probe verifies two distinct Google identities and refresh isolation side by side.</sub>
 
 ## Packages
 

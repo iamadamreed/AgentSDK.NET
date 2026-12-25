@@ -37,4 +37,19 @@ public sealed record SandboxPolicy
 
     /// <summary>Gets the optional Unix socket path for proxy-mediated egress traffic.</summary>
     public string? ProxySocketPath { get; init; }
+
+    /// <summary>Gets a value indicating whether container runtime sockets (Docker/Podman/containerd) may be mounted.</summary>
+    public bool AllowContainerRuntimeSockets { get; init; }
+
+    /// <summary>Gets a value indicating whether falling back to unsandboxed execution is explicitly permitted.</summary>
+    public bool AllowUnsandboxedFallback { get; init; }
+
+    /// <summary>Gets an optional set of pinned destination TCP ports allowed through the egress proxy.</summary>
+    public IReadOnlySet<int>? AllowedDestinationPorts { get; init; }
+
+    /// <summary>Gets an optional idle timeout applied to proxied CONNECT tunnels.</summary>
+    public TimeSpan? ProxyIdleTimeout { get; init; }
+
+    /// <summary>Gets optional egress credential-swap rules enforced strictly inside the host proxy.</summary>
+    public IReadOnlyList<EgressCredentialSwapRule>? CredentialSwapRules { get; init; }
 }

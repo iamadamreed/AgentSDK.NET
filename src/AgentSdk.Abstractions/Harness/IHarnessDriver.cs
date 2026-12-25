@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 
@@ -32,4 +33,28 @@ public interface IHarnessDriver
         ILineWriter stdin,
         IRuntimePermissionCallback permissionCallback,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Copies minimal provider-specific session transcript or database artifacts from a parent session's
+    /// isolated <paramref name="sourceConfigDirectory"/> into a forked child's <paramref name="targetConfigDirectory"/>.
+    /// </summary>
+    /// <param name="sourceConfigDirectory">Source session config directory.</param>
+    /// <param name="targetConfigDirectory">Target forked session config directory.</param>
+    /// <param name="vendorSessionId">Provider-native parent session identifier.</param>
+    void StageForkSessionFiles(
+        string sourceConfigDirectory,
+        string targetConfigDirectory,
+        string vendorSessionId)
+    {
+    }
+
+    /// <summary>
+    /// Reads refreshed auth-file bytes written by the harness CLI during a session run,
+    /// returning <see langword="null"/> when no change occurred or the driver does not persist refreshed auth files.
+    /// </summary>
+    /// <param name="configDirectory">The isolated session config directory used at launch.</param>
+    /// <param name="launchedAuth">The authentication material staged when the process launched.</param>
+    byte[]? TryReadRefreshedAuthFile(
+        string configDirectory,
+        AccountAuthMaterial launchedAuth) => null;
 }

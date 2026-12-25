@@ -40,7 +40,7 @@ public static class ClaudeMarkdownImporter
         string description = FirstScalar(fields, "description") ?? string.Empty;
         string resolvedVersion = FirstScalar(fields, "version") ?? version;
 
-        (List<ToolCapability> allowed, List<ToolCapability> denied, List<string> allowedShellPrefixes) =
+        (List<ToolCapability> allowed, List<ToolCapability> denied, List<string> allowedShellPrefixes, List<string> deniedShellPatterns) =
             ParseAgentToolPolicy(frontmatter);
 
         ModelTier tier = ParseModelTier(FirstScalar(fields, "model"));
@@ -61,6 +61,7 @@ public static class ClaudeMarkdownImporter
                 Allowed = [.. SortCapabilities(allowed)],
                 Denied = [.. SortCapabilities(denied)],
                 AllowedShellPrefixes = [.. SortUnique(allowedShellPrefixes)],
+                DeniedShellPatterns = [.. SortUnique(deniedShellPatterns)],
             },
             RequiredToolchains = ParseToolchainSpecs(
                 ExpandListField(frontmatter, "required-toolchains").Concat(ExpandListField(frontmatter, "toolchains"))),
@@ -68,12 +69,13 @@ public static class ClaudeMarkdownImporter
         };
     }
 
-    private static (List<ToolCapability> Allowed, List<ToolCapability> Denied, List<string> AllowedShellPrefixes)
+    private static (List<ToolCapability> Allowed, List<ToolCapability> Denied, List<string> AllowedShellPrefixes, List<string> DeniedShellPatterns)
         ParseAgentToolPolicy(FrontmatterData frontmatter)
     {
         List<ToolCapability> allowed = [];
         List<ToolCapability> denied = [];
         List<string> allowedShellPrefixes = [];
+        List<string> deniedShellPatterns = [];
 
         foreach (string rawTool in ExpandListField(frontmatter, "tools").Concat(ExpandListField(frontmatter, "allowed-tools")))
         {
@@ -97,14 +99,23 @@ public static class ClaudeMarkdownImporter
         foreach (string rawDeny in ExpandListField(frontmatter, "disallowedTools")
                      .Concat(ExpandListField(frontmatter, "disallowed-tools")))
         {
-            ToolCapability? capability = MapToolTokenToCapability(rawDeny);
-            if (capability.HasValue && !denied.Contains(capability.Value))
+            ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawDeny);
+            if (grant is null)
             {
-                denied.Add(capability.Value);
+                continue;
+            }
+
+            if (grant.Capability == ToolCapability.ShellExec && !string.IsNullOrWhiteSpace(grant.Pattern))
+            {
+                deniedShellPatterns.Add(grant.Pattern);
+            }
+            else if (!denied.Contains(grant.Capability))
+            {
+                denied.Add(grant.Capability);
             }
         }
 
-        return (allowed, denied, allowedShellPrefixes);
+        return (allowed, denied, allowedShellPrefixes, deniedShellPatterns);
     }
 
     /// <summary>
@@ -720,6 +731,7 @@ public static class ClaudeMarkdownImporter
         List<string> items = [];
         StringBuilder current = new();
         char? quote = null;
+        int parenDepth = 0;
 
         for (int i = 0; i < content.Length; i++)
         {
@@ -728,46 +740,56 @@ public static class ClaudeMarkdownImporter
             {
                 if (c == '\\' && i + 1 < content.Length)
                 {
-                    current.Append(content[i + 1]);
-                    i++;
-                    continue;
+                    current.Append(content[++i]);
                 }
-
-                if (c == quote.Value)
+                else if (c == quote.Value)
                 {
                     quote = null;
-                    continue;
+                }
+                else
+                {
+                    current.Append(c);
                 }
 
-                current.Append(c);
+                continue;
             }
-            else if (c is '"' or '\'')
+
+            if (c is '"' or '\'')
             {
                 quote = c;
             }
-            else if (c == ',')
+            else if (c == ',' && parenDepth == 0)
             {
-                string item = current.ToString().Trim();
-                if (item.Length > 0)
-                {
-                    items.Add(item);
-                }
-
-                current.Clear();
+                FlushTrimmedItem(items, current);
             }
             else
             {
+                if (c == '(')
+                {
+                    parenDepth++;
+                }
+                else if (c == ')' && parenDepth > 0)
+                {
+                    parenDepth--;
+                }
+
                 current.Append(c);
             }
         }
 
-        string tail = current.ToString().Trim();
-        if (tail.Length > 0)
+        FlushTrimmedItem(items, current);
+        return items;
+    }
+
+    private static void FlushTrimmedItem(List<string> items, StringBuilder current)
+    {
+        string item = current.ToString().Trim();
+        if (item.Length > 0)
         {
-            items.Add(tail);
+            items.Add(item);
         }
 
-        return items;
+        current.Clear();
     }
 
     private static string? FirstScalar(Dictionary<string, List<string>> fields, string key)
@@ -803,7 +825,7 @@ public static class ClaudeMarkdownImporter
 
         foreach (string entry in values)
         {
-            if (entry.Contains(',', StringComparison.Ordinal) && !entry.Contains('(', StringComparison.Ordinal))
+            if (entry.Contains(',', StringComparison.Ordinal))
             {
                 foreach (string part in SplitYamlInlineList(entry))
                 {

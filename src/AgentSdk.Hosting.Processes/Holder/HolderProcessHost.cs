@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Hosting.Processes.Execution;
@@ -33,17 +34,51 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
     /// <param name="timeProvider">Optional clock used for leases, polling, and frame timestamps.</param>
     /// <param name="logger">Optional logger receiving non-sensitive lifecycle diagnostics.</param>
     public HolderProcessHost(
+        ProcessSupervisionOptions? options,
+        TimeProvider? timeProvider,
+        ILogger<HolderProcessHost>? logger)
+        : this(options, timeProvider, logger, requireOutOfProcessHolder: false)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="HolderProcessHost"/> class with explicit
+    /// out-of-process holder enforcement.
+    /// </summary>
+    /// <param name="options">Optional supervision, state directory, lease, and holder executable options.</param>
+    /// <param name="timeProvider">Optional clock used for leases, polling, and frame timestamps.</param>
+    /// <param name="logger">Optional logger receiving non-sensitive lifecycle diagnostics.</param>
+    /// <param name="requireOutOfProcessHolder">
+    /// When <see langword="true"/>, <see cref="LaunchAsync"/> fails closed with <see cref="AgentStartupException"/>
+    /// if <see cref="ProcessSupervisionOptions.HolderExecutablePath"/> is missing or invalid instead of falling back
+    /// to an in-process holder server.
+    /// </param>
+    public HolderProcessHost(
         ProcessSupervisionOptions? options = null,
         TimeProvider? timeProvider = null,
-        ILogger<HolderProcessHost>? logger = null)
+        ILogger<HolderProcessHost>? logger = null,
+        bool requireOutOfProcessHolder = false)
     {
         _options = options ?? new ProcessSupervisionOptions();
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
+        RequireOutOfProcessHolder = requireOutOfProcessHolder;
         _stateRoot = string.IsNullOrWhiteSpace(_options.StateRootDirectory)
             ? Path.Combine(Path.GetTempPath(), "agentsdk-holders")
             : Path.GetFullPath(_options.StateRootDirectory);
     }
+
+    /// <summary>
+    /// Gets a value indicating whether launching requires a valid out-of-process holder executable
+    /// and must fail closed instead of falling back to in-process supervision.
+    /// </summary>
+    public bool RequireOutOfProcessHolder { get; }
+
+    /// <summary>
+    /// Resolves the current process executable path when valid for use as a self-hosted holder daemon.
+    /// </summary>
+    /// <returns>The rooted existing executable path, or <see langword="null"/> if unavailable or invalid.</returns>
+    public static string? ResolveSelfHolderExecutable() => ResolveSelfHolderExecutableCore(Environment.ProcessPath);
 
     /// <inheritdoc />
     public async Task<IProcessHandle> LaunchAsync(ProcessLaunchRequest request, CancellationToken ct = default)
@@ -51,15 +86,102 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(request);
 
+        bool useOutOfProcess = ResolveLaunchMode(_options.HolderExecutablePath, RequireOutOfProcessHolder);
         string stateDir = GetStateDirectory(request.SessionId, request.AgentEpoch);
         HolderFileSecurity.CreateRestrictedDirectory(stateDir);
 
-        HolderMetadata metadata = string.IsNullOrWhiteSpace(_options.HolderExecutablePath)
-            ? await StartInProcessHolderServerAsync(stateDir, request, ct).ConfigureAwait(false)
-            : await SpawnDetachedHolderProcessAsync(stateDir, request, ct).ConfigureAwait(false);
+        HolderMetadata metadata = useOutOfProcess
+            ? await SpawnDetachedHolderProcessAsync(stateDir, request, ct).ConfigureAwait(false)
+            : await StartInProcessHolderServerAsync(stateDir, request, ct).ConfigureAwait(false);
 
         HolderProcessHandle? handle = await ConnectAndAttachAsync(metadata, afterStdoutLine: 0, ct).ConfigureAwait(false);
         return handle ?? throw new IOException($"Failed to connect to holder IPC endpoint '{metadata.SocketOrPipePath}'.");
+    }
+
+    internal static string? ResolveSelfHolderExecutableCore(string? candidatePath)
+    {
+        if (string.IsNullOrWhiteSpace(candidatePath)
+            || candidatePath.Contains('\0', StringComparison.Ordinal)
+            || candidatePath.Contains('\r', StringComparison.Ordinal)
+            || candidatePath.Contains('\n', StringComparison.Ordinal)
+            || !Path.IsPathRooted(candidatePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            string fullPath = Path.GetFullPath(candidatePath);
+            return File.Exists(fullPath) ? fullPath : null;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool ResolveLaunchMode(string? holderExecutablePath, bool requireOutOfProcessHolder)
+    {
+        if (string.IsNullOrWhiteSpace(holderExecutablePath))
+        {
+            if (requireOutOfProcessHolder)
+            {
+                throw new AgentStartupException(
+                    "Out-of-process holder supervision is required, but HolderExecutablePath is not configured.");
+            }
+
+            return false;
+        }
+
+        if (!IsValidHolderExecutable(holderExecutablePath))
+        {
+            if (requireOutOfProcessHolder)
+            {
+                throw new AgentStartupException(
+                    $"Out-of-process holder supervision is required, but HolderExecutablePath '{holderExecutablePath}' could not be resolved.");
+            }
+
+            // Preserve existing behavior when out-of-process mode is not strictly enforced.
+            return true;
+        }
+
+        return true;
+    }
+
+    private static bool IsValidHolderExecutable(string executablePath)
+    {
+        if (executablePath.Contains('\0', StringComparison.Ordinal)
+            || executablePath.Contains('\r', StringComparison.Ordinal)
+            || executablePath.Contains('\n', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (Path.IsPathRooted(executablePath))
+        {
+            return File.Exists(executablePath);
+        }
+
+        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+        if (pathEnv.Length == 0)
+        {
+            return false;
+        }
+
+        string[] directories = pathEnv.Split(
+            Path.PathSeparator,
+            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        foreach (string directory in directories)
+        {
+            string candidate = Path.Combine(directory, executablePath);
+            if (File.Exists(candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <inheritdoc />

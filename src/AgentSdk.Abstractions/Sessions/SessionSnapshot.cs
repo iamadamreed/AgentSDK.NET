@@ -60,8 +60,20 @@ public sealed record SessionSnapshot
     /// <summary>Gets cumulative prompt-cache write tokens.</summary>
     public ulong TotalCacheWriteTokens { get; init; }
 
+    /// <summary>Gets cumulative 5-minute prompt-cache write tokens.</summary>
+    public ulong TotalCacheWrite5mTokens { get; init; }
+
+    /// <summary>Gets cumulative 1-hour prompt-cache write tokens.</summary>
+    public ulong TotalCacheWrite1hTokens { get; init; }
+
     /// <summary>Gets cumulative estimated USD spend.</summary>
     public decimal TotalSpentUsd { get; init; }
+
+    /// <summary>Gets the last cumulative process-reported USD cost for the active agent epoch.</summary>
+    public decimal? LastCumulativeProcessCostUsd { get; init; }
+
+    /// <summary>Gets the count of unrecognized wire events folded leniently during replay.</summary>
+    public int UnknownEventCount { get; init; }
 
     /// <summary>Gets the latest observed cache-read ratio.</summary>
     public double LastCacheReadRatio { get; init; }

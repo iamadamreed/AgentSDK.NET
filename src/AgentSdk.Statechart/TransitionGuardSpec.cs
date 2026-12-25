@@ -34,4 +34,10 @@ public sealed record TransitionGuardSpec
     /// Gets the optional name of a custom guard predicate registered with the engine.
     /// </summary>
     public string? CustomGuardName { get; init; }
+
+    /// <summary>
+    /// Gets the optional actor role required on <see cref="MachineInput.By"/> (for example <c>"owner"</c> or <c>"operator"</c>).
+    /// When set to <c>"owner"</c> and <c>Variables["owner"]</c> is defined in context, <see cref="MachineInput.By"/> must match it.
+    /// </summary>
+    public string? RequiredActorRole { get; init; }
 }

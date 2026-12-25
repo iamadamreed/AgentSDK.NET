@@ -51,8 +51,26 @@ public sealed class AgentWorkerOptions
     /// <summary>Gets or sets an optional root directory for session working directories and worker state.</summary>
     public string? WorkingDirectoryRoot { get; set; }
 
+    private bool? _requireOutOfProcessHolder;
+
     /// <summary>Gets or sets a value indicating whether DI wraps process execution with durable holder supervision.</summary>
     public bool EnableHolderSupervision { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether supervised processes must execute inside an out-of-process holder daemon.
+    /// Defaults to <see cref="EnableHolderSupervision"/> when not explicitly assigned.
+    /// </summary>
+    public bool RequireOutOfProcessHolder
+    {
+        get => _requireOutOfProcessHolder ?? EnableHolderSupervision;
+        set => _requireOutOfProcessHolder = value;
+    }
+
+    /// <summary>
+    /// Gets or sets an optional path to the out-of-process holder executable.
+    /// When omitted and <see cref="RequireOutOfProcessHolder"/> is <see langword="true"/>, defaults to <see cref="Environment.ProcessPath"/>.
+    /// </summary>
+    public string? HolderExecutablePath { get; set; }
 
     /// <summary>Gets or sets an optional OS-level sandbox policy applied to launched agent processes.</summary>
     public SandboxPolicy? SandboxPolicy { get; set; }

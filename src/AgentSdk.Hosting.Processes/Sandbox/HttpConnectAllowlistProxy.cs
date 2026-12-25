@@ -1,6 +1,8 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using AgentSdk.Abstractions.Security;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -31,6 +33,8 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     private readonly Socket _listener;
     private readonly string[] _exactHosts;
     private readonly string[] _wildcardSuffixes;
+    private readonly HashSet<int>? _allowedDestinationPorts;
+    private readonly TimeSpan? _idleTunnelTimeout;
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Task _acceptLoopTask;
     private readonly bool _ownsUnixSocketFile;
@@ -43,7 +47,9 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         int port,
         bool ownsUnixSocketFile,
         string[] exactHosts,
-        string[] wildcardSuffixes)
+        string[] wildcardSuffixes,
+        HashSet<int>? allowedDestinationPorts,
+        TimeSpan? idleTunnelTimeout)
     {
         _listener = listener;
         ProxyUri = proxyUri;
@@ -52,6 +58,8 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         _ownsUnixSocketFile = ownsUnixSocketFile;
         _exactHosts = exactHosts;
         _wildcardSuffixes = wildcardSuffixes;
+        _allowedDestinationPorts = allowedDestinationPorts;
+        _idleTunnelTimeout = idleTunnelTimeout;
         _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_shutdownCts.Token));
     }
 
@@ -76,21 +84,59 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     /// <returns>The running proxy instance.</returns>
     public static Task<HttpConnectAllowlistProxy> StartAsync(
         IReadOnlyList<string> allowedEgressHosts,
+        bool useUnixSocket,
+        string? unixSocketPath,
+        CancellationToken ct) =>
+        StartAsync(
+            allowedEgressHosts,
+            useUnixSocket,
+            unixSocketPath,
+            allowedDestinationPorts: null,
+            idleTunnelTimeout: null,
+            ct);
+
+    /// <summary>
+    /// Starts a new <see cref="HttpConnectAllowlistProxy"/> enforcing <paramref name="allowedEgressHosts"/>,
+    /// optional pinned destination ports, and an optional idle tunnel timeout.
+    /// </summary>
+    /// <param name="allowedEgressHosts">
+    /// Allowed target hostnames as exact names or <c>*.suffix</c> wildcard patterns. Bare <c>*</c> is rejected.
+    /// </param>
+    /// <param name="useUnixSocket">When <see langword="true"/>, listens on a Unix domain socket instead of TCP loopback.</param>
+    /// <param name="unixSocketPath">Optional explicit Unix socket path when <paramref name="useUnixSocket"/> is <see langword="true"/>.</param>
+    /// <param name="allowedDestinationPorts">
+    /// Optional set of pinned destination TCP ports allowed through the proxy. When <see langword="null"/>, any valid port is permitted.
+    /// </param>
+    /// <param name="idleTunnelTimeout">
+    /// Optional sliding idle timeout applied when relaying tunnel bytes. Must be positive when specified.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The running proxy instance.</returns>
+    public static Task<HttpConnectAllowlistProxy> StartAsync(
+        IReadOnlyList<string> allowedEgressHosts,
         bool useUnixSocket = false,
         string? unixSocketPath = null,
+        IReadOnlySet<int>? allowedDestinationPorts = null,
+        TimeSpan? idleTunnelTimeout = null,
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(allowedEgressHosts);
+        if (idleTunnelTimeout.HasValue)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(idleTunnelTimeout.Value, TimeSpan.Zero, nameof(idleTunnelTimeout));
+        }
+
         ct.ThrowIfCancellationRequested();
 
         (string[] exactHosts, string[] wildcardSuffixes) = ParseAllowlist(allowedEgressHosts);
+        HashSet<int>? pinnedPorts = allowedDestinationPorts is null ? null : [.. allowedDestinationPorts];
 
         if (useUnixSocket)
         {
-            return Task.FromResult(StartUnixSocket(unixSocketPath, exactHosts, wildcardSuffixes));
+            return Task.FromResult(StartUnixSocket(unixSocketPath, exactHosts, wildcardSuffixes, pinnedPorts, idleTunnelTimeout));
         }
 
-        return Task.FromResult(StartTcpLoopback(exactHosts, wildcardSuffixes));
+        return Task.FromResult(StartTcpLoopback(exactHosts, wildcardSuffixes, pinnedPorts, idleTunnelTimeout));
     }
 
     /// <summary>Stops accepting connections, closes the listener, and removes any temporary Unix socket file.</summary>
@@ -122,25 +168,12 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         _shutdownCts.Dispose();
     }
 
-    internal static bool IsBlockedAddress(IPAddress address)
-    {
-        if (address.IsIPv4MappedToIPv6 || IPAddress.IsLoopback(address))
-        {
-            return true;
-        }
+    internal static bool IsBlockedAddress(IPAddress address) =>
+        SsrfAddressClassifier.IsBlockedAddress(address, allowLoopback: false, includeLocalInterfaces: true);
 
-        if (address.AddressFamily == AddressFamily.InterNetwork)
-        {
-            return IsBlockedIPv4(address);
-        }
-
-        if (address.AddressFamily == AddressFamily.InterNetworkV6)
-        {
-            return IsBlockedIPv6(address);
-        }
-
-        return true;
-    }
+    private bool IsPortAllowed(int port) =>
+        port is > 0 and <= 65535
+        && (_allowedDestinationPorts is null || _allowedDestinationPorts.Contains(port));
 
     internal bool IsHostAllowed(string host)
     {
@@ -176,7 +209,11 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         return false;
     }
 
-    private static HttpConnectAllowlistProxy StartTcpLoopback(string[] exactHosts, string[] wildcardSuffixes)
+    private static HttpConnectAllowlistProxy StartTcpLoopback(
+        string[] exactHosts,
+        string[] wildcardSuffixes,
+        HashSet<int>? allowedDestinationPorts,
+        TimeSpan? idleTunnelTimeout)
     {
         Socket listener = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         try
@@ -192,7 +229,9 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
                 port,
                 ownsUnixSocketFile: false,
                 exactHosts,
-                wildcardSuffixes);
+                wildcardSuffixes,
+                allowedDestinationPorts,
+                idleTunnelTimeout);
         }
         catch
         {
@@ -204,7 +243,9 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     private static HttpConnectAllowlistProxy StartUnixSocket(
         string? unixSocketPath,
         string[] exactHosts,
-        string[] wildcardSuffixes)
+        string[] wildcardSuffixes,
+        HashSet<int>? allowedDestinationPorts,
+        TimeSpan? idleTunnelTimeout)
     {
         string path = string.IsNullOrWhiteSpace(unixSocketPath)
             ? Path.Combine(Path.GetTempPath(), $"agentsdk-proxy-{Guid.NewGuid():N}.sock")
@@ -236,7 +277,9 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
                 port: 0,
                 ownsUnixSocketFile: true,
                 exactHosts,
-                wildcardSuffixes);
+                wildcardSuffixes,
+                allowedDestinationPorts,
+                idleTunnelTimeout);
         }
         catch
         {
@@ -262,6 +305,17 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
             if (entry.Length == 0 || string.Equals(entry, "*", StringComparison.Ordinal))
             {
                 throw new ArgumentException("Bare wildcard '*' is not permitted in allowed egress hosts.", nameof(allowedEgressHosts));
+            }
+
+            if (entry.Length >= 2 && entry[0] == '[' && entry[^1] == ']')
+            {
+                entry = entry[1..^1];
+            }
+
+            if (IPAddress.TryParse(entry, out _))
+            {
+                exact.Add(entry);
+                continue;
             }
 
             if (HasControlOrDelimiter(entry))
@@ -328,73 +382,6 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
 
         return trimmed;
-    }
-
-    private static bool IsBlockedIPv4(IPAddress address)
-    {
-        Span<byte> b = stackalloc byte[4];
-        if (!address.TryWriteBytes(b, out int written) || written != 4)
-        {
-            return true;
-        }
-
-        // Block unspecified (0/8), private class A (10/8), loopback (127/8), link-local/IMDS (169.254/16),
-        // private class B (172.16/12), private class C (192.168/16), multicast and reserved (224/3).
-        return b[0] == 0
-            || b[0] == 10
-            || b[0] == 127
-            || (b[0] == 169 && b[1] == 254)
-            || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)
-            || (b[0] == 192 && b[1] == 168)
-            || b[0] >= 224;
-    }
-
-    private static bool IsBlockedIPv6(IPAddress address)
-    {
-        if (address.IsIPv6LinkLocal || address.IsIPv6Multicast || address.IsIPv6SiteLocal)
-        {
-            return true;
-        }
-
-        Span<byte> b = stackalloc byte[16];
-        if (!address.TryWriteBytes(b, out int written) || written != 16)
-        {
-            return true;
-        }
-
-        bool allZero = true;
-        for (int i = 0; i < 16; i++)
-        {
-            if (b[i] != 0)
-            {
-                allZero = false;
-                break;
-            }
-        }
-
-        if (allZero)
-        {
-            return true;
-        }
-
-        // Unique local addresses (fc00::/7) include cloud IPv6 metadata endpoints (fd00:ec2::254).
-        if ((b[0] & 0xFE) == 0xFC)
-        {
-            return true;
-        }
-
-        // Explicitly block IPv4-mapped IPv6 prefix (::ffff:0:0/96).
-        bool isMapped = true;
-        for (int i = 0; i < 10; i++)
-        {
-            if (b[i] != 0)
-            {
-                isMapped = false;
-                break;
-            }
-        }
-
-        return isMapped && b[10] == 0xFF && b[11] == 0xFF;
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
@@ -478,6 +465,12 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
             return;
         }
 
+        if (!IsPortAllowed(port))
+        {
+            await SendStaticResponseAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            return;
+        }
+
         IPAddress? resolved = await AuthorizeAndResolveAsync(host, ct).ConfigureAwait(false);
         if (resolved is null)
         {
@@ -510,7 +503,7 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         byte[] trailingBytes,
         CancellationToken ct)
     {
-        if (!TryExtractPlainHttpHostPort(target, headerText, out string host, out int port))
+        if (!TryExtractPlainHttpHostPort(target, headerText, out string host, out int port) || !IsPortAllowed(port))
         {
             await SendStaticResponseAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
             return;
@@ -598,14 +591,20 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
     }
 
-    private static async Task RelayBidirectionallyAsync(
+    private async Task RelayBidirectionallyAsync(
         NetworkStream clientStream,
         NetworkStream upstreamStream,
         CancellationToken ct)
     {
         using CancellationTokenSource relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Task clientToUpstream = CopySafeAsync(clientStream, upstreamStream, relayCts.Token);
-        Task upstreamToClient = CopySafeAsync(upstreamStream, clientStream, relayCts.Token);
+        TimeSpan? idleTimeout = _idleTunnelTimeout;
+        if (idleTimeout.HasValue)
+        {
+            relayCts.CancelAfter(idleTimeout.Value);
+        }
+
+        Task clientToUpstream = CopyWithIdleTimeoutAsync(clientStream, upstreamStream, relayCts, idleTimeout);
+        Task upstreamToClient = CopyWithIdleTimeoutAsync(upstreamStream, clientStream, relayCts, idleTimeout);
 
         await Task.WhenAny(clientToUpstream, upstreamToClient).ConfigureAwait(false);
         await relayCts.CancelAsync().ConfigureAwait(false);
@@ -619,13 +618,55 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
     }
 
-    private static async Task CopySafeAsync(Stream source, Stream destination, CancellationToken ct)
+    private static async Task CopyWithIdleTimeoutAsync(
+        Stream source,
+        Stream destination,
+        CancellationTokenSource relayCts,
+        TimeSpan? idleTimeout)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(RelayBufferSize);
+        try
+        {
+            CancellationToken ct = relayCts.Token;
+            while (true)
+            {
+                int read = await source.ReadAsync(buffer.AsMemory(0, RelayBufferSize), ct).ConfigureAwait(false);
+                if (read == 0)
+                {
+                    return;
+                }
+
+                if (idleTimeout.HasValue)
+                {
+                    TryResetIdleTimer(relayCts, idleTimeout.Value);
+                }
+
+                await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                if (idleTimeout.HasValue)
+                {
+                    TryResetIdleTimer(relayCts, idleTimeout.Value);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+        {
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void TryResetIdleTimer(CancellationTokenSource cts, TimeSpan idleTimeout)
     {
         try
         {
-            await source.CopyToAsync(destination, RelayBufferSize, ct).ConfigureAwait(false);
+            if (!cts.IsCancellationRequested)
+            {
+                cts.CancelAfter(idleTimeout);
+            }
         }
-        catch (Exception ex) when (ex is OperationCanceledException or IOException or SocketException or ObjectDisposedException)
+        catch (ObjectDisposedException)
         {
         }
     }

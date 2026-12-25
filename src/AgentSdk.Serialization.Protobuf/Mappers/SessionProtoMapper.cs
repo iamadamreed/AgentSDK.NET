@@ -1,4 +1,5 @@
 using System.Globalization;
+using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -49,8 +50,8 @@ internal static class SessionProtoMapper
             AgentEventEnvelopeProto.PayloadOneofCase.AgentProcess => FromAgentProcess(envelope, envelope.AgentProcess),
             AgentEventEnvelopeProto.PayloadOneofCase.Notice => FromNotice(envelope, envelope.Notice),
             AgentEventEnvelopeProto.PayloadOneofCase.FlowControl => FromFlowControl(envelope, envelope.FlowControl),
-            AgentEventEnvelopeProto.PayloadOneofCase.None => throw new InvalidDataException("Protobuf AgentEventEnvelopeProto is missing a payload."),
-            _ => throw new InvalidDataException($"Unsupported AgentEventEnvelopeProto payload case '{envelope.PayloadCase}'."),
+            AgentEventEnvelopeProto.PayloadOneofCase.UnknownEvent => FromUnknownEvent(envelope, envelope.UnknownEvent),
+            _ => FromUnrecognizedEnvelope(envelope, payload),
         };
     }
 
@@ -386,6 +387,9 @@ internal static class SessionProtoMapper
                 break;
             case FlowControlEvent flow:
                 envelope.FlowControl = ToFlowControlProto(flow);
+                break;
+            case UnknownAgentEvent unknown:
+                envelope.UnknownEvent = ToUnknownEventProto(unknown);
                 break;
             default:
                 throw new NotSupportedException($"Unsupported AgentEvent type '{value.GetType().FullName}'.");
@@ -907,6 +911,92 @@ internal static class SessionProtoMapper
             Detail = payload.HasDetail ? payload.Detail : null,
         };
 
+    private static UnknownEventPayloadProto ToUnknownEventProto(UnknownAgentEvent value)
+    {
+        UnknownEventPayloadProto proto = new()
+        {
+            RawDiscriminator = value.RawDiscriminator,
+        };
+
+        if (value.RawPayloadJson is not null)
+        {
+            proto.RawPayloadJson = value.RawPayloadJson;
+        }
+
+        return proto;
+    }
+
+    private static UnknownAgentEvent FromUnknownEvent(AgentEventEnvelopeProto env, UnknownEventPayloadProto payload)
+    {
+        RecordUnknownEvent(payload.RawDiscriminator);
+        return new UnknownAgentEvent
+        {
+            SessionId = new SessionId(string.IsNullOrWhiteSpace(env.SessionId) ? "unknown" : env.SessionId),
+            Sequence = env.Sequence,
+            JournalEpoch = string.IsNullOrWhiteSpace(env.JournalEpoch) ? "unknown" : env.JournalEpoch,
+            WorkerEpoch = env.WorkerEpoch,
+            AgentEpoch = env.AgentEpoch,
+            SourceLine = env.SourceLine,
+            SourceTimestampUtc = FromTimestamp(env.SourceTimestampUtc),
+            PublishedAtUtc = FromTimestamp(env.PublishedAtUtc),
+            EventId = string.IsNullOrWhiteSpace(env.EventId) ? "unknown" : env.EventId,
+            RawDiscriminator = payload.RawDiscriminator,
+            RawPayloadJson = payload.HasRawPayloadJson ? payload.RawPayloadJson : null,
+        };
+    }
+
+    private static UnknownAgentEvent FromUnrecognizedEnvelope(AgentEventEnvelopeProto env, ReadOnlySpan<byte> payload)
+    {
+        int? unknownFieldNumber = FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 22);
+        string discriminator = unknownFieldNumber is { } fieldNumber
+            ? $"protobuf:field_{fieldNumber}"
+            : env.PayloadCase == AgentEventEnvelopeProto.PayloadOneofCase.None
+                ? "protobuf:payload_none"
+                : $"protobuf:{env.PayloadCase}";
+
+        RecordUnknownEvent(discriminator);
+        string rawPayloadJson = $"{{\"encoding\":\"base64\",\"payload\":\"{Convert.ToBase64String(payload)}\"}}";
+
+        return new UnknownAgentEvent
+        {
+            SessionId = new SessionId(string.IsNullOrWhiteSpace(env.SessionId) ? "unknown" : env.SessionId),
+            Sequence = env.Sequence,
+            JournalEpoch = string.IsNullOrWhiteSpace(env.JournalEpoch) ? "unknown" : env.JournalEpoch,
+            WorkerEpoch = env.WorkerEpoch,
+            AgentEpoch = env.AgentEpoch,
+            SourceLine = env.SourceLine,
+            SourceTimestampUtc = FromTimestamp(env.SourceTimestampUtc),
+            PublishedAtUtc = FromTimestamp(env.PublishedAtUtc),
+            EventId = string.IsNullOrWhiteSpace(env.EventId) ? "unknown" : env.EventId,
+            RawDiscriminator = discriminator,
+            RawPayloadJson = rawPayloadJson,
+        };
+    }
+
+    internal static int? FindFirstUnknownFieldNumber(ReadOnlySpan<byte> payload, int maxKnownFieldNumber)
+    {
+        CodedInputStream input = new(payload.ToArray());
+        uint tag;
+        while ((tag = input.ReadTag()) != 0)
+        {
+            int fieldNumber = WireFormat.GetTagFieldNumber(tag);
+            if (fieldNumber > maxKnownFieldNumber)
+            {
+                return fieldNumber;
+            }
+
+            input.SkipLastField();
+        }
+
+        return null;
+    }
+
+    internal static void RecordUnknownEvent(string discriminator) =>
+        AgentSdkDiagnostics.UnknownEvents.Add(
+            1,
+            new KeyValuePair<string, object?>("wire.format", "protobuf"),
+            new KeyValuePair<string, object?>("wire.discriminator", discriminator));
+
     private static SessionSnapshotProto CreateSnapshotProtoBase(SessionSnapshot value) =>
         new()
         {
@@ -1206,17 +1296,29 @@ internal static class SessionProtoMapper
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported SessionState value."),
     };
 
-    private static SessionState FromSessionStateProto(SessionStateProto value) => value switch
+    private static SessionState FromSessionStateProto(SessionStateProto value)
     {
-        SessionStateProto.Unspecified => SessionState.Unspecified,
-        SessionStateProto.Starting => SessionState.Starting,
-        SessionStateProto.WarmIdle => SessionState.WarmIdle,
-        SessionStateProto.RunningTurn => SessionState.RunningTurn,
-        SessionStateProto.WaitingExternal => SessionState.WaitingExternal,
-        SessionStateProto.AsleepIdle => SessionState.AsleepIdle,
-        SessionStateProto.Closed => SessionState.Closed,
-        _ => throw new InvalidDataException($"Unsupported SessionStateProto value '{(int)value}'."),
-    };
+        switch (value)
+        {
+            case SessionStateProto.Unspecified:
+                return SessionState.Unspecified;
+            case SessionStateProto.Starting:
+                return SessionState.Starting;
+            case SessionStateProto.WarmIdle:
+                return SessionState.WarmIdle;
+            case SessionStateProto.RunningTurn:
+                return SessionState.RunningTurn;
+            case SessionStateProto.WaitingExternal:
+                return SessionState.WaitingExternal;
+            case SessionStateProto.AsleepIdle:
+                return SessionState.AsleepIdle;
+            case SessionStateProto.Closed:
+                return SessionState.Closed;
+            default:
+                RecordUnknownEvent($"enum:SessionStateProto:{(int)value}");
+                return SessionState.Unspecified;
+        }
+    }
 
     private static TurnOutcomeProto ToTurnOutcomeProto(TurnOutcome value) => value switch
     {
@@ -1232,19 +1334,33 @@ internal static class SessionProtoMapper
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported TurnOutcome value."),
     };
 
-    private static TurnOutcome FromTurnOutcomeProto(TurnOutcomeProto value) => value switch
+    private static TurnOutcome FromTurnOutcomeProto(TurnOutcomeProto value)
     {
-        TurnOutcomeProto.Unspecified => TurnOutcome.Unspecified,
-        TurnOutcomeProto.Success => TurnOutcome.Success,
-        TurnOutcomeProto.Error => TurnOutcome.Error,
-        TurnOutcomeProto.Interrupted => TurnOutcome.Interrupted,
-        TurnOutcomeProto.QuotaLimit => TurnOutcome.QuotaLimit,
-        TurnOutcomeProto.MaxTurns => TurnOutcome.MaxTurns,
-        TurnOutcomeProto.BudgetExceeded => TurnOutcome.BudgetExceeded,
-        TurnOutcomeProto.Yielded => TurnOutcome.Yielded,
-        TurnOutcomeProto.ProcessExit => TurnOutcome.ProcessExit,
-        _ => throw new InvalidDataException($"Unsupported TurnOutcomeProto value '{(int)value}'."),
-    };
+        switch (value)
+        {
+            case TurnOutcomeProto.Unspecified:
+                return TurnOutcome.Unspecified;
+            case TurnOutcomeProto.Success:
+                return TurnOutcome.Success;
+            case TurnOutcomeProto.Error:
+                return TurnOutcome.Error;
+            case TurnOutcomeProto.Interrupted:
+                return TurnOutcome.Interrupted;
+            case TurnOutcomeProto.QuotaLimit:
+                return TurnOutcome.QuotaLimit;
+            case TurnOutcomeProto.MaxTurns:
+                return TurnOutcome.MaxTurns;
+            case TurnOutcomeProto.BudgetExceeded:
+                return TurnOutcome.BudgetExceeded;
+            case TurnOutcomeProto.Yielded:
+                return TurnOutcome.Yielded;
+            case TurnOutcomeProto.ProcessExit:
+                return TurnOutcome.ProcessExit;
+            default:
+                RecordUnknownEvent($"enum:TurnOutcomeProto:{(int)value}");
+                return TurnOutcome.Unspecified;
+        }
+    }
 
     private static ProcessExitReasonProto ToProcessExitReasonProto(ProcessExitReason value) => value switch
     {
@@ -1262,19 +1378,35 @@ internal static class SessionProtoMapper
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported ProcessExitReason value."),
     };
 
-    private static ProcessExitReason FromProcessExitReasonProto(ProcessExitReasonProto value) => value switch
+    private static ProcessExitReason FromProcessExitReasonProto(ProcessExitReasonProto value)
     {
-        ProcessExitReasonProto.Normal => ProcessExitReason.Normal,
-        ProcessExitReasonProto.NonZeroExit => ProcessExitReason.NonZeroExit,
-        ProcessExitReasonProto.Signaled => ProcessExitReason.Signaled,
-        ProcessExitReasonProto.Timeout => ProcessExitReason.Timeout,
-        ProcessExitReasonProto.Crash => ProcessExitReason.Crash,
-        ProcessExitReasonProto.Oom => ProcessExitReason.Oom,
-        ProcessExitReasonProto.WatchdogKilled => ProcessExitReason.WatchdogKilled,
-        ProcessExitReasonProto.LeaseExpired => ProcessExitReason.LeaseExpired,
-        ProcessExitReasonProto.HolderLost => ProcessExitReason.HolderLost,
-        ProcessExitReasonProto.MemoryLimitExceeded => ProcessExitReason.MemoryLimitExceeded,
-        ProcessExitReasonProto.OutputLimitExceeded => ProcessExitReason.OutputLimitExceeded,
-        _ => throw new InvalidDataException($"Unsupported ProcessExitReasonProto value '{(int)value}'."),
-    };
+        switch (value)
+        {
+            case ProcessExitReasonProto.Normal:
+                return ProcessExitReason.Normal;
+            case ProcessExitReasonProto.NonZeroExit:
+                return ProcessExitReason.NonZeroExit;
+            case ProcessExitReasonProto.Signaled:
+                return ProcessExitReason.Signaled;
+            case ProcessExitReasonProto.Timeout:
+                return ProcessExitReason.Timeout;
+            case ProcessExitReasonProto.Crash:
+                return ProcessExitReason.Crash;
+            case ProcessExitReasonProto.Oom:
+                return ProcessExitReason.Oom;
+            case ProcessExitReasonProto.WatchdogKilled:
+                return ProcessExitReason.WatchdogKilled;
+            case ProcessExitReasonProto.LeaseExpired:
+                return ProcessExitReason.LeaseExpired;
+            case ProcessExitReasonProto.HolderLost:
+                return ProcessExitReason.HolderLost;
+            case ProcessExitReasonProto.MemoryLimitExceeded:
+                return ProcessExitReason.MemoryLimitExceeded;
+            case ProcessExitReasonProto.OutputLimitExceeded:
+                return ProcessExitReason.OutputLimitExceeded;
+            default:
+                RecordUnknownEvent($"enum:ProcessExitReasonProto:{(int)value}");
+                return ProcessExitReason.Normal;
+        }
+    }
 }

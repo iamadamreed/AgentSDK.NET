@@ -18,9 +18,10 @@ namespace AgentSdk.Harness.Antigravity;
 /// Isolates <c>HOME</c> under <see cref="HarnessStartSpec.ConfigDirectory"/> and stages MCP servers at the
 /// <c>HOME</c>-relative path <c>.gemini/config/mcp_config.json</c>. Only Streamable HTTP MCP servers are supported;
 /// stdio and legacy SSE transports are rejected with <see cref="CapabilityNotSupportedException"/>.
-/// Launches with <c>acp --stdio --disable-telemetry --app-data-dir antigravity-cli --gemini-dir .gemini</c>.
+/// Launches with <c>acp --stdio --disable-telemetry --app-data-dir antigravity-cli --gemini-dir &lt;absolute HOME/.gemini&gt;</c>
+/// and forces isolated file-based OAuth storage via <c>AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1</c>.
 /// </remarks>
-public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
+public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 {
     private const string DefaultExecutableName = "agy";
     private const string McpConfigFileName = "mcp_config.json";
@@ -36,19 +37,13 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
         SupportsStdioMcp: false,
         SupportsWarmMultiTurn: true)
     {
-        SupportsConcurrentOAuthAccounts = false,
+        SupportsConcurrentOAuthAccounts = true,
     };
 
-    private static readonly string[] s_launchArguments =
-    [
-        "acp",
-        "--stdio",
-        "--disable-telemetry",
-        "--app-data-dir",
-        "antigravity-cli",
-        "--gemini-dir",
-        ".gemini",
-    ];
+    private const string ForceFileTokenStorageEnvVar = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
+    private const string UnifiedSessionMarkerFileName = "antigravity-unified-session";
+    private const string LegacyTokenFileName = "antigravity-oauth-token";
+    private const string UnifiedTokenFileName = "antigravity-oauth-token-unified";
 
     private static readonly string[] s_authEnvVars =
     [
@@ -90,6 +85,133 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
     public override AgentCapabilities StaticCapabilities => Capabilities;
 
     /// <inheritdoc />
+    void IHarnessDriver.StageForkSessionFiles(
+        string sourceConfigDirectory,
+        string targetConfigDirectory,
+        string vendorSessionId) =>
+        StageForkSessionFiles(sourceConfigDirectory, targetConfigDirectory, vendorSessionId);
+
+    /// <inheritdoc />
+    byte[]? IHarnessDriver.TryReadRefreshedAuthFile(
+        string configDirectory,
+        AccountAuthMaterial launchedAuth) =>
+        TryReadRefreshedAuthFile(configDirectory, launchedAuth);
+
+    /// <summary>
+    /// Reads updated Antigravity OAuth token bytes written under <paramref name="configDirectory"/>
+    /// during a process run when they differ from <paramref name="launchedAuth"/>.
+    /// </summary>
+    /// <param name="configDirectory">The isolated session config directory.</param>
+    /// <param name="launchedAuth">The authentication material staged when the process launched.</param>
+    public static byte[]? TryReadRefreshedAuthFile(string configDirectory, AccountAuthMaterial launchedAuth)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(configDirectory);
+        ArgumentNullException.ThrowIfNull(launchedAuth);
+
+        if (launchedAuth.Kind != AccountAuthKind.AuthFile)
+        {
+            return null;
+        }
+
+        string homeDir = Path.Combine(Path.GetFullPath(configDirectory), "home");
+        string cliDir = Path.Combine(homeDir, ".gemini", "antigravity-cli");
+        string unifiedMarker = Path.Combine(homeDir, ".gemini", UnifiedSessionMarkerFileName);
+
+        string[] candidates = File.Exists(unifiedMarker)
+            ? [Path.Combine(cliDir, UnifiedTokenFileName), Path.Combine(cliDir, LegacyTokenFileName)]
+            : [Path.Combine(cliDir, LegacyTokenFileName)];
+
+        foreach (string path in candidates)
+        {
+            if (TryReadChangedJsonFile(path, launchedAuth.SecretBytes.Span) is { } updated)
+            {
+                return updated;
+            }
+        }
+
+        return null;
+    }
+
+    private static byte[]? TryReadChangedJsonFile(string path, ReadOnlySpan<byte> originalBytes)
+    {
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        byte[] current = File.ReadAllBytes(path);
+        if (current.Length == 0 || current.AsSpan().SequenceEqual(originalBytes))
+        {
+            return null;
+        }
+
+        try
+        {
+            using JsonDocument _ = JsonDocument.Parse(current);
+            return current;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Copies the minimal Antigravity conversation database needed to fork <paramref name="vendorSessionId"/>
+    /// across isolated <see cref="HarnessStartSpec.ConfigDirectory"/> roots.
+    /// </summary>
+    /// <param name="sourceConfigDir">Source session's isolated configuration root directory.</param>
+    /// <param name="targetConfigDir">Target forked session's isolated configuration root directory.</param>
+    /// <param name="vendorSessionId">The parent vendor session identifier to stage.</param>
+    public static void StageForkSessionFiles(string sourceConfigDir, string targetConfigDir, string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceConfigDir);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetConfigDir);
+        ValidateSessionIdentifierSegment(vendorSessionId);
+
+        string fullSource = Path.GetFullPath(sourceConfigDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string fullTarget = Path.GetFullPath(targetConfigDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(fullSource, fullTarget, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        string sourceConversationsDir = Path.Combine(fullSource, "home", ".gemini", "antigravity-cli", "conversations");
+        string sourceDbPath = Path.Combine(sourceConversationsDir, string.Concat(vendorSessionId, ".db"));
+        if (!File.Exists(sourceDbPath))
+        {
+            return;
+        }
+
+        string targetConversationsDir = Path.Combine(fullTarget, "home", ".gemini", "antigravity-cli", "conversations");
+        Directory.CreateDirectory(targetConversationsDir);
+        CopyFileIfExists(sourceDbPath, Path.Combine(targetConversationsDir, string.Concat(vendorSessionId, ".db")));
+        CopyFileIfExists(string.Concat(sourceDbPath, "-wal"), Path.Combine(targetConversationsDir, string.Concat(vendorSessionId, ".db-wal")));
+        CopyFileIfExists(string.Concat(sourceDbPath, "-shm"), Path.Combine(targetConversationsDir, string.Concat(vendorSessionId, ".db-shm")));
+    }
+
+    private static void CopyFileIfExists(string sourcePath, string targetPath)
+    {
+        if (File.Exists(sourcePath))
+        {
+            File.Copy(sourcePath, targetPath, overwrite: true);
+        }
+    }
+
+    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
+        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
+            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
+            || vendorSessionId.Contains('/', StringComparison.Ordinal)
+            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
+            || vendorSessionId.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
+        }
+    }
+
+    /// <inheritdoc />
     protected override bool SupportsStdioMcp => false;
 
     /// <inheritdoc />
@@ -111,11 +233,12 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
         ArgumentNullException.ThrowIfNull(cleanEnvironment);
 
         string executablePath = ResolveExecutablePath();
-        string homeDir = Path.Combine(spec.ConfigDirectory, "home");
+        string homeDir = Path.GetFullPath(Path.Combine(spec.ConfigDirectory, "home"));
 
         Dictionary<string, string> environment = new(cleanEnvironment, StringComparer.Ordinal)
         {
             ["HOME"] = homeDir,
+            [ForceFileTokenStorageEnvVar] = "1",
         };
 
         ScrubAuthEnvironment(environment);
@@ -129,14 +252,30 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
             effectiveHomeDir = ApplyAccountAuth(auth, homeDir, environment, preLaunchFiles, credentials);
         }
 
+        effectiveHomeDir = Path.GetFullPath(effectiveHomeDir);
+        environment["HOME"] = effectiveHomeDir;
+        environment[ForceFileTokenStorageEnvVar] = "1";
+
+        string geminiDir = Path.Combine(effectiveHomeDir, ".gemini");
+        string[] launchArguments =
+        [
+            "acp",
+            "--stdio",
+            "--disable-telemetry",
+            "--app-data-dir",
+            "antigravity-cli",
+            "--gemini-dir",
+            geminiDir,
+        ];
+
         // Antigravity resolves mcp_config.json relative to HOME.
-        string mcpConfigPath = Path.Combine(effectiveHomeDir, ".gemini", "config", McpConfigFileName);
+        string mcpConfigPath = Path.Combine(geminiDir, "config", McpConfigFileName);
         preLaunchFiles[mcpConfigPath] = SerializeMcpConfig(spec.McpServers);
 
         return new AgentLaunchPlan
         {
             ExecutablePath = executablePath,
-            Arguments = s_launchArguments,
+            Arguments = launchArguments,
             WorkingDirectory = spec.WorkingDirectory,
             Environment = environment,
             PreLaunchFiles = preLaunchFiles,
@@ -201,8 +340,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
                 break;
 
             case AccountAuthKind.AuthFile:
-                string tokenPath = Path.Combine(homeDir, ".gemini", "antigravity-cli", "antigravity-oauth-token");
-                preLaunchFiles[tokenPath] = auth.SecretBytes;
+                StageOAuthTokenFiles(effectiveHomeDir, auth.SecretBytes, preLaunchFiles);
                 break;
 
             case AccountAuthKind.ManagedProfileDirectory:
@@ -223,6 +361,42 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase
         }
 
         return effectiveHomeDir;
+    }
+
+    private static void StageOAuthTokenFiles(
+        string homeDir,
+        ReadOnlyMemory<byte> secretBytes,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles)
+    {
+        string geminiDir = Path.Combine(homeDir, ".gemini");
+        string cliDir = Path.Combine(geminiDir, "antigravity-cli");
+        preLaunchFiles[Path.Combine(cliDir, LegacyTokenFileName)] = secretBytes;
+
+        if (IsUnifiedOAuthDocument(secretBytes))
+        {
+            preLaunchFiles[Path.Combine(cliDir, UnifiedTokenFileName)] = secretBytes;
+            preLaunchFiles[Path.Combine(geminiDir, UnifiedSessionMarkerFileName)] = ReadOnlyMemory<byte>.Empty;
+        }
+    }
+
+    private static bool IsUnifiedOAuthDocument(ReadOnlyMemory<byte> secretBytes)
+    {
+        if (secretBytes.IsEmpty)
+        {
+            return false;
+        }
+
+        try
+        {
+            using JsonDocument doc = JsonDocument.Parse(secretBytes);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                && doc.RootElement.TryGetProperty("unified", out JsonElement unified)
+                && unified.ValueKind == JsonValueKind.True;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)

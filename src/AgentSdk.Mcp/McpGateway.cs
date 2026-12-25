@@ -631,38 +631,11 @@ public sealed class McpGateway
         throw new HttpRequestException($"Failed to connect to validated upstream '{endPoint.Host}:{endPoint.Port}'.", lastError);
     }
 
-    internal static bool IsDisallowedUpstreamIp(IPAddress address, bool allowLoopbackUpstreams)
-    {
-        IPAddress ip = address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address;
-        if (IPAddress.IsLoopback(ip))
-        {
-            return !allowLoopbackUpstreams;
-        }
-
-        if (ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any))
-        {
-            return true;
-        }
-
-        byte[] bytes = ip.GetAddressBytes();
-        if (ip.AddressFamily == AddressFamily.InterNetwork && bytes.Length == 4)
-        {
-            return bytes[0] == 0
-                || bytes[0] == 10
-                || (bytes[0] == 169 && bytes[1] == 254)
-                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
-                || (bytes[0] == 192 && bytes[1] == 168);
-        }
-
-        if (ip.AddressFamily == AddressFamily.InterNetworkV6 && bytes.Length == 16)
-        {
-            bool isLinkLocal = bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80;
-            bool isUla = (bytes[0] & 0xfe) == 0xfc;
-            return isLinkLocal || isUla;
-        }
-
-        return true;
-    }
+    internal static bool IsDisallowedUpstreamIp(IPAddress address, bool allowLoopbackUpstreams) =>
+        SsrfAddressClassifier.IsBlockedAddress(
+            address,
+            allowLoopback: allowLoopbackUpstreams,
+            includeLocalInterfaces: true);
 
     private Task<byte[]> ReadBoundedRequestBytesAsync(HttpRequest request, CancellationToken ct)
     {

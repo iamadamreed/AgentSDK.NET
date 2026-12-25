@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using AgentSdk.Nats.Registries;
 using AgentSdk.Nats.Storage;
 
@@ -7,20 +8,27 @@ namespace AgentSdk.Worker;
 
 /// <summary>
 /// Content-addressed local cache pulling and extracting SHA-256 verified zip bundle archives
-/// on demand from <see cref="NatsArtifactStore"/> with strict zip-slip and symlink rejection.
+/// on demand from <see cref="NatsArtifactStore"/> with strict zip-slip, symlink, case-collision
+/// protection, post-extract manifest SHA-256 verification, and LRU/TTL eviction bounds.
 /// </summary>
-public sealed class OnDemandBundleArchiveCache
+public sealed class OnDemandBundleArchiveCache : IDisposable
 {
     private const int Sha256HexLength = 64;
     private const string ExtractedMarkerFileName = ".extracted";
     private const string StagingDirectoryName = ".staging";
     private const int UnixFileTypeMask = 0xF000;
     private const int UnixSymlinkFileType = 0xA000;
+    private const int DefaultMaxCachedBundles = 64;
+    private const long DefaultMaxTotalCachedBytes = 1024L * 1024L * 1024L;
+    private static readonly TimeSpan DefaultEntryTtl = TimeSpan.FromHours(24);
 
     private readonly NatsArtifactStore _artifactStore;
     private readonly string _cacheRootDirectory;
     private readonly NatsCapabilityRegistry? _capabilityRegistry;
+    private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _downloadGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CacheEntryState> _entryStates = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _evictionGate = new(1, 1);
 
     /// <summary>
     /// Initializes a new instance of <see cref="OnDemandBundleArchiveCache"/>.
@@ -28,10 +36,12 @@ public sealed class OnDemandBundleArchiveCache
     /// <param name="artifactStore">Artifact store providing SHA-256 verified archive bytes.</param>
     /// <param name="cacheRootDirectory">Local directory where extracted archives are cached by digest.</param>
     /// <param name="capabilityRegistry">Optional watchable capability registry associated with the cache.</param>
+    /// <param name="timeProvider">Optional clock used for TTL and LRU eviction decisions.</param>
     public OnDemandBundleArchiveCache(
         NatsArtifactStore artifactStore,
         string cacheRootDirectory,
-        NatsCapabilityRegistry? capabilityRegistry = null)
+        NatsCapabilityRegistry? capabilityRegistry = null,
+        TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(artifactStore);
         ArgumentException.ThrowIfNullOrWhiteSpace(cacheRootDirectory);
@@ -39,21 +49,37 @@ public sealed class OnDemandBundleArchiveCache
         _artifactStore = artifactStore;
         _cacheRootDirectory = Path.GetFullPath(cacheRootDirectory);
         _capabilityRegistry = capabilityRegistry;
+        _timeProvider = timeProvider ?? TimeProvider.System;
         Directory.CreateDirectory(_cacheRootDirectory);
     }
 
     /// <summary>Gets the optional capability registry associated with this cache.</summary>
     public NatsCapabilityRegistry? CapabilityRegistry => _capabilityRegistry;
 
+    /// <summary>Gets or sets the maximum number of extracted bundles retained in the local cache.</summary>
+    public int MaxCachedBundles { get; set; } = DefaultMaxCachedBundles;
+
+    /// <summary>Gets or sets the maximum total size in bytes retained across all cached bundles.</summary>
+    public long MaxTotalCachedBytes { get; set; } = DefaultMaxTotalCachedBytes;
+
+    /// <summary>Gets or sets the maximum idle TTL before a cached bundle is considered expired and eligible for eviction.</summary>
+    public TimeSpan EntryTtl { get; set; } = DefaultEntryTtl;
+
     /// <summary>
-    /// Checks whether the archive identified by <paramref name="sha256Hex"/> is already extracted in the local cache.
+    /// Checks whether the archive identified by <paramref name="sha256Hex"/> is already extracted and unexpired in the local cache.
     /// </summary>
     /// <param name="sha256Hex">64-character hexadecimal SHA-256 digest.</param>
-    /// <returns><see langword="true"/> when the archive extraction marker exists; otherwise <see langword="false"/>.</returns>
+    /// <returns><see langword="true"/> when the archive extraction marker exists and has not expired; otherwise <see langword="false"/>.</returns>
     public bool IsCached(string sha256Hex)
     {
         string normalized = ValidateAndNormalizeSha256(sha256Hex);
-        return File.Exists(GetMarkerPath(normalized));
+        string markerPath = GetMarkerPath(normalized);
+        if (!File.Exists(markerPath))
+        {
+            return false;
+        }
+
+        return !IsExpired(normalized, markerPath, _timeProvider.GetUtcNow());
     }
 
     /// <summary>
@@ -65,12 +91,15 @@ public sealed class OnDemandBundleArchiveCache
     /// <returns>The absolute path to the extracted archive directory.</returns>
     /// <exception cref="ArgumentException">Thrown when <paramref name="sha256Hex"/> is not a valid 64-character hex digest.</exception>
     /// <exception cref="FileNotFoundException">Thrown when the archive does not exist in <see cref="NatsArtifactStore"/>.</exception>
-    /// <exception cref="InvalidDataException">Thrown when an archive entry attempts path traversal or contains a symlink.</exception>
+    /// <exception cref="InvalidDataException">Thrown when an archive entry attempts path traversal, contains a symlink, or fails post-extract SHA-256 manifest verification.</exception>
+    /// <exception cref="InvalidOperationException">Thrown when the archive contains duplicate or case-colliding normalized paths.</exception>
     public async Task<string> EnsureArchiveExtractedAsync(string sha256Hex, CancellationToken ct = default)
     {
         string normalized = ValidateAndNormalizeSha256(sha256Hex);
         string targetDirectory = GetTargetDirectory(normalized);
-        if (File.Exists(Path.Combine(targetDirectory, ExtractedMarkerFileName)))
+        string markerPath = Path.Combine(targetDirectory, ExtractedMarkerFileName);
+
+        if (TryTouchIfValidCacheHit(normalized, markerPath))
         {
             return targetDirectory;
         }
@@ -79,9 +108,15 @@ public sealed class OnDemandBundleArchiveCache
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (File.Exists(Path.Combine(targetDirectory, ExtractedMarkerFileName)))
+            if (TryTouchIfValidCacheHit(normalized, markerPath))
             {
                 return targetDirectory;
+            }
+
+            if (Directory.Exists(targetDirectory))
+            {
+                TryDeleteDirectory(targetDirectory);
+                _entryStates.TryRemove(normalized, out _);
             }
 
             byte[] archiveBytes = await _artifactStore.GetArchiveAsync(normalized, ct).ConfigureAwait(false)
@@ -89,17 +124,21 @@ public sealed class OnDemandBundleArchiveCache
                     $"Bundle archive '{normalized}' was not found in artifact store.",
                     normalized);
 
-            await ExtractAtomicallyAsync(archiveBytes, normalized, targetDirectory, ct).ConfigureAwait(false);
-            return targetDirectory;
+            long extractedBytes = await ExtractAtomicallyAsync(archiveBytes, normalized, targetDirectory, ct)
+                .ConfigureAwait(false);
+            _entryStates[normalized] = new CacheEntryState(extractedBytes, _timeProvider.GetUtcNow());
         }
         finally
         {
             gate.Release();
         }
+
+        _ = await EvictExpiredAndOverflowAsync(protectedHash: normalized, ct).ConfigureAwait(false);
+        return targetDirectory;
     }
 
     /// <summary>
-    /// Lists the SHA-256 digests of all extracted archives currently present in the local cache.
+    /// Lists the SHA-256 digests of all extracted, unexpired archives currently present in the local cache.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A sorted list of lowercase 64-character SHA-256 hex digests.</returns>
@@ -112,14 +151,22 @@ public sealed class OnDemandBundleArchiveCache
             return Task.FromResult<IReadOnlyList<string>>([]);
         }
 
+        DateTimeOffset now = _timeProvider.GetUtcNow();
         List<string> hashes = [];
         foreach (string directory in Directory.EnumerateDirectories(_cacheRootDirectory))
         {
             ct.ThrowIfCancellationRequested();
             string name = Path.GetFileName(directory);
-            if (IsValidSha256Hex(name) && File.Exists(Path.Combine(directory, ExtractedMarkerFileName)))
+            string markerPath = Path.Combine(directory, ExtractedMarkerFileName);
+            if (!IsValidSha256Hex(name) || !File.Exists(markerPath))
             {
-                hashes.Add(name.ToLowerInvariant());
+                continue;
+            }
+
+            string normalized = name.ToLowerInvariant();
+            if (!IsExpired(normalized, markerPath, now))
+            {
+                hashes.Add(normalized);
             }
         }
 
@@ -127,7 +174,155 @@ public sealed class OnDemandBundleArchiveCache
         return Task.FromResult<IReadOnlyList<string>>(hashes);
     }
 
-    private async Task ExtractAtomicallyAsync(
+    /// <summary>
+    /// Evicts expired bundles and least-recently-used entries exceeding configured count or byte bounds.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The number of cached bundle directories removed.</returns>
+    public Task<int> EvictExpiredAndOverflowAsync(CancellationToken ct = default) =>
+        EvictExpiredAndOverflowAsync(protectedHash: null, ct);
+
+    private async Task<int> EvictExpiredAndOverflowAsync(string? protectedHash, CancellationToken ct)
+    {
+        await _evictionGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!Directory.Exists(_cacheRootDirectory))
+            {
+                return 0;
+            }
+
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            List<CacheSnapshotEntry> entries = SnapshotCacheEntries(now, ct);
+            int evicted = RemoveExpiredEntries(entries, protectedHash, now);
+            evicted += RemoveOverflowEntries(entries, protectedHash);
+            return evicted;
+        }
+        finally
+        {
+            _evictionGate.Release();
+        }
+    }
+
+    private List<CacheSnapshotEntry> SnapshotCacheEntries(DateTimeOffset now, CancellationToken ct)
+    {
+        List<CacheSnapshotEntry> entries = [];
+        foreach (string directory in Directory.EnumerateDirectories(_cacheRootDirectory))
+        {
+            ct.ThrowIfCancellationRequested();
+            string name = Path.GetFileName(directory);
+            if (!IsValidSha256Hex(name))
+            {
+                continue;
+            }
+
+            string normalized = name.ToLowerInvariant();
+            string markerPath = Path.Combine(directory, ExtractedMarkerFileName);
+            if (!File.Exists(markerPath))
+            {
+                continue;
+            }
+
+            CacheEntryState state = _entryStates.GetOrAdd(
+                normalized,
+                _ => new CacheEntryState(ComputeDirectorySizeBytes(directory), GetMarkerLastWriteUtc(markerPath, now)));
+            entries.Add(new CacheSnapshotEntry(normalized, directory, state.SizeBytes, state.LastAccessedUtc));
+        }
+
+        return entries;
+    }
+
+    private int RemoveExpiredEntries(List<CacheSnapshotEntry> entries, string? protectedHash, DateTimeOffset now)
+    {
+        int evicted = 0;
+        for (int i = entries.Count - 1; i >= 0; i--)
+        {
+            CacheSnapshotEntry entry = entries[i];
+            if (string.Equals(entry.Hash, protectedHash, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (now - entry.LastAccessedUtc > EntryTtl)
+            {
+                TryDeleteDirectory(entry.Directory);
+                _entryStates.TryRemove(entry.Hash, out _);
+                entries.RemoveAt(i);
+                evicted++;
+            }
+        }
+
+        return evicted;
+    }
+
+    private int RemoveOverflowEntries(List<CacheSnapshotEntry> entries, string? protectedHash)
+    {
+        int maxCount = Math.Max(0, MaxCachedBundles);
+        long maxBytes = Math.Max(0L, MaxTotalCachedBytes);
+        long totalBytes = 0;
+        foreach (CacheSnapshotEntry entry in entries)
+        {
+            totalBytes += entry.SizeBytes;
+        }
+
+        if (entries.Count <= maxCount && totalBytes <= maxBytes)
+        {
+            return 0;
+        }
+
+        entries.Sort(static (a, b) =>
+        {
+            int timeCmp = a.LastAccessedUtc.CompareTo(b.LastAccessedUtc);
+            return timeCmp != 0 ? timeCmp : string.CompareOrdinal(a.Hash, b.Hash);
+        });
+
+        int evicted = 0;
+        for (int i = 0; i < entries.Count && (entries.Count - evicted > maxCount || totalBytes > maxBytes); i++)
+        {
+            CacheSnapshotEntry candidate = entries[i];
+            if (string.Equals(candidate.Hash, protectedHash, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            TryDeleteDirectory(candidate.Directory);
+            _entryStates.TryRemove(candidate.Hash, out _);
+            totalBytes -= candidate.SizeBytes;
+            evicted++;
+        }
+
+        return evicted;
+    }
+
+    private bool TryTouchIfValidCacheHit(string normalized, string markerPath)
+    {
+        if (!File.Exists(markerPath))
+        {
+            return false;
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        if (IsExpired(normalized, markerPath, now))
+        {
+            return false;
+        }
+
+        _entryStates.AddOrUpdate(
+            normalized,
+            _ => new CacheEntryState(ComputeDirectorySizeBytes(GetTargetDirectory(normalized)), now),
+            (_, existing) => existing with { LastAccessedUtc = now });
+        return true;
+    }
+
+    private bool IsExpired(string normalized, string markerPath, DateTimeOffset now)
+    {
+        DateTimeOffset lastAccessed = _entryStates.TryGetValue(normalized, out CacheEntryState state)
+            ? state.LastAccessedUtc
+            : GetMarkerLastWriteUtc(markerPath, now);
+        return now - lastAccessed > EntryTtl;
+    }
+
+    private async Task<long> ExtractAtomicallyAsync(
         byte[] archiveBytes,
         string sha256Hex,
         string targetDirectory,
@@ -141,13 +336,16 @@ public sealed class OnDemandBundleArchiveCache
 
         try
         {
-            await ExtractZipSafelyAsync(archiveBytes, stagingDirectory, ct).ConfigureAwait(false);
+            (Dictionary<string, string> manifest, long totalBytes) =
+                await ExtractZipSafelyAsync(archiveBytes, stagingDirectory, ct).ConfigureAwait(false);
+            await VerifyExtractedManifestAsync(stagingDirectory, manifest, ct).ConfigureAwait(false);
             await File.WriteAllTextAsync(
                 Path.Combine(stagingDirectory, ExtractedMarkerFileName),
-                sha256Hex,
+                FormatMarkerContent(sha256Hex, manifest),
                 ct).ConfigureAwait(false);
 
             CommitStagingDirectory(stagingDirectory, targetDirectory);
+            return totalBytes;
         }
         catch
         {
@@ -156,7 +354,10 @@ public sealed class OnDemandBundleArchiveCache
         }
     }
 
-    private static async Task ExtractZipSafelyAsync(byte[] archiveBytes, string stagingDirectory, CancellationToken ct)
+    private static async Task<(Dictionary<string, string> Manifest, long TotalBytes)> ExtractZipSafelyAsync(
+        byte[] archiveBytes,
+        string stagingDirectory,
+        CancellationToken ct)
     {
         string stagingFullPath = Path.GetFullPath(stagingDirectory);
         string stagingPrefix = stagingFullPath.EndsWith(Path.DirectorySeparatorChar)
@@ -169,23 +370,48 @@ public sealed class OnDemandBundleArchiveCache
         using MemoryStream memory = new(archiveBytes, writable: false);
         using ZipArchive archive = new(memory, ZipArchiveMode.Read, leaveOpen: false);
 
+        ValidateNoCaseInsensitiveCollisions(archive);
+
+        Dictionary<string, string> manifest = new(StringComparer.Ordinal);
+        long totalBytes = 0;
         foreach (ZipArchiveEntry entry in archive.Entries)
         {
             ct.ThrowIfCancellationRequested();
-            await ExtractEntrySafelyAsync(entry, stagingFullPath, stagingPrefix, pathComparison, ct)
-                .ConfigureAwait(false);
+            (string? relativeKey, string? fileSha256, long writtenBytes) =
+                await ExtractEntrySafelyAsync(entry, stagingFullPath, stagingPrefix, pathComparison, ct)
+                    .ConfigureAwait(false);
+            if (relativeKey is not null && fileSha256 is not null)
+            {
+                manifest[relativeKey] = fileSha256;
+                totalBytes += writtenBytes;
+            }
+        }
+
+        return (manifest, totalBytes);
+    }
+
+    private static void ValidateNoCaseInsensitiveCollisions(ZipArchive archive)
+    {
+        HashSet<string> seenPaths = new(StringComparer.OrdinalIgnoreCase);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            ValidateEntrySafety(entry);
+            string normalized = NormalizeEntryKey(entry.FullName);
+            if (!seenPaths.Add(normalized))
+            {
+                throw new InvalidOperationException(
+                    $"Archive contains duplicate or case-colliding path '{entry.FullName}' (normalized: '{normalized}').");
+            }
         }
     }
 
-    private static async Task ExtractEntrySafelyAsync(
+    private static async Task<(string? RelativeKey, string? Sha256Hex, long BytesWritten)> ExtractEntrySafelyAsync(
         ZipArchiveEntry entry,
         string stagingFullPath,
         string stagingPrefix,
         StringComparison pathComparison,
         CancellationToken ct)
     {
-        ValidateEntrySafety(entry);
-
         string normalizedEntryName = entry.FullName.Replace('\\', '/');
         bool isDirectory = normalizedEntryName.EndsWith('/');
         string relativePath = normalizedEntryName.Replace('/', Path.DirectorySeparatorChar);
@@ -201,7 +427,7 @@ public sealed class OnDemandBundleArchiveCache
         if (isDirectory)
         {
             Directory.CreateDirectory(destinationPath);
-            return;
+            return (null, null, 0L);
         }
 
         string? parentDir = Path.GetDirectoryName(destinationPath);
@@ -209,6 +435,20 @@ public sealed class OnDemandBundleArchiveCache
         {
             Directory.CreateDirectory(parentDir);
         }
+
+        (string sha256Hex, long bytesWritten) = await CopyAndHashEntryAsync(entry, destinationPath, ct)
+            .ConfigureAwait(false);
+        return (NormalizeEntryKey(entry.FullName), sha256Hex, bytesWritten);
+    }
+
+    private static async Task<(string Sha256Hex, long BytesWritten)> CopyAndHashEntryAsync(
+        ZipArchiveEntry entry,
+        string destinationPath,
+        CancellationToken ct)
+    {
+        using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] buffer = new byte[81920];
+        long totalBytes = 0;
 
         Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
         await using (source.ConfigureAwait(false))
@@ -218,13 +458,74 @@ public sealed class OnDemandBundleArchiveCache
                 FileMode.Create,
                 FileAccess.Write,
                 FileShare.None,
-                bufferSize: 81920,
+                bufferSize: buffer.Length,
                 useAsync: true);
             await using (destination.ConfigureAwait(false))
             {
-                await source.CopyToAsync(destination, ct).ConfigureAwait(false);
+                int read;
+                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                {
+                    hasher.AppendData(buffer.AsSpan(0, read));
+                    await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    totalBytes += read;
+                }
             }
         }
+
+        return (Convert.ToHexStringLower(hasher.GetHashAndReset()), totalBytes);
+    }
+
+    private static async Task VerifyExtractedManifestAsync(
+        string stagingDirectory,
+        Dictionary<string, string> expectedManifest,
+        CancellationToken ct)
+    {
+        string stagingFullPath = Path.GetFullPath(stagingDirectory);
+        int seenFiles = 0;
+
+        foreach (string filePath in Directory.EnumerateFiles(stagingFullPath, "*", SearchOption.AllDirectories))
+        {
+            ct.ThrowIfCancellationRequested();
+            string relativeKey = Path.GetRelativePath(stagingFullPath, filePath).Replace('\\', '/');
+            if (!expectedManifest.TryGetValue(relativeKey, out string? expectedSha256))
+            {
+                throw new InvalidDataException($"Unexpected file '{relativeKey}' found in extracted bundle.");
+            }
+
+            FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
+            string actualSha256;
+            await using (stream.ConfigureAwait(false))
+            {
+                byte[] digest = await SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+                actualSha256 = Convert.ToHexStringLower(digest);
+            }
+
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    $"Post-extract SHA-256 verification failed for '{relativeKey}': " +
+                    $"expected '{expectedSha256}', got '{actualSha256}'.");
+            }
+
+            seenFiles++;
+        }
+
+        if (seenFiles != expectedManifest.Count)
+        {
+            throw new InvalidDataException(
+                $"Post-extract manifest file count mismatch: expected {expectedManifest.Count}, found {seenFiles}.");
+        }
+    }
+
+    private static string FormatMarkerContent(string bundleSha256, Dictionary<string, string> manifest)
+    {
+        List<string> lines = new(manifest.Count + 1) { bundleSha256 };
+        foreach (KeyValuePair<string, string> entry in manifest.OrderBy(static kv => kv.Key, StringComparer.Ordinal))
+        {
+            lines.Add($"{entry.Value}  {entry.Key}");
+        }
+
+        return string.Join('\n', lines);
     }
 
     private static void ValidateEntrySafety(ZipArchiveEntry entry)
@@ -258,6 +559,43 @@ public sealed class OnDemandBundleArchiveCache
         if (unixFileType == UnixSymlinkFileType)
         {
             throw new InvalidDataException($"Archive entry '{rawName}' is a symbolic link (rejected).");
+        }
+    }
+
+    private static string NormalizeEntryKey(string rawName) =>
+        rawName.Replace('\\', '/').TrimEnd('/');
+
+    private static long ComputeDirectorySizeBytes(string directory)
+    {
+        long total = 0;
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
+            {
+                total += new FileInfo(file).Length;
+            }
+        }
+        catch (IOException)
+        {
+            return 0L;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return 0L;
+        }
+
+        return total;
+    }
+
+    private static DateTimeOffset GetMarkerLastWriteUtc(string markerPath, DateTimeOffset fallback)
+    {
+        try
+        {
+            return new DateTimeOffset(File.GetLastWriteTimeUtc(markerPath), TimeSpan.Zero);
+        }
+        catch (IOException)
+        {
+            return fallback;
         }
     }
 
@@ -340,4 +678,26 @@ public sealed class OnDemandBundleArchiveCache
             // Best-effort cleanup of staging directory.
         }
     }
+
+    /// <summary>Releases internal synchronization handles owned by this cache instance.</summary>
+    public void Dispose()
+    {
+        _evictionGate.Dispose();
+        foreach (SemaphoreSlim gate in _downloadGates.Values)
+        {
+            gate.Dispose();
+        }
+
+        _downloadGates.Clear();
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private readonly record struct CacheEntryState(long SizeBytes, DateTimeOffset LastAccessedUtc);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
+    private readonly record struct CacheSnapshotEntry(
+        string Hash,
+        string Directory,
+        long SizeBytes,
+        DateTimeOffset LastAccessedUtc);
 }

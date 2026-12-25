@@ -49,6 +49,8 @@ AgentSdk.Session.DirectAgentClientOptions.Journal.get -> AgentSdk.Session.Storag
 AgentSdk.Session.DirectAgentClientOptions.Journal.init -> void
 AgentSdk.Session.DirectAgentClientOptions.McpServer.get -> AgentSdk.Mcp.WorkerMcpServer?
 AgentSdk.Session.DirectAgentClientOptions.McpServer.init -> void
+AgentSdk.Session.DirectAgentClientOptions.OAuthRefreshCoordinator.get -> AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator?
+AgentSdk.Session.DirectAgentClientOptions.OAuthRefreshCoordinator.init -> void
 AgentSdk.Session.DirectAgentClientOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost?
 AgentSdk.Session.DirectAgentClientOptions.ProcessHost.init -> void
 AgentSdk.Session.DirectAgentClientOptions.Registry.get -> AgentSdk.Session.Storage.ISessionRegistry?
@@ -60,8 +62,10 @@ AgentSdk.Session.DirectAgentClientOptions.TimeProvider.init -> void
 AgentSdk.Session.DirectAgentClientOptions.ToolPolicyCompiler.get -> AgentSdk.Capabilities.Tools.IToolPolicyCompiler?
 AgentSdk.Session.DirectAgentClientOptions.ToolPolicyCompiler.init -> void
 AgentSdk.Session.Permissions.CompiledToolPermissionPolicy
-AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.CompiledToolPermissionPolicy(AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, string! workingDirectory, AgentSdk.Capabilities.Tools.IToolPolicyCompiler? compiler = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null) -> void
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.CompiledToolPermissionPolicy(AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, string! workingDirectory, AgentSdk.Capabilities.Tools.IToolPolicyCompiler? compiler = null, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider = null, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.Task<System.Net.IPAddress![]!>!>? dnsResolver = null, bool allowContainerRuntimeSockets = false) -> void
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.CompiledToolPermissionPolicy(AgentSdk.Capabilities.Tools.ToolPolicySpec! policy, string! workingDirectory, AgentSdk.Capabilities.Tools.IToolPolicyCompiler? compiler, AgentSdk.Abstractions.Identifiers.AgentProviderId? provider) -> void
 AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.EvaluateAsync(AgentSdk.Abstractions.Harness.ToolPermissionRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Harness.ToolPermissionDecision!>
+AgentSdk.Session.Permissions.CompiledToolPermissionPolicy.ValidateWebFetchUrlAsync(string! rawUrl, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Harness.ToolPermissionDecision!>
 AgentSdk.Session.Permissions.IPermissionPolicy
 AgentSdk.Session.Runtime.SessionRuntime
 AgentSdk.Session.Runtime.SessionRuntime.Capabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
@@ -120,8 +124,12 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialSnapshot.get -> AgentSdk.A
 AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialSnapshot.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.get -> AgentSdk.Abstractions.Harness.StartMode
 AgentSdk.Session.Runtime.SessionRuntimeOptions.InitialStartMode.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InteractionAnswerTtl.get -> System.TimeSpan?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.InteractionAnswerTtl.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.get -> AgentSdk.Session.Storage.ISessionJournal!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Journal.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxAdmittedSendKeys.get -> int
+AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxAdmittedSendKeys.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCachedTurnResults.get -> int
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCachedTurnResults.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.MaxCostUsd.get -> decimal?
@@ -138,6 +146,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.McpServers.get -> System.Collecti
 AgentSdk.Session.Runtime.SessionRuntimeOptions.McpServers.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Model.get -> string?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Model.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OAuthRefreshCoordinator.get -> AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OAuthRefreshCoordinator.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.get -> System.Func<AgentSdk.Abstractions.Identifiers.SessionId, System.Threading.Tasks.Task!>?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.get -> System.Func<AgentSdk.Session.Runtime.SessionRuntime!, System.Threading.Tasks.Task!>?
@@ -148,6 +158,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionEvaluationTimeout.get -
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionEvaluationTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.get -> AgentSdk.Session.Permissions.IPermissionPolicy!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionPolicy.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PricingCatalog.get -> AgentSdk.Abstractions.Pricing.IModelPricingCatalog?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.PricingCatalog.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.ProcessHost.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Registry.get -> AgentSdk.Session.Storage.ISessionRegistry!
@@ -165,8 +177,12 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.get -> string!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TempDirectory.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.get -> System.TimeProvider!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TimeProvider.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TreatProcessCostAsCumulative.get -> bool
+AgentSdk.Session.Runtime.SessionRuntimeOptions.TreatProcessCostAsCumulative.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TurnStallTimeout.get -> System.TimeSpan
 AgentSdk.Session.Runtime.SessionRuntimeOptions.TurnStallTimeout.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkerEpoch.get -> ulong
+AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkerEpoch.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.get -> string!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.WorkingDirectory.init -> void
 AgentSdk.Session.SessionFold
@@ -196,10 +212,13 @@ AgentSdk.Session.Storage.InMemorySessionStore.PublishLive(AgentSdk.Abstractions.
 AgentSdk.Session.Storage.InMemorySessionStore.ReadRangeAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, int maxCount = 1000, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.AgentEvent!>!>!
 AgentSdk.Session.Storage.InMemorySessionStore.SaveAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Session.Storage.InMemorySessionStore.WatchAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+const AgentSdk.Session.SessionFold.DefaultMaxAdmittedSendKeys = 1024 -> int
 override AgentSdk.Session.Runtime.SessionRuntimeOptions.Equals(object? obj) -> bool
 override AgentSdk.Session.Runtime.SessionRuntimeOptions.GetHashCode() -> int
 override AgentSdk.Session.Runtime.SessionRuntimeOptions.ToString() -> string!
 static AgentSdk.Session.Runtime.SessionRuntimeOptions.operator !=(AgentSdk.Session.Runtime.SessionRuntimeOptions? left, AgentSdk.Session.Runtime.SessionRuntimeOptions? right) -> bool
 static AgentSdk.Session.Runtime.SessionRuntimeOptions.operator ==(AgentSdk.Session.Runtime.SessionRuntimeOptions? left, AgentSdk.Session.Runtime.SessionRuntimeOptions? right) -> bool
 static AgentSdk.Session.SessionFold.Apply(AgentSdk.Abstractions.Sessions.SessionSnapshot! state, AgentSdk.Abstractions.Events.AgentEvent! evt) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+static AgentSdk.Session.SessionFold.Apply(AgentSdk.Abstractions.Sessions.SessionSnapshot! state, AgentSdk.Abstractions.Events.AgentEvent! evt, bool treatProcessCostAsCumulative, int maxAdmittedSendKeys = 1024) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
 static AgentSdk.Session.SessionFold.Replay(AgentSdk.Abstractions.Sessions.SessionSnapshot! initial, System.Collections.Generic.IEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>! events) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!
+static AgentSdk.Session.SessionFold.Replay(AgentSdk.Abstractions.Sessions.SessionSnapshot! initial, System.Collections.Generic.IEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>! events, bool treatProcessCostAsCumulative, int maxAdmittedSendKeys = 1024) -> AgentSdk.Abstractions.Sessions.SessionSnapshot!

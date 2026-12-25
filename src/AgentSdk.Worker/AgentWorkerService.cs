@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using AgentSdk.Abstractions.Accounts;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Serialization;
+using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Mcp;
 using AgentSdk.Nats.Fabric;
@@ -26,11 +28,13 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
 {
     private readonly AgentWorkerOptions _options;
     private readonly NatsFabricProvisioner _provisioner;
+    private readonly NatsSessionRegistry _sessionRegistry;
     private readonly NatsWorkerRegistry _workerRegistry;
     private readonly NatsCapabilityRegistry _capabilityRegistry;
     private readonly NatsWorkQueue _workQueue;
     private readonly WorkerToolchainProbe? _toolchainProbe;
     private readonly IWorkItemExecutor? _workItemExecutor;
+    private readonly IProcessHost? _processHost;
     private readonly ICrashLoopBreaker? _crashLoopBreaker;
     private readonly IHostAdmissionController? _admissionController;
     private readonly TimeProvider _timeProvider;
@@ -90,11 +94,13 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         IHarnessDriver[] driverList = [.. drivers];
         _options = options;
         _provisioner = provisioner;
+        _sessionRegistry = sessionRegistry;
         _workerRegistry = workerRegistry;
         _capabilityRegistry = capabilityRegistry;
         _workQueue = workQueue;
         _toolchainProbe = toolchainProbe;
         _workItemExecutor = workItemExecutor;
+        _processHost = processHost;
         _crashLoopBreaker = crashLoopBreaker;
         _admissionController = admissionController;
         _timeProvider = timeProvider ?? TimeProvider.System;
@@ -155,6 +161,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         await _provisioner.ProvisionAsync(cancellationToken).ConfigureAwait(false);
         await _capabilityRegistry.LoadAllAsync(cancellationToken).ConfigureAwait(false);
         await _capabilityRegistry.StartWatchingAsync(cancellationToken).ConfigureAwait(false);
+        await ReconcileOrphanedProcessesAsync(cancellationToken).ConfigureAwait(false);
 
         _installedToolchains = await ProbeToolchainsSafelyAsync(cancellationToken).ConfigureAwait(false);
         await PublishHeartbeatAsync(maxConcurrency: _options.MaxConcurrency, cancellationToken).ConfigureAwait(false);
@@ -216,6 +223,105 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
 
         await StopPullLoopAsync().ConfigureAwait(false);
         await RpcServer.DisposeAsync().ConfigureAwait(false);
+    }
+
+    private async Task ReconcileOrphanedProcessesAsync(CancellationToken ct)
+    {
+        if (_processHost is not IReattachableProcessHost reattachable)
+        {
+            return;
+        }
+
+        IReadOnlyList<OrphanProcessInfo> orphans;
+        try
+        {
+            orphans = await reattachable.EnumerateOrphansAsync(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (_logger is not null)
+            {
+                LogOrphanEnumerationWarning(_logger, ex);
+            }
+
+            return;
+        }
+
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        foreach (OrphanProcessInfo orphan in orphans)
+        {
+            ct.ThrowIfCancellationRequested();
+            await ReconcileSingleOrphanAsync(reattachable, orphan, now, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task ReconcileSingleOrphanAsync(
+        IReattachableProcessHost reattachable,
+        OrphanProcessInfo orphan,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        if (!orphan.IsAlive)
+        {
+            await ReapOrphanSafelyAsync(reattachable, orphan, "dead_process", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (orphan.LeaseExpiresAtUtc <= now)
+        {
+            await ReapOrphanSafelyAsync(reattachable, orphan, "expired_lease", ct).ConfigureAwait(false);
+            return;
+        }
+
+        SessionSnapshot? snapshot = await _sessionRegistry.GetAsync(orphan.SessionId, ct).ConfigureAwait(false);
+        if (snapshot is null || snapshot.State == SessionState.Closed)
+        {
+            await ReapOrphanSafelyAsync(reattachable, orphan, "no_active_session", ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (_logger is not null)
+        {
+            LogLiveOrphanDiscovered(
+                _logger,
+                orphan.SessionId.Value,
+                orphan.AgentEpoch,
+                orphan.Identity.ProcessId,
+                orphan.LeaseExpiresAtUtc);
+        }
+    }
+
+    private async Task ReapOrphanSafelyAsync(
+        IReattachableProcessHost reattachable,
+        OrphanProcessInfo orphan,
+        string reason,
+        CancellationToken ct)
+    {
+        try
+        {
+            bool reaped = await reattachable
+                .ReapOrphanAsync(orphan.SessionId, orphan.AgentEpoch, ct)
+                .ConfigureAwait(false);
+            if (_logger is not null)
+            {
+                LogOrphanReaped(_logger, orphan.SessionId.Value, orphan.AgentEpoch, reason, reaped);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (_logger is not null)
+            {
+                LogOrphanReapWarning(_logger, orphan.SessionId.Value, orphan.AgentEpoch, ex);
+            }
+        }
     }
 
     private async Task<IReadOnlyList<InstalledToolchain>> ProbeToolchainsSafelyAsync(CancellationToken ct)
@@ -534,4 +640,16 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to remove worker entry from registry during shutdown.")]
     private static partial void LogWorkerRemoveWarning(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to enumerate orphaned holder processes during worker startup.")]
+    private static partial void LogOrphanEnumerationWarning(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Discovered live orphan process for active session '{SessionId}' epoch {AgentEpoch} (pid={ProcessId}, leaseExpires={LeaseExpiresAtUtc}); keeping alive for reattachment.")]
+    private static partial void LogLiveOrphanDiscovered(ILogger logger, string sessionId, ulong agentEpoch, long processId, DateTimeOffset leaseExpiresAtUtc);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Reaped orphan process for session '{SessionId}' epoch {AgentEpoch} (reason={Reason}, terminated={Reaped}).")]
+    private static partial void LogOrphanReaped(ILogger logger, string sessionId, ulong agentEpoch, string reason, bool reaped);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Failed to reap orphan process for session '{SessionId}' epoch {AgentEpoch}.")]
+    private static partial void LogOrphanReapWarning(ILogger logger, string sessionId, ulong agentEpoch, Exception exception);
 }

@@ -7,6 +7,7 @@ using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Hosting.Processes.Execution.Native;
+using AgentSdk.Hosting.Processes.Sandbox;
 using Microsoft.Extensions.Logging;
 using Microsoft.Win32.SafeHandles;
 
@@ -284,6 +285,13 @@ public sealed partial class LocalProcessHost : IProcessHost
         {
             throw new ArgumentException("Launch plan WorkingDirectory must not be empty.", nameof(request));
         }
+
+        if (Path.IsPathRooted(request.Plan.WorkingDirectory))
+        {
+            _ = CanonicalPathValidator.ValidateDirectory(
+                request.Plan.WorkingDirectory,
+                nameof(request.Plan.WorkingDirectory));
+        }
     }
 
     private static ProcessStartInfo BuildProcessStartInfo(AgentLaunchPlan plan, ProcessContainmentPolicy policy)
@@ -352,7 +360,20 @@ public sealed partial class LocalProcessHost : IProcessHost
             string tempPath = $"{targetPath}.{Guid.NewGuid():N}.tmp";
             try
             {
-                FileStream stream = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+                FileStreamOptions streamOptions = new()
+                {
+                    Mode = FileMode.CreateNew,
+                    Access = FileAccess.Write,
+                    Share = FileShare.None,
+                    BufferSize = 4096,
+                    Options = FileOptions.Asynchronous,
+                };
+                if (!OperatingSystem.IsWindows())
+                {
+                    streamOptions.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                }
+
+                FileStream stream = new(tempPath, streamOptions);
                 await using (stream.ConfigureAwait(false))
                 {
                     await stream.WriteAsync(entry.Value, ct).ConfigureAwait(false);

@@ -56,6 +56,12 @@ AgentSdk.Nats.Fabric.NatsFabricOptions.DefaultAckWait.set -> void
 AgentSdk.Nats.Fabric.NatsFabricOptions.DuplicatesWindow.get -> System.TimeSpan
 AgentSdk.Nats.Fabric.NatsFabricOptions.DuplicatesWindow.set -> void
 AgentSdk.Nats.Fabric.NatsFabricOptions.EffectiveStreamPrefix.get -> string!
+AgentSdk.Nats.Fabric.NatsFabricOptions.JetStreamDomain.get -> string?
+AgentSdk.Nats.Fabric.NatsFabricOptions.JetStreamDomain.set -> void
+AgentSdk.Nats.Fabric.NatsFabricOptions.JsApiPrefix.get -> string?
+AgentSdk.Nats.Fabric.NatsFabricOptions.JsApiPrefix.set -> void
+AgentSdk.Nats.Fabric.NatsFabricOptions.LeafNodeId.get -> string?
+AgentSdk.Nats.Fabric.NatsFabricOptions.LeafNodeId.set -> void
 AgentSdk.Nats.Fabric.NatsFabricOptions.NatsFabricOptions() -> void
 AgentSdk.Nats.Fabric.NatsFabricOptions.Profile.get -> string!
 AgentSdk.Nats.Fabric.NatsFabricOptions.Profile.set -> void
@@ -83,6 +89,7 @@ AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSessionEventStreamSpec(AgentSdk.
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSessionsBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildWorkQueueStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildWorkersBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
+AgentSdk.Nats.Fabric.NatsFabricProvisioner.EffectiveArtifactsBucket.get -> string!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.EnsureSessionEventStreamAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.GetKvStoreAsync(string! bucket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NATS.Client.KeyValueStore.INatsKVStore!>!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.GetObjectStoreAsync(string! bucket, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NATS.Client.ObjectStore.INatsObjStore!>!
@@ -422,7 +429,10 @@ AgentSdk.Nats.Storage.NatsSessionRegistry.GetEntryAsync(AgentSdk.Abstractions.Id
 AgentSdk.Nats.Storage.NatsSessionRegistry.ListAsync(AgentSdk.Abstractions.Sessions.SessionFilter? filter = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSummary!>!>!
 AgentSdk.Nats.Storage.NatsSessionRegistry.NatsSessionRegistry(NATS.Client.Core.INatsConnection! connection, AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer) -> void
 AgentSdk.Nats.Storage.NatsSessionRegistry.SaveAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Storage.NatsSessionRegistry.SaveWithEpochFenceAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
+AgentSdk.Nats.Storage.NatsSessionRegistry.TryAdvanceWorkerEpochAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong expectedWorkerEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(bool Advanced, AgentSdk.Abstractions.Sessions.SessionSnapshot? Snapshot, ulong Revision)>!
 AgentSdk.Nats.Storage.NatsSessionRegistry.TrySaveCompareAndSwapAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, ulong expectedRevision, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(bool Saved, ulong Revision)>!
+AgentSdk.Nats.Storage.NatsSessionRegistry.TrySaveWithEpochFenceAsync(AgentSdk.Abstractions.Sessions.SessionSnapshot! snapshot, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(bool Saved, ulong Revision)>!
 AgentSdk.Nats.Telemetry.NatsTracePropagator
 const AgentSdk.Nats.Fabric.FabricLimits.Unlimited = -1 -> long
 const AgentSdk.Nats.Serialization.NatsContentHeaders.ContentType = "Content-Type" -> string!
@@ -508,6 +518,7 @@ static AgentSdk.Nats.Serialization.NatsQuotaRecord.operator ==(AgentSdk.Nats.Ser
 static AgentSdk.Nats.Serialization.NatsRpcError.operator !=(AgentSdk.Nats.Serialization.NatsRpcError? left, AgentSdk.Nats.Serialization.NatsRpcError? right) -> bool
 static AgentSdk.Nats.Serialization.NatsRpcError.operator ==(AgentSdk.Nats.Serialization.NatsRpcError? left, AgentSdk.Nats.Serialization.NatsRpcError? right) -> bool
 static AgentSdk.Nats.Serialization.NatsSerializerFactory.CreateDefault() -> AgentSdk.Abstractions.Serialization.IAgentSerializer!
+static AgentSdk.Nats.Serialization.NatsSerializerFactory.DeserializeAgentEventLenient(System.ReadOnlySpan<byte> payload, AgentSdk.Abstractions.Serialization.IAgentSerializer? serializer = null) -> AgentSdk.Abstractions.Events.AgentEvent!
 static AgentSdk.Nats.Serialization.NatsSessionControlRequest.operator !=(AgentSdk.Nats.Serialization.NatsSessionControlRequest? left, AgentSdk.Nats.Serialization.NatsSessionControlRequest? right) -> bool
 static AgentSdk.Nats.Serialization.NatsSessionControlRequest.operator ==(AgentSdk.Nats.Serialization.NatsSessionControlRequest? left, AgentSdk.Nats.Serialization.NatsSessionControlRequest? right) -> bool
 static AgentSdk.Nats.Serialization.NatsSessionControlResponse.operator !=(AgentSdk.Nats.Serialization.NatsSessionControlResponse? left, AgentSdk.Nats.Serialization.NatsSessionControlResponse? right) -> bool

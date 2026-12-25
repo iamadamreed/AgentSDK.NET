@@ -49,10 +49,19 @@ public sealed class NatsFabricProvisioner
 
         _options = options;
         _subjects = subjects;
-        JetStream = new NatsJSContext(connection);
+        JetStream = CreateJetStreamContext(connection, options);
         KeyValue = new NatsKVContext(JetStream);
         ObjectStore = new NatsObjContext(JetStream);
     }
+
+    /// <summary>
+    /// Gets the effective Object Store bucket name, scoped with <see cref="NatsFabricOptions.LeafNodeId"/>
+    /// when configured so hub and leaf nodes never share identical Object Store names.
+    /// </summary>
+    public string EffectiveArtifactsBucket =>
+        string.IsNullOrWhiteSpace(_options.LeafNodeId)
+            ? _subjects.ArtifactsBucket
+            : $"{_subjects.ArtifactsBucket}_{SubjectRegistry.SanitizeToken(_options.LeafNodeId.Trim())}";
 
     /// <summary>Gets the JetStream context bound to the connection.</summary>
     public INatsJSContext JetStream { get; }
@@ -143,7 +152,7 @@ public sealed class NatsFabricProvisioner
     /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_ARTIFACTS</c> object store bucket.</summary>
     public ObjectStoreBucketSpec BuildArtifactsBucketSpec() => new()
     {
-        Bucket = _subjects.ArtifactsBucket,
+        Bucket = EffectiveArtifactsBucket,
         MaxBytes = EffectiveArtifactStoreMaxBytes,
         Ttl = FabricLimits.UnlimitedDuration,
         Storage = _options.Storage,
@@ -240,7 +249,30 @@ public sealed class NatsFabricProvisioner
     public async Task<INatsObjStore> GetObjectStoreAsync(string bucket, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucket);
-        return await ObjectStore.GetObjectStoreAsync(bucket, ct).ConfigureAwait(false);
+        string resolvedBucket = string.Equals(bucket, _subjects.ArtifactsBucket, StringComparison.Ordinal)
+            ? EffectiveArtifactsBucket
+            : bucket;
+        return await ObjectStore.GetObjectStoreAsync(resolvedBucket, ct).ConfigureAwait(false);
+    }
+
+    private static NatsJSContext CreateJetStreamContext(INatsConnection connection, NatsFabricOptions options)
+    {
+        string? domain = string.IsNullOrWhiteSpace(options.JetStreamDomain) ? null : options.JetStreamDomain.Trim();
+        string? apiPrefix = string.IsNullOrWhiteSpace(options.JsApiPrefix) ? null : options.JsApiPrefix.Trim();
+
+        if (domain is not null && apiPrefix is not null)
+        {
+            throw new InvalidOperationException(
+                "NatsFabricOptions.JetStreamDomain and NatsFabricOptions.JsApiPrefix cannot both be specified.");
+        }
+
+        if (domain is null && apiPrefix is null)
+        {
+            return new NatsJSContext(connection);
+        }
+
+        NatsJSOpts jsOpts = new(connection.Opts, apiPrefix: apiPrefix, domain: domain);
+        return new NatsJSContext(connection, jsOpts);
     }
 
     private async Task EnsureObjectStoreAsync(ObjectStoreBucketSpec spec, CancellationToken ct)

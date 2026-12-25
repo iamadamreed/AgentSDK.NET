@@ -6,3 +6,5 @@ AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.AntigravityHarnessDriver(s
 override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 override AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 static AgentSdk.Harness.Antigravity.AntigravityHarnessConnection.MapReasoningEffort(AgentSdk.Abstractions.Prompts.ReasoningEffort effort) -> string!
+static AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.StageForkSessionFiles(string! sourceConfigDir, string! targetConfigDir, string! vendorSessionId) -> void
+static AgentSdk.Harness.Antigravity.AntigravityHarnessDriver.TryReadRefreshedAuthFile(string! configDirectory, AgentSdk.Abstractions.Accounts.AccountAuthMaterial! launchedAuth) -> byte[]?
