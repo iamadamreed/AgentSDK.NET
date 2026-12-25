@@ -244,11 +244,12 @@ public sealed class M11LeasesQuotaAndTakeoverTests
             credStore, leases2, prov2, subjects, serializer, "w2", TimeProvider.System,
             lockTtl: TimeSpan.FromSeconds(10), lockWaitTimeout: TimeSpan.FromSeconds(5), pollInterval: TimeSpan.FromMilliseconds(20));
 
-        await VerifyAdoptedOnContentionAsync(coord1, coord2, provider, account).ConfigureAwait(false);
+        await VerifyAdoptedOnContentionAsync(credStore, coord1, coord2, provider, account).ConfigureAwait(false);
         await VerifyOutcomeUnknownLatchPersistsAsync(coord1, coord2, provider, account).ConfigureAwait(false);
     }
 
     private static async Task VerifyAdoptedOnContentionAsync(
+        FakeCredentialStore credStore,
         NatsOAuthRefreshCoordinator coord1,
         NatsOAuthRefreshCoordinator coord2,
         AgentProviderId provider,
@@ -267,6 +268,7 @@ public sealed class M11LeasesQuotaAndTakeoverTests
         });
 
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        int resolvesBeforeSecond = credStore.ResolveCount;
 
         Task<OAuthRefreshResult> second = coord2.RefreshSingleFlightAsync(provider, account, (_, _) =>
         {
@@ -274,7 +276,8 @@ public sealed class M11LeasesQuotaAndTakeoverTests
             return Task.FromResult(new OAuthRefreshResult(OAuthRefreshStatus.Refreshed, CreateMaterial(provider, account, "v3", "dup_" + "tok")));
         });
 
-        await Task.Delay(TimeSpan.FromMilliseconds(60)).ConfigureAwait(false);
+        await WaitUntilAsync(() => credStore.ResolveCount > resolvesBeforeSecond, TimeSpan.FromSeconds(5))
+            .ConfigureAwait(false);
         release.TrySetResult();
 
         OAuthRefreshResult r1 = await first.ConfigureAwait(false);
@@ -456,12 +459,16 @@ public sealed class M11LeasesQuotaAndTakeoverTests
     {
         private readonly Lock _gate = new();
         private AccountAuthMaterial _current = initial;
+        private int _resolveCount;
+
+        public int ResolveCount => Volatile.Read(ref _resolveCount);
 
         public ValueTask<AccountAuthMaterial?> ResolveAsync(
             AgentProviderId provider,
             AccountId accountId,
             CancellationToken ct = default)
         {
+            Interlocked.Increment(ref _resolveCount);
             lock (_gate)
             {
                 return ValueTask.FromResult<AccountAuthMaterial?>(_current);
