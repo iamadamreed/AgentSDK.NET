@@ -28,7 +28,7 @@ public sealed class AgentWorkerOptions
     public IReadOnlyList<string> HostCapabilities { get; set; } = [];
 
     /// <summary>Gets or sets CLI toolchains probed during worker startup.</summary>
-    public IReadOnlyList<string> ToolchainsToProbe { get; set; } = ["dotnet", "git", "gh", "bw"];
+    public IReadOnlyList<string> ToolchainsToProbe { get; set; } = ["dotnet", "git", "gh", "bw", "claude", "grok", "agy"];
 
     /// <summary>Gets or sets the maximum number of concurrently executing turns and work-queue items.</summary>
     public int MaxConcurrency { get; set; } = 4;

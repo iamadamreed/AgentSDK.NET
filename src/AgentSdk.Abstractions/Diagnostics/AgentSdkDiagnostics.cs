@@ -206,4 +206,205 @@ public static class AgentSdkDiagnostics
         ulong cacheWrite5mTokens = 0,
         ulong cacheWrite1hTokens = 0) =>
         checked((long)(uncachedInputTokens + cacheReadTokens + cacheWrite5mTokens + cacheWrite1hTokens));
+
+    /// <summary>
+    /// Records OTel <c>gen_ai.client.token.usage</c> metrics with <c>input</c> inclusive of
+    /// <c>uncached + cacheRead + cacheWrite5m + cacheWrite1h</c>, while preserving separate
+    /// breakdown measurements for <c>cache_read</c>, <c>cache_write</c>, and <c>output</c>.
+    /// </summary>
+    /// <param name="providerName">GenAI provider identifier (<c>gen_ai.provider.name</c>).</param>
+    /// <param name="uncachedInputTokens">Uncached input token count.</param>
+    /// <param name="outputTokens">Output token count.</param>
+    /// <param name="cacheReadTokens">Prompt-cache read input token count.</param>
+    /// <param name="cacheWrite5mTokens">5-minute prompt-cache write input token count.</param>
+    /// <param name="cacheWrite1hTokens">1-hour prompt-cache write input token count.</param>
+    /// <param name="operationName">Optional GenAI operation name (<c>gen_ai.operation.name</c>).</param>
+    /// <param name="activity">Optional span to stamp with inclusive input, output, and cache usage tags.</param>
+    /// <returns>The computed inclusive input token count.</returns>
+    public static long RecordInclusiveTokenUsage(
+        string providerName,
+        ulong uncachedInputTokens,
+        ulong outputTokens,
+        ulong cacheReadTokens = 0,
+        ulong cacheWrite5mTokens = 0,
+        ulong cacheWrite1hTokens = 0,
+        string? operationName = null,
+        Activity? activity = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+
+        long inclusiveInput = ComputeInclusiveInputTokens(
+            uncachedInputTokens,
+            cacheReadTokens,
+            cacheWrite5mTokens,
+            cacheWrite1hTokens);
+        long cacheWriteTotal = checked((long)(cacheWrite5mTokens + cacheWrite1hTokens));
+        long outputTotal = checked((long)outputTokens);
+        long cacheReadTotal = checked((long)cacheReadTokens);
+
+        RecordTokenMeasurement(inclusiveInput, providerName, operationName, "input");
+        RecordTokenMeasurement(outputTotal, providerName, operationName, "output");
+        RecordTokenMeasurement(cacheReadTotal, providerName, operationName, "cache_read");
+        RecordTokenMeasurement(cacheWriteTotal, providerName, operationName, "cache_write");
+
+        if (activity is not null)
+        {
+            activity.SetTag(InputTokensTag, inclusiveInput);
+            activity.SetTag(OutputTokensTag, outputTotal);
+            activity.SetTag(CacheReadTokensTag, cacheReadTotal);
+            activity.SetTag(CacheWriteTokensTag, cacheWriteTotal);
+        }
+
+        return inclusiveInput;
+    }
+
+    /// <summary>
+    /// Starts a per-call <c>llm_request</c> client span on <see cref="ActivitySource"/>.
+    /// </summary>
+    /// <param name="providerName">GenAI provider identifier.</param>
+    /// <param name="attempt">1-based attempt number for the LLM request.</param>
+    /// <param name="operationName">Optional operation name; defaults to <see cref="LlmRequestSpanName"/>.</param>
+    /// <param name="conversationId">Optional conversation or session identifier.</param>
+    /// <param name="agentName">Optional canonical agent name.</param>
+    /// <returns>The started activity, or <see langword="null"/> when no listener is sampling.</returns>
+    public static Activity? StartLlmRequestActivity(
+        string providerName,
+        int attempt = 1,
+        string? operationName = null,
+        string? conversationId = null,
+        string? agentName = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(providerName);
+        ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
+
+        Activity? activity = ActivitySource.StartActivity(LlmRequestSpanName, ActivityKind.Client);
+        if (activity is null)
+        {
+            return null;
+        }
+
+        activity.SetTag(ProviderNameTag, providerName);
+        activity.SetTag(OperationNameTag, string.IsNullOrWhiteSpace(operationName) ? LlmRequestSpanName : operationName);
+        activity.SetTag(RequestAttemptTag, attempt);
+
+        if (!string.IsNullOrWhiteSpace(conversationId))
+        {
+            activity.SetTag(ConversationIdTag, conversationId);
+        }
+
+        if (!string.IsNullOrWhiteSpace(agentName))
+        {
+            activity.SetTag(AgentNameTag, agentName);
+        }
+
+        return activity;
+    }
+
+    /// <summary>
+    /// Appends a structured <c>llm_request.retry</c> span event to <paramref name="activity"/>.
+    /// </summary>
+    /// <param name="activity">Target LLM request span, or <see langword="null"/> to no-op.</param>
+    /// <param name="attempt">1-based attempt number that triggered the retry.</param>
+    /// <param name="reason">Short non-PII classification for the retry.</param>
+    public static void RecordLlmRetryEvent(Activity? activity, int attempt, string reason)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(attempt, 1);
+        ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
+        if (activity is null)
+        {
+            return;
+        }
+
+        ActivityTagsCollection tags = new()
+        {
+            { RequestAttemptTag, attempt },
+            { ErrorTypeTag, reason },
+        };
+        activity.AddEvent(new ActivityEvent(LlmRequestRetryEventName, tags: tags));
+    }
+
+    /// <summary>
+    /// Populates child-process OpenTelemetry environment variables (<c>TRACEPARENT</c>, optional
+    /// <c>TRACESTATE</c>, and <c>OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative</c>)
+    /// when tracing is active.
+    /// </summary>
+    /// <param name="environment">Target child process environment dictionary.</param>
+    /// <param name="activity">Active activity to propagate; falls back to <see cref="Activity.Current"/> when <see langword="null"/>.</param>
+    public static void ApplyOtelChildEnvironment(IDictionary<string, string> environment, Activity? activity)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+
+        Activity? source = activity ?? Activity.Current;
+        if (source is null)
+        {
+            return;
+        }
+
+        string? traceParent = FormatTraceParent(source);
+        if (string.IsNullOrEmpty(traceParent))
+        {
+            return;
+        }
+
+        environment["TRACEPARENT"] = traceParent;
+        if (!string.IsNullOrWhiteSpace(source.TraceStateString))
+        {
+            environment["TRACESTATE"] = source.TraceStateString;
+        }
+
+        environment[OtelMetricsTemporalityEnvVar] = CumulativeTemporalityValue;
+    }
+
+    private static void RecordTokenMeasurement(
+        long value,
+        string providerName,
+        string? operationName,
+        string tokenType)
+    {
+        if (value <= 0)
+        {
+            return;
+        }
+
+        TagList tags = new()
+        {
+            { ProviderNameTag, providerName },
+            { TokenTypeTag, tokenType },
+        };
+        if (!string.IsNullOrWhiteSpace(operationName))
+        {
+            tags.Add(OperationNameTag, operationName);
+        }
+
+        TokenUsage.Record(value, in tags);
+    }
+
+    private static string? FormatTraceParent(Activity activity)
+    {
+        if (activity.IdFormat == ActivityIdFormat.W3C && !string.IsNullOrEmpty(activity.Id))
+        {
+            return activity.Id;
+        }
+
+        if (activity.TraceId == default || activity.SpanId == default)
+        {
+            return null;
+        }
+
+        return string.Create(
+            55,
+            (activity.TraceId, activity.SpanId, (byte)activity.ActivityTraceFlags),
+            static (span, state) =>
+            {
+                span[0] = '0';
+                span[1] = '0';
+                span[2] = '-';
+                state.TraceId.ToHexString().AsSpan().CopyTo(span[3..35]);
+                span[35] = '-';
+                state.SpanId.ToHexString().AsSpan().CopyTo(span[36..52]);
+                span[52] = '-';
+                state.Item3.TryFormat(span[53..55], out _, "x2", System.Globalization.CultureInfo.InvariantCulture);
+            });
+    }
 }

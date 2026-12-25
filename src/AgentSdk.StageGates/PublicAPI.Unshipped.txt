@@ -83,6 +83,55 @@ AgentSdk.StageGates.HumanApprovalStageGate.Name.get -> string!
 AgentSdk.StageGates.IStageGate
 AgentSdk.StageGates.IStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
 AgentSdk.StageGates.IStageGate.Name.get -> string!
+AgentSdk.StageGates.LockfileAdmissionStageGate
+AgentSdk.StageGates.LockfileAdmissionStageGate.Classify(AgentSdk.StageGates.LockfilePackageEntry! entry) -> AgentSdk.StageGates.LockfileAdmissionVerdict!
+AgentSdk.StageGates.LockfileAdmissionStageGate.ClassifyAll(System.Collections.Generic.IEnumerable<AgentSdk.StageGates.LockfilePackageEntry!>! entries) -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.LockfileAdmissionVerdict!>!
+AgentSdk.StageGates.LockfileAdmissionStageGate.EvaluateAsync(AgentSdk.StageGates.StageGateContext! context, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.GateVerdict!>!
+AgentSdk.StageGates.LockfileAdmissionStageGate.LockfileAdmissionStageGate(string! name, System.TimeProvider? timeProvider = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? privateScopeRegistries = null, System.Collections.Generic.IReadOnlySet<string!>? knownPopularPackages = null, System.Collections.Generic.IReadOnlyList<string!>? allowedSourcePrefixes = null, bool requireIntegrity = true, System.TimeSpan? holdAgeThreshold = null, System.TimeSpan? reviewAgeThreshold = null) -> void
+AgentSdk.StageGates.LockfileAdmissionStageGate.Name.get -> string!
+AgentSdk.StageGates.LockfileAdmissionVerdict
+AgentSdk.StageGates.LockfileAdmissionVerdict.<Clone>$() -> AgentSdk.StageGates.LockfileAdmissionVerdict!
+AgentSdk.StageGates.LockfileAdmissionVerdict.Decision.get -> string!
+AgentSdk.StageGates.LockfileAdmissionVerdict.Decision.init -> void
+AgentSdk.StageGates.LockfileAdmissionVerdict.Deconstruct(out AgentSdk.StageGates.LockfilePackageEntry! Entry, out string! Decision, out System.Collections.Generic.IReadOnlyList<string!>! Reasons, out string? RoutedRegistry) -> void
+AgentSdk.StageGates.LockfileAdmissionVerdict.Entry.get -> AgentSdk.StageGates.LockfilePackageEntry!
+AgentSdk.StageGates.LockfileAdmissionVerdict.Entry.init -> void
+AgentSdk.StageGates.LockfileAdmissionVerdict.Equals(AgentSdk.StageGates.LockfileAdmissionVerdict? other) -> bool
+AgentSdk.StageGates.LockfileAdmissionVerdict.IsAllowed.get -> bool
+AgentSdk.StageGates.LockfileAdmissionVerdict.IsDenied.get -> bool
+AgentSdk.StageGates.LockfileAdmissionVerdict.LockfileAdmissionVerdict(AgentSdk.StageGates.LockfilePackageEntry! Entry, string! Decision, System.Collections.Generic.IReadOnlyList<string!>! Reasons, string? RoutedRegistry = null) -> void
+AgentSdk.StageGates.LockfileAdmissionVerdict.Reasons.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.StageGates.LockfileAdmissionVerdict.Reasons.init -> void
+AgentSdk.StageGates.LockfileAdmissionVerdict.RoutedRegistry.get -> string?
+AgentSdk.StageGates.LockfileAdmissionVerdict.RoutedRegistry.init -> void
+AgentSdk.StageGates.LockfilePackageEntry
+AgentSdk.StageGates.LockfilePackageEntry.<Clone>$() -> AgentSdk.StageGates.LockfilePackageEntry!
+AgentSdk.StageGates.LockfilePackageEntry.Ecosystem.get -> string!
+AgentSdk.StageGates.LockfilePackageEntry.Ecosystem.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Equals(AgentSdk.StageGates.LockfilePackageEntry? other) -> bool
+AgentSdk.StageGates.LockfilePackageEntry.HasInstallScripts.get -> bool
+AgentSdk.StageGates.LockfilePackageEntry.HasInstallScripts.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Integrity.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.Integrity.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.IntegrityRemoved.get -> bool
+AgentSdk.StageGates.LockfilePackageEntry.IntegrityRemoved.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.IsSecurityHolder.get -> bool
+AgentSdk.StageGates.LockfilePackageEntry.IsSecurityHolder.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.LockfilePackageEntry() -> void
+AgentSdk.StageGates.LockfilePackageEntry.LockfilePath.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.LockfilePath.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Name.get -> string!
+AgentSdk.StageGates.LockfilePackageEntry.Name.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.PublishedAtUtc.get -> System.DateTimeOffset?
+AgentSdk.StageGates.LockfilePackageEntry.PublishedAtUtc.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Registry.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.Registry.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.ResolvedUrl.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.ResolvedUrl.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Scope.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.Scope.init -> void
+AgentSdk.StageGates.LockfilePackageEntry.Version.get -> string?
+AgentSdk.StageGates.LockfilePackageEntry.Version.init -> void
 AgentSdk.StageGates.ReviewVerdict
 AgentSdk.StageGates.ReviewVerdict.<Clone>$() -> AgentSdk.StageGates.ReviewVerdict!
 AgentSdk.StageGates.ReviewVerdict.Approved.get -> bool
@@ -127,12 +176,116 @@ AgentSdk.StageGates.StageGateContext.SessionId.init -> void
 AgentSdk.StageGates.StageGateContext.StageGateContext() -> void
 AgentSdk.StageGates.StageGateContext.WorkingDirectory.get -> string!
 AgentSdk.StageGates.StageGateContext.WorkingDirectory.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.DetectOptionOrderBias(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation! forwardPass, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation! reversedPass) -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.Evaluate(string! evaluationId, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation! forwardPass, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? reversedPass = null, System.Collections.Generic.IReadOnlyList<string!>? promptHistory = null) -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HierarchicalTriageClassifier(System.TimeProvider? timeProvider = null, double biasTolerance = 0.15) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction.Accept = 0 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction.Change = 1 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction.Decline = 2 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.<Clone>$() -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.CategoryConfidenceDelta.get -> double
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.CategoryConfidenceDelta.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.Deconstruct(out bool HasOrderBias, out double PresenceConfidenceDelta, out double CategoryConfidenceDelta, out string? Reason) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.Equals(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? other) -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.HasOrderBias.get -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.HasOrderBias.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.OrderBiasReport(bool HasOrderBias, double PresenceConfidenceDelta, double CategoryConfidenceDelta, string? Reason) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.PresenceConfidenceDelta.get -> double
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.PresenceConfidenceDelta.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.Reason.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.Reason.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.RecordFeedback(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult! result, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction action, string? correctedCategory = null, string? rationale = null) -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.<Clone>$() -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! Entries, out int RedactedEntryCount) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.Entries.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.Entries.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.Equals(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult? other) -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.RedactedEntryCount.get -> int
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.RedactedEntryCount.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.ScrubbedHistoryResult(System.Collections.Generic.IReadOnlyList<string!>! Entries, int RedactedEntryCount) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision.Absent = 0 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision.Accept = 2 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision.UnknownEscalate = 1 -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.<Clone>$() -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.Category.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.Category.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.CategoryConfidence.get -> double?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.CategoryConfidence.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.Deconstruct(out double PresenceConfidence, out string? Category, out double? CategoryConfidence) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.Equals(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? other) -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.PresenceConfidence.get -> double
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.PresenceConfidence.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.TriageEvaluation(double PresenceConfidence, string? Category = null, double? CategoryConfidence = null) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.<Clone>$() -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Action.get -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Action.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.CorrectedCategory.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.CorrectedCategory.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Deconstruct(out string! EvaluationId, out AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction Action, out string? CorrectedCategory, out string? Rationale, out System.DateTimeOffset RecordedAtUtc) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Equals(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel? other) -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.EvaluationId.get -> string!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.EvaluationId.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Rationale.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Rationale.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.RecordedAtUtc.get -> System.DateTimeOffset
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.RecordedAtUtc.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.TriageFeedbackLabel(string! EvaluationId, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.HumanFeedbackAction Action, string? CorrectedCategory, string? Rationale, System.DateTimeOffset RecordedAtUtc) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.<Clone>$() -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.CategoryDecision.get -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.CategoryDecision.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.Deconstruct(out string! EvaluationId, out AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision PresenceDecision, out AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision? CategoryDecision, out string? SelectedCategory, out bool RequiresEscalation, out string? EscalationReason, out AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? OrderBias, out AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult! ScrubbedPromptHistory) -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.Equals(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult? other) -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.EscalationReason.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.EscalationReason.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.EvaluationId.get -> string!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.EvaluationId.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.OrderBias.get -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.OrderBias.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.PresenceDecision.get -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.PresenceDecision.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.RequiresEscalation.get -> bool
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.RequiresEscalation.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.ScrubbedPromptHistory.get -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult!
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.ScrubbedPromptHistory.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.SelectedCategory.get -> string?
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.SelectedCategory.init -> void
+AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.TriageResult(string! EvaluationId, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision PresenceDecision, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision? CategoryDecision, string? SelectedCategory, bool RequiresEscalation, string? EscalationReason, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? OrderBias, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult! ScrubbedPromptHistory) -> void
+AgentSdk.StageGates.UndoWindowRecord
+AgentSdk.StageGates.UndoWindowRecord.<Clone>$() -> AgentSdk.StageGates.UndoWindowRecord!
+AgentSdk.StageGates.UndoWindowRecord.Cancelled.get -> bool
+AgentSdk.StageGates.UndoWindowRecord.Cancelled.init -> void
+AgentSdk.StageGates.UndoWindowRecord.Equals(AgentSdk.StageGates.UndoWindowRecord? other) -> bool
+AgentSdk.StageGates.UndoWindowRecord.PayloadSha256.get -> string!
+AgentSdk.StageGates.UndoWindowRecord.PayloadSha256.init -> void
+AgentSdk.StageGates.UndoWindowRecord.ReleaseAtUtc.get -> System.DateTimeOffset
+AgentSdk.StageGates.UndoWindowRecord.ReleaseAtUtc.init -> void
+AgentSdk.StageGates.UndoWindowRecord.ScheduleId.get -> string!
+AgentSdk.StageGates.UndoWindowRecord.ScheduleId.init -> void
+AgentSdk.StageGates.UndoWindowRecord.TargetSubject.get -> string!
+AgentSdk.StageGates.UndoWindowRecord.TargetSubject.init -> void
+AgentSdk.StageGates.UndoWindowRecord.UndoWindowRecord() -> void
+AgentSdk.StageGates.UndoWindowRecord.VerifyExactBytes(System.ReadOnlySpan<byte> payload) -> bool
 const AgentSdk.StageGates.CommandStageGate.DefaultMaxOutputBytes = 4194304 -> int
 const AgentSdk.StageGates.CrossModelReviewStageGate.ReviewerAllowShellMetadataKey = "reviewer.allow_shell" -> string!
 const AgentSdk.StageGates.CrossModelReviewStageGate.ReviewerAllowWriteMetadataKey = "reviewer.allow_write" -> string!
 const AgentSdk.StageGates.CrossModelReviewStageGate.ReviewerReadOnlyMetadataKey = "reviewer.read_only" -> string!
 const AgentSdk.StageGates.DiffRatchetStageGate.DefaultMaxDiffBytes = 16777216 -> int
 const AgentSdk.StageGates.DiffRatchetStageGate.DefaultMaxLineChars = 65536 -> int
+const AgentSdk.StageGates.LockfileAdmissionVerdict.Allow = "ALLOW" -> string!
+const AgentSdk.StageGates.LockfileAdmissionVerdict.Deny = "DENY" -> string!
+const AgentSdk.StageGates.LockfileAdmissionVerdict.Hold = "HOLD" -> string!
+const AgentSdk.StageGates.LockfileAdmissionVerdict.Review = "REVIEW" -> string!
+const AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.AcceptThreshold = 0.8 -> double
+const AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.DefaultBiasTolerance = 0.15 -> double
+const AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.RejectThreshold = 0.2 -> double
 override AgentSdk.StageGates.ArtifactSchemaRule.Equals(object? obj) -> bool
 override AgentSdk.StageGates.ArtifactSchemaRule.GetHashCode() -> int
 override AgentSdk.StageGates.ArtifactSchemaRule.ToString() -> string!
@@ -142,6 +295,12 @@ override AgentSdk.StageGates.GateFinding.ToString() -> string!
 override AgentSdk.StageGates.GateVerdict.Equals(object? obj) -> bool
 override AgentSdk.StageGates.GateVerdict.GetHashCode() -> int
 override AgentSdk.StageGates.GateVerdict.ToString() -> string!
+override AgentSdk.StageGates.LockfileAdmissionVerdict.Equals(object? obj) -> bool
+override AgentSdk.StageGates.LockfileAdmissionVerdict.GetHashCode() -> int
+override AgentSdk.StageGates.LockfileAdmissionVerdict.ToString() -> string!
+override AgentSdk.StageGates.LockfilePackageEntry.Equals(object? obj) -> bool
+override AgentSdk.StageGates.LockfilePackageEntry.GetHashCode() -> int
+override AgentSdk.StageGates.LockfilePackageEntry.ToString() -> string!
 override AgentSdk.StageGates.ReviewVerdict.Equals(object? obj) -> bool
 override AgentSdk.StageGates.ReviewVerdict.GetHashCode() -> int
 override AgentSdk.StageGates.ReviewVerdict.ToString() -> string!
@@ -151,6 +310,24 @@ override AgentSdk.StageGates.RiskTriggerPolicy.ToString() -> string!
 override AgentSdk.StageGates.StageGateContext.Equals(object? obj) -> bool
 override AgentSdk.StageGates.StageGateContext.GetHashCode() -> int
 override AgentSdk.StageGates.StageGateContext.ToString() -> string!
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.Equals(object? obj) -> bool
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.GetHashCode() -> int
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.ToString() -> string!
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.Equals(object? obj) -> bool
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.GetHashCode() -> int
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.ToString() -> string!
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.Equals(object? obj) -> bool
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.GetHashCode() -> int
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.ToString() -> string!
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.Equals(object? obj) -> bool
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.GetHashCode() -> int
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.ToString() -> string!
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.Equals(object? obj) -> bool
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.GetHashCode() -> int
+override AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.ToString() -> string!
+override AgentSdk.StageGates.UndoWindowRecord.Equals(object? obj) -> bool
+override AgentSdk.StageGates.UndoWindowRecord.GetHashCode() -> int
+override AgentSdk.StageGates.UndoWindowRecord.ToString() -> string!
 static AgentSdk.StageGates.ArtifactSchemaRule.operator !=(AgentSdk.StageGates.ArtifactSchemaRule? left, AgentSdk.StageGates.ArtifactSchemaRule? right) -> bool
 static AgentSdk.StageGates.ArtifactSchemaRule.operator ==(AgentSdk.StageGates.ArtifactSchemaRule? left, AgentSdk.StageGates.ArtifactSchemaRule? right) -> bool
 static AgentSdk.StageGates.CommandStageGate.ParseDiagnostics(string! text) -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.GateFinding!>!
@@ -158,11 +335,34 @@ static AgentSdk.StageGates.GateFinding.operator !=(AgentSdk.StageGates.GateFindi
 static AgentSdk.StageGates.GateFinding.operator ==(AgentSdk.StageGates.GateFinding? left, AgentSdk.StageGates.GateFinding? right) -> bool
 static AgentSdk.StageGates.GateVerdict.operator !=(AgentSdk.StageGates.GateVerdict? left, AgentSdk.StageGates.GateVerdict? right) -> bool
 static AgentSdk.StageGates.GateVerdict.operator ==(AgentSdk.StageGates.GateVerdict? left, AgentSdk.StageGates.GateVerdict? right) -> bool
+static AgentSdk.StageGates.LockfileAdmissionStageGate.ComputeLevenshteinDistance(System.ReadOnlySpan<char> source, System.ReadOnlySpan<char> target) -> int
+static AgentSdk.StageGates.LockfileAdmissionStageGate.DetectEcosystem(string! path) -> string?
+static AgentSdk.StageGates.LockfileAdmissionStageGate.IsLockfilePath(string! path) -> bool
+static AgentSdk.StageGates.LockfileAdmissionStageGate.ScanDiff(string! diffText) -> System.Collections.Generic.IReadOnlyList<AgentSdk.StageGates.LockfilePackageEntry!>!
+static AgentSdk.StageGates.LockfileAdmissionVerdict.operator !=(AgentSdk.StageGates.LockfileAdmissionVerdict? left, AgentSdk.StageGates.LockfileAdmissionVerdict? right) -> bool
+static AgentSdk.StageGates.LockfileAdmissionVerdict.operator ==(AgentSdk.StageGates.LockfileAdmissionVerdict? left, AgentSdk.StageGates.LockfileAdmissionVerdict? right) -> bool
+static AgentSdk.StageGates.LockfilePackageEntry.operator !=(AgentSdk.StageGates.LockfilePackageEntry? left, AgentSdk.StageGates.LockfilePackageEntry? right) -> bool
+static AgentSdk.StageGates.LockfilePackageEntry.operator ==(AgentSdk.StageGates.LockfilePackageEntry? left, AgentSdk.StageGates.LockfilePackageEntry? right) -> bool
 static AgentSdk.StageGates.ReviewVerdict.operator !=(AgentSdk.StageGates.ReviewVerdict? left, AgentSdk.StageGates.ReviewVerdict? right) -> bool
 static AgentSdk.StageGates.ReviewVerdict.operator ==(AgentSdk.StageGates.ReviewVerdict? left, AgentSdk.StageGates.ReviewVerdict? right) -> bool
 static AgentSdk.StageGates.RiskTriggerPolicy.operator !=(AgentSdk.StageGates.RiskTriggerPolicy? left, AgentSdk.StageGates.RiskTriggerPolicy? right) -> bool
 static AgentSdk.StageGates.RiskTriggerPolicy.operator ==(AgentSdk.StageGates.RiskTriggerPolicy? left, AgentSdk.StageGates.RiskTriggerPolicy? right) -> bool
 static AgentSdk.StageGates.StageGateContext.operator !=(AgentSdk.StageGates.StageGateContext? left, AgentSdk.StageGates.StageGateContext? right) -> bool
 static AgentSdk.StageGates.StageGateContext.operator ==(AgentSdk.StageGates.StageGateContext? left, AgentSdk.StageGates.StageGateContext? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ClassifyThreshold(double confidence) -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ThresholdDecision
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.operator !=(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport.operator ==(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.OrderBiasReport? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubPromptHistory(System.Collections.Generic.IReadOnlyList<string!>! promptHistory) -> AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult!
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.operator !=(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult.operator ==(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.ScrubbedHistoryResult? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.operator !=(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation.operator ==(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageEvaluation? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.operator !=(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel.operator ==(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageFeedbackLabel? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.operator !=(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult? right) -> bool
+static AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult.operator ==(AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult? left, AgentSdk.StageGates.Triage.HierarchicalTriageClassifier.TriageResult? right) -> bool
+static AgentSdk.StageGates.UndoWindowRecord.ComputeSha256Hex(System.ReadOnlySpan<byte> payload) -> string!
+static AgentSdk.StageGates.UndoWindowRecord.operator !=(AgentSdk.StageGates.UndoWindowRecord? left, AgentSdk.StageGates.UndoWindowRecord? right) -> bool
+static AgentSdk.StageGates.UndoWindowRecord.operator ==(AgentSdk.StageGates.UndoWindowRecord? left, AgentSdk.StageGates.UndoWindowRecord? right) -> bool
 static readonly AgentSdk.StageGates.CommandStageGate.DefaultTimeout -> System.TimeSpan
 static readonly AgentSdk.StageGates.CrossModelReviewStageGate.DefaultRequiredArtifacts -> System.Collections.Generic.IReadOnlyList<string!>!

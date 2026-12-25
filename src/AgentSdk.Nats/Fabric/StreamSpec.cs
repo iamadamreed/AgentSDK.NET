@@ -49,6 +49,18 @@ public sealed record StreamSpec
     /// <summary>Gets a value indicating whether JetStream scheduled message delivery is enabled.</summary>
     public bool AllowMsgSchedules { get; init; }
 
+    /// <summary>Gets a value indicating whether per-message TTL headers (<c>Nats-TTL</c> / <c>Nats-Schedule-TTL</c>) are enabled.</summary>
+    public bool AllowMsgTtl { get; init; }
+
+    /// <summary>Gets a value indicating whether <c>DiscardNew</c> applies per subject.</summary>
+    public bool DiscardNewPerSubject { get; init; }
+
+    /// <summary>Gets a value indicating whether message deletion is denied on the stream.</summary>
+    public bool DenyDelete { get; init; }
+
+    /// <summary>Gets a value indicating whether stream/subject purge is denied on the stream.</summary>
+    public bool DenyPurge { get; init; }
+
     /// <summary>
     /// Validates every field of this stream specification, throwing immediately on omitted or invalid values.
     /// </summary>
@@ -108,6 +120,10 @@ public sealed record StreamSpec
             MaxConsumers = MaxConsumers,
             MaxMsgsPerSubject = MaxMsgsPerSubject,
             AllowMsgSchedules = AllowMsgSchedules,
+            AllowMsgTTL = AllowMsgTtl,
+            DiscardNewPerSubject = DiscardNewPerSubject,
+            DenyDelete = DenyDelete,
+            DenyPurge = DenyPurge,
         };
     }
 

@@ -16,9 +16,26 @@ AgentSdk.WorkQueue.DeadLetterAdvisory.Reason.get -> string!
 AgentSdk.WorkQueue.DeadLetterAdvisory.Reason.init -> void
 AgentSdk.WorkQueue.Governance.AgentGovernor
 AgentSdk.WorkQueue.Governance.AgentGovernor.AgentGovernor(AgentSdk.WorkQueue.Governance.GovernorPolicy? policy = null) -> void
+AgentSdk.WorkQueue.Governance.AgentGovernor.AuthorizeAutonomousApproval(string! action) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 AgentSdk.WorkQueue.Governance.AgentGovernor.AuthorizeMessage(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope, AgentSdk.Capabilities.Agents.AgentPackage! sender) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 AgentSdk.WorkQueue.Governance.AgentGovernor.AuthorizeSpawn(AgentSdk.Abstractions.Identifiers.SessionId parent, AgentSdk.Capabilities.Agents.AgentPackage! parentAgent, AgentSdk.Capabilities.Agents.AgentPackage! targetAgent, int currentDepth, int activeFanOut, decimal requestedBudgetUsd) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 AgentSdk.WorkQueue.Governance.AgentGovernor.Policy.get -> AgentSdk.WorkQueue.Governance.GovernorPolicy!
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernanceAuthToken!
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Deconstruct(out AgentSdk.Abstractions.Identifiers.RunId RootRunId, out AgentSdk.Abstractions.Identifiers.SessionId SessionId, out string! Issuer, out System.DateTimeOffset ExpiresAtUtc, out string! Signature) -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Equals(AgentSdk.WorkQueue.Governance.GovernanceAuthToken? other) -> bool
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.ExpiresAtUtc.get -> System.DateTimeOffset
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.ExpiresAtUtc.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.GovernanceAuthToken(AgentSdk.Abstractions.Identifiers.RunId RootRunId, AgentSdk.Abstractions.Identifiers.SessionId SessionId, string! Issuer, System.DateTimeOffset ExpiresAtUtc, string! Signature) -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Issuer.get -> string!
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Issuer.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.RootRunId.get -> AgentSdk.Abstractions.Identifiers.RunId
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.RootRunId.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.SessionId.get -> AgentSdk.Abstractions.Identifiers.SessionId
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.SessionId.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Signature.get -> string!
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Signature.init -> void
+AgentSdk.WorkQueue.Governance.GovernanceAuthToken.TryVerify(AgentSdk.Abstractions.Identifiers.RunId expectedRootRunId, AgentSdk.Abstractions.Identifiers.SessionId expectedSessionId, System.ReadOnlySpan<byte> signingKey, System.DateTimeOffset nowUtc, out string? failureReason, System.Collections.Generic.IReadOnlySet<string!>? allowedIssuers = null) -> bool
 AgentSdk.WorkQueue.Governance.GovernanceDecision
 AgentSdk.WorkQueue.Governance.GovernanceDecision.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 AgentSdk.WorkQueue.Governance.GovernanceDecision.Allowed.get -> bool
@@ -83,6 +100,8 @@ AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToSession.get -> AgentSdk.Abstrac
 AgentSdk.WorkQueue.Governance.GovernedEnvelope.ToSession.init -> void
 AgentSdk.WorkQueue.Governance.GovernorPolicy
 AgentSdk.WorkQueue.Governance.GovernorPolicy.<Clone>$() -> AgentSdk.WorkQueue.Governance.GovernorPolicy!
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowAutonomousApproval.get -> bool
+AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowAutonomousApproval.init -> void
 AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowSelfSend.get -> bool
 AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowSelfSend.init -> void
 AgentSdk.WorkQueue.Governance.GovernorPolicy.AllowedPeerSlugs.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlySet<string!>!>?
@@ -282,9 +301,16 @@ AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ThrottledAccounts.init -> void
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerCapabilityAdvertisement() -> void
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.init -> void
+const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.HumanIssuer = "human" -> string!
+const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.MinimumSigningKeyBytes = 16 -> int
+const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.StageIssuer = "stage" -> string!
+const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.StatechartIssuer = "statechart" -> string!
 override AgentSdk.WorkQueue.DeadLetterAdvisory.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.DeadLetterAdvisory.GetHashCode() -> int
 override AgentSdk.WorkQueue.DeadLetterAdvisory.ToString() -> string!
+override AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Governance.GovernanceAuthToken.GetHashCode() -> int
+override AgentSdk.WorkQueue.Governance.GovernanceAuthToken.ToString() -> string!
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.GetHashCode() -> int
 override AgentSdk.WorkQueue.Governance.GovernanceDecision.ToString() -> string!
@@ -315,6 +341,10 @@ override AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ToString() -> string!
 static AgentSdk.WorkQueue.DeadLetterAdvisory.operator !=(AgentSdk.WorkQueue.DeadLetterAdvisory? left, AgentSdk.WorkQueue.DeadLetterAdvisory? right) -> bool
 static AgentSdk.WorkQueue.DeadLetterAdvisory.operator ==(AgentSdk.WorkQueue.DeadLetterAdvisory? left, AgentSdk.WorkQueue.DeadLetterAdvisory? right) -> bool
 static AgentSdk.WorkQueue.Governance.AgentGovernor.ResetHopCountForStageOrHuman(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope) -> AgentSdk.WorkQueue.Governance.GovernedEnvelope!
+static AgentSdk.WorkQueue.Governance.AgentGovernor.ResetHopCountForStageOrHumanAuthorized(AgentSdk.WorkQueue.Governance.GovernedEnvelope! envelope, AgentSdk.WorkQueue.Governance.GovernanceAuthToken? token, System.ReadOnlySpan<byte> signingKey, System.TimeProvider? timeProvider = null, System.Collections.Generic.IReadOnlySet<string!>? allowedIssuers = null) -> AgentSdk.WorkQueue.Governance.GovernedEnvelope!
+static AgentSdk.WorkQueue.Governance.GovernanceAuthToken.Issue(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! issuer, System.DateTimeOffset expiresAtUtc, System.ReadOnlySpan<byte> signingKey) -> AgentSdk.WorkQueue.Governance.GovernanceAuthToken!
+static AgentSdk.WorkQueue.Governance.GovernanceAuthToken.operator !=(AgentSdk.WorkQueue.Governance.GovernanceAuthToken? left, AgentSdk.WorkQueue.Governance.GovernanceAuthToken? right) -> bool
+static AgentSdk.WorkQueue.Governance.GovernanceAuthToken.operator ==(AgentSdk.WorkQueue.Governance.GovernanceAuthToken? left, AgentSdk.WorkQueue.Governance.GovernanceAuthToken? right) -> bool
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.Deny(string! reason) -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.Permit.get -> AgentSdk.WorkQueue.Governance.GovernanceDecision!
 static AgentSdk.WorkQueue.Governance.GovernanceDecision.operator !=(AgentSdk.WorkQueue.Governance.GovernanceDecision? left, AgentSdk.WorkQueue.Governance.GovernanceDecision? right) -> bool
@@ -335,3 +365,4 @@ static AgentSdk.WorkQueue.WorkResult.operator !=(AgentSdk.WorkQueue.WorkResult? 
 static AgentSdk.WorkQueue.WorkResult.operator ==(AgentSdk.WorkQueue.WorkResult? left, AgentSdk.WorkQueue.WorkResult? right) -> bool
 static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator !=(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool
 static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator ==(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool
+static readonly AgentSdk.WorkQueue.Governance.GovernanceAuthToken.DefaultAuthorizedIssuers -> System.Collections.Generic.IReadOnlySet<string!>!

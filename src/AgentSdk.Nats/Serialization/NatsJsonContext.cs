@@ -9,7 +9,10 @@ using AgentSdk.Mcp;
 using AgentSdk.Nats.Accounts;
 using AgentSdk.Nats.Collaboration;
 using AgentSdk.Nats.Orchestration;
+using AgentSdk.Nats.Registries;
+using AgentSdk.Nats.Security;
 using AgentSdk.Nats.Services;
+using AgentSdk.StageGates;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
 
@@ -88,4 +91,9 @@ namespace AgentSdk.Nats.Serialization;
 [JsonSerializable(typeof(NatsAccountLeaseRecord))]
 [JsonSerializable(typeof(NatsOAuthLockRecord))]
 [JsonSerializable(typeof(NatsOAuthUnknownLatchRecord))]
+[JsonSerializable(typeof(UndoWindowRecord))]
+[JsonSerializable(typeof(TopologyHealthReport))]
+[JsonSerializable(typeof(AuthCalloutRequestClaims))]
+[JsonSerializable(typeof(AuthCalloutUserClaims))]
+[JsonSerializable(typeof(AuthCalloutConnectOptions))]
 public sealed partial class NatsJsonContext : JsonSerializerContext;

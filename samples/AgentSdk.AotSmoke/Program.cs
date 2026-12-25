@@ -25,6 +25,8 @@ using AgentSdk.Mcp;
 using AgentSdk.Nats.DependencyInjection;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Mcp;
+using AgentSdk.Nats.Registries;
+using AgentSdk.Nats.Security;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Services;
 using AgentSdk.Nats.Telemetry;
@@ -54,6 +56,7 @@ VerifyM7NatsAotSmoke(baseTime);
 await VerifyM8OssAdoptionsAsync().ConfigureAwait(false);
 VerifyM9ProtobufAotSmoke(baseTime);
 await VerifyM11NatsMcpAndMicroAotSmokeAsync().ConfigureAwait(false);
+VerifyM12AotSmoke(baseTime);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -879,5 +882,65 @@ static async Task VerifyM11NatsWireConstructionAsync(SubjectRegistry subjects, W
                 }
             }
         }
+    }
+}
+
+static void VerifyM12AotSmoke(DateTimeOffset timestamp)
+{
+    byte[] payload = Encoding.UTF8.GetBytes("{\"approve\":true}");
+    UndoWindowRecord undo = new()
+    {
+        ScheduleId = "undo-aot-1",
+        TargetSubject = "aot.ev.undo",
+        PayloadSha256 = UndoWindowRecord.ComputeSha256Hex(payload),
+        ReleaseAtUtc = timestamp.AddMinutes(5),
+    };
+    string undoJson = JsonSerializer.Serialize(undo, NatsJsonContext.Default.UndoWindowRecord);
+    UndoWindowRecord? rtUndo = JsonSerializer.Deserialize(undoJson, NatsJsonContext.Default.UndoWindowRecord);
+    if (rtUndo is null || !rtUndo.VerifyExactBytes(payload))
+    {
+        throw new InvalidOperationException("UndoWindowRecord AOT round-trip or SHA-256 verification failed.");
+    }
+
+    TopologyHealthReport report = TopologyHealthReport.Healthy("AOT_CAP_VERSIONS", checkedSources: 1, maxObservedLag: 0);
+    string reportJson = JsonSerializer.Serialize(report, NatsJsonContext.Default.TopologyHealthReport);
+    TopologyHealthReport? rtReport = JsonSerializer.Deserialize(reportJson, NatsJsonContext.Default.TopologyHealthReport);
+    if (rtReport is null || !rtReport.IsHealthy)
+    {
+        throw new InvalidOperationException("TopologyHealthReport AOT round-trip failed.");
+    }
+
+    AuthCalloutRequestClaims req = new()
+    {
+        JwtId = "jti-aot",
+        AuthorizationRequest = new AuthCalloutRequestClaims.AuthCalloutRequestBody
+        {
+            Type = "authorization_request",
+            Version = 2,
+            ConnectOptions = new AuthCalloutConnectOptions { Username = "worker-aot", Lang = "dotnet" },
+        },
+    };
+    string reqJson = JsonSerializer.Serialize(req, NatsJsonContext.Default.AuthCalloutRequestClaims);
+    AuthCalloutRequestClaims? rtReq = JsonSerializer.Deserialize(reqJson, NatsJsonContext.Default.AuthCalloutRequestClaims);
+    if (rtReq?.AuthorizationRequest?.ConnectOptions?.Username is not "worker-aot")
+    {
+        throw new InvalidOperationException("AuthCalloutRequestClaims AOT round-trip failed.");
+    }
+
+    AuthCalloutUserClaims user = new()
+    {
+        JwtId = "user-aot",
+        User = new AuthCalloutUserClaims.AuthCalloutUserBody
+        {
+            Type = "user",
+            Version = 2,
+            Pub = new AuthCalloutUserClaims.AuthCalloutPermissionRules { Allow = ["aot.ev.>"] },
+        },
+    };
+    string userJson = JsonSerializer.Serialize(user, NatsJsonContext.Default.AuthCalloutUserClaims);
+    AuthCalloutUserClaims? rtUser = JsonSerializer.Deserialize(userJson, NatsJsonContext.Default.AuthCalloutUserClaims);
+    if (rtUser?.User?.Pub?.Allow is null || rtUser.User.Pub.Allow.Count != 1)
+    {
+        throw new InvalidOperationException("AuthCalloutUserClaims AOT round-trip failed.");
     }
 }

@@ -123,6 +123,44 @@ public sealed class NatsFabricProvisioner
         MaxMsgsPerSubject = 1,
     };
 
+    /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_SCHEDULES</c> scheduled-message stream.</summary>
+    public StreamSpec BuildSchedulesStreamSpec() => new()
+    {
+        Name = _subjects.SchedulesStream,
+        Subjects = [_subjects.SchedulesAllWildcard()],
+        Storage = _options.Storage,
+        Retention = StreamRetention.Limits,
+        Discard = StreamDiscard.Old,
+        MaxAge = TimeSpan.FromDays(90),
+        MaxBytes = EffectiveStreamMaxBytes,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = DefaultMaxMsgSize,
+        DuplicatesWindow = _options.DuplicatesWindow,
+        Replicas = _options.Replicas,
+        AllowMsgSchedules = true,
+        AllowMsgTtl = true,
+    };
+
+    /// <summary>Builds the fail-closed spec for the immutable <c>&lt;P&gt;_CAP_VERSIONS</c> (<c>pbver</c>) stream.</summary>
+    public StreamSpec BuildCapVersionsStreamSpec() => new()
+    {
+        Name = _subjects.CapVersionsStream,
+        Subjects = [_subjects.CapVersionsAllWildcard()],
+        Storage = _options.Storage,
+        Retention = StreamRetention.Limits,
+        Discard = StreamDiscard.New,
+        MaxAge = FabricLimits.UnlimitedDuration,
+        MaxBytes = EffectiveStreamMaxBytes,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = DefaultMaxMsgSize,
+        DuplicatesWindow = _options.DuplicatesWindow,
+        Replicas = _options.Replicas,
+        MaxMsgsPerSubject = 1,
+        DiscardNewPerSubject = true,
+        DenyDelete = true,
+        DenyPurge = true,
+    };
+
     /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_FX</c> work-queue stream.</summary>
     public StreamSpec BuildWorkQueueStreamSpec() => new()
     {

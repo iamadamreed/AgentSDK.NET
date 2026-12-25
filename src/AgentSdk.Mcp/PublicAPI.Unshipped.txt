@@ -60,6 +60,8 @@ AgentSdk.Mcp.IHumanGateBusHandler
 AgentSdk.Mcp.IHumanGateBusHandler.AskHumanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! question, System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.HumanQuestionOption!>? options, bool allowFreeText, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
 AgentSdk.Mcp.IHumanGateBusHandler.RequestApprovalAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! action, string! detailsJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
 AgentSdk.Mcp.IHumanGateBusHandler.SubmitPlanAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! title, string! planMarkdown, string? taskDagJson, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.HumanGateYieldResult!>!
+AgentSdk.Mcp.IMcpStatusProvider
+AgentSdk.Mcp.IMcpStatusProvider.GetStatus() -> AgentSdk.Mcp.McpStatusSnapshot!
 AgentSdk.Mcp.IMcpUpstreamTunnel
 AgentSdk.Mcp.IMcpUpstreamTunnel.SendStreamingAsync(AgentSdk.Mcp.McpTunnelRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Mcp.McpTunnelResponse!>!
 AgentSdk.Mcp.IMcpUpstreamTunnel.SendUnaryAsync(AgentSdk.Mcp.McpTunnelRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.McpTunnelResponse!>!
@@ -283,6 +285,7 @@ AgentSdk.Mcp.WorkerMcpServer
 AgentSdk.Mcp.WorkerMcpServer.BaseUri.get -> System.Uri?
 AgentSdk.Mcp.WorkerMcpServer.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Mcp.WorkerMcpServer.Gateway.get -> AgentSdk.Mcp.McpGateway!
+AgentSdk.Mcp.WorkerMcpServer.GetStatus() -> AgentSdk.Mcp.McpStatusSnapshot!
 AgentSdk.Mcp.WorkerMcpServer.RegisterSession(AgentSdk.Mcp.SessionCapabilityRegistration! registration) -> AgentSdk.Mcp.SessionMcpBinding!
 AgentSdk.Mcp.WorkerMcpServer.RevokeSession(string! token) -> bool
 AgentSdk.Mcp.WorkerMcpServer.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -291,6 +294,7 @@ const AgentSdk.Mcp.McpGatewayOptions.DefaultMaxRequestBodyBytes = 4194304 -> int
 const AgentSdk.Mcp.WorkerMcpServer.ArtifactsPack = "artifacts" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.CollaborationPack = "collaboration" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.CustomPack = "custom" -> string!
+const AgentSdk.Mcp.WorkerMcpServer.DiagnosticsPack = "diagnostics" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.HumanGatesPack = "human_gates" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.ProtocolVersion = "2026-07-28" -> string!
 const AgentSdk.Mcp.WorkerMcpServer.StatechartPack = "statechart" -> string!

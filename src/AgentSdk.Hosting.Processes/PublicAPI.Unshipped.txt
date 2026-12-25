@@ -33,6 +33,31 @@ AgentSdk.Hosting.Processes.Accounts.SingleFlightOAuthRefreshCoordinator
 AgentSdk.Hosting.Processes.Accounts.SingleFlightOAuthRefreshCoordinator.RefreshSingleFlightAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId, System.Func<AgentSdk.Abstractions.Accounts.AccountAuthMaterial?, System.Threading.CancellationToken, System.Threading.Tasks.Task<AgentSdk.Abstractions.Accounts.OAuthRefreshResult!>!>! refreshAction, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Accounts.OAuthRefreshResult!>!
 AgentSdk.Hosting.Processes.Accounts.SingleFlightOAuthRefreshCoordinator.ResetUnknownOutcome(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, AgentSdk.Abstractions.Identifiers.AccountId accountId) -> void
 AgentSdk.Hosting.Processes.Accounts.SingleFlightOAuthRefreshCoordinator.SingleFlightOAuthRefreshCoordinator(AgentSdk.Abstractions.Accounts.IAccountCredentialStore! store) -> void
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.CliModelCatalogValidator(AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore! pinStore) -> void
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.GetActiveModels(AgentSdk.Abstractions.Identifiers.AgentProviderId provider) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.GetDeprecatedModels(AgentSdk.Abstractions.Identifiers.AgentProviderId provider) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.IsModelActive(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! modelId) -> bool
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.IsModelDeprecated(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! modelId) -> bool
+AgentSdk.Hosting.Processes.Execution.CliModelCatalogValidator.ValidateModel(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string? modelId) -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.<Clone>$() -> AgentSdk.Hosting.Processes.Execution.CliPinEntry!
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ActiveModels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ActiveModels.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.CliPinEntry() -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.DeprecatedModels.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.DeprecatedModels.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.Equals(AgentSdk.Hosting.Processes.Execution.CliPinEntry? other) -> bool
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExecutableName.get -> string!
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExecutableName.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExpectedSha256.get -> string!
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExpectedSha256.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExpectedVersion.get -> string?
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ExpectedVersion.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.Provider.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.Provider.init -> void
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ResolvedPath.get -> string?
+AgentSdk.Hosting.Processes.Execution.CliPinEntry.ResolvedPath.init -> void
 AgentSdk.Hosting.Processes.Execution.ExecutableResolver
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.HarnessDriverBase() -> void
@@ -50,9 +75,99 @@ AgentSdk.Hosting.Processes.Execution.LocalProcessHost
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LaunchAsync(AgentSdk.Abstractions.Hosting.ProcessLaunchRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle!>!
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost.LocalProcessHost(System.TimeProvider? timeProvider = null, Microsoft.Extensions.Logging.ILogger<AgentSdk.Hosting.Processes.Execution.LocalProcessHost!>? logger = null, AgentSdk.Abstractions.Hosting.IHostAdmissionController? admissionController = null) -> void
 AgentSdk.Hosting.Processes.Execution.LocalProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.Entries.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Execution.CliPinEntry!>!
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.GetRequiredPin(AgentSdk.Abstractions.Identifiers.AgentProviderId provider) -> AgentSdk.Hosting.Processes.Execution.CliPinEntry!
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.IsInAutoUpdaterDirectory(string! path) -> bool
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.ResolveVerifiedBinaryAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string? candidatePath = null, string? actualVersion = null, System.Collections.Generic.IReadOnlyList<string!>? fallbackCandidatePaths = null, string? searchPath = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.Sha256CliPinStore(System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Execution.CliPinEntry!>! entries, bool strictPinning = true, System.Collections.Generic.IReadOnlyList<string!>? disallowedAutoUpdaterDirectories = null) -> void
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.StrictPinning.get -> bool
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.TryGetPin(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, out AgentSdk.Hosting.Processes.Execution.CliPinEntry? entry) -> bool
+AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.VerifyBinaryAsync(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! binaryPath, string? actualVersion = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader
 AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.ReadLinesAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
 AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.Utf8LinePipeReader(System.IO.Stream! stream, System.TimeProvider? timeProvider = null, int maxLineBytes = 16777216) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkBytes(System.ReadOnlySpan<byte> data) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor!>!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.ChunkDescriptor(int Offset, int Length, string! Sha256) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Deconstruct(out int Offset, out int Length, out string! Sha256) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Length.get -> int
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Length.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Offset.get -> int
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Offset.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Sha256.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Sha256.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkFile(string! filePath, string! relativePath) -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ContentDefinedWorkspaceChunker(int minChunkSize = 4096, int targetAvgChunkSize = 16384, int maxChunkSize = 65536) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.CreateManifest(string! rootDirectory, bool failOnSecrets = true) -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.Chunks.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor!>!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.Chunks.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.Deconstruct(out string! RelativePath, out long TotalBytes, out string! FileSha256, out long MtimeUnixNanoseconds, out System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor!>! Chunks) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.FileChunkManifest(string! RelativePath, long TotalBytes, string! FileSha256, long MtimeUnixNanoseconds, System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor!>! Chunks) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.FileSha256.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.FileSha256.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.MtimeUnixNanoseconds.get -> long
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.MtimeUnixNanoseconds.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.RelativePath.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.RelativePath.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.TotalBytes.get -> long
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.TotalBytes.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.Deconstruct(out bool IsValid, out System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue!>! Issues) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.IsValid.get -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.IsValid.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.Issues.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue!>!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.Issues.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.ManifestVerificationResult(bool IsValid, System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue!>! Issues) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.Deconstruct(out string! RelativePath, out int LineNumber, out string! RedactedPreview) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.LineNumber.get -> int
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.LineNumber.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.RedactedPreview.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.RedactedPreview.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.RelativePath.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.RelativePath.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.SecretScanFinding(string! RelativePath, int LineNumber, string! RedactedPreview) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Deconstruct(out string! RelativePath, out AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind Kind, out string! Message) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Kind.get -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Kind.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Message.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Message.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.RelativePath.get -> string!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.RelativePath.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.VerificationIssue(string! RelativePath, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind Kind, string! Message) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.ChunkManifestMismatch = 4 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.ContentHashMismatch = 3 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.MissingFile = 0 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.MtimeMismatch = 5 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.SizeMismatch = 2 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.SymlinkRejected = 6 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind.UnexpectedFile = 1 -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssueKind
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerifyRestoredWorkspace(string! restoredDirectory, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest! expectedManifest, bool verifyMtime = true, System.TimeSpan? mtimeTolerance = null) -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.<Clone>$() -> AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.Deconstruct(out System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest!>! Files, out System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding!>! SecretFindings) -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.Equals(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest? other) -> bool
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.Files.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest!>!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.Files.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.SecretFindings.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding!>!
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.SecretFindings.init -> void
+AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.WorkspaceManifest(System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest!>! Files, System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding!>! SecretFindings) -> void
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.ApplyVerifiedBundleAsync(string! targetRepositoryDirectory, string! bundlePath, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
 AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner.CloneIsolatedWorkspaceAsync(string! sourceRepository, string! destinationDirectory, string? referenceMirrorDirectory = null, string? branch = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
@@ -155,6 +270,10 @@ AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Error.get -> AgentSdk.Hosting.Pr
 AgentSdk.Hosting.Processes.Rpc.JsonRpcException.JsonRpcException(AgentSdk.Hosting.Processes.Rpc.JsonRpcError! error, string? method = null) -> void
 AgentSdk.Hosting.Processes.Rpc.JsonRpcException.Method.get -> string?
 AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator
+AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy
+AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy.Port.get -> int
+AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy.ProxyUri.get -> System.Uri!
 AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy
 AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.Port.get -> int
@@ -169,6 +288,37 @@ AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.LaunchAsync(AgentSdk.Abs
 AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.Policy.get -> AgentSdk.Abstractions.Hosting.SandboxPolicy!
 AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.SandboxedProcessHost(AgentSdk.Abstractions.Hosting.IProcessHost! innerHost, AgentSdk.Abstractions.Hosting.SandboxPolicy? policy = null, System.TimeProvider? timeProvider = null) -> void
 AgentSdk.Hosting.Processes.Sandbox.SandboxedProcessHost.TryReattachAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, ulong agentEpoch, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.IProcessHandle?>!
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.<Clone>$() -> AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent!
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.Deconstruct(out string! EventType, out string? ToolName, out string? ToolCallId, out string? InputJson, out string? OutputJson) -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.Equals(AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent? other) -> bool
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.EventType.get -> string!
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.EventType.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.InputJson.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.InputJson.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.OutputJson.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.OutputJson.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToolCallId.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToolCallId.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToolHookEvent(string! EventType, string? ToolName = null, string? ToolCallId = null, string? InputJson = null, string? OutputJson = null) -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToolName.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToolName.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.<Clone>$() -> AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Allowed.get -> bool
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Allowed.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Deconstruct(out bool Allowed, out string? Reason, out System.Collections.Generic.IReadOnlyList<string!>? TamperedFiles) -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Equals(AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict? other) -> bool
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Reason.get -> string?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Reason.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.TamperedFiles.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.TamperedFiles.init -> void
+AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.ToolHookVerdict(bool Allowed, string? Reason = null, System.Collections.Generic.IReadOnlyList<string!>? TamperedFiles = null) -> void
+AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim
+AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.CheckTimeout.get -> System.TimeSpan
+AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.EvaluateAsync(AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent! hookEvent, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!>
+AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.SocketPath.get -> string!
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost.EnqueueScript(AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript! script) -> void
 AgentSdk.Hosting.Processes.Testing.FakeProcessHost.FakeProcessHost(System.TimeProvider? timeProvider = null, System.Func<AgentSdk.Abstractions.Hosting.ProcessLaunchRequest!, AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript!>? defaultScriptFactory = null) -> void
@@ -222,13 +372,68 @@ abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.PlanProviderLaun
 abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 abstract AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 const AgentSdk.Hosting.Processes.Framing.Utf8LinePipeReader.DefaultMaxLineBytes = 16777216 -> int
+const AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.DefaultMaxChunkSize = 65536 -> int
+const AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.DefaultMinChunkSize = 4096 -> int
+const AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.DefaultTargetAvgChunkSize = 16384 -> int
 const AgentSdk.Hosting.Processes.Holder.HolderDaemon.HolderFlag = "--agentsdk-holder" -> string!
 const AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.DefaultProxyBridgePort = 18080 -> int
+const AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.PostToolBatch = "PostToolBatch" -> string!
+const AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.PostToolUse = "PostToolUse" -> string!
+const AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.PreToolUse = "PreToolUse" -> string!
+override AgentSdk.Hosting.Processes.Execution.CliPinEntry.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Execution.CliPinEntry.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Execution.CliPinEntry.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.ToString() -> string!
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.ToString() -> string!
 override AgentSdk.Hosting.Processes.Holder.HolderFrame.GetHashCode() -> int
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.Equals(object? obj) -> bool
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.GetHashCode() -> int
 override AgentSdk.Hosting.Processes.Rpc.JsonRpcError.ToString() -> string!
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.ToString() -> string!
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Equals(object? obj) -> bool
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.GetHashCode() -> int
+override AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.ToString() -> string!
+static AgentSdk.Hosting.Processes.Execution.CliPinEntry.operator !=(AgentSdk.Hosting.Processes.Execution.CliPinEntry? left, AgentSdk.Hosting.Processes.Execution.CliPinEntry? right) -> bool
+static AgentSdk.Hosting.Processes.Execution.CliPinEntry.operator ==(AgentSdk.Hosting.Processes.Execution.CliPinEntry? left, AgentSdk.Hosting.Processes.Execution.CliPinEntry? right) -> bool
 static AgentSdk.Hosting.Processes.Execution.ExecutableResolver.Resolve(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! executableName, System.Collections.Generic.IReadOnlyList<string!>? candidatePaths = null, string? searchPath = null) -> string!
+static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.Apply(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! environment, bool preserveExisting = true) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.ApplyTo(System.Collections.Generic.IDictionary<string!, string!>! environment, bool preserveExisting = true) -> void
+static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.DefaultVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+static AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.ComputeSha256HexAsync(string! filePath, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+static AgentSdk.Hosting.Processes.Execution.Sha256CliPinStore.DefaultSupportedExecutableNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ApplyMtimeNanoseconds(string! filePath, long mtimeUnixNanoseconds) -> void
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ChunkDescriptor? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.FileChunkManifest? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.GetMtimeUnixNanoseconds(string! filePath) -> long
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ManifestVerificationResult? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.ScanForSecrets(string! rootDirectory) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding!>!
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.SecretScanFinding? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.VerificationIssue? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.operator !=(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest? right) -> bool
+static AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest.operator ==(AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest? left, AgentSdk.Hosting.Processes.Git.ContentDefinedWorkspaceChunker.WorkspaceManifest? right) -> bool
 static AgentSdk.Hosting.Processes.Holder.HolderDaemon.TryRunFromArgsAsync(string![]! args, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 static AgentSdk.Hosting.Processes.Holder.HolderFrame.operator !=(AgentSdk.Hosting.Processes.Holder.HolderFrame left, AgentSdk.Hosting.Processes.Holder.HolderFrame right) -> bool
 static AgentSdk.Hosting.Processes.Holder.HolderFrame.operator ==(AgentSdk.Hosting.Processes.Holder.HolderFrame left, AgentSdk.Hosting.Processes.Holder.HolderFrame right) -> bool
@@ -244,6 +449,7 @@ static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.IsMacOsSystemRo
 static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ResolveCanonicalPath(string! path, bool? treatAsMacOs = null) -> string!
 static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ValidateDirectory(string! path, string! parameterName, bool allowMacOsSystemAliases = true) -> string!
 static AgentSdk.Hosting.Processes.Sandbox.CanonicalPathValidator.ValidateLaunchDirectories(string! workingDirectory, string! configDirectory, bool allowMacOsSystemAliases = true) -> (string! CanonicalWorkingDirectory, string! CanonicalConfigDirectory)
+static AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy.StartAsync(System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.EgressCredentialSwapRule!>! rules, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, System.Func<string!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<string?>>? secretLookup = null, int? allowedPort = null, string! allowedScheme = "https", System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.EgressCredentialSwapProxy!>!
 static AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.StartAsync(System.Collections.Generic.IReadOnlyList<string!>! allowedEgressHosts, bool useUnixSocket = false, string? unixSocketPath = null, System.Collections.Generic.IReadOnlySet<int>? allowedDestinationPorts = null, System.TimeSpan? idleTunnelTimeout = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy!>!
 static AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy.StartAsync(System.Collections.Generic.IReadOnlyList<string!>! allowedEgressHosts, bool useUnixSocket, string? unixSocketPath, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.HttpConnectAllowlistProxy!>!
 static AgentSdk.Hosting.Processes.Sandbox.LinuxBwrapSandboxBuilder.BuildArguments(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? seccompFdText = null, string? proxySocketPath = null, System.Func<string!, bool>? pathExists = null, string? secretEnvFdText = null, System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null) -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -261,6 +467,14 @@ static AgentSdk.Hosting.Processes.Sandbox.LinuxSeccompBpfBuilder.GetInstructionC
 static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.BuildProfile(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? hostHomeDirectory = null, System.Collections.Generic.IReadOnlyList<string!>? protectedPaths = null) -> string!
 static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.BuildProfile(AgentSdk.Abstractions.Hosting.AgentLaunchPlan! plan, AgentSdk.Abstractions.Hosting.SandboxPolicy! policy, string? hostHomeDirectory) -> string!
 static AgentSdk.Hosting.Processes.Sandbox.MacOsSeatbeltProfileBuilder.CheckPreflight(System.Func<string!, bool>? fileExists = null) -> AgentSdk.Abstractions.Hosting.SandboxPreflightResult!
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.operator !=(AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent? left, AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent? right) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent.operator ==(AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent? left, AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent? right) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Allow.get -> AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.Deny(string! reason, System.Collections.Generic.IReadOnlyList<string!>? tamperedFiles = null) -> AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.operator !=(AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict? left, AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict? right) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.operator ==(AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict? left, AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict? right) -> bool
+static AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.SendAsync(string! socketPath, AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent! hookEvent, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!>!
+static AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim.StartAsync(string? socketPath = null, System.Collections.Generic.IReadOnlyList<string!>? protectedFiles = null, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback? permissionCallback = null, System.Func<AgentSdk.Hosting.Processes.Sandbox.ToolHookEvent!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict!>>? checkCallback = null, System.TimeSpan? checkTimeout = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Hosting.Processes.Sandbox.UnixSocketToolHookShim!>!
 static AgentSdk.Hosting.Processes.Testing.FakeProcessSessionScript.Utf8(string! line) -> System.ReadOnlyMemory<byte>
 virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.BuildCleanEnvironment(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, string? executableDirectory = null) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 virtual AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.GetExecutableDirectory(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> string?

@@ -1834,7 +1834,11 @@ static AgentSdk.Abstractions.Artifacts.ArtifactEntry.operator !=(AgentSdk.Abstra
 static AgentSdk.Abstractions.Artifacts.ArtifactEntry.operator ==(AgentSdk.Abstractions.Artifacts.ArtifactEntry? left, AgentSdk.Abstractions.Artifacts.ArtifactEntry? right) -> bool
 static AgentSdk.Abstractions.Artifacts.ArtifactMetadata.operator !=(AgentSdk.Abstractions.Artifacts.ArtifactMetadata? left, AgentSdk.Abstractions.Artifacts.ArtifactMetadata? right) -> bool
 static AgentSdk.Abstractions.Artifacts.ArtifactMetadata.operator ==(AgentSdk.Abstractions.Artifacts.ArtifactMetadata? left, AgentSdk.Abstractions.Artifacts.ArtifactMetadata? right) -> bool
+static AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ApplyOtelChildEnvironment(System.Collections.Generic.IDictionary<string!, string!>! environment, System.Diagnostics.Activity? activity) -> void
 static AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.ComputeInclusiveInputTokens(ulong uncachedInputTokens, ulong cacheReadTokens, ulong cacheWrite5mTokens = 0, ulong cacheWrite1hTokens = 0) -> long
+static AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.RecordInclusiveTokenUsage(string! providerName, ulong uncachedInputTokens, ulong outputTokens, ulong cacheReadTokens = 0, ulong cacheWrite5mTokens = 0, ulong cacheWrite1hTokens = 0, string? operationName = null, System.Diagnostics.Activity? activity = null) -> long
+static AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.RecordLlmRetryEvent(System.Diagnostics.Activity? activity, int attempt, string! reason) -> void
+static AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics.StartLlmRequestActivity(string! providerName, int attempt = 1, string? operationName = null, string? conversationId = null, string? agentName = null) -> System.Diagnostics.Activity?
 static AgentSdk.Abstractions.Events.AgentEvent.operator !=(AgentSdk.Abstractions.Events.AgentEvent? left, AgentSdk.Abstractions.Events.AgentEvent? right) -> bool
 static AgentSdk.Abstractions.Events.AgentEvent.operator ==(AgentSdk.Abstractions.Events.AgentEvent? left, AgentSdk.Abstractions.Events.AgentEvent? right) -> bool
 static AgentSdk.Abstractions.Events.AgentProcessEvent.operator !=(AgentSdk.Abstractions.Events.AgentProcessEvent? left, AgentSdk.Abstractions.Events.AgentProcessEvent? right) -> bool

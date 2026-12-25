@@ -320,7 +320,24 @@ public sealed class DirectAgentClient : IAgentClient
             ? _capabilityRegistry.GetAgent(replayed.AgentSlug)
             : null;
         AgentPackage effectivePackage = package ?? CreateAdHocPackage();
-        SessionRuntime runtime = CreateAttachedRuntime(sessionId, replayed, driver, effectivePackage);
+        string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
+        string configDir = Path.Combine(sessionRoot, "config");
+        string tempDir = Path.Combine(sessionRoot, "tmp");
+
+        BundleMaterializationResult? materialized = null;
+        if (package is not null && IsConfigDirectoryMissingOrEmpty(configDir))
+        {
+            Directory.CreateDirectory(configDir);
+            Directory.CreateDirectory(tempDir);
+            materialized = await MaterializeBundleAsync(
+                replayed.Provider,
+                package,
+                configDir,
+                new Dictionary<string, Uri>(StringComparer.Ordinal),
+                ct).ConfigureAwait(false);
+        }
+
+        SessionRuntime runtime = CreateAttachedRuntime(sessionId, replayed, driver, effectivePackage, configDir, tempDir, materialized);
         _sessions[sessionId.Value] = runtime;
 
         if (replayed.ActiveProcess is not null && replayed.AgentEpoch > 0)
@@ -335,12 +352,11 @@ public sealed class DirectAgentClient : IAgentClient
         SessionId sessionId,
         SessionSnapshot replayed,
         IHarnessDriver driver,
-        AgentPackage effectivePackage)
+        AgentPackage effectivePackage,
+        string configDir,
+        string tempDir,
+        BundleMaterializationResult? materialized)
     {
-        string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
-        string configDir = Path.Combine(sessionRoot, "config");
-        string tempDir = Path.Combine(sessionRoot, "tmp");
-
         return new SessionRuntime(new SessionRuntimeOptions
         {
             InitialSnapshot = replayed,
@@ -360,6 +376,10 @@ public sealed class DirectAgentClient : IAgentClient
             AccountPool = _accountPool,
             AllowAccountSwitchOnResume = _allowAccountSwitchOnResume,
             AllowPreOutputAccountFailover = _allowPreOutputAccountFailover,
+            Bundle = materialized?.Bundle,
+            AllowedTools = materialized?.ToolPolicy.AllowedTools ?? [],
+            DisallowedTools = materialized?.ToolPolicy.DisallowedTools ?? [],
+            McpServers = materialized?.McpServers ?? [],
             IdleSleepTimeout = _defaultIdleSleepTimeout,
             MaxTurns = effectivePackage.Budgets.MaxTurns,
             MaxCostUsd = effectivePackage.Budgets.MaxCostUsd,
@@ -371,6 +391,9 @@ public sealed class DirectAgentClient : IAgentClient
             OnClosed = CleanupSessionBindingsAsync,
         });
     }
+
+    private static bool IsConfigDirectoryMissingOrEmpty(string configDir) =>
+        !Directory.Exists(configDir) || !Directory.EnumerateFileSystemEntries(configDir).Any();
 
     /// <inheritdoc />
     public async Task<IAgentSession> ForkSessionAsync(

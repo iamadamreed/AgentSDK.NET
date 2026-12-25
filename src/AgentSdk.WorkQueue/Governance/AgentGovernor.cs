@@ -1,4 +1,5 @@
 using System.Globalization;
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Capabilities.Agents;
 
@@ -6,12 +7,14 @@ namespace AgentSdk.WorkQueue.Governance;
 
 /// <summary>
 /// Default <see cref="IAgentGovernor"/> enforcing depth, fan-out, hop budgets,
-/// roster ACLs, unforgeable provenance, and positive budget carving.
+/// roster ACLs, unforgeable provenance, positive budget carving, and fail-closed autonomy.
 /// </summary>
 /// <remarks>
 /// <see cref="AuthorizeMessage"/> verifies that <see cref="GovernedEnvelope.FromAgentSlug"/>
-/// matches the authenticated sender slug so agents cannot spoof provenance. Hop counts accumulate
-/// monotonically and are reset to <c>0</c> exclusively via <see cref="ResetHopCountForStageOrHuman"/>.
+/// matches the authenticated sender slug so agents cannot spoof provenance, and denies peer messages
+/// when <see cref="GovernorPolicy.AllowedPeerSlugs"/> is <see langword="null"/> or empty.
+/// Hop counts accumulate monotonically and should be reset to <c>0</c> via
+/// <see cref="ResetHopCountForStageOrHumanAuthorized"/> with a verified <see cref="GovernanceAuthToken"/>.
 /// <see cref="AuthorizeSpawn"/> denies zero/negative budgets and budgets exceeding the parent's
 /// <see cref="BudgetSpec.MaxCostUsd"/>.
 /// </remarks>
@@ -63,13 +66,33 @@ public sealed class AgentGovernor : IAgentGovernor
             return boundsDenial;
         }
 
-        if (!IsPeerAllowed(envelope.FromAgentSlug, envelope.ToAgentSlug))
+        if (!IsPeerAllowed(envelope.FromAgentSlug, envelope.ToAgentSlug, denyWhenUnconfigured: true))
         {
             return GovernanceDecision.Deny(
                 $"Peer messaging from '{envelope.FromAgentSlug}' to '{envelope.ToAgentSlug}' is denied by roster ACL.");
         }
 
         return GovernanceDecision.Permit;
+    }
+
+    /// <summary>
+    /// Evaluates whether an action may be approved autonomously without explicit human confirmation.
+    /// </summary>
+    /// <param name="action">Description of the action requesting autonomous approval.</param>
+    /// <returns>
+    /// <see cref="GovernanceDecision.Permit"/> only when <see cref="GovernorPolicy.AllowAutonomousApproval"/>
+    /// is <see langword="true"/>; otherwise a fail-closed denial requiring proposal-first human review.
+    /// </returns>
+    public GovernanceDecision AuthorizeAutonomousApproval(string action)
+    {
+        if (_policy.AllowAutonomousApproval)
+        {
+            return GovernanceDecision.Permit;
+        }
+
+        string target = string.IsNullOrWhiteSpace(action) ? "requested action" : action.Trim();
+        return GovernanceDecision.Deny(
+            $"Autonomous approval for '{target}' is disabled by governor policy; submit a proposal for human approval.");
     }
 
     /// <inheritdoc />
@@ -156,7 +179,7 @@ public sealed class AgentGovernor : IAgentGovernor
                 $"Agent '{parentAgent.Slug}' is not allowed to spawn target subagent '{targetAgent.Slug}'.");
         }
 
-        if (!IsPeerAllowed(parentAgent.Slug, targetAgent.Slug))
+        if (!IsPeerAllowed(parentAgent.Slug, targetAgent.Slug, denyWhenUnconfigured: false))
         {
             return GovernanceDecision.Deny(
                 $"Spawning '{targetAgent.Slug}' from '{parentAgent.Slug}' is denied by roster ACL.");
@@ -222,6 +245,11 @@ public sealed class AgentGovernor : IAgentGovernor
     /// Resets <see cref="GovernedEnvelope.HopCount"/> to <c>0</c> exclusively after an authenticated
     /// human reply or an explicit statechart stage transition.
     /// </summary>
+    /// <remarks>
+    /// Retained for compatibility with trusted internal callers. Prefer
+    /// <see cref="ResetHopCountForStageOrHumanAuthorized"/> across untrusted boundaries so reset requests
+    /// are verified with a <see cref="GovernanceAuthToken"/>.
+    /// </remarks>
     /// <param name="envelope">The envelope whose hop count should be reset.</param>
     /// <returns>A copy of <paramref name="envelope"/> with <see cref="GovernedEnvelope.HopCount"/> set to <c>0</c>.</returns>
     public static GovernedEnvelope ResetHopCountForStageOrHuman(GovernedEnvelope envelope)
@@ -230,11 +258,47 @@ public sealed class AgentGovernor : IAgentGovernor
         return envelope with { HopCount = 0 };
     }
 
-    private bool IsPeerAllowed(string fromSlug, string toSlug)
+    /// <summary>
+    /// Resets <see cref="GovernedEnvelope.HopCount"/> to <c>0</c> only after verifying that
+    /// <paramref name="token"/> is authenticated, unexpired, issued by an authorized issuer, and bound to
+    /// <paramref name="envelope"/>'s <see cref="GovernedEnvelope.RootRunId"/> and
+    /// <see cref="GovernedEnvelope.FromSession"/>.
+    /// </summary>
+    /// <param name="envelope">The envelope whose hop count should be reset.</param>
+    /// <param name="token">Capability token authorizing the hop-count reset.</param>
+    /// <param name="signingKey">HMAC signing key used to validate <paramref name="token"/>.</param>
+    /// <param name="timeProvider">Optional time provider for expiration checks.</param>
+    /// <param name="allowedIssuers">Optional authorized issuer allowlist.</param>
+    /// <returns>A copy of <paramref name="envelope"/> with <see cref="GovernedEnvelope.HopCount"/> set to <c>0</c>.</returns>
+    /// <exception cref="GovernanceViolationException">Thrown fail-closed when <paramref name="token"/> is missing, expired, mismatched, or forged.</exception>
+    public static GovernedEnvelope ResetHopCountForStageOrHumanAuthorized(
+        GovernedEnvelope envelope,
+        GovernanceAuthToken? token,
+        ReadOnlySpan<byte> signingKey,
+        TimeProvider? timeProvider = null,
+        IReadOnlySet<string>? allowedIssuers = null)
     {
-        if (_policy.AllowedPeerSlugs is null)
+        ArgumentNullException.ThrowIfNull(envelope);
+
+        if (token is null)
         {
-            return true;
+            throw new GovernanceViolationException("Hop-count reset denied: missing GovernanceAuthToken.");
+        }
+
+        DateTimeOffset nowUtc = (timeProvider ?? TimeProvider.System).GetUtcNow();
+        if (!token.TryVerify(envelope.RootRunId, envelope.FromSession, signingKey, nowUtc, out string? reason, allowedIssuers))
+        {
+            throw new GovernanceViolationException($"Hop-count reset denied: {reason}");
+        }
+
+        return envelope with { HopCount = 0 };
+    }
+
+    private bool IsPeerAllowed(string fromSlug, string toSlug, bool denyWhenUnconfigured)
+    {
+        if (_policy.AllowedPeerSlugs is null || _policy.AllowedPeerSlugs.Count == 0)
+        {
+            return !denyWhenUnconfigured && _policy.AllowedPeerSlugs is null;
         }
 
         return _policy.AllowedPeerSlugs.TryGetValue(fromSlug, out IReadOnlySet<string>? allowedPeers)

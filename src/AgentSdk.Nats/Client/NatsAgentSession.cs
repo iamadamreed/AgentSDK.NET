@@ -33,6 +33,8 @@ public sealed class NatsAgentSession : IAgentSession
         SupportsStdioMcp: true,
         SupportsWarmMultiTurn: true);
 
+    private const int MaxSeenLiveMsgIds = 512;
+
     private readonly INatsConnection _connection;
     private readonly SubjectRegistry _subjects;
     private readonly NatsSessionJournal _journal;
@@ -41,8 +43,12 @@ public sealed class NatsAgentSession : IAgentSession
     private readonly TimeProvider _timeProvider;
     private readonly TimeSpan _rpcTimeout;
     private readonly ulong _defaultAfterSequence;
+    private readonly Lock _liveDedupGate = new();
+    private readonly HashSet<string> _seenLiveMsgIds = new(StringComparer.Ordinal);
+    private readonly Queue<string> _seenLiveMsgIdOrder = new();
 
     private SessionSnapshot _currentSnapshot;
+    private ulong _lastLiveSequence;
     private int _disposed;
 
     /// <summary>
@@ -82,6 +88,7 @@ public sealed class NatsAgentSession : IAgentSession
         _journal = journal;
         _serializer = serializer;
         _currentSnapshot = initialSnapshot;
+        _lastLiveSequence = initialSnapshot.LastSequence;
         _clientId = clientId;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _rpcTimeout = rpcTimeout ?? TimeSpan.FromSeconds(30);
@@ -511,8 +518,74 @@ public sealed class NatsAgentSession : IAgentSession
             return false;
         }
 
-        evt = _serializer.Deserialize<AgentEvent>(envelope.Payload);
+        string? msgId = null;
+        if (msg.Headers is not null
+            && msg.Headers.TryGetLastValue(NatsContentHeaders.MessageId, out string? headerMsgId)
+            && !string.IsNullOrWhiteSpace(headerMsgId))
+        {
+            msgId = headerMsgId;
+            if (IsDuplicateLiveMsgId(msgId))
+            {
+                return false;
+            }
+        }
+
+        AgentEvent decoded = _serializer.Deserialize<AgentEvent>(envelope.Payload);
+        if (decoded.Sequence > 0 && !TryAdvanceLiveSequence(decoded.Sequence))
+        {
+            return false;
+        }
+
+        if (msgId is not null)
+        {
+            RecordLiveMsgId(msgId);
+        }
+
+        evt = decoded;
         return true;
+    }
+
+    private bool TryAdvanceLiveSequence(ulong sequence)
+    {
+        while (true)
+        {
+            ulong current = Volatile.Read(ref _lastLiveSequence);
+            if (sequence <= current)
+            {
+                return false;
+            }
+
+            if (Interlocked.CompareExchange(ref _lastLiveSequence, sequence, current) == current)
+            {
+                return true;
+            }
+        }
+    }
+
+    private bool IsDuplicateLiveMsgId(string msgId)
+    {
+        using (_liveDedupGate.EnterScope())
+        {
+            return _seenLiveMsgIds.Contains(msgId);
+        }
+    }
+
+    private void RecordLiveMsgId(string msgId)
+    {
+        using (_liveDedupGate.EnterScope())
+        {
+            if (!_seenLiveMsgIds.Add(msgId))
+            {
+                return;
+            }
+
+            _seenLiveMsgIdOrder.Enqueue(msgId);
+            while (_seenLiveMsgIdOrder.Count > MaxSeenLiveMsgIds)
+            {
+                string evicted = _seenLiveMsgIdOrder.Dequeue();
+                _seenLiveMsgIds.Remove(evicted);
+            }
+        }
     }
 
     private ulong ApplyAndAdvanceCursor(AgentEvent evt, ulong cursor)

@@ -31,7 +31,10 @@ AgentSDK.NET/
 │   ├── 07-nats-distributed-feature.md
 │   ├── 08-integration-patterns-and-roadmap.md
 │   ├── 09-dev-tooling-skills-and-best-practices.md
-│   └── 10-implementation-tracker.md
+│   ├── 09-testing-and-verification.md
+│   ├── 10-implementation-tracker.md
+│   └── assets/
+│       └── hero-architecture.png            # 2x retina PNG export of hero architecture diagram
 ├── eng/
 │   ├── coverage.settings.xml                # Merged hand-written Cobertura coverage filter
 │   ├── probes/                              # Milestone 0 live CLI probe harnesses
@@ -65,7 +68,7 @@ AgentSDK.NET/
     ├── AgentSdk.Session.Tests/              # SessionFold, actor, Yield-and-Hibernate, MCP & cache tests
     ├── AgentSdk.Statechart.Tests/           # Engine, parallel/history, gates, BFS Path Checker, in-memory factory
     ├── AgentSdk.LiveProbes.Tests/           # Opt-in scratch-isolated live CLI conformance tests
-    └── AgentSdk.Nats.Tests/                 # Planned (M5): ephemeral nats-server -js integration tests
+    └── AgentSdk.Nats.Tests/                 # Ephemeral nats-server -js & Testcontainers.Nats integration tests
 ```
 
 ---
@@ -104,7 +107,7 @@ flowchart BT
     Gates --> Abs & Caps
     Chart --> Abs
     Queue --> Abs & Caps & Session
-    Nats --> Abs & Session & Caps & Queue & Chart
+    Nats --> Abs & Proc & Mcp & Gates & Session & Caps & Queue & Chart
     Worker --> Nats & Proc & Mcp & Gates
     Proto --> Abs
     ExtAi --> Abs

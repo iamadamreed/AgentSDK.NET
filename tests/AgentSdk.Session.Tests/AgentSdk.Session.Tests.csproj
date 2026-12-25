@@ -14,6 +14,7 @@
     <ProjectReference Include="../../src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Mcp/AgentSdk.Mcp.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Harness.Claude/AgentSdk.Harness.Claude.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Harness.Antigravity/AgentSdk.Harness.Antigravity.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Harness.Grok/AgentSdk.Harness.Grok.csproj" />

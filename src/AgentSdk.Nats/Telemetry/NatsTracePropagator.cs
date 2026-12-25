@@ -74,7 +74,7 @@ public static class NatsTracePropagator
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(operationName);
 
-        Activity? activity = TryExtractParentContext(headers, out ActivityContext parentContext)
+        Activity? activity = TryExtractContext(headers, out ActivityContext parentContext)
             ? AgentSdkDiagnostics.ActivitySource.StartActivity(operationName, kind, parentContext)
             : AgentSdkDiagnostics.ActivitySource.StartActivity(operationName, kind);
 
@@ -90,6 +90,24 @@ public static class NatsTracePropagator
         }
 
         return activity;
+    }
+
+    /// <summary>
+    /// Extracts W3C <c>traceparent</c> and <c>tracestate</c> from <paramref name="headers"/> into an <see cref="ActivityContext"/>.
+    /// </summary>
+    /// <param name="headers">Incoming NATS message headers, if any.</param>
+    /// <param name="parentContext">The parsed W3C activity context when extraction succeeds.</param>
+    /// <returns><see langword="true"/> if a valid <c>traceparent</c> header was parsed; otherwise <see langword="false"/>.</returns>
+    public static bool TryExtractContext(NatsHeaders? headers, out ActivityContext parentContext)
+    {
+        parentContext = default;
+        if (headers is null || !headers.TryGetLastValue(TraceParentHeader, out string? traceParent) || string.IsNullOrWhiteSpace(traceParent))
+        {
+            return false;
+        }
+
+        headers.TryGetLastValue(TraceStateHeader, out string? traceState);
+        return ActivityContext.TryParse(traceParent, traceState, out parentContext);
     }
 
     /// <summary>
@@ -129,18 +147,6 @@ public static class NatsTracePropagator
         }
 
         return result;
-    }
-
-    private static bool TryExtractParentContext(NatsHeaders? headers, out ActivityContext parentContext)
-    {
-        parentContext = default;
-        if (headers is null || !headers.TryGetLastValue(TraceParentHeader, out string? traceParent) || string.IsNullOrWhiteSpace(traceParent))
-        {
-            return false;
-        }
-
-        headers.TryGetLastValue(TraceStateHeader, out string? traceState);
-        return ActivityContext.TryParse(traceParent, traceState, out parentContext);
     }
 
     private static string? FormatTraceParent(Activity activity)

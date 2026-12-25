@@ -16,10 +16,17 @@ public sealed record GovernorPolicy
 
     /// <summary>
     /// Gets an optional peer ACL map keyed by sender agent slug, where each value specifies
-    /// the permitted recipient agent slugs. When <see langword="null"/>, no roster ACL restriction applies.
+    /// the permitted recipient agent slugs. For peer messaging, when <see langword="null"/> or empty,
+    /// all peer messages are denied by default (fail-closed) unless explicitly allowlisted.
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlySet<string>>? AllowedPeerSlugs { get; init; }
 
     /// <summary>Gets a value indicating whether an agent session may send a message to itself.</summary>
     public bool AllowSelfSend { get; init; }
+
+    /// <summary>
+    /// Gets a value indicating whether autonomous approvals are permitted without explicit human confirmation.
+    /// Defaults to <see langword="false"/> (proposal-first fail-closed autonomy).
+    /// </summary>
+    public bool AllowAutonomousApproval { get; init; }
 }

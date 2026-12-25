@@ -189,6 +189,35 @@ AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Equals(AgentSdk.Capabilities.M
 AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StaticHeaders.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StaticHeaders.init -> void
 AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.StreamableHttpMcpServer() -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.<Clone>$() -> AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet!
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Content.get -> string!
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Content.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Deconstruct(out string! Id, out string! Content, out System.Collections.Generic.IReadOnlyList<string!>! Triggers) -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Equals(AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet? other) -> bool
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Id.get -> string!
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Id.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.LessonSnippet(string! Id, string! Content, System.Collections.Generic.IReadOnlyList<string!>! Triggers) -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Triggers.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Triggers.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.<Clone>$() -> AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult!
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.AppendedTurnTail.get -> string!
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.AppendedTurnTail.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.Deconstruct(out string! SystemPromptSnapshot, out string! AppendedTurnTail, out int EstimatedTokens, out bool WasTruncated, out System.Collections.Generic.IReadOnlyList<string!>! IncludedLessonIds, out System.Collections.Generic.IReadOnlyList<string!>! IncludedProbeNames) -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.Equals(AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult? other) -> bool
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.EstimatedTokens.get -> int
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.EstimatedTokens.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.IncludedLessonIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.IncludedLessonIds.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.IncludedProbeNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.IncludedProbeNames.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.SystemPromptSnapshot.get -> string!
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.SystemPromptSnapshot.init -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.TailContextResult(string! SystemPromptSnapshot, string! AppendedTurnTail, int EstimatedTokens, bool WasTruncated, System.Collections.Generic.IReadOnlyList<string!>! IncludedLessonIds, System.Collections.Generic.IReadOnlyList<string!>! IncludedProbeNames) -> void
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.WasTruncated.get -> bool
+AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.WasTruncated.init -> void
 AgentSdk.Capabilities.Skills.SkillFileEntry
 AgentSdk.Capabilities.Skills.SkillFileEntry.<Clone>$() -> AgentSdk.Capabilities.Skills.SkillFileEntry!
 AgentSdk.Capabilities.Skills.SkillFileEntry.Deconstruct(out string! RelativePath, out bool IsExecutable, out string! Sha256, out long SizeBytes) -> void
@@ -240,6 +269,28 @@ AgentSdk.Capabilities.Skills.SkillStatusProbe.Executable.init -> void
 AgentSdk.Capabilities.Skills.SkillStatusProbe.Name.get -> string!
 AgentSdk.Capabilities.Skills.SkillStatusProbe.Name.init -> void
 AgentSdk.Capabilities.Skills.SkillStatusProbe.SkillStatusProbe(string! Name, string! Executable, System.Collections.Generic.IReadOnlyList<string!>! Args) -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.<Clone>$() -> AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult!
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Deconstruct(out string! Name, out bool Succeeded, out int? ExitCode, out string! Output, out bool WasTruncated, out bool TimedOut) -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Equals(AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult? other) -> bool
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.ExitCode.get -> int?
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.ExitCode.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Name.get -> string!
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Name.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Output.get -> string!
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Output.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.ProbeResult(string! Name, bool Succeeded, int? ExitCode, string! Output, bool WasTruncated = false, bool TimedOut = false) -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Succeeded.get -> bool
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Succeeded.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.TimedOut.get -> bool
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.TimedOut.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.WasTruncated.get -> bool
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.WasTruncated.init -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.RunAllAsync(System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillStatusProbe!>! probes, System.TimeSpan? timeout = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult!>!>!
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.RunAsync(AgentSdk.Capabilities.Skills.SkillStatusProbe! probe, System.TimeSpan? timeout = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult!>!
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.SkillStatusProbeRunner(AgentSdk.Capabilities.Tools.ICommandProbeRunner! runner) -> void
+AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.SkillStatusProbeRunner(System.Func<string!, System.Collections.Generic.IReadOnlyList<string!>!, System.Threading.CancellationToken, System.Threading.Tasks.Task<(int ExitCode, string! Stdout)>!>! commandRunner, System.TimeSpan? defaultTimeout = null, int maxOutputChars = 1024, System.TimeProvider? timeProvider = null) -> void
 AgentSdk.Capabilities.Skills.ToolCapabilityGrant
 AgentSdk.Capabilities.Skills.ToolCapabilityGrant.<Clone>$() -> AgentSdk.Capabilities.Skills.ToolCapabilityGrant!
 AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Capability.get -> AgentSdk.Capabilities.Tools.ToolCapability
@@ -333,8 +384,12 @@ AgentSdk.Capabilities.Tools.WorkerToolchainProbe
 AgentSdk.Capabilities.Tools.WorkerToolchainProbe.ProbeAsync(System.Collections.Generic.IReadOnlyList<string!>! toolchainNames, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>!>!
 AgentSdk.Capabilities.Tools.WorkerToolchainProbe.WorkerToolchainProbe(AgentSdk.Capabilities.Tools.ICommandProbeRunner! runner, System.Func<string!, string?>? pathResolver = null) -> void
 abstract AgentSdk.Capabilities.Mcp.CanonicalMcpServer.<Clone>$() -> AgentSdk.Capabilities.Mcp.CanonicalMcpServer!
+const AgentSdk.Capabilities.Prompts.TailContextInjector.CharsPerToken = 4 -> int
+const AgentSdk.Capabilities.Prompts.TailContextInjector.DefaultMaxChars = 6000 -> int
+const AgentSdk.Capabilities.Prompts.TailContextInjector.DefaultMaxTokens = 1500 -> int
 const AgentSdk.Capabilities.Skills.SkillMaterializer.SkillBinDirectoryName = "skill-bin" -> string!
 const AgentSdk.Capabilities.Skills.SkillMaterializer.SkillsDirectoryEnvironmentVariable = "AGENTSDK_SKILLS_DIR" -> string!
+const AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.DefaultMaxOutputChars = 1024 -> int
 override AgentSdk.Capabilities.Agents.AgentPackage.Equals(object? obj) -> bool
 override AgentSdk.Capabilities.Agents.AgentPackage.GetHashCode() -> int
 override AgentSdk.Capabilities.Agents.AgentPackage.ToString() -> string!
@@ -374,6 +429,12 @@ override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.<Clone>$() -> AgentSd
 override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.Equals(object? obj) -> bool
 override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.GetHashCode() -> int
 override AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.ToString() -> string!
+override AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.GetHashCode() -> int
+override AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.ToString() -> string!
+override AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.GetHashCode() -> int
+override AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.ToString() -> string!
 override AgentSdk.Capabilities.Skills.SkillFileEntry.Equals(object? obj) -> bool
 override AgentSdk.Capabilities.Skills.SkillFileEntry.GetHashCode() -> int
 override AgentSdk.Capabilities.Skills.SkillFileEntry.ToString() -> string!
@@ -383,6 +444,9 @@ override AgentSdk.Capabilities.Skills.SkillPackage.ToString() -> string!
 override AgentSdk.Capabilities.Skills.SkillStatusProbe.Equals(object? obj) -> bool
 override AgentSdk.Capabilities.Skills.SkillStatusProbe.GetHashCode() -> int
 override AgentSdk.Capabilities.Skills.SkillStatusProbe.ToString() -> string!
+override AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.Equals(object? obj) -> bool
+override AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.GetHashCode() -> int
+override AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.ToString() -> string!
 override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.Equals(object? obj) -> bool
 override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.GetHashCode() -> int
 override AgentSdk.Capabilities.Skills.ToolCapabilityGrant.ToString() -> string!
@@ -445,6 +509,12 @@ static AgentSdk.Capabilities.Mcp.StdioMcpServer.operator !=(AgentSdk.Capabilitie
 static AgentSdk.Capabilities.Mcp.StdioMcpServer.operator ==(AgentSdk.Capabilities.Mcp.StdioMcpServer? left, AgentSdk.Capabilities.Mcp.StdioMcpServer? right) -> bool
 static AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.operator !=(AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? left, AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? right) -> bool
 static AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer.operator ==(AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? left, AgentSdk.Capabilities.Mcp.StreamableHttpMcpServer? right) -> bool
+static AgentSdk.Capabilities.Prompts.TailContextInjector.Build(string! systemPromptSnapshot, string! turnPrompt, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult!>? probeResults = null, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet!>? lessons = null, int maxTokens = 1500) -> AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult!
+static AgentSdk.Capabilities.Prompts.TailContextInjector.EstimateTokens(string? text) -> int
+static AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.operator !=(AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet? left, AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet? right) -> bool
+static AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet.operator ==(AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet? left, AgentSdk.Capabilities.Prompts.TailContextInjector.LessonSnippet? right) -> bool
+static AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.operator !=(AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult? left, AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult? right) -> bool
+static AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult.operator ==(AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult? left, AgentSdk.Capabilities.Prompts.TailContextInjector.TailContextResult? right) -> bool
 static AgentSdk.Capabilities.Skills.SkillFileEntry.operator !=(AgentSdk.Capabilities.Skills.SkillFileEntry? left, AgentSdk.Capabilities.Skills.SkillFileEntry? right) -> bool
 static AgentSdk.Capabilities.Skills.SkillFileEntry.operator ==(AgentSdk.Capabilities.Skills.SkillFileEntry? left, AgentSdk.Capabilities.Skills.SkillFileEntry? right) -> bool
 static AgentSdk.Capabilities.Skills.SkillMaterializer.Materialize(AgentSdk.Capabilities.Skills.SkillPackage! skill, string! targetSkillsDir, string! sessionConfigDir) -> string!
@@ -453,6 +523,8 @@ static AgentSdk.Capabilities.Skills.SkillPackage.operator !=(AgentSdk.Capabiliti
 static AgentSdk.Capabilities.Skills.SkillPackage.operator ==(AgentSdk.Capabilities.Skills.SkillPackage? left, AgentSdk.Capabilities.Skills.SkillPackage? right) -> bool
 static AgentSdk.Capabilities.Skills.SkillStatusProbe.operator !=(AgentSdk.Capabilities.Skills.SkillStatusProbe? left, AgentSdk.Capabilities.Skills.SkillStatusProbe? right) -> bool
 static AgentSdk.Capabilities.Skills.SkillStatusProbe.operator ==(AgentSdk.Capabilities.Skills.SkillStatusProbe? left, AgentSdk.Capabilities.Skills.SkillStatusProbe? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.operator !=(AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult? left, AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult? right) -> bool
+static AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult.operator ==(AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult? left, AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.ProbeResult? right) -> bool
 static AgentSdk.Capabilities.Skills.ToolCapabilityGrant.operator !=(AgentSdk.Capabilities.Skills.ToolCapabilityGrant? left, AgentSdk.Capabilities.Skills.ToolCapabilityGrant? right) -> bool
 static AgentSdk.Capabilities.Skills.ToolCapabilityGrant.operator ==(AgentSdk.Capabilities.Skills.ToolCapabilityGrant? left, AgentSdk.Capabilities.Skills.ToolCapabilityGrant? right) -> bool
 static AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.operator !=(AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? left, AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy? right) -> bool
@@ -470,6 +542,7 @@ static AgentSdk.Capabilities.Tools.ToolchainSpec.operator !=(AgentSdk.Capabiliti
 static AgentSdk.Capabilities.Tools.ToolchainSpec.operator ==(AgentSdk.Capabilities.Tools.ToolchainSpec? left, AgentSdk.Capabilities.Tools.ToolchainSpec? right) -> bool
 static AgentSdk.Capabilities.Tools.WorkerToolchainProbe.FindMissing(System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>! installed, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>! required) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>!
 static AgentSdk.Capabilities.Tools.WorkerToolchainProbe.SatisfiesAll(System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain!>! installed, System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.ToolchainSpec!>! required) -> bool
+static readonly AgentSdk.Capabilities.Skills.SkillStatusProbeRunner.DefaultTimeout -> System.TimeSpan
 virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.EqualityContract.get -> System.Type!
 virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Equals(AgentSdk.Capabilities.Mcp.CanonicalMcpServer? other) -> bool
 virtual AgentSdk.Capabilities.Mcp.CanonicalMcpServer.PrintMembers(System.Text.StringBuilder! builder) -> bool

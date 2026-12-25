@@ -209,6 +209,57 @@ AgentSdk.Nats.Fabric.KvBucketSpec.ToKvConfig() -> NATS.Client.KeyValueStore.Nats
 AgentSdk.Nats.Fabric.KvBucketSpec.Ttl.get -> System.TimeSpan
 AgentSdk.Nats.Fabric.KvBucketSpec.Ttl.init -> void
 AgentSdk.Nats.Fabric.KvBucketSpec.Validate() -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildArtifactsMirrorStreamConfig() -> NATS.Client.JetStream.Models.StreamConfig!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildCapabilitiesMirrorKvConfig() -> NATS.Client.KeyValueStore.NatsKVConfig!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildLeafServerConfigSnippet(System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping!>? canaryMappings = null) -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildWorkQueueMirrorStreamConfig(string? filterSubject = null) -> NATS.Client.JetStream.Models.StreamConfig!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildWorkQueueSourceStreamConfig(System.Collections.Generic.IReadOnlyList<string!>! filterSubjects, System.Collections.Generic.IReadOnlyList<NATS.Client.JetStream.Models.SubjectTransform!>? subjectTransforms = null) -> NATS.Client.JetStream.Models.StreamConfig!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.<Clone>$() -> AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.CanarySubjectMapping(string! SourceSubject, System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget!>! Targets) -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.Deconstruct(out string! SourceSubject, out System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget!>! Targets) -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.Equals(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping? other) -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.SourceSubject.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.SourceSubject.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.Targets.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget!>!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.Targets.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.<Clone>$() -> AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.EdgeLeafOptions() -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.Equals(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions? other) -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.HubDomain.get -> string?
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.HubDomain.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.HubJsApiPrefix.get -> string?
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.HubJsApiPrefix.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.LeafNodeId.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.LeafNodeId.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.MirrorWorkQueue.get -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.MirrorWorkQueue.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.ScopeCapabilitiesBucketName.get -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.ScopeCapabilitiesBucketName.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.SkipPrimaryStreamCreation.get -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.SkipPrimaryStreamCreation.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.WorkQueueMirrorFilter.get -> string?
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.WorkQueueMirrorFilter.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.WorkQueueSourceFilters.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.WorkQueueSourceFilters.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EffectiveArtifactsBucket.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EffectiveArtifactsStreamName.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EffectiveCapabilitiesBucket.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EffectiveWorkQueueStreamName.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.NatsEdgeLeafProvisioner(AgentSdk.Nats.Fabric.NatsFabricOptions! options, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions! leafOptions) -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.ProvisionEdgeAsync(NATS.Client.Core.INatsConnection! connection, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.SkipPrimaryStreamCreation.get -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.<Clone>$() -> AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.Deconstruct(out string! DestinationSubject, out int WeightPercent) -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.DestinationSubject.get -> string!
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.DestinationSubject.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.Equals(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget? other) -> bool
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.WeightPercent.get -> int
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.WeightPercent.init -> void
+AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.WeightedMappingTarget(string! DestinationSubject, int WeightPercent) -> void
 AgentSdk.Nats.Fabric.NatsFabricOptions
 AgentSdk.Nats.Fabric.NatsFabricOptions.AccountLeaseTtl.get -> System.TimeSpan
 AgentSdk.Nats.Fabric.NatsFabricOptions.AccountLeaseTtl.set -> void
@@ -250,6 +301,7 @@ AgentSdk.Nats.Fabric.NatsFabricOptions.WorkersLimitMarkerTtl.get -> System.TimeS
 AgentSdk.Nats.Fabric.NatsFabricOptions.WorkersLimitMarkerTtl.set -> void
 AgentSdk.Nats.Fabric.NatsFabricProvisioner
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildArtifactsBucketSpec() -> AgentSdk.Nats.Fabric.ObjectStoreBucketSpec!
+AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildCapVersionsStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildCapabilitiesBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildEventsStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildGatesStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
@@ -257,6 +309,7 @@ AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildInboxStreamSpec() -> AgentSdk.Na
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildLeasesBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildMetaBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildRunInputStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
+AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSchedulesStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSendsStreamSpec() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSessionEventStreamSpec(AgentSdk.Abstractions.Identifiers.SessionId sessionId) -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.NatsFabricProvisioner.BuildSessionsBucketSpec() -> AgentSdk.Nats.Fabric.KvBucketSpec!
@@ -298,8 +351,16 @@ AgentSdk.Nats.Fabric.StreamSpec
 AgentSdk.Nats.Fabric.StreamSpec.<Clone>$() -> AgentSdk.Nats.Fabric.StreamSpec!
 AgentSdk.Nats.Fabric.StreamSpec.AllowMsgSchedules.get -> bool
 AgentSdk.Nats.Fabric.StreamSpec.AllowMsgSchedules.init -> void
+AgentSdk.Nats.Fabric.StreamSpec.AllowMsgTtl.get -> bool
+AgentSdk.Nats.Fabric.StreamSpec.AllowMsgTtl.init -> void
+AgentSdk.Nats.Fabric.StreamSpec.DenyDelete.get -> bool
+AgentSdk.Nats.Fabric.StreamSpec.DenyDelete.init -> void
+AgentSdk.Nats.Fabric.StreamSpec.DenyPurge.get -> bool
+AgentSdk.Nats.Fabric.StreamSpec.DenyPurge.init -> void
 AgentSdk.Nats.Fabric.StreamSpec.Discard.get -> AgentSdk.Nats.Fabric.StreamDiscard
 AgentSdk.Nats.Fabric.StreamSpec.Discard.init -> void
+AgentSdk.Nats.Fabric.StreamSpec.DiscardNewPerSubject.get -> bool
+AgentSdk.Nats.Fabric.StreamSpec.DiscardNewPerSubject.init -> void
 AgentSdk.Nats.Fabric.StreamSpec.DuplicatesWindow.get -> System.TimeSpan
 AgentSdk.Nats.Fabric.StreamSpec.DuplicatesWindow.init -> void
 AgentSdk.Nats.Fabric.StreamSpec.Equals(AgentSdk.Nats.Fabric.StreamSpec? other) -> bool
@@ -515,6 +576,16 @@ AgentSdk.Nats.Registries.NatsCapabilityRegistry.RegisterAgent(AgentSdk.Capabilit
 AgentSdk.Nats.Registries.NatsCapabilityRegistry.RegisterMcpServer(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! server) -> void
 AgentSdk.Nats.Registries.NatsCapabilityRegistry.RegisterSkill(AgentSdk.Capabilities.Skills.SkillPackage! skill) -> void
 AgentSdk.Nats.Registries.NatsCapabilityRegistry.StartWatchingAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.BuildVersionSubject(string! kind, string! sha256Hex) -> string!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.EnsureStreamAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NATS.Client.JetStream.INatsJSStream!>!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.ExistsAsync(string! kind, string! sha256Hex, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.GetAsync(string! kind, string! sha256Hex, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<byte[]?>!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.GetStreamInfoAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<NATS.Client.JetStream.Models.StreamInfo?>!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.NatsImmutableCapabilityVersionStore(AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects) -> void
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.PutAsync(string! kind, System.ReadOnlyMemory<byte> payload, string? contentType = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
+AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.StreamName.get -> string!
+AgentSdk.Nats.Registries.NatsTopologyHealthValidator
 AgentSdk.Nats.Registries.NatsWorkerRegistry
 AgentSdk.Nats.Registries.NatsWorkerRegistry.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Nats.Registries.NatsWorkerRegistry.GetWorkerAsync(AgentSdk.Abstractions.Identifiers.WorkerId workerId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Nats.Serialization.NatsWorkerHeartbeatRecord?>!
@@ -528,6 +599,253 @@ AgentSdk.Nats.Registries.NatsWorkerRegistry.SweepDeadWorkersAsync(System.Threadi
 AgentSdk.Nats.Registries.NatsWorkerRegistry.TakeoverOrphanedSessionsAsync(AgentSdk.Abstractions.Identifiers.WorkerId deadWorkerId, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.SessionId>! candidateSessionIds, AgentSdk.Nats.Storage.NatsSessionRegistry! sessionRegistry, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Sessions.SessionSnapshot!>!>!
 AgentSdk.Nats.Registries.NatsWorkerRegistry.UpsertHeartbeatAsync(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement! advertisement, string? os = null, string? profile = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Nats.Registries.NatsWorkerRegistry.WorkerLost -> System.Action<AgentSdk.Abstractions.Identifiers.WorkerId>?
+AgentSdk.Nats.Registries.TopologyHealthReport
+AgentSdk.Nats.Registries.TopologyHealthReport.<Clone>$() -> AgentSdk.Nats.Registries.TopologyHealthReport!
+AgentSdk.Nats.Registries.TopologyHealthReport.CheckedSources.get -> int
+AgentSdk.Nats.Registries.TopologyHealthReport.CheckedSources.init -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.Deconstruct(out string! Target, out bool IsHealthy, out System.Collections.Generic.IReadOnlyList<string!>! Issues, out int CheckedSources, out long MaxObservedLag) -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.Equals(AgentSdk.Nats.Registries.TopologyHealthReport? other) -> bool
+AgentSdk.Nats.Registries.TopologyHealthReport.IsHealthy.get -> bool
+AgentSdk.Nats.Registries.TopologyHealthReport.IsHealthy.init -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.Issues.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Nats.Registries.TopologyHealthReport.Issues.init -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.MaxObservedLag.get -> long
+AgentSdk.Nats.Registries.TopologyHealthReport.MaxObservedLag.init -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.Target.get -> string!
+AgentSdk.Nats.Registries.TopologyHealthReport.Target.init -> void
+AgentSdk.Nats.Registries.TopologyHealthReport.TopologyHealthReport(string! Target, bool IsHealthy, System.Collections.Generic.IReadOnlyList<string!>! Issues, int CheckedSources = 0, long MaxObservedLag = 0) -> void
+AgentSdk.Nats.Scheduling.NatsScheduleStore
+AgentSdk.Nats.Scheduling.NatsScheduleStore.CancelUndoWindowAsync(string! scheduleId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.EnsureSchedulesStreamAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.GetUndoWindowAsync(string! scheduleId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.UndoWindowRecord?>!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.NatsScheduleStore(AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleSubject(string! scheduleId) -> string!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleTargetSubject(string! scheduleId) -> string!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleUndoWindowAsync(AgentSdk.Nats.Scheduling.ScheduledMessageSpec! spec, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.StageGates.UndoWindowRecord!>!
+AgentSdk.Nats.Scheduling.NatsScheduleStore.VerifyAndReleaseAsync(string! scheduleId, System.ReadOnlyMemory<byte> payload, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.<Clone>$() -> AgentSdk.Nats.Scheduling.ScheduledMessageSpec!
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Equals(AgentSdk.Nats.Scheduling.ScheduledMessageSpec? other) -> bool
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Payload.get -> System.ReadOnlyMemory<byte>
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Payload.init -> void
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ReleaseAtUtc.get -> System.DateTimeOffset
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ReleaseAtUtc.init -> void
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ScheduleId.get -> string!
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ScheduleId.init -> void
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ScheduledMessageSpec() -> void
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.TargetSubject.get -> string!
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.TargetSubject.init -> void
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Ttl.get -> System.TimeSpan?
+AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Ttl.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutConnectOptions!
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.AuthCalloutConnectOptions() -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Equals(AgentSdk.Nats.Security.AuthCalloutConnectOptions? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Jwt.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Jwt.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Lang.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Lang.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.NKey.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.NKey.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Name.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Name.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Password.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Password.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Protocol.get -> int
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Protocol.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.SignedNonce.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.SignedNonce.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Token.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Token.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Username.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Username.init -> void
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Version.get -> string?
+AgentSdk.Nats.Security.AuthCalloutConnectOptions.Version.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutRequestClaims!
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Audience.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Audience.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo!
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.AuthCalloutClientInfo() -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Equals(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Host.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Host.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Id.get -> ulong
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Id.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Kind.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Kind.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Name.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Name.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Type.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Type.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.User.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.User.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody!
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.AuthCalloutRequestBody() -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.ClientInfo.get -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.ClientInfo.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.ConnectOptions.get -> AgentSdk.Nats.Security.AuthCalloutConnectOptions?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.ConnectOptions.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Equals(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.NatsServer.get -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.NatsServer.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.RequestNonce.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.RequestNonce.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Type.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Type.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.UserNKey.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.UserNKey.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Version.get -> int
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Version.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestClaims() -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId!
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.AuthCalloutServerId() -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Cluster.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Cluster.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Equals(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Host.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Host.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Id.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Id.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Name.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Name.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Version.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Version.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.XKey.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.XKey.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthorizationRequest.get -> AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthorizationRequest.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Equals(AgentSdk.Nats.Security.AuthCalloutRequestClaims? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Expires.get -> long?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Expires.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.IssuedAt.get -> long?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.IssuedAt.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Issuer.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Issuer.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.JwtId.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.JwtId.init -> void
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Subject.get -> string?
+AgentSdk.Nats.Security.AuthCalloutRequestClaims.Subject.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims
+AgentSdk.Nats.Security.AuthCalloutUserClaims.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutUserClaims!
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Audience.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Audience.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules!
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Allow.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Allow.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.AuthCalloutPermissionRules() -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Deny.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Deny.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Equals(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.<Clone>$() -> AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody!
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.AuthCalloutUserBody() -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Data.get -> long
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Data.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Equals(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.IssuerAccount.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.IssuerAccount.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Payload.get -> long
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Payload.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Pub.get -> AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Pub.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Sub.get -> AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Sub.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Subs.get -> long
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Subs.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Type.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Type.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Version.get -> int
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Version.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserClaims() -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Equals(AgentSdk.Nats.Security.AuthCalloutUserClaims? other) -> bool
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Expires.get -> long?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Expires.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.IssuedAt.get -> long?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.IssuedAt.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Issuer.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Issuer.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.JwtId.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.JwtId.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Name.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Name.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.NotBefore.get -> long?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.NotBefore.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Subject.get -> string?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.Subject.init -> void
+AgentSdk.Nats.Security.AuthCalloutUserClaims.User.get -> AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody?
+AgentSdk.Nats.Security.AuthCalloutUserClaims.User.init -> void
+AgentSdk.Nats.Security.NatsAuthCalloutService
+AgentSdk.Nats.Security.NatsAuthCalloutService.DisposeAsync() -> System.Threading.Tasks.ValueTask
+AgentSdk.Nats.Security.NatsAuthCalloutService.NatsAuthCalloutService(NATS.Client.Core.INatsConnection! connection, AgentSdk.Nats.Security.NatsScopedUserIssuer! issuer, System.Func<AgentSdk.Nats.Security.AuthCalloutRequestClaims!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest?>>! authenticator, NATS.NKeys.KeyPair? encryptionKeyPair = null, System.Action<string!>? onSilentlyDropped = null) -> void
+AgentSdk.Nats.Security.NatsAuthCalloutService.ProcessRequestAsync(System.ReadOnlyMemory<byte> payload, string? serverXKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<byte[]?>
+AgentSdk.Nats.Security.NatsAuthCalloutService.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Security.NatsAuthCalloutService.StopAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Nats.Security.NatsScopedUserIssuer
+AgentSdk.Nats.Security.NatsScopedUserIssuer.EncodeAuthorizationResponse(string! serverPublicKey, string! userPublicKey, string! userJwt, System.DateTimeOffset? issuedAt = null) -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssueUserJwt(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest! request) -> AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.<Clone>$() -> AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Deconstruct(out string! Jwt, out string! UserPublicKey, out string! IssuerPublicKey, out string! Name, out System.DateTimeOffset IssuedAt, out System.DateTimeOffset ExpiresAt, out System.Collections.Generic.IReadOnlyList<string!>! PublishAllow, out System.Collections.Generic.IReadOnlyList<string!>! SubscribeAllow, out System.Collections.Generic.IReadOnlyList<string!>! PublishDeny, out System.Collections.Generic.IReadOnlyList<string!>! SubscribeDeny) -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Equals(AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? other) -> bool
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.ExpiresAt.get -> System.DateTimeOffset
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.ExpiresAt.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.IssuedAt.get -> System.DateTimeOffset
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.IssuedAt.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.IssuedUserJwt(string! Jwt, string! UserPublicKey, string! IssuerPublicKey, string! Name, System.DateTimeOffset IssuedAt, System.DateTimeOffset ExpiresAt, System.Collections.Generic.IReadOnlyList<string!>! PublishAllow, System.Collections.Generic.IReadOnlyList<string!>! SubscribeAllow, System.Collections.Generic.IReadOnlyList<string!>! PublishDeny, System.Collections.Generic.IReadOnlyList<string!>! SubscribeDeny) -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.IssuerPublicKey.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.IssuerPublicKey.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Jwt.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Jwt.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Name.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Name.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.PublishAllow.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.PublishAllow.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.PublishDeny.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.PublishDeny.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.SubscribeAllow.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.SubscribeAllow.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.SubscribeDeny.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.SubscribeDeny.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.UserPublicKey.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.UserPublicKey.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuerAccountPublicKey.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.NatsScopedUserIssuer(NATS.NKeys.KeyPair! signingKeyPair, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, string? issuerAccountPublicKey = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole.Client = 1 -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole.Gateway = 3 -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole.Governor = 2 -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole.Worker = 0 -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.<Clone>$() -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Audience.get -> string?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Audience.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.ClientId.get -> string?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.ClientId.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Deconstruct(out string! UserPublicKey, out string! Name, out AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole Role, out AgentSdk.Abstractions.Identifiers.WorkerId? WorkerId, out string? ClientId, out string? PoolProfile, out string? PoolOs, out string? PoolHarness, out System.TimeSpan? Lifetime, out string? Audience) -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Equals(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? other) -> bool
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Lifetime.get -> System.TimeSpan?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Lifetime.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Name.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Name.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolHarness.get -> string?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolHarness.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolOs.get -> string?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolOs.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolProfile.get -> string?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.PoolProfile.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Role.get -> AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Role.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.ScopedUserRequest(string! UserPublicKey, string! Name, AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedRole Role, AgentSdk.Abstractions.Identifiers.WorkerId? WorkerId = null, string? ClientId = null, string? PoolProfile = null, string? PoolOs = null, string? PoolHarness = null, System.TimeSpan? Lifetime = null, string? Audience = null) -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.UserPublicKey.get -> string!
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.UserPublicKey.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
+AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.WorkerId.init -> void
+AgentSdk.Nats.Security.NatsScopedUserIssuer.SigningPublicKey.get -> string!
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope.<Clone>$() -> AgentSdk.Nats.Serialization.NatsArtifactEnvelope!
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope.Content.get -> string!
@@ -817,6 +1135,15 @@ AgentSdk.Nats.Storage.NatsWorkspaceSynchronizer.ExportAsync(AgentSdk.Abstraction
 AgentSdk.Nats.Storage.NatsWorkspaceSynchronizer.ImportAsync(AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest! manifest, string! targetWorkingDirectory, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Nats.Storage.NatsWorkspaceSynchronizer.NatsWorkspaceSynchronizer(AgentSdk.Nats.Storage.NatsArtifactStore! artifactStore, AgentSdk.Hosting.Processes.Git.SafeGitWorkspaceCloner! gitCloner, System.TimeProvider? timeProvider = null, long maxUntrackedArchiveBytes = 52428800, long maxUntrackedExtractedBytes = 104857600, int maxUntrackedEntryCount = 10000) -> void
 AgentSdk.Nats.Telemetry.NatsTracePropagator
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.ComputeDelay(int attempt) -> System.TimeSpan
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.FailureCount.get -> long
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.LastErrorMessage.get -> string?
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.LastFailureAtUtc.get -> System.DateTimeOffset?
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.ReconnectCount.get -> long
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.RehydrateCount.get -> long
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.RunAsync(System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task!>! subscribeAndPump, System.Func<System.Threading.CancellationToken, System.Threading.Tasks.Task!>? onRehydrate = null, System.Action<System.Exception!, int, System.TimeSpan>? onRetryScheduled = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.SupervisedNatsSubscriptionLoop(System.TimeSpan? initialDelay = null, System.TimeSpan? maxDelay = null, double backoffMultiplier = 2, double jitterFactor = 0.2, int maxConsecutiveFailures = 0, System.TimeProvider? timeProvider = null, System.Func<double>? jitterSample = null) -> void
 const AgentSdk.Nats.Collaboration.NatsParallelBarrierStore.BarrierWakeMsgIdPrefix = "barrier-wake-" -> string!
 const AgentSdk.Nats.Fabric.FabricLimits.Unlimited = -1 -> long
 const AgentSdk.Nats.Mcp.NatsMcpGatewayTunnel.DefaultMaxPayloadBytes = 4194304 -> int
@@ -838,6 +1165,12 @@ const AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.ServerName = "Mcp-Server-Name"
 const AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.StatusCode = "Mcp-Status-Code" -> string!
 const AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.Stream = "Mcp-Stream" -> string!
 const AgentSdk.Nats.Mcp.NatsMcpTunnelResponder.DefaultMaxChunkBytes = 262144 -> int
+const AgentSdk.Nats.Scheduling.NatsScheduleStore.PayloadSha256Header = "X-AgentSdk-Payload-Sha256" -> string!
+const AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleHeader = "Nats-Schedule" -> string!
+const AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleTargetHeader = "Nats-Schedule-Target" -> string!
+const AgentSdk.Nats.Scheduling.NatsScheduleStore.ScheduleTtlHeader = "Nats-Schedule-TTL" -> string!
+const AgentSdk.Nats.Security.NatsAuthCalloutService.AuthRequestSubject = "$SYS.REQ.USER.AUTH" -> string!
+const AgentSdk.Nats.Security.NatsAuthCalloutService.ServerXKeyHeader = "Nats-Server-Xkey" -> string!
 const AgentSdk.Nats.Serialization.NatsContentHeaders.ContentType = "Content-Type" -> string!
 const AgentSdk.Nats.Serialization.NatsContentHeaders.MessageId = "Nats-Msg-Id" -> string!
 const AgentSdk.Nats.Serialization.NatsContentHeaders.SchemaVersion = "X-AgentSdk-Schema" -> string!
@@ -872,6 +1205,15 @@ override AgentSdk.Nats.Collaboration.NatsStatusBroadcast.ToString() -> string!
 override AgentSdk.Nats.Fabric.KvBucketSpec.Equals(object? obj) -> bool
 override AgentSdk.Nats.Fabric.KvBucketSpec.GetHashCode() -> int
 override AgentSdk.Nats.Fabric.KvBucketSpec.ToString() -> string!
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.Equals(object? obj) -> bool
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.GetHashCode() -> int
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.ToString() -> string!
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.Equals(object? obj) -> bool
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.GetHashCode() -> int
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.ToString() -> string!
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.Equals(object? obj) -> bool
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.GetHashCode() -> int
+override AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.ToString() -> string!
 override AgentSdk.Nats.Fabric.ObjectStoreBucketSpec.Equals(object? obj) -> bool
 override AgentSdk.Nats.Fabric.ObjectStoreBucketSpec.GetHashCode() -> int
 override AgentSdk.Nats.Fabric.ObjectStoreBucketSpec.ToString() -> string!
@@ -887,6 +1229,42 @@ override AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.ToString() -> string!
 override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.Equals(object? obj) -> bool
 override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.GetHashCode() -> int
 override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.ToString() -> string!
+override AgentSdk.Nats.Registries.TopologyHealthReport.Equals(object? obj) -> bool
+override AgentSdk.Nats.Registries.TopologyHealthReport.GetHashCode() -> int
+override AgentSdk.Nats.Registries.TopologyHealthReport.ToString() -> string!
+override AgentSdk.Nats.Scheduling.ScheduledMessageSpec.Equals(object? obj) -> bool
+override AgentSdk.Nats.Scheduling.ScheduledMessageSpec.GetHashCode() -> int
+override AgentSdk.Nats.Scheduling.ScheduledMessageSpec.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutConnectOptions.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutConnectOptions.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutConnectOptions.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutRequestClaims.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.ToString() -> string!
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.GetHashCode() -> int
+override AgentSdk.Nats.Security.AuthCalloutUserClaims.ToString() -> string!
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.GetHashCode() -> int
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.ToString() -> string!
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.Equals(object? obj) -> bool
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.GetHashCode() -> int
+override AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.ToString() -> string!
 override AgentSdk.Nats.Serialization.NatsArtifactEnvelope.Equals(object? obj) -> bool
 override AgentSdk.Nats.Serialization.NatsArtifactEnvelope.GetHashCode() -> int
 override AgentSdk.Nats.Serialization.NatsArtifactEnvelope.ToString() -> string!
@@ -961,6 +1339,14 @@ static AgentSdk.Nats.Collaboration.NatsStatusBroadcast.operator ==(AgentSdk.Nats
 static AgentSdk.Nats.DependencyInjection.NatsServiceCollectionExtensions.AddAgentNats(this Microsoft.Extensions.DependencyInjection.IServiceCollection! services, System.Action<AgentSdk.Nats.Fabric.NatsFabricOptions!>? configure = null) -> Microsoft.Extensions.DependencyInjection.IServiceCollection!
 static AgentSdk.Nats.Fabric.KvBucketSpec.operator !=(AgentSdk.Nats.Fabric.KvBucketSpec? left, AgentSdk.Nats.Fabric.KvBucketSpec? right) -> bool
 static AgentSdk.Nats.Fabric.KvBucketSpec.operator ==(AgentSdk.Nats.Fabric.KvBucketSpec? left, AgentSdk.Nats.Fabric.KvBucketSpec? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.BuildCanaryMappings(string! canarySubjectPrefix, int canaryPercent, System.Collections.Generic.IReadOnlyList<string!>! subjects) -> System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping!>!
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.operator !=(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping.operator ==(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.operator !=(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions.operator ==(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.EdgeLeafOptions? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.FormatMappingsConfig(System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.CanarySubjectMapping!>! mappings) -> string!
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.operator !=(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget? right) -> bool
+static AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget.operator ==(AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget? left, AgentSdk.Nats.Fabric.NatsEdgeLeafProvisioner.WeightedMappingTarget? right) -> bool
 static AgentSdk.Nats.Fabric.ObjectStoreBucketSpec.operator !=(AgentSdk.Nats.Fabric.ObjectStoreBucketSpec? left, AgentSdk.Nats.Fabric.ObjectStoreBucketSpec? right) -> bool
 static AgentSdk.Nats.Fabric.ObjectStoreBucketSpec.operator ==(AgentSdk.Nats.Fabric.ObjectStoreBucketSpec? left, AgentSdk.Nats.Fabric.ObjectStoreBucketSpec? right) -> bool
 static AgentSdk.Nats.Fabric.StreamSpec.operator !=(AgentSdk.Nats.Fabric.StreamSpec? left, AgentSdk.Nats.Fabric.StreamSpec? right) -> bool
@@ -982,6 +1368,44 @@ static AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.BuildEffectIdemp
 static AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.BuildEffectWorkItems(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>! effects) -> System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>!
 static AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.operator !=(AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? right) -> bool
 static AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.operator ==(AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? right) -> bool
+static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.ComputeDigest(System.ReadOnlySpan<byte> payload) -> string!
+static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.VerifyConfigImmutability(NATS.Client.JetStream.Models.StreamConfig! config) -> void
+static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.VerifySpecImmutability(AgentSdk.Nats.Fabric.StreamSpec! spec) -> void
+static AgentSdk.Nats.Registries.NatsTopologyHealthValidator.Combine(string! target, System.Collections.Generic.IReadOnlyList<AgentSdk.Nats.Registries.TopologyHealthReport!>! reports) -> AgentSdk.Nats.Registries.TopologyHealthReport!
+static AgentSdk.Nats.Registries.NatsTopologyHealthValidator.ValidateServerConfig(string! configText, string! target = "nats-server.conf") -> AgentSdk.Nats.Registries.TopologyHealthReport!
+static AgentSdk.Nats.Registries.NatsTopologyHealthValidator.ValidateStreamAsync(NATS.Client.JetStream.INatsJSContext! jetStream, string! streamName, long maxLag = 0, System.TimeSpan? maxInactiveDuration = null, bool requireReplication = false, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Nats.Registries.TopologyHealthReport!>!
+static AgentSdk.Nats.Registries.NatsTopologyHealthValidator.ValidateStreamInfo(NATS.Client.JetStream.Models.StreamInfo! streamInfo, long maxLag = 0, System.TimeSpan? maxInactiveDuration = null, bool requireReplication = false) -> AgentSdk.Nats.Registries.TopologyHealthReport!
+static AgentSdk.Nats.Registries.TopologyHealthReport.Healthy(string! target, int checkedSources = 0, long maxObservedLag = 0) -> AgentSdk.Nats.Registries.TopologyHealthReport!
+static AgentSdk.Nats.Registries.TopologyHealthReport.Unhealthy(string! target, System.Collections.Generic.IReadOnlyList<string!>! issues, int checkedSources = 0, long maxObservedLag = 0) -> AgentSdk.Nats.Registries.TopologyHealthReport!
+static AgentSdk.Nats.Registries.TopologyHealthReport.operator !=(AgentSdk.Nats.Registries.TopologyHealthReport? left, AgentSdk.Nats.Registries.TopologyHealthReport? right) -> bool
+static AgentSdk.Nats.Registries.TopologyHealthReport.operator ==(AgentSdk.Nats.Registries.TopologyHealthReport? left, AgentSdk.Nats.Registries.TopologyHealthReport? right) -> bool
+static AgentSdk.Nats.Scheduling.NatsScheduleStore.FormatAtScheduleHeader(System.DateTimeOffset releaseAtUtc) -> string!
+static AgentSdk.Nats.Scheduling.NatsScheduleStore.FormatScheduleTtlHeader(System.TimeSpan ttl) -> string!
+static AgentSdk.Nats.Scheduling.NatsScheduleStore.UndoWindowMetaKey(string! scheduleId) -> string!
+static AgentSdk.Nats.Scheduling.ScheduledMessageSpec.operator !=(AgentSdk.Nats.Scheduling.ScheduledMessageSpec? left, AgentSdk.Nats.Scheduling.ScheduledMessageSpec? right) -> bool
+static AgentSdk.Nats.Scheduling.ScheduledMessageSpec.operator ==(AgentSdk.Nats.Scheduling.ScheduledMessageSpec? left, AgentSdk.Nats.Scheduling.ScheduledMessageSpec? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutConnectOptions.operator !=(AgentSdk.Nats.Security.AuthCalloutConnectOptions? left, AgentSdk.Nats.Security.AuthCalloutConnectOptions? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutConnectOptions.operator ==(AgentSdk.Nats.Security.AuthCalloutConnectOptions? left, AgentSdk.Nats.Security.AuthCalloutConnectOptions? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.operator !=(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo.operator ==(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.operator !=(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody.operator ==(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.operator !=(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId.operator ==(AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.operator !=(AgentSdk.Nats.Security.AuthCalloutRequestClaims? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutRequestClaims.operator ==(AgentSdk.Nats.Security.AuthCalloutRequestClaims? left, AgentSdk.Nats.Security.AuthCalloutRequestClaims? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.operator !=(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules? left, AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules.operator ==(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules? left, AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.operator !=(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody? left, AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody.operator ==(AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody? left, AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.operator !=(AgentSdk.Nats.Security.AuthCalloutUserClaims? left, AgentSdk.Nats.Security.AuthCalloutUserClaims? right) -> bool
+static AgentSdk.Nats.Security.AuthCalloutUserClaims.operator ==(AgentSdk.Nats.Security.AuthCalloutUserClaims? left, AgentSdk.Nats.Security.AuthCalloutUserClaims? right) -> bool
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.DecodeAndVerifyRequestClaims(string! jwt) -> AgentSdk.Nats.Security.AuthCalloutRequestClaims?
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.DecodeAndVerifyUserClaims(string! jwt, string? expectedIssuerPublicKey = null) -> AgentSdk.Nats.Security.AuthCalloutUserClaims?
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.operator !=(AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? right) -> bool
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.operator ==(AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? right) -> bool
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.operator !=(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? right) -> bool
+static AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.operator ==(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? right) -> bool
 static AgentSdk.Nats.Serialization.NatsArtifactEnvelope.operator !=(AgentSdk.Nats.Serialization.NatsArtifactEnvelope? left, AgentSdk.Nats.Serialization.NatsArtifactEnvelope? right) -> bool
 static AgentSdk.Nats.Serialization.NatsArtifactEnvelope.operator ==(AgentSdk.Nats.Serialization.NatsArtifactEnvelope? left, AgentSdk.Nats.Serialization.NatsArtifactEnvelope? right) -> bool
 static AgentSdk.Nats.Serialization.NatsClientLiveEnvelope.operator !=(AgentSdk.Nats.Serialization.NatsClientLiveEnvelope? left, AgentSdk.Nats.Serialization.NatsClientLiveEnvelope? right) -> bool
@@ -1028,11 +1452,24 @@ static AgentSdk.Nats.Telemetry.NatsTracePropagator.ExtractBaggage(NATS.Client.Co
 static AgentSdk.Nats.Telemetry.NatsTracePropagator.Inject(System.Diagnostics.Activity? activity, NATS.Client.Core.NatsHeaders! headers) -> void
 static AgentSdk.Nats.Telemetry.NatsTracePropagator.InjectCurrent(NATS.Client.Core.NatsHeaders! headers) -> void
 static AgentSdk.Nats.Telemetry.NatsTracePropagator.StartConsumerActivity(string! operationName, NATS.Client.Core.NatsHeaders? headers, System.Diagnostics.ActivityKind kind = System.Diagnostics.ActivityKind.Consumer) -> System.Diagnostics.Activity?
+static AgentSdk.Nats.Telemetry.NatsTracePropagator.TryExtractContext(NATS.Client.Core.NatsHeaders? headers, out System.Diagnostics.ActivityContext parentContext) -> bool
+static AgentSdk.Nats.Telemetry.SupervisedNatsSubscriptionLoop.IsTransient(System.Exception! exception) -> bool
 static readonly AgentSdk.Nats.Fabric.FabricLimits.UnlimitedDuration -> System.TimeSpan
+static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.DefaultLifetime -> System.TimeSpan
+static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MaxLifetime -> System.TimeSpan
+static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> System.TimeSpan
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AccountId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.AccountId>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AgentPackage.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Agents.AgentPackage>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AgentProviderId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Identifiers.AgentProviderId>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ArtifactMetadata.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Artifacts.ArtifactMetadata>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutClientInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutClientInfo>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutConnectOptions.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutConnectOptions>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutPermissionRules.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutPermissionRules>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutRequestBody.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutRequestBody>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutRequestClaims.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutRequestClaims>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutServerId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutUserBody.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody>
+~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutUserClaims.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutUserClaims>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.Boolean.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<bool>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.BudgetSpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Agents.BudgetSpec>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ByteArray.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<byte[]>
@@ -1134,10 +1571,12 @@ static readonly AgentSdk.Nats.Fabric.FabricLimits.UnlimitedDuration -> System.Ti
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ToolCapabilityGrant.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Skills.ToolCapabilityGrant>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ToolPolicySpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Tools.ToolPolicySpec>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ToolchainSpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Tools.ToolchainSpec>
+~AgentSdk.Nats.Serialization.NatsJsonContext.TopologyHealthReport.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Registries.TopologyHealthReport>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnOutcome.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnOutcome>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnResult.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnResult>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnUsage.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnUsage>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.UInt64.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<ulong>
+~AgentSdk.Nats.Serialization.NatsJsonContext.UndoWindowRecord.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.StageGates.UndoWindowRecord>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.Uri.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Uri>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.WorkItem.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.WorkQueue.WorkItem>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.WorkPriorityLane.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.WorkQueue.WorkPriorityLane>

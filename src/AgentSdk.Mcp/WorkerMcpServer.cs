@@ -46,7 +46,7 @@ namespace AgentSdk.Mcp;
 /// connections periodically recycle to observe DNS changes without sacrificing keep-alive reuse.
 /// </para>
 /// </remarks>
-public sealed class WorkerMcpServer : IAsyncDisposable
+public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
 {
     /// <summary>Tool pack name for governed messaging tools.</summary>
     public const string CollaborationPack = "collaboration";
@@ -65,6 +65,9 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
     /// <summary>Tool pack name for host-application custom tools.</summary>
     public const string CustomPack = "custom";
+
+    /// <summary>Tool pack name for MCP diagnostics tools.</summary>
+    public const string DiagnosticsPack = "diagnostics";
 
     /// <summary>MCP protocol version implemented by this server.</summary>
     public const string ProtocolVersion = "2026-07-28";
@@ -182,6 +185,29 @@ public sealed class WorkerMcpServer : IAsyncDisposable
     /// Gets the embedded <see cref="McpGateway"/> used by gateway routes.
     /// </summary>
     public McpGateway Gateway => _gateway;
+
+    /// <inheritdoc />
+    public McpStatusSnapshot GetStatus()
+    {
+        SortedSet<string> upstreamNames = new(StringComparer.Ordinal);
+        int activeCount = 0;
+
+        foreach (RegisteredSession session in _sessions.Values)
+        {
+            activeCount++;
+            foreach (string upstreamName in session.Upstreams.Keys)
+            {
+                upstreamNames.Add(upstreamName);
+            }
+        }
+
+        bool isRunning = Volatile.Read(ref _baseUri) is not null && Volatile.Read(ref _disposed) == 0;
+        return new McpStatusSnapshot(
+            IsRunning: isRunning,
+            ProtocolVersion: ProtocolVersion,
+            ActiveSessionCount: activeCount,
+            RegisteredUpstreamNames: [.. upstreamNames]);
+    }
 
     /// <summary>
     /// Starts the embedded loopback HTTP listener lazily and idempotently on <c>127.0.0.1:0</c>.
@@ -998,6 +1024,8 @@ public sealed class WorkerMcpServer : IAsyncDisposable
                     await ExecuteReadArtifactAsync(session, arguments, ct).ConfigureAwait(false),
                 "list_artifacts" when session.Packs.Contains(ArtifactsPack) =>
                     await ExecuteListArtifactsAsync(session, ct).ConfigureAwait(false),
+                "mcp_status" when session.Packs.Contains(DiagnosticsPack) =>
+                    ExecuteMcpStatus(),
                 _ when session.Packs.Contains(CustomPack) &&
                        session.CustomTools.TryGetValue(toolName, out ICustomMcpTool? customTool) =>
                     await ExecuteCustomToolAsync(session, customTool, arguments, ct).ConfigureAwait(false),
@@ -1410,6 +1438,13 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         return McpToolCallResult.Text(Encoding.UTF8.GetString(buffer.WrittenSpan));
     }
 
+    private McpToolCallResult ExecuteMcpStatus()
+    {
+        McpStatusSnapshot snapshot = GetStatus();
+        string json = JsonSerializer.Serialize(snapshot, McpJsonContext.Default.McpStatusSnapshot);
+        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+    }
+
     private static async Task<McpToolCallResult> ExecuteCustomToolAsync(
         RegisteredSession session,
         ICustomMcpTool customTool,
@@ -1475,6 +1510,11 @@ public sealed class WorkerMcpServer : IAsyncDisposable
             tools.Add(new McpToolDefinition("write_artifact", "Persists a named handoff artifact in the current run scope.", WriteArtifactSchema));
             tools.Add(new McpToolDefinition("read_artifact", "Reads a named artifact from the current run scope.", ReadArtifactSchema));
             tools.Add(new McpToolDefinition("list_artifacts", "Lists all artifacts stored in the current run scope.", EmptyObjectSchema));
+        }
+
+        if (session.Packs.Contains(DiagnosticsPack))
+        {
+            tools.Add(new McpToolDefinition("mcp_status", "Returns a diagnostics snapshot of MCP server status and registered upstreams.", EmptyObjectSchema));
         }
 
         if (session.Packs.Contains(CustomPack))
