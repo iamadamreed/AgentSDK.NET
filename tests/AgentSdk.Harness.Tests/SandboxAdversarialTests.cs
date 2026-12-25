@@ -85,7 +85,7 @@ public sealed class SandboxAdversarialTests
     public async Task Bwrap_BuildArguments_Emits_Required_Flags_And_Shadows_Git_After_Bind()
     {
         string workDir = "/sandbox/work";
-        string gitDir = Path.Combine(workDir, ".git");
+        string gitDir = "/sandbox/work/.git";
         AgentLaunchPlan plan = CreateSamplePlan(workDir, "/usr/bin/env", ["--version"]);
         SandboxPolicy policy = new()
         {
