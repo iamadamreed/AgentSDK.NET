@@ -9,7 +9,10 @@ using AgentSdk.Nats.Registries;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
 using AgentSdk.Nats.Telemetry;
+using AgentSdk.WorkQueue;
 using NATS.Client.Core;
+using NATS.Client.JetStream;
+using NATS.Client.KeyValueStore;
 
 namespace AgentSdk.Nats.Client;
 
@@ -76,17 +79,9 @@ public sealed class NatsAgentClient : IAgentClient
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         string clientId = GenerateClientId();
-        NatsSessionCreateRequest request = new()
-        {
-            SessionId = options.SessionId?.Value,
-            AgentSlug = options.Agent,
-            PreferredProvider = options.ProviderOverride?.Value,
-            PreferredAccountId = options.AccountId?.Value,
-            WorkingDirectory = options.WorkingDirectory,
-            ClientId = clientId,
-        };
+        NatsSessionCreateRequest request = BuildCreateRequest(options, clientId);
 
-        NatsSessionCreateResponse response = await SendCreateRequestAsync(request, ct).ConfigureAwait(false);
+        NatsSessionCreateResponse response = await SendCreateRequestAsync(request, options, ct).ConfigureAwait(false);
         if (response.Error is not null)
         {
             throw MapRpcError(response.Error, options.SessionId);
@@ -238,11 +233,156 @@ public sealed class NatsAgentClient : IAgentClient
         };
     }
 
+    private static NatsSessionCreateRequest BuildCreateRequest(AgentSessionOptions options, string clientId) => new()
+    {
+        SessionId = options.SessionId?.Value,
+        RunId = options.RunId?.Value,
+        AgentSlug = options.Agent,
+        PreferredProvider = options.ProviderOverride?.Value,
+        ModelOverride = options.ModelOverride,
+        EffortOverride = options.EffortOverride,
+        WorkingDirectory = options.WorkingDirectory,
+        SystemPromptOverride = options.SystemPromptOverride,
+        PreferredAccountId = options.AccountId?.Value,
+        AllowAccountSwitchOnResume = options.AllowAccountSwitchOnResume,
+        AllowPreOutputAccountFailover = options.AllowPreOutputAccountFailover,
+        IdleSleepTimeout = options.IdleSleepTimeout,
+        OutputJsonSchema = options.OutputJsonSchema,
+        MaxCostUsd = options.MaxCostUsd,
+        MaxTurns = options.MaxTurns,
+        ParentSessionId = options.ParentSessionId?.Value,
+        Depth = options.Depth,
+        ClientId = clientId,
+    };
+
+    internal static WorkerId? SelectMatchingWorker(
+        IReadOnlyList<NatsWorkerHeartbeatRecord> activeWorkers,
+        AgentSessionOptions options,
+        string? requiredProfile = null,
+        string? requiredOs = null)
+    {
+        if (activeWorkers.Count == 0)
+        {
+            return null;
+        }
+
+        NatsWorkerHeartbeatRecord? best = null;
+        int bestAvailableSlots = -1;
+
+        foreach (NatsWorkerHeartbeatRecord record in activeWorkers)
+        {
+            if (!IsWorkerEligible(record, options, requiredProfile, requiredOs))
+            {
+                continue;
+            }
+
+            int availableSlots = record.Advertisement.MaxConcurrency - record.Advertisement.ActiveSlots;
+            bool isBetter = best is null
+                || availableSlots > bestAvailableSlots
+                || (availableSlots == bestAvailableSlots
+                    && string.CompareOrdinal(record.Advertisement.WorkerId.Value, best.Advertisement.WorkerId.Value) < 0);
+
+            if (isBetter)
+            {
+                best = record;
+                bestAvailableSlots = availableSlots;
+            }
+        }
+
+        return best?.Advertisement.WorkerId;
+    }
+
+    private static bool IsWorkerEligible(
+        NatsWorkerHeartbeatRecord record,
+        AgentSessionOptions options,
+        string? requiredProfile,
+        string? requiredOs)
+    {
+        WorkerCapabilityAdvertisement adv = record.Advertisement;
+        if (adv.ActiveSlots >= adv.MaxConcurrency)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requiredProfile)
+            && !string.Equals(record.Profile, requiredProfile, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(requiredOs)
+            && !string.Equals(record.Os, requiredOs, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (options.ProviderOverride is { } provider
+            && !adv.SupportedProviders.Contains(provider))
+        {
+            return false;
+        }
+
+        if (options.AccountId is { } accountId
+            && adv.ThrottledAccounts.Contains(accountId))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private async Task<WorkerId?> TrySelectTargetWorkerAsync(AgentSessionOptions options, CancellationToken ct)
+    {
+        try
+        {
+            IReadOnlyList<NatsWorkerHeartbeatRecord> workers = await _workerRegistry
+                .ListActiveWorkersAsync(ct)
+                .ConfigureAwait(false);
+            return SelectMatchingWorker(workers, options);
+        }
+        catch (NatsJSApiException)
+        {
+            return null;
+        }
+        catch (NatsKVException)
+        {
+            return null;
+        }
+        catch (NatsException)
+        {
+            return null;
+        }
+    }
+
     private async Task<NatsSessionCreateResponse> SendCreateRequestAsync(
+        NatsSessionCreateRequest request,
+        AgentSessionOptions options,
+        CancellationToken ct)
+    {
+        WorkerId? targetWorker = await TrySelectTargetWorkerAsync(options, ct).ConfigureAwait(false);
+        string fallbackSubject = _subjects.SessionCreateSubject();
+
+        if (targetWorker is { } workerId)
+        {
+            string directSubject = _subjects.WorkerSessionCreateSubject(workerId);
+            try
+            {
+                return await SendCreateRequestToSubjectAsync(directSubject, request, ct).ConfigureAwait(false);
+            }
+            catch (FabricUnavailableException ex) when (ex.InnerException is NatsNoRespondersException)
+            {
+                // Worker heartbeat was stale; fall back to the shared queue group.
+            }
+        }
+
+        return await SendCreateRequestToSubjectAsync(fallbackSubject, request, ct).ConfigureAwait(false);
+    }
+
+    private async Task<NatsSessionCreateResponse> SendCreateRequestToSubjectAsync(
+        string subject,
         NatsSessionCreateRequest request,
         CancellationToken ct)
     {
-        string subject = _subjects.SessionCreateSubject();
         byte[] payload = _serializer.Serialize(request).ToArray();
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         NatsTracePropagator.InjectCurrent(headers);

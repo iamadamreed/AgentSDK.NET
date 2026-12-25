@@ -127,6 +127,135 @@ public sealed class SafeGitWorkspaceCloner
     }
 
     /// <summary>
+    /// Creates a full or incremental Git bundle at <paramref name="bundleOutputPath"/> using hardened flags
+    /// while keeping <c>protocol.file.allow=never</c>.
+    /// </summary>
+    /// <param name="repositoryDirectory">Source Git repository working directory.</param>
+    /// <param name="bundleOutputPath">Destination bundle file path.</param>
+    /// <param name="baseCommitSha">Optional base commit SHA for an incremental <c>&lt;base&gt;..&lt;target&gt;</c> bundle.</param>
+    /// <param name="targetRef">Target revision expression (defaults to <c>"HEAD"</c>).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The completed process exit information.</returns>
+    /// <exception cref="AgentProcessException">Thrown when <c>git bundle create</c> exits non-zero.</exception>
+    public async Task<ProcessExitInfo> CreateIncrementalBundleAsync(
+        string repositoryDirectory,
+        string bundleOutputPath,
+        string? baseCommitSha = null,
+        string targetRef = "HEAD",
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(repositoryDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bundleOutputPath);
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetRef);
+
+        ThrowIfSymlinkOrReparsePoint(repositoryDirectory, nameof(repositoryDirectory));
+        ThrowIfSymlinkOrReparsePoint(bundleOutputPath, nameof(bundleOutputPath));
+        RejectLeadingDash(targetRef, nameof(targetRef));
+
+        string fullOutputPath = Path.GetFullPath(bundleOutputPath);
+        string? parentDir = Path.GetDirectoryName(fullOutputPath);
+        if (!string.IsNullOrEmpty(parentDir))
+        {
+            Directory.CreateDirectory(parentDir);
+        }
+
+        string revisionRange = targetRef.Trim();
+        if (!string.IsNullOrWhiteSpace(baseCommitSha))
+        {
+            string trimmedBase = baseCommitSha.Trim();
+            RejectLeadingDash(trimmedBase, nameof(baseCommitSha));
+            revisionRange = $"{trimmedBase}..{revisionRange}";
+        }
+
+        string[] args = ["bundle", "create", fullOutputPath, revisionRange];
+        ProcessExitInfo exit = await RunSafeGitCommandCoreAsync(
+            repositoryDirectory,
+            args,
+            allowLocalFileProtocol: false,
+            ct).ConfigureAwait(false);
+        ThrowIfNonZero(exit, "Safe git bundle create failed");
+        return exit;
+    }
+
+    /// <summary>
+    /// Verifies and unbundles a Git bundle into <paramref name="targetRepositoryDirectory"/> using
+    /// <c>git bundle verify</c> followed by <c>git bundle unbundle</c> with <c>protocol.file.allow=never</c>.
+    /// </summary>
+    /// <param name="targetRepositoryDirectory">Destination Git repository working directory.</param>
+    /// <param name="bundlePath">Path to the bundle file to verify and unbundle.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The completed <c>git bundle unbundle</c> exit information.</returns>
+    /// <exception cref="AgentProcessException">Thrown when verification or unbundling exits non-zero.</exception>
+    public async Task<ProcessExitInfo> ApplyVerifiedBundleAsync(
+        string targetRepositoryDirectory,
+        string bundlePath,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(targetRepositoryDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(bundlePath);
+
+        ThrowIfSymlinkOrReparsePoint(targetRepositoryDirectory, nameof(targetRepositoryDirectory));
+        ThrowIfSymlinkOrReparsePoint(bundlePath, nameof(bundlePath));
+
+        string fullBundlePath = Path.GetFullPath(bundlePath);
+        ProcessExitInfo verifyExit = await RunSafeGitCommandCoreAsync(
+            targetRepositoryDirectory,
+            ["bundle", "verify", fullBundlePath],
+            allowLocalFileProtocol: false,
+            ct).ConfigureAwait(false);
+        ThrowIfNonZero(verifyExit, "Safe git bundle verify failed");
+
+        ProcessExitInfo unbundleExit = await RunSafeGitCommandCoreAsync(
+            targetRepositoryDirectory,
+            ["bundle", "unbundle", fullBundlePath],
+            allowLocalFileProtocol: false,
+            ct).ConfigureAwait(false);
+        ThrowIfNonZero(unbundleExit, "Safe git bundle unbundle failed");
+        return unbundleExit;
+    }
+
+    /// <summary>
+    /// Executes a hardened <c>git</c> command with <c>protocol.file.allow=never</c> and captures stdout lines.
+    /// </summary>
+    /// <param name="workingDirectory">Working directory for the command.</param>
+    /// <param name="arguments">Git arguments appended after mandatory safety configuration flags.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The exit info and captured stdout lines.</returns>
+    public async Task<(ProcessExitInfo ExitInfo, IReadOnlyList<string> StdoutLines)> RunSafeGitCommandCaptureLinesAsync(
+        string workingDirectory,
+        IReadOnlyList<string> arguments,
+        CancellationToken ct = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
+        ArgumentNullException.ThrowIfNull(arguments);
+
+        List<string> safeArguments = BuildSafeArguments(arguments, allowLocalFileProtocol: false);
+        AgentLaunchPlan plan = new()
+        {
+            ExecutablePath = _gitExecutablePath,
+            Arguments = safeArguments,
+            WorkingDirectory = workingDirectory,
+            Environment = BuildGitEnvironment(_gitExecutablePath, allowLocalFileProtocol: false),
+        };
+
+        ulong epoch = unchecked((ulong)Interlocked.Increment(ref _nextEpoch));
+        ProcessLaunchRequest request = new(s_gitSessionId, epoch, plan);
+
+        List<string> capturedLines = [];
+        IProcessHandle handle = await _processHost.LaunchAsync(request, ct).ConfigureAwait(false);
+        await using (handle.ConfigureAwait(false))
+        {
+            Task drainStdout = CaptureStdoutAsync(handle, capturedLines, ct);
+            Task drainStderr = DrainStderrAsync(handle, ct);
+
+            ProcessExitInfo exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
+            await Task.WhenAll(drainStdout, drainStderr).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+            return (exitInfo, capturedLines);
+        }
+    }
+
+    /// <summary>
     /// Executes a <c>git</c> command with untrusted-repository safety configuration flags unconditionally applied.
     /// </summary>
     /// <param name="workingDirectory">Working directory for the command.</param>
@@ -292,6 +421,37 @@ public sealed class SafeGitWorkspaceCloner
         {
             return false;
         }
+    }
+
+    private static async Task CaptureStdoutAsync(IProcessHandle handle, List<string> lines, CancellationToken ct)
+    {
+        await foreach (TimestampedLine line in handle.ReadLinesAsync(afterLine: 0, ct).ConfigureAwait(false))
+        {
+            lines.Add(System.Text.Encoding.UTF8.GetString(line.Payload.Span));
+        }
+    }
+
+    private static void RejectLeadingDash(string value, string paramName)
+    {
+        if (value.TrimStart().StartsWith('-'))
+        {
+            throw new ArgumentException($"Argument '{value}' cannot start with '-'.", paramName);
+        }
+    }
+
+    private static void ThrowIfNonZero(ProcessExitInfo exit, string prefix)
+    {
+        if (exit.ExitCode == 0)
+        {
+            return;
+        }
+
+        string redactedStderr = SecretRedactor.Redact(exit.StderrTail);
+        throw new AgentProcessException(
+            exit.ExitCode,
+            redactedStderr,
+            exit.Reason,
+            $"{prefix} with exit code {exit.ExitCode}: {redactedStderr}");
     }
 
     private static async Task DrainStdoutAsync(IProcessHandle handle, CancellationToken ct)

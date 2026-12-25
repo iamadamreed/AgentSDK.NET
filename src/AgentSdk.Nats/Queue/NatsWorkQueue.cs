@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using AgentSdk.Abstractions.Diagnostics;
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Resilience;
@@ -30,6 +31,10 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
 {
     private const int ServerMaxDeliver = 10;
     private const int FetchBatchSize = 16;
+    private const int MaxQuotaCasAttempts = 8;
+    private const int WrongLastSequenceErrCode = 10071;
+    private const int MaxPriorityGroupLength = 16;
+    private static readonly TimeSpan MinQuotaTtl = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan FetchExpires = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MinHeartbeatInterval = TimeSpan.FromMilliseconds(25);
     private static readonly WorkPriorityLane[] PriorityLanes =
@@ -169,6 +174,11 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                 headers,
                 ct)
             .ConfigureAwait(false);
+        if (ack.Duplicate)
+        {
+            return null;
+        }
+
         ack.EnsureSuccess();
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
@@ -291,7 +301,29 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     }
 
     /// <inheritdoc />
-    public async Task<bool> NackAsync(string leaseId, string? reason = null, CancellationToken ct = default)
+    public Task<bool> NackAsync(string leaseId, string? reason = null, CancellationToken ct = default) =>
+        NackInternalAsync(leaseId, nakDelay: TimeSpan.Zero, reason, ct);
+
+    /// <summary>
+    /// Negatively acknowledges a lease with an explicit JetStream <see cref="AckOpts.NakDelay"/> backoff
+    /// before redelivery.
+    /// </summary>
+    /// <param name="leaseId">Active lease identifier.</param>
+    /// <param name="nakDelay">Redelivery delay passed via <see cref="AckOpts.NakDelay"/> (clamped to non-negative).</param>
+    /// <param name="reason">Optional diagnostic reason.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> NackWithDelayAsync(
+        string leaseId,
+        TimeSpan nakDelay,
+        string? reason = null,
+        CancellationToken ct = default) =>
+        NackInternalAsync(leaseId, nakDelay < TimeSpan.Zero ? TimeSpan.Zero : nakDelay, reason, ct);
+
+    private async Task<bool> NackInternalAsync(
+        string leaseId,
+        TimeSpan nakDelay,
+        string? reason,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(leaseId);
 
@@ -320,7 +352,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             }
             else
             {
-                await state.Message.NakAsync(cancellationToken: ct).ConfigureAwait(false);
+                AckOpts nakOpts = new() { NakDelay = nakDelay };
+                await state.Message.NakAsync(nakOpts, cancellationToken: ct).ConfigureAwait(false);
                 INatsJSConsumer laneConsumer = await GetLaneConsumerAsync(state.Lease.Item.Lane, ct).ConfigureAwait(false);
                 await laneConsumer.RefreshAsync(ct).ConfigureAwait(false);
             }
@@ -347,31 +380,110 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = QuotaKey(provider.Value, accountId.Value);
-        DateTimeOffset now = _timeProvider.GetUtcNow();
 
-        if (resetsAtUtc <= now)
+        for (int attempt = 0; attempt < MaxQuotaCasAttempts; attempt++)
         {
-            await meta.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
-            return;
-        }
+            DateTimeOffset now = _timeProvider.GetUtcNow();
+            (bool done, ulong expectedRevision) = await EvaluateExistingQuotaAsync(meta, key, resetsAtUtc, now, ct)
+                .ConfigureAwait(false);
+            if (done)
+            {
+                return;
+            }
 
-        NatsResult<NatsKVEntry<byte[]>> existing = await meta
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false);
-        if (existing.Success
-            && existing.Value.Operation == NatsKVOperation.Put
-            && existing.Value.Value is { Length: > 0 } existingBytes)
-        {
-            NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(existingBytes);
-            if (current.ResetsAtUtc >= resetsAtUtc)
+            TimeSpan clampedTtl = ClampQuotaTtl(resetsAtUtc - now);
+            NatsQuotaRecord record = new(provider.Value, accountId.Value, resetsAtUtc, now);
+            byte[] payload = _serializer.Serialize(record).ToArray();
+
+            if (await TryCompareAndSwapQuotaAsync(meta, key, payload, expectedRevision, clampedTtl, ct)
+                .ConfigureAwait(false))
             {
                 return;
             }
         }
 
-        NatsQuotaRecord record = new(provider.Value, accountId.Value, resetsAtUtc, now);
-        byte[] payload = _serializer.Serialize(record).ToArray();
-        await meta.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        throw new FabricUnavailableException(
+            $"Exceeded {MaxQuotaCasAttempts} monotonic CAS attempts updating quota key '{key}'.");
+    }
+
+    internal static TimeSpan ClampQuotaTtl(TimeSpan remaining) =>
+        remaining < MinQuotaTtl ? MinQuotaTtl : remaining;
+
+    private async Task<(bool Done, ulong ExpectedRevision)> EvaluateExistingQuotaAsync(
+        INatsKVStore meta,
+        string key,
+        DateTimeOffset resetsAtUtc,
+        DateTimeOffset now,
+        CancellationToken ct)
+    {
+        NatsResult<NatsKVEntry<byte[]>> existing = await meta
+            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+            .ConfigureAwait(false);
+
+        if (resetsAtUtc <= now)
+        {
+            if (existing.Success
+                && existing.Value.Operation == NatsKVOperation.Put
+                && existing.Value.Value is { Length: > 0 } staleBytes)
+            {
+                NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(staleBytes);
+                if (current.ResetsAtUtc > now)
+                {
+                    return (true, existing.Value.Revision);
+                }
+            }
+
+            await meta.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
+            return (true, 0);
+        }
+
+        if (!existing.Success)
+        {
+            return (false, 0);
+        }
+
+        ulong revision = existing.Value.Revision;
+        if (existing.Value.Operation == NatsKVOperation.Put
+            && existing.Value.Value is { Length: > 0 } existingBytes)
+        {
+            NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(existingBytes);
+            if (current.ResetsAtUtc >= resetsAtUtc)
+            {
+                return (true, revision);
+            }
+        }
+
+        return (false, revision);
+    }
+
+    private static async Task<bool> TryCompareAndSwapQuotaAsync(
+        INatsKVStore meta,
+        string key,
+        byte[] payload,
+        ulong expectedRevision,
+        TimeSpan clampedTtl,
+        CancellationToken ct)
+    {
+        _ = clampedTtl;
+        try
+        {
+            _ = expectedRevision == 0
+                ? await meta.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
+                : await meta.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (NatsKVCreateException)
+        {
+            return false;
+        }
+        catch (NatsKVWrongLastRevisionException)
+        {
+            return false;
+        }
+        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
+        {
+            return false;
+        }
     }
 
     /// <inheritdoc />
@@ -526,7 +638,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
 
         foreach (INatsJSMsg<byte[]> msg in toNak)
         {
-            await msg.NakAsync(cancellationToken: ct).ConfigureAwait(false);
+            await msg.NakAsync(new AckOpts { NakDelay = TimeSpan.Zero }, cancellationToken: ct).ConfigureAwait(false);
         }
 
         if (toNak.Count > 0)
@@ -967,20 +1079,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                 return existing;
             }
 
-            string laneToken = SubjectRegistry.LaneToken(lane);
-            string consumerName = $"fx_workers_{laneToken}";
-            ConsumerConfig config = new(consumerName)
-            {
-                DurableName = consumerName,
-                FilterSubjects =
-                [
-                    $"{_subjects.SubjectPrefix}.fx.host.*.{laneToken}",
-                    $"{_subjects.SubjectPrefix}.fx.pool.*.*.*.{laneToken}",
-                ],
-                AckPolicy = ConsumerConfigAckPolicy.Explicit,
-                AckWait = _options.DefaultAckWait,
-                MaxDeliver = ServerMaxDeliver,
-            };
+            string consumerName = $"fx_workers_{SubjectRegistry.LaneToken(lane)}";
+            ConsumerConfig config = BuildLaneConsumerConfig(lane, consumerName);
 
             INatsJSConsumer consumer = await _provisioner.JetStream
                 .CreateOrUpdateConsumerAsync(_subjects.WorkQueueStream, config, ct)
@@ -992,6 +1092,60 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         {
             _consumerGate.Release();
         }
+    }
+
+    internal ConsumerConfig BuildLaneConsumerConfig(
+        WorkPriorityLane lane,
+        string consumerName,
+        IReadOnlyList<string>? overflowPriorityGroups = null,
+        WorkerId? hostAffinityWorkerId = null)
+    {
+        string laneToken = SubjectRegistry.LaneToken(lane);
+        string[] filterSubjects = hostAffinityWorkerId is { } workerId
+            ? [_subjects.WorkQueueHostSubject(workerId, lane)]
+            :
+            [
+                $"{_subjects.SubjectPrefix}.fx.host.*.{laneToken}",
+                $"{_subjects.SubjectPrefix}.fx.pool.*.*.*.{laneToken}",
+            ];
+
+        string[]? sanitizedGroups = null;
+        if (overflowPriorityGroups is { Count: > 0 })
+        {
+            sanitizedGroups = new string[overflowPriorityGroups.Count];
+            for (int i = 0; i < overflowPriorityGroups.Count; i++)
+            {
+                string token = SubjectRegistry.SanitizeToken(overflowPriorityGroups[i]);
+                sanitizedGroups[i] = token.Length > MaxPriorityGroupLength
+                    ? token[..MaxPriorityGroupLength]
+                    : token;
+            }
+        }
+
+        return new ConsumerConfig(consumerName)
+        {
+            DurableName = consumerName,
+            FilterSubjects = filterSubjects,
+            AckPolicy = ConsumerConfigAckPolicy.Explicit,
+            AckWait = _options.DefaultAckWait,
+            MaxDeliver = ServerMaxDeliver,
+            PriorityPolicy = sanitizedGroups is not null ? ConsumerConfigPriorityPolicy.Overflow : default,
+            PriorityGroups = sanitizedGroups,
+        };
+    }
+
+    internal async Task<INatsJSConsumer> GetOrCreateHostAffinityConsumerAsync(
+        WorkerId workerId,
+        WorkPriorityLane lane,
+        IReadOnlyList<string>? overflowPriorityGroups = null,
+        CancellationToken ct = default)
+    {
+        string laneToken = SubjectRegistry.LaneToken(lane);
+        string consumerName = $"fx_host_{SubjectRegistry.SanitizeToken(workerId.Value)}_{laneToken}";
+        ConsumerConfig config = BuildLaneConsumerConfig(lane, consumerName, overflowPriorityGroups, workerId);
+        return await _provisioner.JetStream
+            .CreateOrUpdateConsumerAsync(_subjects.WorkQueueStream, config, ct)
+            .ConfigureAwait(false);
     }
 
     private async Task<int> GetLeaseAttemptCountAsync(ulong streamSeq, CancellationToken ct)

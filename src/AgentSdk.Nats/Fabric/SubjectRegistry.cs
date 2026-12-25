@@ -41,6 +41,21 @@ public sealed class SubjectRegistry
     /// <summary>Gets the sanitized stream and bucket prefix.</summary>
     public string StreamPrefix { get; }
 
+    /// <summary>Gets the consolidated durable session event stream name (<c>&lt;P&gt;_EVENTS</c>).</summary>
+    public string EventsStream => $"{StreamPrefix}_EVENTS";
+
+    /// <summary>Gets the durable agent-to-agent inbox stream name (<c>&lt;P&gt;_INBOX</c>).</summary>
+    public string InboxStream => $"{StreamPrefix}_INBOX";
+
+    /// <summary>Gets the durable human-gate stream name (<c>&lt;P&gt;_GATES</c>).</summary>
+    public string GatesStream => $"{StreamPrefix}_GATES";
+
+    /// <summary>Gets the durable scheduled-messages stream name (<c>&lt;P&gt;_SCHEDULES</c>).</summary>
+    public string SchedulesStream => $"{StreamPrefix}_SCHEDULES";
+
+    /// <summary>Gets the immutable capability-versions stream name (<c>&lt;P&gt;_CAP_VERSIONS</c>).</summary>
+    public string CapVersionsStream => $"{StreamPrefix}_CAP_VERSIONS";
+
     /// <summary>Gets the durable send-inbox stream name (<c>&lt;P&gt;_SENDS</c>).</summary>
     public string SendsStream => $"{StreamPrefix}_SENDS";
 
@@ -59,6 +74,9 @@ public sealed class SubjectRegistry
     /// <summary>Gets the capability registry KV bucket name (<c>&lt;P&gt;_CAPABILITIES</c>).</summary>
     public string CapabilitiesBucket => $"{StreamPrefix}_CAPABILITIES";
 
+    /// <summary>Gets the distributed account/session lease KV bucket name (<c>&lt;P&gt;_LEASES</c>).</summary>
+    public string LeasesBucket => $"{StreamPrefix}_LEASES";
+
     /// <summary>Gets the metadata, locks, and quota KV bucket name (<c>&lt;P&gt;_META</c>).</summary>
     public string MetaBucket => $"{StreamPrefix}_META";
 
@@ -68,6 +86,55 @@ public sealed class SubjectRegistry
     /// <summary>Returns the JetStream event stream name for <paramref name="sessionId"/>.</summary>
     public string SessionEventStream(SessionId sessionId) =>
         $"{StreamPrefix}_EV_{SanitizeToken(sessionId.Value)}";
+
+    /// <summary>Returns the wildcard subject covering every durable session event stream publish.</summary>
+    public string EventsAllWildcard() => $"{SubjectPrefix}.ev.>";
+
+    /// <summary>Returns the durable agent-to-agent inbox subject for <paramref name="sessionId"/> and <paramref name="lane"/>.</summary>
+    public string InboxSubject(SessionId sessionId, string lane = "p1")
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(lane);
+        return $"{SubjectPrefix}.inbox.{SanitizeToken(sessionId.Value)}.{SanitizeToken(lane)}";
+    }
+
+    /// <summary>Returns the wildcard inbox subject matching all lanes for <paramref name="sessionId"/>.</summary>
+    public string InboxSessionWildcard(SessionId sessionId) =>
+        $"{SubjectPrefix}.inbox.{SanitizeToken(sessionId.Value)}.*";
+
+    /// <summary>Returns the wildcard subject covering every agent inbox message.</summary>
+    public string InboxAllWildcard() => $"{SubjectPrefix}.inbox.>";
+
+    /// <summary>Returns the wildcard subject covering every durable human gate message.</summary>
+    public string GatesAllWildcard() => $"{SubjectPrefix}.gate.>";
+
+    /// <summary>Returns the durable human gate subject for <paramref name="runId"/> and <paramref name="gateId"/>.</summary>
+    public string GateSubject(RunId runId, string gateId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gateId);
+        return $"{SubjectPrefix}.gate.{SanitizeToken(runId.Value)}.{SanitizeToken(gateId)}";
+    }
+
+    /// <summary>Returns the kill-switch cancellation subject for <paramref name="sessionId"/>.</summary>
+    public string RunCancelSubject(SessionId sessionId) =>
+        $"{SubjectPrefix}.run.cancel.{SanitizeToken(sessionId.Value)}";
+
+    /// <summary>Returns the volatile agent status broadcast subject for <paramref name="runId"/> and <paramref name="sessionId"/>.</summary>
+    public string AgentStatusSubject(RunId runId, SessionId sessionId) =>
+        $"{SubjectPrefix}.status.{SanitizeToken(runId.Value)}.{SanitizeToken(sessionId.Value)}";
+
+    /// <summary>Returns the NATS-tunneled MCP gateway request subject for <paramref name="gatewayId"/> and <paramref name="server"/>.</summary>
+    public string McpRequestSubject(string gatewayId, string server)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gatewayId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(server);
+        return $"{SubjectPrefix}.mcp.{SanitizeToken(gatewayId)}.{SanitizeToken(server)}.req";
+    }
+
+    /// <summary>Returns the wildcard subject covering every scheduled message publish.</summary>
+    public string SchedulesAllWildcard() => $"{SubjectPrefix}.sched.>";
+
+    /// <summary>Returns the wildcard subject covering every immutable capability version publish.</summary>
+    public string CapVersionsAllWildcard() => $"{SubjectPrefix}.capver.>";
 
     /// <summary>Returns the durable event subject for <paramref name="sessionId"/>.</summary>
     public string SessionEventSubject(SessionId sessionId) =>

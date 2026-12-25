@@ -5,7 +5,13 @@ using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;
+using AgentSdk.Mcp;
+using AgentSdk.Nats.Accounts;
+using AgentSdk.Nats.Collaboration;
+using AgentSdk.Nats.Orchestration;
+using AgentSdk.Nats.Services;
 using AgentSdk.WorkQueue;
+using AgentSdk.WorkQueue.Governance;
 
 namespace AgentSdk.Nats.Serialization;
 
@@ -70,4 +76,16 @@ namespace AgentSdk.Nats.Serialization;
 [JsonSerializable(typeof(ToolPolicySpec))]
 [JsonSerializable(typeof(ToolchainSpec))]
 [JsonSerializable(typeof(InstalledToolchain))]
+[JsonSerializable(typeof(NatsInboxMessage))]
+[JsonSerializable(typeof(NatsBarrierState))]
+[JsonSerializable(typeof(NatsStatusBroadcast))]
+[JsonSerializable(typeof(NatsRunInputEnvelope))]
+[JsonSerializable(typeof(NatsStatechartSnapshotRecord))]
+[JsonSerializable(typeof(NatsHumanGateRecord))]
+[JsonSerializable(typeof(HumanQuestionOption))]
+[JsonSerializable(typeof(GovernanceRunState))]
+[JsonSerializable(typeof(WorkerMicroStats))]
+[JsonSerializable(typeof(NatsAccountLeaseRecord))]
+[JsonSerializable(typeof(NatsOAuthLockRecord))]
+[JsonSerializable(typeof(NatsOAuthUnknownLatchRecord))]
 public sealed partial class NatsJsonContext : JsonSerializerContext;

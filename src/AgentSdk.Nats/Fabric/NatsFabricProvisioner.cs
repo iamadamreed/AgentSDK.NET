@@ -72,6 +72,57 @@ public sealed class NatsFabricProvisioner
     /// <summary>Gets the JetStream Object Store context bound to the connection.</summary>
     public INatsObjContext ObjectStore { get; }
 
+    /// <summary>Builds the fail-closed spec for the consolidated <c>&lt;P&gt;_EVENTS</c> stream.</summary>
+    public StreamSpec BuildEventsStreamSpec() => new()
+    {
+        Name = _subjects.EventsStream,
+        Subjects = [_subjects.EventsAllWildcard()],
+        Storage = _options.Storage,
+        Retention = StreamRetention.Limits,
+        Discard = StreamDiscard.Old,
+        MaxAge = TimeSpan.FromDays(30),
+        MaxBytes = EffectiveStreamMaxBytes,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = DefaultMaxMsgSize,
+        DuplicatesWindow = _options.DuplicatesWindow,
+        Replicas = _options.Replicas,
+        MaxConsumers = _options.DefaultMaxConsumers,
+    };
+
+    /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_INBOX</c> agent-to-agent inbox stream.</summary>
+    public StreamSpec BuildInboxStreamSpec() => new()
+    {
+        Name = _subjects.InboxStream,
+        Subjects = [_subjects.InboxAllWildcard()],
+        Storage = _options.Storage,
+        Retention = StreamRetention.Limits,
+        Discard = StreamDiscard.New,
+        MaxAge = TimeSpan.FromDays(7),
+        MaxBytes = EffectiveStreamMaxBytes,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = DefaultMaxMsgSize,
+        DuplicatesWindow = _options.DuplicatesWindow,
+        Replicas = _options.Replicas,
+        MaxConsumers = _options.DefaultMaxConsumers,
+    };
+
+    /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_GATES</c> durable human-gate stream.</summary>
+    public StreamSpec BuildGatesStreamSpec() => new()
+    {
+        Name = _subjects.GatesStream,
+        Subjects = [_subjects.GatesAllWildcard()],
+        Storage = _options.Storage,
+        Retention = StreamRetention.Limits,
+        Discard = StreamDiscard.Old,
+        MaxAge = TimeSpan.FromDays(30),
+        MaxBytes = EffectiveStreamMaxBytes,
+        MaxMsgs = FabricLimits.Unlimited,
+        MaxMsgSize = DefaultMaxMsgSize,
+        DuplicatesWindow = _options.DuplicatesWindow,
+        Replicas = _options.Replicas,
+        MaxMsgsPerSubject = 1,
+    };
+
     /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_FX</c> work-queue stream.</summary>
     public StreamSpec BuildWorkQueueStreamSpec() => new()
     {
@@ -141,7 +192,16 @@ public sealed class NatsFabricProvisioner
     public KvBucketSpec BuildSessionsBucketSpec() => BuildKvSpec(_subjects.SessionsBucket, history: 5, ttl: FabricLimits.UnlimitedDuration);
 
     /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_WORKERS</c> KV bucket.</summary>
-    public KvBucketSpec BuildWorkersBucketSpec() => BuildKvSpec(_subjects.WorkersBucket, history: 1, ttl: _options.WorkerHeartbeatTtl);
+    public KvBucketSpec BuildWorkersBucketSpec() => BuildKvSpec(_subjects.WorkersBucket, history: 1, ttl: _options.WorkerHeartbeatTtl) with
+    {
+        LimitMarkerTtl = _options.WorkersLimitMarkerTtl,
+    };
+
+    /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_LEASES</c> KV bucket.</summary>
+    public KvBucketSpec BuildLeasesBucketSpec() => BuildKvSpec(_subjects.LeasesBucket, history: 1, ttl: _options.AccountLeaseTtl) with
+    {
+        LimitMarkerTtl = _options.AccountLeaseTtl,
+    };
 
     /// <summary>Builds the fail-closed spec for the <c>&lt;P&gt;_CAPABILITIES</c> KV bucket.</summary>
     public KvBucketSpec BuildCapabilitiesBucketSpec() => BuildKvSpec(_subjects.CapabilitiesBucket, history: 10, ttl: FabricLimits.UnlimitedDuration);
@@ -168,6 +228,9 @@ public sealed class NatsFabricProvisioner
     {
         StreamSpec[] streams =
         [
+            BuildEventsStreamSpec(),
+            BuildInboxStreamSpec(),
+            BuildGatesStreamSpec(),
             BuildSendsStreamSpec(),
             BuildWorkQueueStreamSpec(),
             BuildRunInputStreamSpec(),
@@ -178,6 +241,7 @@ public sealed class NatsFabricProvisioner
             BuildWorkersBucketSpec(),
             BuildCapabilitiesBucketSpec(),
             BuildMetaBucketSpec(),
+            BuildLeasesBucketSpec(),
         ];
         ObjectStoreBucketSpec artifacts = BuildArtifactsBucketSpec();
 
@@ -215,13 +279,14 @@ public sealed class NatsFabricProvisioner
     }
 
     /// <summary>
-    /// Creates or updates the durable event journal stream for <paramref name="sessionId"/>.
+    /// Ensures the consolidated <c>&lt;P&gt;_EVENTS</c> durable event journal stream exists.
     /// </summary>
-    /// <param name="sessionId">Target session identifier.</param>
+    /// <param name="sessionId">Target session identifier (preserved for compatibility).</param>
     /// <param name="ct">Cancellation token.</param>
     public async Task EnsureSessionEventStreamAsync(SessionId sessionId, CancellationToken ct = default)
     {
-        StreamSpec spec = BuildSessionEventStreamSpec(sessionId);
+        _ = sessionId;
+        StreamSpec spec = BuildEventsStreamSpec();
         try
         {
             await JetStream.CreateOrUpdateStreamAsync(spec.ToStreamConfig(), ct).ConfigureAwait(false);
@@ -229,7 +294,7 @@ public sealed class NatsFabricProvisioner
         catch (NatsJSApiException ex)
         {
             throw new FabricUnavailableException(
-                $"Failed to ensure session event stream '{spec.Name}': {ex.Message}",
+                $"Failed to ensure consolidated event stream '{spec.Name}': {ex.Message}",
                 ex);
         }
     }

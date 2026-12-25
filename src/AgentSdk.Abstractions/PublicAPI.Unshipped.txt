@@ -195,6 +195,8 @@ AgentSdk.Abstractions.Artifacts.ArtifactMetadata.Sha256.get -> string!
 AgentSdk.Abstractions.Artifacts.ArtifactMetadata.Sha256.init -> void
 AgentSdk.Abstractions.Artifacts.IArtifactStore
 AgentSdk.Abstractions.Artifacts.IArtifactStore.ListAsync(string! scope, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Artifacts.ArtifactMetadata!>!>!
+AgentSdk.Abstractions.Artifacts.IArtifactStore.OpenReadAsync(string! scope, string! name, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.IO.Stream?>!
+AgentSdk.Abstractions.Artifacts.IArtifactStore.PutStreamAsync(string! scope, string! name, string! contentType, System.IO.Stream! contentStream, string? createdBy = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Artifacts.ArtifactMetadata!>!
 AgentSdk.Abstractions.Artifacts.IArtifactStore.ReadAsync(string! scope, string! name, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Artifacts.ArtifactEntry?>!
 AgentSdk.Abstractions.Artifacts.IArtifactStore.WriteAsync(string! scope, string! name, string! contentType, string! content, string? createdBy = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Artifacts.ArtifactMetadata!>!
 AgentSdk.Abstractions.Diagnostics.AgentSdkDiagnostics

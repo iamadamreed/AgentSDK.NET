@@ -163,8 +163,8 @@ public sealed class NatsWorkQueueIntegrationTests
                 conn,
                 opts =>
                 {
-                    opts.DefaultAckWait = TimeSpan.FromMilliseconds(400);
-                    opts.AckProgressInterval = TimeSpan.FromMilliseconds(100);
+                    opts.DefaultAckWait = TimeSpan.FromMilliseconds(1200);
+                    opts.AckProgressInterval = TimeSpan.FromMilliseconds(150);
                 });
             await provisioner.ProvisionAsync().ConfigureAwait(false);
 
@@ -305,12 +305,12 @@ public sealed class NatsWorkQueueIntegrationTests
                 RootRunId = new RunId("r-lease"),
                 PayloadType = "slow",
                 PayloadJson = "{}",
-                AckWait = TimeSpan.FromMilliseconds(400),
+                AckWait = TimeSpan.FromMilliseconds(1200),
             }).ConfigureAwait(false);
 
             WorkLease? lease = await queue.TryDequeueAsync(worker).ConfigureAwait(false);
             await Assert.That(lease).IsNotNull();
-            await Task.Delay(TimeSpan.FromMilliseconds(950)).ConfigureAwait(false);
+            await Task.Delay(TimeSpan.FromMilliseconds(1800)).ConfigureAwait(false);
             await Assert.That(await queue.TryDequeueAsync(worker).ConfigureAwait(false)).IsNull();
             await Assert.That(await queue.AckAsync(lease!.LeaseId, new WorkResult("long-item", "long-k", Succeeded: true)).ConfigureAwait(false)).IsTrue();
         }
@@ -335,7 +335,7 @@ public sealed class NatsWorkQueueIntegrationTests
                 RootRunId = new RunId("r-crash"),
                 PayloadType = "work",
                 PayloadJson = "{}",
-                AckWait = TimeSpan.FromMilliseconds(400),
+                AckWait = TimeSpan.FromMilliseconds(1200),
             }).ConfigureAwait(false);
 
             WorkLease? firstLease = await crashingQueue.TryDequeueAsync(worker).ConfigureAwait(false);
@@ -343,7 +343,7 @@ public sealed class NatsWorkQueueIntegrationTests
             await Assert.That(firstLease!.DeliveryAttempt).IsEqualTo(1);
         }
 
-        await Task.Delay(TimeSpan.FromMilliseconds(550)).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromMilliseconds(1500)).ConfigureAwait(false);
 
         NatsWorkQueue recoveryQueue = new(conn, provisioner, subjects, workerRegistry, serializer, options: options);
         await using (recoveryQueue.ConfigureAwait(false))

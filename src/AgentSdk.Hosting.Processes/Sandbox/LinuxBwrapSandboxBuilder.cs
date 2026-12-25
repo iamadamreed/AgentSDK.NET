@@ -634,19 +634,21 @@ public static class LinuxBwrapSandboxBuilder
     private static List<string> EnumerateAncestorsUnderRoot(string rootPath, string targetPath)
     {
         List<string> ancestors = [];
-        string normalizedRoot = rootPath.TrimEnd('/', '\\');
-        string? current = Path.GetDirectoryName(targetPath.TrimEnd('/', '\\'));
+        string normalizedRoot = rootPath.Replace('\\', '/').TrimEnd('/');
+        string trimmedTarget = targetPath.Replace('\\', '/').TrimEnd('/');
+        int lastSlash = trimmedTarget.LastIndexOf('/');
+        string current = lastSlash > 0 ? trimmedTarget[..lastSlash] : string.Empty;
 
-        while (!string.IsNullOrEmpty(current) && IsPathStrictlyUnder(current, normalizedRoot))
+        while (current.Length > 0 && IsPathStrictlyUnder(current, normalizedRoot))
         {
             ancestors.Add(current);
-            string? parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
+            int slash = current.LastIndexOf('/');
+            if (slash <= 0)
             {
                 break;
             }
 
-            current = parent.TrimEnd('/', '\\');
+            current = current[..slash];
         }
 
         ancestors.Reverse();

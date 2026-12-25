@@ -36,6 +36,15 @@ public sealed class NatsFabricOptions
     /// <summary>Gets or sets the worker heartbeat TTL advertised in <c>&lt;P&gt;_WORKERS</c>.</summary>
     public TimeSpan WorkerHeartbeatTtl { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Gets or sets the default maximum consumer count configured on shared multi-tenant streams.</summary>
+    public int DefaultMaxConsumers { get; set; } = 1024;
+
+    /// <summary>Gets or sets the default lease TTL configured on <c>&lt;P&gt;_LEASES</c>.</summary>
+    public TimeSpan AccountLeaseTtl { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets or sets the TTL limit marker duration configured on <c>&lt;P&gt;_WORKERS</c> for dead-worker takeover.</summary>
+    public TimeSpan WorkersLimitMarkerTtl { get; set; } = TimeSpan.FromMinutes(5);
+
     /// <summary>Gets or sets the default JetStream consumer acknowledgement lease duration.</summary>
     public TimeSpan DefaultAckWait { get; set; } = TimeSpan.FromSeconds(30);
 

@@ -144,6 +144,9 @@ public sealed record SessionRuntimeOptions
     /// <summary>Gets the optional host admission controller gating supervised process launches.</summary>
     public IHostAdmissionController? AdmissionController { get; init; }
 
+    /// <summary>Gets the optional portable session checkpoint store used on sleep export and cross-host wake restore.</summary>
+    public ISessionCheckpointStore? CheckpointStore { get; init; }
+
     /// <summary>Gets the optional maximum completed turns budget.</summary>
     public int? MaxTurns { get; init; }
 

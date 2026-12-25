@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          NATS_VERSION="v2.11.1"
+          NATS_VERSION="v2.15.1"
           OS_NAME="$(uname -s | tr '[:upper:]' '[:lower:]')"
           ARCH_RAW="$(uname -m)"
           case "$ARCH_RAW" in
@@ -101,7 +101,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $natsVersion = 'v2.11.1'
+          $natsVersion = 'v2.15.1'
           $pkg = "nats-server-$natsVersion-windows-amd64"
           $dest = Join-Path $env:RUNNER_TEMP 'nats-server'
           New-Item -ItemType Directory -Force -Path $dest | Out-Null

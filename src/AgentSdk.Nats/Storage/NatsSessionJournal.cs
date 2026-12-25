@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
@@ -16,20 +17,31 @@ using NATS.Client.JetStream.Models;
 namespace AgentSdk.Nats.Storage;
 
 /// <summary>
-/// JetStream-backed <see cref="ISessionJournal"/> storing each session's durable event log
-/// in a dedicated <c>&lt;P&gt;_EV_&lt;sid&gt;</c> stream with optimistic CAS and deterministic lost-ack recovery.
+/// JetStream-backed <see cref="ISessionJournal"/> storing all sessions in the consolidated
+/// <c>&lt;P&gt;_EVENTS</c> stream partitioned by <c>&lt;p&gt;.ev.&lt;sid&gt;</c> with per-session
+/// contiguous logical sequences, <c>ExpectedLastSubjectSequence</c> CAS, atomic turn batches,
+/// consumer-free DirectGet reads, and deterministic lost-ack recovery.
 /// </summary>
 public sealed class NatsSessionJournal : ISessionJournal
 {
     private const int WrongLastSequenceErrCode = 10071;
     private const int StreamNotFoundHttpCode = 404;
+    private const int MaxUncheckedAppendRetries = 8;
+
+    private const string SessionSequenceHeader = "X-AgentSdk-Session-Seq";
+    private const string NatsSequenceHeader = "Nats-Sequence";
+    private const string NatsExpectedLastSubjectSeqHeader = "Nats-Expected-Last-Subject-Sequence";
+    private const string NatsBatchIdHeader = "Nats-Batch-Id";
+    private const string NatsBatchSeqHeader = "Nats-Batch-Sequence";
+    private const string NatsBatchCommitHeader = "Nats-Batch-Commit";
 
     private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, bool> _ensuredStreams = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CursorHint> _cursorHints = new(StringComparer.Ordinal);
+    private int _eventsStreamEnsured;
 
     /// <summary>
     /// Initializes a new instance of <see cref="NatsSessionJournal"/>.
@@ -65,53 +77,64 @@ public sealed class NatsSessionJournal : ISessionJournal
         CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(evt);
-        await EnsureStreamAsync(evt.SessionId, ct).ConfigureAwait(false);
-
-        string msgId = BuildMessageId(evt);
+        INatsJSStream stream = await EnsureEventsStreamAsync(ct).ConfigureAwait(false);
         string subject = _subjects.SessionEventSubject(evt.SessionId);
-        byte[] payload = _serializer.Serialize(evt).ToArray();
-        NatsHeaders headers = NatsContentHeaders.Create(_serializer, msgId);
-        NatsJSPubOpts opts = new()
+        string msgId = BuildMessageId(evt);
+
+        if (expectedLastSequence.HasValue)
         {
-            MsgId = msgId,
-            ExpectedLastSequence = expectedLastSequence,
-        };
-
-        try
-        {
-            PubAckResponse ack = await _provisioner.JetStream
-                .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts, headers, ct)
-                .ConfigureAwait(false);
-
-            if (ack.Error is not null)
-            {
-                if (expectedLastSequence.HasValue && IsWrongLastSequence(ack.Error.ErrCode, ack.Error.Description))
-                {
-                    return await RecoverLostAckOrThrowAsync(
-                        evt,
-                        expectedLastSequence.Value,
-                        msgId,
-                        ack.Error.Description ?? "wrong last sequence",
-                        ct).ConfigureAwait(false);
-                }
-
-                throw new FabricUnavailableException(
-                    $"JetStream rejected append for session '{evt.SessionId.Value}': {ack.Error.Description ?? $"errCode {ack.Error.ErrCode}"}.");
-            }
-
-            return evt with { Sequence = ack.Seq, PublishedAtUtc = ResolveTimestamp(evt) };
-        }
-        catch (NatsJSApiException ex) when (expectedLastSequence.HasValue && IsWrongLastSequence(ex.Error.ErrCode, ex.Message))
-        {
-            return await RecoverLostAckOrThrowAsync(evt, expectedLastSequence.Value, msgId, ex.Message, ct)
+            return await AppendCheckedAsync(stream, subject, evt, msgId, expectedLastSequence.Value, ct)
                 .ConfigureAwait(false);
         }
-        catch (NatsJSApiException ex)
+
+        return await AppendUncheckedWithRetryAsync(stream, subject, evt, msgId, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Atomically commits a contiguous batch of events for <paramref name="sessionId"/> to the
+    /// consolidated <c>&lt;P&gt;_EVENTS</c> stream using JetStream atomic batch publishing.
+    /// </summary>
+    /// <param name="sessionId">Target session identifier shared by every event in the batch.</param>
+    /// <param name="events">Ordered events to commit atomically.</param>
+    /// <param name="expectedLastSequence">Optional expected current logical sequence for CAS.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The persisted events stamped with contiguous per-session logical sequences.</returns>
+    public async Task<IReadOnlyList<AgentEvent>> AppendBatchAsync(
+        SessionId sessionId,
+        IReadOnlyList<AgentEvent> events,
+        ulong? expectedLastSequence = null,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        if (events.Count == 0)
         {
-            throw new FabricUnavailableException(
-                $"JetStream append failed for session '{evt.SessionId.Value}': {ex.Message}",
-                ex);
+            return [];
         }
+
+        ValidateBatchSession(sessionId, events);
+        if (events.Count == 1)
+        {
+            AgentEvent single = await AppendAsync(events[0], expectedLastSequence, ct).ConfigureAwait(false);
+            return [single];
+        }
+
+        INatsJSStream stream = await EnsureEventsStreamAsync(ct).ConfigureAwait(false);
+        string subject = _subjects.SessionEventSubject(sessionId);
+        SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+
+        if (expectedLastSequence.HasValue && head.LogicalSeq != expectedLastSequence.Value)
+        {
+            throw new SessionConflictException(
+                sessionId,
+                $"Expected last sequence {expectedLastSequence.Value} for session '{sessionId.Value}', " +
+                $"but subject head is at {head.LogicalSeq}.");
+        }
+
+        ulong baseLogicalSeq = expectedLastSequence ?? head.LogicalSeq;
+        List<AgentEvent> stamped = StampBatch(events, baseLogicalSeq);
+        await PublishAtomicBatchAsync(sessionId, subject, stamped, head.StreamSeq, ct).ConfigureAwait(false);
+        return stamped;
     }
 
     /// <inheritdoc />
@@ -126,41 +149,354 @@ public sealed class NatsSessionJournal : ISessionJournal
             return [];
         }
 
-        INatsJSStream? stream = await TryGetStreamAsync(sessionId, ct).ConfigureAwait(false);
-        if (stream is null || stream.Info.State.LastSeq <= afterSequence)
+        INatsJSStream? stream = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
+        if (stream is null || stream.Info.State.LastSeq == 0)
         {
             return [];
         }
 
-        ulong startSeq = Math.Max(afterSequence + 1, Math.Max(1UL, stream.Info.State.FirstSeq));
-        ulong lastSeq = stream.Info.State.LastSeq;
-
+        string subject = _subjects.SessionEventSubject(sessionId);
         if (stream.Info.Config.AllowDirect)
         {
-            return await ReadRangeDirectAsync(stream, sessionId, startSeq, lastSeq, maxCount, ct)
+            ulong startStreamSeq = await ResolveStartStreamSeqAsync(stream, sessionId, subject, afterSequence, ct)
+                .ConfigureAwait(false);
+            return await ReadRangeDirectAsync(stream, sessionId, subject, startStreamSeq, afterSequence, maxCount, ct)
                 .ConfigureAwait(false);
         }
 
-        return await ReadRangeViaConsumerAsync(stream, startSeq, maxCount, ct).ConfigureAwait(false);
+        return await ReadRangeViaConsumerAsync(stream, subject, afterSequence, maxCount, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ulong> GetLastSequenceAsync(SessionId sessionId, CancellationToken ct = default)
+    {
+        INatsJSStream? stream = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
+        if (stream is null || stream.Info.State.LastSeq == 0)
+        {
+            return 0;
+        }
+
+        string subject = _subjects.SessionEventSubject(sessionId);
+        SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+        return head.LogicalSeq;
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<AgentEvent> WatchAsync(
+        SessionId sessionId,
+        ulong afterSequence = 0,
+        [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        INatsJSStream stream = await EnsureEventsStreamAsync(ct).ConfigureAwait(false);
+        string subject = _subjects.SessionEventSubject(sessionId);
+        NatsJSOrderedConsumerOpts opts = await BuildWatchOptionsAsync(stream, subject, afterSequence, ct)
+            .ConfigureAwait(false);
+
+        INatsJSConsumer consumer = await _provisioner.JetStream
+            .CreateOrderedConsumerAsync(_subjects.EventsStream, opts, ct)
+            .ConfigureAwait(false);
+
+        await foreach (INatsJSMsg<byte[]> msg in consumer
+            .ConsumeAsync(NatsRawSerializer<byte[]>.Default, opts: null, ct)
+            .ConfigureAwait(false))
+        {
+            if (msg.Data is null)
+            {
+                continue;
+            }
+
+            AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
+            ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
+                ?? (deserialized.Sequence > 0 ? deserialized.Sequence : msg.Metadata?.Sequence.Stream ?? 0);
+
+            if (logicalSeq <= afterSequence)
+            {
+                continue;
+            }
+
+            yield return deserialized with { Sequence = logicalSeq };
+        }
+    }
+
+    /// <summary>Gets the underlying NATS connection associated with this journal.</summary>
+    internal INatsConnection Connection => _connection;
+
+    private async Task<AgentEvent> AppendCheckedAsync(
+        INatsJSStream stream,
+        string subject,
+        AgentEvent evt,
+        string msgId,
+        ulong expectedLastSequence,
+        CancellationToken ct)
+    {
+        SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+        if (head.LogicalSeq != expectedLastSequence)
+        {
+            return await RecoverLostAckOrThrowAsync(
+                stream,
+                subject,
+                evt,
+                expectedLastSequence,
+                msgId,
+                $"subject head is at {head.LogicalSeq}",
+                ct).ConfigureAwait(false);
+        }
+
+        ulong nextLogicalSeq = expectedLastSequence + 1;
+        return await PublishSingleWithCasAsync(stream, subject, evt, msgId, nextLogicalSeq, expectedLastSequence, head.StreamSeq, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task<AgentEvent> AppendUncheckedWithRetryAsync(
+        INatsJSStream stream,
+        string subject,
+        AgentEvent evt,
+        string msgId,
+        CancellationToken ct)
+    {
+        for (int attempt = 0; attempt < MaxUncheckedAppendRetries; attempt++)
+        {
+            SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+            ulong nextLogicalSeq = head.LogicalSeq + 1;
+            try
+            {
+                return await PublishSingleWithCasAsync(
+                    stream,
+                    subject,
+                    evt,
+                    msgId,
+                    nextLogicalSeq,
+                    head.LogicalSeq,
+                    head.StreamSeq,
+                    ct).ConfigureAwait(false);
+            }
+            catch (SessionConflictException) when (attempt + 1 < MaxUncheckedAppendRetries)
+            {
+                // Concurrent unguarded writer won the slot; refresh head and retry.
+            }
+        }
+
+        throw new FabricUnavailableException(
+            $"Exceeded {MaxUncheckedAppendRetries} CAS retries appending to session '{evt.SessionId.Value}'.");
+    }
+
+    private async Task<AgentEvent> PublishSingleWithCasAsync(
+        INatsJSStream stream,
+        string subject,
+        AgentEvent evt,
+        string msgId,
+        ulong nextLogicalSeq,
+        ulong expectedLogicalSeq,
+        ulong expectedLastStreamSeq,
+        CancellationToken ct)
+    {
+        DateTimeOffset timestamp = ResolveTimestamp(evt);
+        AgentEvent stamped = evt with { Sequence = nextLogicalSeq, PublishedAtUtc = timestamp };
+        NatsHeaders headers = CreateEventHeaders(msgId, nextLogicalSeq);
+        NatsJSPubOpts opts = new()
+        {
+            MsgId = msgId,
+            ExpectedLastSubjectSequence = expectedLastStreamSeq,
+        };
+
+        try
+        {
+            return await PublishSingleRequestAsync(stream, subject, evt, msgId, stamped, nextLogicalSeq, expectedLogicalSeq, opts, headers, ct)
+                .ConfigureAwait(false);
+        }
+        catch (NatsJSApiException ex) when (IsWrongLastSequence(ex.Error.ErrCode, ex.Message))
+        {
+            return await RecoverLostAckOrThrowAsync(stream, subject, evt, expectedLogicalSeq, msgId, ex.Message, ct)
+                .ConfigureAwait(false);
+        }
+        catch (NatsJSApiException ex)
+        {
+            throw new FabricUnavailableException(
+                $"JetStream append failed for session '{evt.SessionId.Value}': {ex.Message}",
+                ex);
+        }
+    }
+
+    private async Task<AgentEvent> PublishSingleRequestAsync(
+        INatsJSStream stream,
+        string subject,
+        AgentEvent evt,
+        string msgId,
+        AgentEvent stamped,
+        ulong nextLogicalSeq,
+        ulong expectedLogicalSeq,
+        NatsJSPubOpts opts,
+        NatsHeaders headers,
+        CancellationToken ct)
+    {
+        byte[] payload = _serializer.Serialize(stamped).ToArray();
+        PubAckResponse ack = await _provisioner.JetStream
+            .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts, headers, ct)
+            .ConfigureAwait(false);
+
+        if (ack.Error is not null)
+        {
+            if (IsWrongLastSequence(ack.Error.ErrCode, ack.Error.Description))
+            {
+                return await RecoverLostAckOrThrowAsync(
+                    stream,
+                    subject,
+                    evt,
+                    expectedLogicalSeq,
+                    msgId,
+                    ack.Error.Description ?? "wrong last sequence",
+                    ct).ConfigureAwait(false);
+            }
+
+            throw new FabricUnavailableException(
+                $"JetStream rejected append for session '{evt.SessionId.Value}': " +
+                $"{ack.Error.Description ?? $"errCode {ack.Error.ErrCode}"}.");
+        }
+
+        if (ack.Duplicate)
+        {
+            return await ReadDuplicateLandedEventAsync(stream, evt, ack.Seq, expectedLogicalSeq, ct).ConfigureAwait(false);
+        }
+
+        if (ack.Seq > 0)
+        {
+            _cursorHints[evt.SessionId.Value] = new CursorHint(nextLogicalSeq, ack.Seq);
+        }
+
+        return stamped;
+    }
+
+    private async Task<AgentEvent> ReadDuplicateLandedEventAsync(
+        INatsJSStream stream,
+        AgentEvent fallbackEvent,
+        ulong duplicateStreamSeq,
+        ulong expectedLogicalSeq,
+        CancellationToken ct)
+    {
+        if (duplicateStreamSeq > 0 && stream.Info.Config.AllowDirect)
+        {
+            NatsMsg<byte[]> existing = await stream
+                .GetDirectAsync(new StreamMsgGetRequest { Seq = duplicateStreamSeq }, NatsRawSerializer<byte[]>.Default, ct)
+                .ConfigureAwait(false);
+            if (existing.Headers?.Code is null or < 400 && existing.Data is { Length: > 0 } data)
+            {
+                AgentEvent landed = _serializer.Deserialize<AgentEvent>(data);
+                ulong landedLogicalSeq = TryReadUlongHeader(existing.Headers, SessionSequenceHeader)
+                    ?? (landed.Sequence > 0 ? landed.Sequence : Math.Max(1UL, expectedLogicalSeq));
+                return landed with { Sequence = landedLogicalSeq };
+            }
+        }
+
+        return fallbackEvent with { Sequence = expectedLogicalSeq > 0 ? expectedLogicalSeq : 1UL };
+    }
+
+    private async Task PublishAtomicBatchAsync(
+        SessionId sessionId,
+        string subject,
+        List<AgentEvent> stamped,
+        ulong expectedLastStreamSeq,
+        CancellationToken ct)
+    {
+        string batchId = Guid.NewGuid().ToString("N");
+
+        for (int i = 0; i < stamped.Count - 1; i++)
+        {
+            AgentEvent item = stamped[i];
+            string msgId = BuildMessageId(item);
+            byte[] payload = _serializer.Serialize(item).ToArray();
+            NatsHeaders headers = CreateEventHeaders(msgId, item.Sequence);
+            headers[NatsBatchIdHeader] = batchId;
+            headers[NatsBatchSeqHeader] = (i + 1).ToString(CultureInfo.InvariantCulture);
+            if (i == 0)
+            {
+                headers[NatsExpectedLastSubjectSeqHeader] = expectedLastStreamSeq.ToString(CultureInfo.InvariantCulture);
+            }
+
+            await _connection
+                .PublishAsync(subject, payload, headers, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: ct)
+                .ConfigureAwait(false);
+        }
+
+        AgentEvent lastItem = stamped[^1];
+        string lastMsgId = BuildMessageId(lastItem);
+        byte[] lastPayload = _serializer.Serialize(lastItem).ToArray();
+        NatsHeaders lastHeaders = CreateEventHeaders(lastMsgId, lastItem.Sequence);
+        lastHeaders[NatsBatchIdHeader] = batchId;
+        lastHeaders[NatsBatchSeqHeader] = stamped.Count.ToString(CultureInfo.InvariantCulture);
+        lastHeaders[NatsBatchCommitHeader] = "1";
+
+        await CommitAtomicBatchMessageAsync(sessionId, subject, lastPayload, lastHeaders, lastItem.Sequence, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task CommitAtomicBatchMessageAsync(
+        SessionId sessionId,
+        string subject,
+        byte[] payload,
+        NatsHeaders headers,
+        ulong finalLogicalSeq,
+        CancellationToken ct)
+    {
+        try
+        {
+            PubAckResponse ack = await _provisioner.JetStream
+                .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts: null, headers, ct)
+                .ConfigureAwait(false);
+
+            if (ack.Error is not null)
+            {
+                string desc = ack.Error.Description ?? $"errCode {ack.Error.ErrCode}";
+                if (IsWrongLastSequence(ack.Error.ErrCode, desc)
+                    || desc.Contains("batch", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new SessionConflictException(
+                        sessionId,
+                        $"Atomic batch append conflicted for session '{sessionId.Value}': {desc}");
+                }
+
+                throw new FabricUnavailableException(
+                    $"JetStream rejected atomic batch append for session '{sessionId.Value}': {desc}.");
+            }
+
+            if (ack.Seq > 0)
+            {
+                _cursorHints[sessionId.Value] = new CursorHint(finalLogicalSeq, ack.Seq);
+            }
+        }
+        catch (NatsJSApiException ex) when (IsWrongLastSequence(ex.Error.ErrCode, ex.Message)
+            || ex.Message.Contains("batch", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new SessionConflictException(
+                sessionId,
+                $"Atomic batch append conflicted for session '{sessionId.Value}': {ex.Message}");
+        }
+        catch (NatsJSApiException ex)
+        {
+            throw new FabricUnavailableException(
+                $"JetStream atomic batch append failed for session '{sessionId.Value}': {ex.Message}",
+                ex);
+        }
     }
 
     private async Task<IReadOnlyList<AgentEvent>> ReadRangeDirectAsync(
         INatsJSStream stream,
         SessionId sessionId,
-        ulong startSeq,
-        ulong lastSeq,
+        string subject,
+        ulong startStreamSeq,
+        ulong afterSequence,
         int maxCount,
         CancellationToken ct)
     {
-        string subject = _subjects.SessionEventSubject(sessionId);
         List<AgentEvent> results = [];
-        ulong nextSeq = startSeq;
+        ulong nextStreamSeq = startStreamSeq;
+        ulong lastStreamSeq = stream.Info.State.LastSeq;
 
-        while (results.Count < maxCount && nextSeq <= lastSeq)
+        while (results.Count < maxCount && nextStreamSeq <= lastStreamSeq)
         {
             ct.ThrowIfCancellationRequested();
             NatsMsg<byte[]> msg = await stream.GetDirectAsync(
-                new StreamMsgGetRequest { Seq = nextSeq, NextBySubj = subject },
+                new StreamMsgGetRequest { Seq = nextStreamSeq, NextBySubj = subject },
                 NatsRawSerializer<byte[]>.Default,
                 ct).ConfigureAwait(false);
 
@@ -172,14 +508,23 @@ public sealed class NatsSessionJournal : ISessionJournal
             if (msg.Headers?.Code is >= 400)
             {
                 throw new FabricUnavailableException(
-                    $"JetStream DirectGet failed for session '{sessionId.Value}' at sequence {nextSeq}: " +
+                    $"JetStream DirectGet failed for session '{sessionId.Value}' at stream sequence {nextStreamSeq}: " +
                     $"{msg.Headers.Code} {msg.Headers.MessageText}.");
             }
 
-            ulong seq = TryReadSequenceHeader(msg.Headers) ?? nextSeq;
+            ulong streamSeq = TryReadUlongHeader(msg.Headers, NatsSequenceHeader) ?? nextStreamSeq;
             AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
-            results.Add(deserialized with { Sequence = seq });
-            nextSeq = seq + 1;
+            ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
+                ?? (deserialized.Sequence > 0 ? deserialized.Sequence : streamSeq);
+
+            nextStreamSeq = streamSeq + 1;
+            if (logicalSeq <= afterSequence)
+            {
+                continue;
+            }
+
+            results.Add(deserialized with { Sequence = logicalSeq });
+            _cursorHints[sessionId.Value] = new CursorHint(logicalSeq, streamSeq);
         }
 
         return results;
@@ -187,15 +532,16 @@ public sealed class NatsSessionJournal : ISessionJournal
 
     private async Task<IReadOnlyList<AgentEvent>> ReadRangeViaConsumerAsync(
         INatsJSStream stream,
-        ulong startSeq,
+        string subject,
+        ulong afterSequence,
         int maxCount,
         CancellationToken ct)
     {
         string consumerName = $"read-{Guid.NewGuid():N}";
         ConsumerConfig config = new(consumerName)
         {
-            DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
-            OptStartSeq = startSeq,
+            FilterSubjects = [subject],
+            DeliverPolicy = ConsumerConfigDeliverPolicy.All,
             AckPolicy = ConsumerConfigAckPolicy.None,
             InactiveThreshold = TimeSpan.FromSeconds(10),
         };
@@ -213,102 +559,262 @@ public sealed class NatsSessionJournal : ISessionJournal
                     continue;
                 }
 
-                ulong seq = msg.Metadata?.Sequence.Stream ?? 0;
                 AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
-                results.Add(deserialized with { Sequence = seq });
+                ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
+                    ?? (deserialized.Sequence > 0 ? deserialized.Sequence : msg.Metadata?.Sequence.Stream ?? 0);
+                if (logicalSeq > afterSequence)
+                {
+                    results.Add(deserialized with { Sequence = logicalSeq });
+                }
             }
 
             return results;
         }
         finally
         {
-            try
-            {
-                _ = await stream.DeleteConsumerAsync(consumerName, CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (NatsJSApiException)
-            {
-                // Best-effort ephemeral consumer cleanup.
-            }
-            catch (NatsException)
-            {
-                // Best-effort ephemeral consumer cleanup.
-            }
+            await DeleteConsumerBestEffortAsync(stream, consumerName).ConfigureAwait(false);
         }
     }
 
-    private static ulong? TryReadSequenceHeader(NatsHeaders? headers)
-    {
-        if (headers is not null
-            && headers.TryGetLastValue("Nats-Sequence", out string? rawSeq)
-            && ulong.TryParse(rawSeq, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong seq))
-        {
-            return seq;
-        }
-
-        return null;
-    }
-
-    /// <inheritdoc />
-    public async Task<ulong> GetLastSequenceAsync(SessionId sessionId, CancellationToken ct = default)
-    {
-        INatsJSStream? stream = await TryGetStreamAsync(sessionId, ct).ConfigureAwait(false);
-        return stream?.Info.State.LastSeq ?? 0;
-    }
-
-    /// <inheritdoc />
-    public async IAsyncEnumerable<AgentEvent> WatchAsync(
+    private async Task<ulong> ResolveStartStreamSeqAsync(
+        INatsJSStream stream,
         SessionId sessionId,
-        ulong afterSequence = 0,
-        [EnumeratorCancellation] CancellationToken ct = default)
+        string subject,
+        ulong afterSequence,
+        CancellationToken ct)
     {
-        await EnsureStreamAsync(sessionId, ct).ConfigureAwait(false);
-
-        string streamName = _subjects.SessionEventStream(sessionId);
-        INatsJSConsumer consumer = await _provisioner.JetStream.CreateOrderedConsumerAsync(
-            streamName,
-            new NatsJSOrderedConsumerOpts
-            {
-                DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
-                OptStartSeq = afterSequence + 1,
-            },
-            ct).ConfigureAwait(false);
-
-        await foreach (INatsJSMsg<byte[]> msg in consumer
-            .ConsumeAsync(NatsRawSerializer<byte[]>.Default, opts: null, ct)
-            .ConfigureAwait(false))
+        ulong firstStreamSeq = Math.Max(1UL, stream.Info.State.FirstSeq);
+        if (afterSequence == 0)
         {
-            if (msg.Data is null)
+            return firstStreamSeq;
+        }
+
+        if (_cursorHints.TryGetValue(sessionId.Value, out CursorHint hint)
+            && hint.LogicalSeq == afterSequence
+            && hint.StreamSeq >= firstStreamSeq
+            && hint.StreamSeq <= stream.Info.State.LastSeq)
+        {
+            NatsMsg<byte[]> probe = await stream.GetDirectAsync(
+                new StreamMsgGetRequest { Seq = hint.StreamSeq },
+                NatsRawSerializer<byte[]>.Default,
+                ct).ConfigureAwait(false);
+
+            if (probe.Headers?.Code is null or < 400
+                && string.Equals(probe.Subject, subject, StringComparison.Ordinal)
+                && TryReadUlongHeader(probe.Headers, SessionSequenceHeader) == afterSequence)
             {
-                continue;
+                return hint.StreamSeq + 1;
+            }
+        }
+
+        return firstStreamSeq;
+    }
+
+    private async Task<NatsJSOrderedConsumerOpts> BuildWatchOptionsAsync(
+        INatsJSStream stream,
+        string subject,
+        ulong afterSequence,
+        CancellationToken ct)
+    {
+        if (afterSequence > 0 && stream.Info.Config.AllowDirect && stream.Info.State.LastSeq > 0)
+        {
+            SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+            if (head.LogicalSeq == afterSequence && head.StreamSeq > 0)
+            {
+                return new NatsJSOrderedConsumerOpts
+                {
+                    FilterSubjects = [subject],
+                    DeliverPolicy = ConsumerConfigDeliverPolicy.ByStartSequence,
+                    OptStartSeq = head.StreamSeq + 1,
+                };
+            }
+        }
+
+        return new NatsJSOrderedConsumerOpts
+        {
+            FilterSubjects = [subject],
+            DeliverPolicy = ConsumerConfigDeliverPolicy.All,
+        };
+    }
+
+    private async Task<SubjectHead> GetLastSubjectEntryAsync(
+        INatsJSStream stream,
+        string subject,
+        CancellationToken ct)
+    {
+        if (stream.Info.State.LastSeq == 0)
+        {
+            return SubjectHead.Empty;
+        }
+
+        if (stream.Info.Config.AllowDirect)
+        {
+            NatsMsg<byte[]> msg = await stream.GetDirectAsync(
+                new StreamMsgGetRequest { LastBySubj = subject },
+                NatsRawSerializer<byte[]>.Default,
+                ct).ConfigureAwait(false);
+
+            if (msg.Headers?.Code == StreamNotFoundHttpCode || msg.Data is null)
+            {
+                return SubjectHead.Empty;
             }
 
-            ulong seq = msg.Metadata?.Sequence.Stream ?? 0;
-            AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
-            yield return deserialized with { Sequence = seq };
+            if (msg.Headers?.Code is >= 400)
+            {
+                throw new FabricUnavailableException(
+                    $"JetStream DirectGet LastBySubj failed for '{subject}': {msg.Headers.Code} {msg.Headers.MessageText}.");
+            }
+
+            ulong streamSeq = TryReadUlongHeader(msg.Headers, NatsSequenceHeader) ?? 0;
+            ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
+                ?? _serializer.Deserialize<AgentEvent>(msg.Data).Sequence;
+            string? msgId = null;
+            if (msg.Headers is { } msgHeaders)
+            {
+                _ = msgHeaders.TryGetLastValue(NatsContentHeaders.MessageId, out msgId);
+            }
+
+            return new SubjectHead(streamSeq, logicalSeq, msgId);
         }
+
+        return await GetLastSubjectEntryFallbackAsync(stream, subject, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Gets the underlying NATS connection associated with this journal.</summary>
-    internal INatsConnection Connection => _connection;
-
-    private async Task EnsureStreamAsync(SessionId sessionId, CancellationToken ct)
+    private static async Task<SubjectHead> GetLastSubjectEntryFallbackAsync(
+        INatsJSStream stream,
+        string subject,
+        CancellationToken ct)
     {
-        if (_ensuredStreams.ContainsKey(sessionId.Value))
-        {
-            return;
-        }
-
-        await _provisioner.EnsureSessionEventStreamAsync(sessionId, ct).ConfigureAwait(false);
-        _ensuredStreams[sessionId.Value] = true;
-    }
-
-    private async Task<INatsJSStream?> TryGetStreamAsync(SessionId sessionId, CancellationToken ct)
-    {
-        string streamName = _subjects.SessionEventStream(sessionId);
         try
         {
-            return await _provisioner.JetStream.GetStreamAsync(streamName, request: null, ct).ConfigureAwait(false);
+            StreamMsgGetResponse response = await stream
+                .GetAsync(new StreamMsgGetRequest { LastBySubj = subject }, ct)
+                .ConfigureAwait(false);
+            if (response.Message is null)
+            {
+                return SubjectHead.Empty;
+            }
+
+            ulong logicalSeq = ExtractHeaderUlong(response.Message.Hdrs, SessionSequenceHeader) ?? response.Message.Seq;
+            string? msgId = ExtractHeaderValue(response.Message.Hdrs, NatsContentHeaders.MessageId);
+            return new SubjectHead(response.Message.Seq, logicalSeq, msgId);
+        }
+        catch (NatsJSApiException ex) when (ex.Error.Code == StreamNotFoundHttpCode)
+        {
+            return SubjectHead.Empty;
+        }
+    }
+
+    private async Task<AgentEvent> RecoverLostAckOrThrowAsync(
+        INatsJSStream stream,
+        string subject,
+        AgentEvent evt,
+        ulong expectedLastSequence,
+        string msgId,
+        string originalErrorMessage,
+        CancellationToken ct)
+    {
+        ulong candidateLogicalSeq = expectedLastSequence + 1;
+        SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
+
+        if (head.LogicalSeq == candidateLogicalSeq
+            && string.Equals(head.MsgId, msgId, StringComparison.Ordinal))
+        {
+            return evt with { Sequence = candidateLogicalSeq, PublishedAtUtc = ResolveTimestamp(evt) };
+        }
+
+        if (head.LogicalSeq > candidateLogicalSeq
+            && await HasLandedMsgIdAsync(stream, subject, candidateLogicalSeq, msgId, ct).ConfigureAwait(false))
+        {
+            return evt with { Sequence = candidateLogicalSeq, PublishedAtUtc = ResolveTimestamp(evt) };
+        }
+
+        throw new SessionConflictException(
+            evt.SessionId,
+            $"Expected last sequence {expectedLastSequence} for session '{evt.SessionId.Value}', " +
+            $"but subject head diverged ({originalErrorMessage}).");
+    }
+
+    private static async Task<bool> HasLandedMsgIdAsync(
+        INatsJSStream stream,
+        string subject,
+        ulong targetLogicalSeq,
+        string expectedMsgId,
+        CancellationToken ct)
+    {
+        ulong nextStreamSeq = Math.Max(1UL, stream.Info.State.FirstSeq);
+        ulong lastStreamSeq = stream.Info.State.LastSeq;
+
+        while (nextStreamSeq <= lastStreamSeq)
+        {
+            NatsMsg<byte[]> msg = await stream.GetDirectAsync(
+                new StreamMsgGetRequest { Seq = nextStreamSeq, NextBySubj = subject },
+                NatsRawSerializer<byte[]>.Default,
+                ct).ConfigureAwait(false);
+
+            if (msg.Headers?.Code == StreamNotFoundHttpCode || msg.Data is null)
+            {
+                return false;
+            }
+
+            ulong streamSeq = TryReadUlongHeader(msg.Headers, NatsSequenceHeader) ?? nextStreamSeq;
+            ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader) ?? 0;
+            if (logicalSeq == targetLogicalSeq)
+            {
+                string? landedMsgId = null;
+                msg.Headers?.TryGetLastValue(NatsContentHeaders.MessageId, out landedMsgId);
+                return string.Equals(landedMsgId, expectedMsgId, StringComparison.Ordinal);
+            }
+
+            if (logicalSeq > targetLogicalSeq)
+            {
+                return false;
+            }
+
+            nextStreamSeq = streamSeq + 1;
+        }
+
+        return false;
+    }
+
+    private async Task<INatsJSStream> EnsureEventsStreamAsync(CancellationToken ct)
+    {
+        if (Volatile.Read(ref _eventsStreamEnsured) != 0)
+        {
+            INatsJSStream? cached = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
+            if (cached is not null)
+            {
+                return cached;
+            }
+        }
+
+        try
+        {
+            StreamConfig config = _provisioner.BuildEventsStreamSpec().ToStreamConfig() with
+            {
+                AllowAtomicPublish = true,
+            };
+            INatsJSStream stream = await _provisioner.JetStream
+                .CreateOrUpdateStreamAsync(config, ct)
+                .ConfigureAwait(false);
+            Volatile.Write(ref _eventsStreamEnsured, 1);
+            return stream;
+        }
+        catch (NatsJSApiException ex)
+        {
+            throw new FabricUnavailableException(
+                $"Failed to ensure consolidated event stream '{_subjects.EventsStream}': {ex.Message}",
+                ex);
+        }
+    }
+
+    private async Task<INatsJSStream?> TryGetEventsStreamAsync(CancellationToken ct)
+    {
+        try
+        {
+            return await _provisioner.JetStream
+                .GetStreamAsync(_subjects.EventsStream, request: null, ct)
+                .ConfigureAwait(false);
         }
         catch (NatsJSApiException ex) when (ex.Error.Code == StreamNotFoundHttpCode)
         {
@@ -316,40 +822,64 @@ public sealed class NatsSessionJournal : ISessionJournal
         }
     }
 
-    private async Task<AgentEvent> RecoverLostAckOrThrowAsync(
-        AgentEvent evt,
-        ulong expectedLastSequence,
-        string msgId,
-        string originalErrorMessage,
-        CancellationToken ct)
+    private List<AgentEvent> StampBatch(IReadOnlyList<AgentEvent> events, ulong baseLogicalSeq)
     {
-        ulong candidateSeq = expectedLastSequence + 1;
-        string streamName = _subjects.SessionEventStream(evt.SessionId);
-
-        try
+        List<AgentEvent> stamped = new(events.Count);
+        for (int i = 0; i < events.Count; i++)
         {
-            INatsJSStream stream = await _provisioner.JetStream
-                .GetStreamAsync(streamName, request: null, ct)
-                .ConfigureAwait(false);
-            StreamMsgGetResponse response = await stream
-                .GetAsync(new StreamMsgGetRequest { Seq = candidateSeq }, ct)
-                .ConfigureAwait(false);
-
-            string? landedMsgId = ExtractMsgIdHeader(response.Message?.Hdrs);
-            if (string.Equals(landedMsgId, msgId, StringComparison.Ordinal))
+            AgentEvent evt = events[i];
+            stamped.Add(evt with
             {
-                return evt with { Sequence = candidateSeq, PublishedAtUtc = ResolveTimestamp(evt) };
+                Sequence = baseLogicalSeq + (ulong)i + 1,
+                PublishedAtUtc = ResolveTimestamp(evt),
+            });
+        }
+
+        return stamped;
+    }
+
+    private NatsHeaders CreateEventHeaders(string msgId, ulong logicalSeq)
+    {
+        NatsHeaders headers = NatsContentHeaders.Create(_serializer, msgId);
+        headers[SessionSequenceHeader] = logicalSeq.ToString(CultureInfo.InvariantCulture);
+        return headers;
+    }
+
+    private DateTimeOffset ResolveTimestamp(AgentEvent evt) =>
+        evt.PublishedAtUtc == default ? _timeProvider.GetUtcNow() : evt.PublishedAtUtc;
+
+    private static void ValidateBatchSession(SessionId sessionId, IReadOnlyList<AgentEvent> events)
+    {
+        for (int i = 0; i < events.Count; i++)
+        {
+            if (events[i] is null)
+            {
+                throw new ArgumentException($"Batch event at index {i} must not be null.", nameof(events));
+            }
+
+            if (events[i].SessionId != sessionId)
+            {
+                throw new ArgumentException(
+                    $"Batch event at index {i} belongs to session '{events[i].SessionId.Value}', expected '{sessionId.Value}'.",
+                    nameof(events));
             }
         }
-        catch (NatsJSApiException ex) when (ex.Error.Code == StreamNotFoundHttpCode)
-        {
-            // Fall through to conflict exception below.
-        }
+    }
 
-        throw new SessionConflictException(
-            evt.SessionId,
-            $"Expected last sequence {expectedLastSequence} for session '{evt.SessionId.Value}', " +
-            $"but stream head diverged ({originalErrorMessage}).");
+    private static async Task DeleteConsumerBestEffortAsync(INatsJSStream stream, string consumerName)
+    {
+        try
+        {
+            _ = await stream.DeleteConsumerAsync(consumerName, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (NatsJSApiException)
+        {
+            // Best-effort ephemeral consumer cleanup.
+        }
+        catch (NatsException)
+        {
+            // Best-effort ephemeral consumer cleanup.
+        }
     }
 
     private static bool IsWrongLastSequence(int? errCode, string? message) =>
@@ -361,10 +891,27 @@ public sealed class NatsSessionJournal : ISessionJournal
             ? $"{evt.SessionId.Value}:{evt.JournalEpoch}:{evt.Sequence}"
             : $"{evt.SessionId.Value}:{evt.EventId}";
 
-    private DateTimeOffset ResolveTimestamp(AgentEvent evt) =>
-        evt.PublishedAtUtc == default ? _timeProvider.GetUtcNow() : evt.PublishedAtUtc;
+    private static ulong? TryReadUlongHeader(NatsHeaders? headers, string name)
+    {
+        if (headers is not null
+            && headers.TryGetLastValue(name, out string? rawValue)
+            && ulong.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong parsed))
+        {
+            return parsed;
+        }
 
-    private static string? ExtractMsgIdHeader(string? rawHeaders)
+        return null;
+    }
+
+    private static ulong? ExtractHeaderUlong(string? rawHeaders, string name)
+    {
+        string? rawValue = ExtractHeaderValue(rawHeaders, name);
+        return ulong.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out ulong parsed)
+            ? parsed
+            : null;
+    }
+
+    private static string? ExtractHeaderValue(string? rawHeaders, string name)
     {
         if (string.IsNullOrWhiteSpace(rawHeaders))
         {
@@ -384,7 +931,7 @@ public sealed class NatsSessionJournal : ISessionJournal
             }
         }
 
-        string prefix = NatsContentHeaders.MessageId + ":";
+        string prefix = name + ":";
         foreach (string line in decoded.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries))
         {
             if (line.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
@@ -395,4 +942,13 @@ public sealed class NatsSessionJournal : ISessionJournal
 
         return null;
     }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct SubjectHead(ulong StreamSeq, ulong LogicalSeq, string? MsgId)
+    {
+        public static SubjectHead Empty => new(0, 0, null);
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    private readonly record struct CursorHint(ulong LogicalSeq, ulong StreamSeq);
 }

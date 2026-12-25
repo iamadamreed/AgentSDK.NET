@@ -40,6 +40,15 @@ public sealed record StreamSpec
     /// <summary>Gets the explicit replica count (<c>1</c> or <c>&gt;= 3</c>; <c>&lt;= 0</c> and <c>2</c> are rejected).</summary>
     public required int Replicas { get; init; }
 
+    /// <summary>Gets the maximum number of consumers allowed on the stream (<c>-1</c> for unlimited).</summary>
+    public int MaxConsumers { get; init; } = -1;
+
+    /// <summary>Gets the maximum messages retained per subject (<c>-1</c> for unlimited).</summary>
+    public long MaxMsgsPerSubject { get; init; } = -1;
+
+    /// <summary>Gets a value indicating whether JetStream scheduled message delivery is enabled.</summary>
+    public bool AllowMsgSchedules { get; init; }
+
     /// <summary>
     /// Validates every field of this stream specification, throwing immediately on omitted or invalid values.
     /// </summary>
@@ -96,6 +105,9 @@ public sealed record StreamSpec
             DuplicateWindow = DuplicatesWindow,
             NumReplicas = Replicas,
             AllowDirect = true,
+            MaxConsumers = MaxConsumers,
+            MaxMsgsPerSubject = MaxMsgsPerSubject,
+            AllowMsgSchedules = AllowMsgSchedules,
         };
     }
 

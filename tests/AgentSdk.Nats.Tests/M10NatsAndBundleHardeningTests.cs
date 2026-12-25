@@ -99,7 +99,7 @@ public sealed class M10NatsAndBundleHardeningTests
             }
 
             INatsJSStream stream = await provisioner.JetStream
-                .GetStreamAsync(subjects.SessionEventStream(sid))
+                .GetStreamAsync(subjects.EventsStream)
                 .ConfigureAwait(false);
             _ = await stream.DeleteMessageAsync(new StreamMsgDeleteRequest { Seq = 5 }).ConfigureAwait(false);
 

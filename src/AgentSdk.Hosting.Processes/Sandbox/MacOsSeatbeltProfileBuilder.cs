@@ -83,7 +83,11 @@ public static class MacOsSeatbeltProfileBuilder
     internal static string CanonicalizeMacPath(string path)
     {
         RejectLineBreaksOrNull(path, nameof(path));
-        string normalized = TrimTrailingSlash(Path.GetFullPath(path));
+        string normalized = NormalizePosixOrHostPath(path);
+        if (OperatingSystem.IsWindows() && path.StartsWith('/'))
+        {
+            return normalized;
+        }
 
         try
         {
@@ -394,11 +398,16 @@ public static class MacOsSeatbeltProfileBuilder
     private static void AddPathVariants(string rawPath, List<string> target)
     {
         RejectLineBreaksOrNull(rawPath, nameof(rawPath));
-        string normalized = TrimTrailingSlash(Path.GetFullPath(rawPath));
+        string normalized = NormalizePosixOrHostPath(rawPath);
         string canonical = CanonicalizeMacPath(rawPath);
         AddUnique(target, canonical);
         AddUnique(target, normalized);
     }
+
+    private static string NormalizePosixOrHostPath(string path) =>
+        OperatingSystem.IsWindows() && path.StartsWith('/')
+            ? TrimTrailingSlash(path)
+            : TrimTrailingSlash(Path.GetFullPath(path));
 
     private static void AddUnique(List<string> list, string value)
     {

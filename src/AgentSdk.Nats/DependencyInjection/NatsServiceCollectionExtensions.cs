@@ -39,7 +39,12 @@ public static class NatsServiceCollectionExtensions
         services.AddSingleton(options);
         services.AddSingleton<SubjectRegistry>(sp => new SubjectRegistry(sp.GetRequiredService<NatsFabricOptions>()));
         services.TryAddSingleton<IAgentSerializer>(_ => NatsSerializerFactory.CreateDefault());
-        services.TryAddSingleton<INatsConnection>(sp => CreateConnection(sp.GetRequiredService<NatsFabricOptions>()));
+        // Register an explicit AOT-safe source-generated serializer registry instead of the reflection-default AddNatsClient.
+        services.TryAddSingleton<INatsSerializerRegistry>(_ =>
+            new NatsJsonContextSerializerRegistry(NatsJsonContext.Default, AgentSdkJsonContext.Default));
+        services.TryAddSingleton<INatsConnection>(sp => CreateConnection(
+            sp.GetRequiredService<NatsFabricOptions>(),
+            sp.GetRequiredService<INatsSerializerRegistry>()));
         services.AddSingleton<NatsFabricProvisioner>();
 
         services.AddSingleton<NatsSessionJournal>();
@@ -83,9 +88,15 @@ public static class NatsServiceCollectionExtensions
         return services;
     }
 
-    private static NatsConnection CreateConnection(NatsFabricOptions options)
+    private static NatsConnection CreateConnection(
+        NatsFabricOptions options,
+        INatsSerializerRegistry serializerRegistry)
     {
-        NatsOpts opts = NatsOpts.Default with { Url = options.Url };
+        NatsOpts opts = NatsOpts.Default with
+        {
+            Url = options.Url,
+            SerializerRegistry = serializerRegistry,
+        };
         if (options.ConfigureConnection is not null)
         {
             opts = options.ConfigureConnection(opts);

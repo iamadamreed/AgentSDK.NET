@@ -21,8 +21,12 @@ using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Holder;
 using AgentSdk.Hosting.Processes.Resilience;
 using AgentSdk.Hosting.Processes.Sandbox;
+using AgentSdk.Mcp;
+using AgentSdk.Nats.DependencyInjection;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Mcp;
 using AgentSdk.Nats.Serialization;
+using AgentSdk.Nats.Services;
 using AgentSdk.Nats.Telemetry;
 using AgentSdk.Serialization.Protobuf;
 using AgentSdk.Serialization.Protobuf.Effects;
@@ -32,6 +36,7 @@ using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
 using AgentSdk.Statechart;
 using AgentSdk.WorkQueue;
+using Microsoft.Extensions.DependencyInjection;
 using NATS.Client.Core;
 
 DateTimeOffset baseTime = new(2026, 12, 23, 12, 0, 0, TimeSpan.Zero);
@@ -48,6 +53,7 @@ await VerifyM6HolderAndSandboxAsync(baseTime).ConfigureAwait(false);
 VerifyM7NatsAotSmoke(baseTime);
 await VerifyM8OssAdoptionsAsync().ConfigureAwait(false);
 VerifyM9ProtobufAotSmoke(baseTime);
+await VerifyM11NatsMcpAndMicroAotSmokeAsync().ConfigureAwait(false);
 
 Console.WriteLine("AOT smoke passed.");
 return 0;
@@ -787,5 +793,91 @@ static void VerifyM9EffectResult(DateTimeOffset timestamp)
         || rtRes.Findings[0].Line != 12)
     {
         throw new InvalidOperationException("Protobuf EffectWireResult round-trip failed.");
+    }
+}
+
+static async Task VerifyM11NatsMcpAndMicroAotSmokeAsync()
+{
+    AgentSdk.AotSmoke.AotServiceCollection services = [];
+    services.AddAgentNats(opts =>
+    {
+        opts.SubjectPrefix = "aot-m11";
+        opts.Storage = StreamStorage.Memory;
+    });
+
+    if (!services.Any(sd => sd.ServiceType == typeof(INatsSerializerRegistry)))
+    {
+        throw new InvalidOperationException("AddAgentNats did not register INatsSerializerRegistry.");
+    }
+
+    SubjectRegistry subjects = new("aot-m11");
+    string mcpSubject = subjects.McpRequestSubject("gw-1", "echo");
+    if (!string.Equals(mcpSubject, "aot-m11.mcp.gw-1.echo.req", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException($"Unexpected MCP request subject: {mcpSubject}");
+    }
+
+    NatsHeaders headers = new();
+    McpGatewayFilter filter = new()
+    {
+        AllowTools = new HashSet<string>(StringComparer.Ordinal) { "read_file" },
+        DenyTools = new HashSet<string>(StringComparer.Ordinal) { "delete_all" },
+    };
+    NatsMcpStreamChunkHeaders.ApplyFilterHeaders(headers, filter);
+    McpGatewayFilter? decodedFilter = NatsMcpStreamChunkHeaders.ReadFilterHeaders(headers);
+    if (decodedFilter is null || !decodedFilter.IsAllowed("read_file") || decodedFilter.IsAllowed("delete_all"))
+    {
+        throw new InvalidOperationException("NatsMcpStreamChunkHeaders filter round-trip failed.");
+    }
+
+    WorkerMicroStats stats = new()
+    {
+        ActiveSlots = 2,
+        OwnedSessions = 3,
+        Draining = false,
+        OpenCircuits = 0,
+        Os = "linux",
+        Providers = ["claude"],
+        Toolchains = ["dotnet-10"],
+    };
+    WorkerMicroStats roundTrippedStats = WorkerMicroStats.FromJsonNode(stats.ToJsonObject());
+    if (roundTrippedStats.ActiveSlots != 2 || !string.Equals(roundTrippedStats.Os, "linux", StringComparison.Ordinal))
+    {
+        throw new InvalidOperationException("WorkerMicroStats JsonNode round-trip failed.");
+    }
+
+    await VerifyM11NatsWireConstructionAsync(subjects, stats).ConfigureAwait(false);
+}
+
+static async Task VerifyM11NatsWireConstructionAsync(SubjectRegistry subjects, WorkerMicroStats stats)
+{
+    NatsOpts natsOpts = NatsOpts.Default with
+    {
+        Url = "nats://127.0.0.1:4222",
+        SerializerRegistry = new NatsJsonContextSerializerRegistry(NatsJsonContext.Default, AgentSdkJsonContext.Default),
+    };
+    NatsConnection connection = new(natsOpts);
+    await using (connection.ConfigureAwait(false))
+    {
+        NatsMcpGatewayTunnel tunnel = new(connection, subjects, "gw-1");
+        using HttpClient httpClient = new(McpGateway.CreateSafeHttpHandler(), disposeHandler: true);
+        _ = new McpGateway(httpClient, credentialResolver: null, new McpGatewayOptions(), tunnel);
+
+        NatsMcpTunnelResponder responder = new(
+            connection,
+            subjects,
+            "gw-1",
+            new Dictionary<string, McpGatewayUpstream>(StringComparer.Ordinal));
+        await using (responder.ConfigureAwait(false))
+        {
+            NatsWorkerMicroService micro = new(connection, new WorkerId("w-aot"), "1.0.0", () => stats);
+            await using (micro.ConfigureAwait(false))
+            {
+                if (!string.Equals(micro.EndpointSubject, "agentsdk.worker.w-aot", StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException($"Unexpected micro endpoint subject: {micro.EndpointSubject}");
+                }
+            }
+        }
     }
 }

@@ -87,7 +87,8 @@ AgentSdk.Mcp.InboxMessageItem.SentAtUtc.get -> System.DateTimeOffset
 AgentSdk.Mcp.InboxMessageItem.SentAtUtc.init -> void
 AgentSdk.Mcp.McpGateway
 AgentSdk.Mcp.McpGateway.HandleAsync(Microsoft.AspNetCore.Http.HttpContext! context, AgentSdk.Mcp.McpGatewayUpstream! upstream, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
-AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, AgentSdk.Mcp.McpGatewayOptions? options = null) -> void
+AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, AgentSdk.Mcp.McpGatewayOptions? options = null, AgentSdk.Mcp.IMcpUpstreamTunnel? upstreamTunnel = null) -> void
+AgentSdk.Mcp.McpGateway.McpGateway(System.Net.Http.HttpClient! httpClient, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver, AgentSdk.Mcp.McpGatewayOptions? options) -> void
 AgentSdk.Mcp.McpGatewayFilter
 AgentSdk.Mcp.McpGatewayFilter.<Clone>$() -> AgentSdk.Mcp.McpGatewayFilter!
 AgentSdk.Mcp.McpGatewayFilter.AllowTools.get -> System.Collections.Generic.IReadOnlySet<string!>?

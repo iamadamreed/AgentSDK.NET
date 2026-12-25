@@ -50,6 +50,7 @@ public sealed class McpGateway
     private readonly HttpClient _httpClient;
     private readonly ICredentialResolver? _credentialResolver;
     private readonly McpGatewayOptions _options;
+    private readonly IMcpUpstreamTunnel? _upstreamTunnel;
 
     /// <summary>
     /// Initializes a new <see cref="McpGateway"/> with optional credential injection and security options.
@@ -59,8 +60,25 @@ public sealed class McpGateway
     /// <param name="options">Optional gateway security and request/response size options.</param>
     public McpGateway(
         HttpClient httpClient,
+        ICredentialResolver? credentialResolver,
+        McpGatewayOptions? options)
+        : this(httpClient, credentialResolver, options, upstreamTunnel: null)
+    {
+    }
+
+    /// <summary>
+    /// Initializes a new <see cref="McpGateway"/> with optional credential injection, security options,
+    /// and a zero-port upstream tunnel (for example Core NATS).
+    /// </summary>
+    /// <param name="httpClient">HTTP client used for direct outbound upstream requests when no tunnel is configured.</param>
+    /// <param name="credentialResolver">Optional credential resolver for injecting secret headers in-memory.</param>
+    /// <param name="options">Optional gateway security and request/response size options.</param>
+    /// <param name="upstreamTunnel">Optional tunnel transporting MCP calls without direct outbound HTTP.</param>
+    public McpGateway(
+        HttpClient httpClient,
         ICredentialResolver? credentialResolver = null,
-        McpGatewayOptions? options = null)
+        McpGatewayOptions? options = null,
+        IMcpUpstreamTunnel? upstreamTunnel = null)
     {
         ArgumentNullException.ThrowIfNull(httpClient);
         McpGatewayOptions resolved = options ?? new McpGatewayOptions();
@@ -69,6 +87,7 @@ public sealed class McpGateway
         _httpClient = httpClient;
         _credentialResolver = credentialResolver;
         _options = resolved;
+        _upstreamTunnel = upstreamTunnel;
     }
 
     /// <summary>
@@ -99,7 +118,7 @@ public sealed class McpGateway
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(upstream);
 
-        if (!IsAllowedScheme(upstream.Endpoint))
+        if (_upstreamTunnel is null && !IsAllowedScheme(upstream.Endpoint))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
             await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Upstream endpoint scheme must be http or https.", ct)
@@ -109,6 +128,12 @@ public sealed class McpGateway
 
         try
         {
+            if (_upstreamTunnel is not null)
+            {
+                await HandleViaTunnelAsync(context, upstream, _upstreamTunnel, ct).ConfigureAwait(false);
+                return;
+            }
+
             if (upstream.Transport == McpTransportKind.StreamableHttp)
             {
                 await HandleStreamableHttpAsync(context, upstream, ct).ConfigureAwait(false);
@@ -143,6 +168,221 @@ public sealed class McpGateway
                     .ConfigureAwait(false);
             }
         }
+    }
+
+    private async Task HandleViaTunnelAsync(
+        HttpContext context,
+        McpGatewayUpstream upstream,
+        IMcpUpstreamTunnel tunnel,
+        CancellationToken ct)
+    {
+        byte[] requestBytes = [];
+        ParsedRpcRequest rpc = new(true, null, null, null);
+
+        if (HttpMethods.IsPost(context.Request.Method))
+        {
+            requestBytes = await ReadBoundedRequestBytesAsync(context.Request, ct).ConfigureAwait(false);
+            rpc = ParseRpcRequest(requestBytes);
+            if (!rpc.IsValid)
+            {
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await WriteJsonRpcErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
+                return;
+            }
+
+            if (await TryRejectBlockedToolCallAsync(context.Response, rpc, upstream.ToolFilter, ct).ConfigureAwait(false))
+            {
+                return;
+            }
+        }
+
+        // Never copy loopback capability tokens or request paths into McpTunnelRequest.
+        string? accept = context.Request.Headers.Accept.ToString();
+        McpTunnelRequest tunnelRequest = new()
+        {
+            ServerName = upstream.Name,
+            HttpMethod = context.Request.Method,
+            QueryString = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : null,
+            ContentType = context.Request.ContentType,
+            Accept = string.IsNullOrEmpty(accept) ? null : accept,
+            Body = requestBytes,
+            ToolFilter = upstream.ToolFilter,
+        };
+
+        if (HttpMethods.IsGet(context.Request.Method) || WantsEventStream(tunnelRequest.Accept))
+        {
+            await WriteTunneledStreamResponseAsync(context.Response, tunnel, tunnelRequest, rpc.IsToolsList, upstream.ToolFilter, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await WriteTunneledUnaryResponseAsync(context.Response, tunnel, tunnelRequest, rpc.IsToolsList, upstream.ToolFilter, ct)
+            .ConfigureAwait(false);
+    }
+
+    private async Task WriteTunneledUnaryResponseAsync(
+        HttpResponse response,
+        IMcpUpstreamTunnel tunnel,
+        McpTunnelRequest request,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        CancellationToken ct)
+    {
+        McpTunnelResponse tunnelResponse = await tunnel.SendUnaryAsync(request, ct).ConfigureAwait(false);
+        if (tunnelResponse.Body.Length > _options.MaxRequestBodyBytes)
+        {
+            throw new PayloadTooLargeException();
+        }
+
+        response.StatusCode = tunnelResponse.StatusCode;
+        if (tunnelResponse.StatusCode is StatusCodes.Status204NoContent or StatusCodes.Status202Accepted
+            || tunnelResponse.Body.IsEmpty)
+        {
+            return;
+        }
+
+        byte[] bodyBytes = tunnelResponse.Body.ToArray();
+        string? mediaType = ExtractMediaType(tunnelResponse.ContentType);
+
+        if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            response.ContentType = "text/event-stream";
+            await RewriteSseBytesAsync(bodyBytes, response, isToolsList, filter, ct).ConfigureAwait(false);
+            return;
+        }
+
+        bool isSuccess = tunnelResponse.StatusCode is >= 200 and <= 299;
+        bool looksLikeJson = string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
+            || (mediaType is not null && mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
+            || bodyBytes[0] is (byte)'{' or (byte)'[';
+
+        if (looksLikeJson && isSuccess)
+        {
+            byte[] transformed = TransformJsonPayload(bodyBytes, isToolsList, filter);
+            response.ContentType = "application/json";
+            await response.Body.WriteAsync(transformed, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(tunnelResponse.ContentType))
+        {
+            response.ContentType = tunnelResponse.ContentType;
+        }
+
+        await response.Body.WriteAsync(bodyBytes, ct).ConfigureAwait(false);
+    }
+
+    private async Task WriteTunneledStreamResponseAsync(
+        HttpResponse response,
+        IMcpUpstreamTunnel tunnel,
+        McpTunnelRequest request,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        CancellationToken ct)
+    {
+        bool headerWritten = false;
+        string? contentType = null;
+        long totalBytes = 0;
+        ArrayBufferWriter<byte>? filterBuffer = isToolsList && filter is not null ? new ArrayBufferWriter<byte>() : null;
+
+        await foreach (McpTunnelResponse frame in tunnel.SendStreamingAsync(request, ct).ConfigureAwait(false))
+        {
+            if (!headerWritten)
+            {
+                response.StatusCode = frame.StatusCode;
+                contentType = frame.ContentType;
+                if (!string.IsNullOrWhiteSpace(contentType))
+                {
+                    response.ContentType = contentType;
+                }
+
+                headerWritten = true;
+            }
+
+            if (frame.Body.IsEmpty)
+            {
+                continue;
+            }
+
+            totalBytes += frame.Body.Length;
+            if (totalBytes > _options.MaxRequestBodyBytes)
+            {
+                throw new PayloadTooLargeException();
+            }
+
+            if (filterBuffer is not null)
+            {
+                filterBuffer.Write(frame.Body.Span);
+                continue;
+            }
+
+            await response.Body.WriteAsync(frame.Body, ct).ConfigureAwait(false);
+            await response.Body.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        if (filterBuffer is not null && filterBuffer.WrittenCount > 0)
+        {
+            await WriteFilteredBufferedStreamResponseAsync(response, filterBuffer.WrittenSpan.ToArray(), contentType, filter, ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task WriteFilteredBufferedStreamResponseAsync(
+        HttpResponse response,
+        byte[] bytes,
+        string? contentType,
+        McpGatewayFilter? filter,
+        CancellationToken ct)
+    {
+        string? mediaType = ExtractMediaType(contentType);
+        if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+        {
+            await RewriteSseBytesAsync(bytes, response, isToolsList: true, filter, ct).ConfigureAwait(false);
+            return;
+        }
+
+        byte[] transformed = TransformJsonPayload(bytes, isToolsList: true, filter);
+        await response.Body.WriteAsync(transformed, ct).ConfigureAwait(false);
+        await response.Body.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private async Task RewriteSseBytesAsync(
+        byte[] sseBytes,
+        HttpResponse response,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        CancellationToken ct)
+    {
+        using MemoryStream stream = new(sseBytes, writable: false);
+        using BoundedSseStream bounded = new(stream, _options.MaxRequestBodyBytes);
+        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+        try
+        {
+            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            {
+                await WriteRewrittenSseItemAsync(response, enumerator.Current, isToolsList, filter, ct)
+                    .ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static bool WantsEventStream(string? accept) =>
+        !string.IsNullOrWhiteSpace(accept)
+        && accept.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
+
+    private static string? ExtractMediaType(string? contentType)
+    {
+        if (string.IsNullOrWhiteSpace(contentType))
+        {
+            return null;
+        }
+
+        int separator = contentType.IndexOf(';', StringComparison.Ordinal);
+        return (separator >= 0 ? contentType[..separator] : contentType).Trim();
     }
 
     private async Task HandleStreamableHttpAsync(

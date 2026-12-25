@@ -28,6 +28,9 @@ public sealed record KvBucketSpec
     /// <summary>Gets the explicit replica count (<c>1</c> or <c>&gt;= 3</c>).</summary>
     public required int Replicas { get; init; }
 
+    /// <summary>Gets the optional per-key TTL limit marker duration for delete/purge marker expiration.</summary>
+    public TimeSpan LimitMarkerTtl { get; init; } = TimeSpan.Zero;
+
     /// <summary>
     /// Validates every field of this KV bucket specification, throwing immediately on invalid values.
     /// </summary>
@@ -68,6 +71,7 @@ public sealed record KvBucketSpec
             MaxAge = Ttl == FabricLimits.UnlimitedDuration ? TimeSpan.Zero : Ttl,
             Storage = Storage == StreamStorage.Memory ? NatsKVStorageType.Memory : NatsKVStorageType.File,
             NumberOfReplicas = Replicas,
+            LimitMarkerTTL = LimitMarkerTtl > TimeSpan.Zero ? LimitMarkerTtl : default,
         };
     }
 }

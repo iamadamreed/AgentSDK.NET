@@ -80,6 +80,9 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
     private const string EmptyObjectSchema = """{"additionalProperties":false,"properties":{},"type":"object"}""";
 
+    private const string BroadcastStatusSchema =
+        """{"additionalProperties":false,"properties":{"progressPct":{"maximum":100,"minimum":0,"type":"integer"},"status":{"type":"string"},"summary":{"type":"string"}},"required":["status","summary"],"type":"object"}""";
+
     private const string SendMessageSchema =
         """{"additionalProperties":false,"properties":{"content":{"type":"string"},"to":{"type":"string"},"urgent":{"default":false,"type":"boolean"}},"required":["to","content"],"type":"object"}""";
 
@@ -967,10 +970,12 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         {
             return toolName switch
             {
-                "send_message" when session.Packs.Contains(CollaborationPack) =>
-                    await ExecuteSendMessageAsync(session, arguments, ct).ConfigureAwait(false),
+                "broadcast_status" when session.Packs.Contains(CollaborationPack) =>
+                    await ExecuteBroadcastStatusAsync(session, arguments, ct).ConfigureAwait(false),
                 "read_inbox" when session.Packs.Contains(CollaborationPack) =>
                     await ExecuteReadInboxAsync(session, ct).ConfigureAwait(false),
+                "send_message" when session.Packs.Contains(CollaborationPack) =>
+                    await ExecuteSendMessageAsync(session, arguments, ct).ConfigureAwait(false),
                 "spawn_subagent" when session.Packs.Contains(SubagentsPack) =>
                     await ExecuteSpawnSubagentAsync(session, arguments, ct).ConfigureAwait(false),
                 "fork_subagent" when session.Packs.Contains(SubagentsPack) =>
@@ -1007,6 +1012,33 @@ public sealed class WorkerMcpServer : IAsyncDisposable
         {
             return McpToolCallResult.Text(SecretRedactor.Redact(ex.Message), isError: true);
         }
+    }
+
+    private async Task<McpToolCallResult> ExecuteBroadcastStatusAsync(
+        RegisteredSession session,
+        JsonElement arguments,
+        CancellationToken ct)
+    {
+        ICollaborationBusHandler? handler = session.Registration.CollaborationHandler ?? _collaborationHandler;
+        if (handler is null)
+        {
+            return McpToolCallResult.Text("Collaboration bus handler is not configured.", isError: true);
+        }
+
+        string status = GetRequiredString(arguments, "status");
+        string summary = GetRequiredString(arguments, "summary");
+        int? progressPct = GetOptionalInt32(arguments, "progressPct");
+        if (progressPct is < 0 or > 100)
+        {
+            return McpToolCallResult.Text("Parameter 'progressPct' must be between 0 and 100.", isError: true);
+        }
+
+        BroadcastStatusResult result = await handler
+            .BroadcastStatusAsync(session.Registration.SessionId, status, summary, progressPct, ct)
+            .ConfigureAwait(false);
+
+        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.BroadcastStatusResult);
+        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
     }
 
     private async Task<McpToolCallResult> ExecuteSendMessageAsync(
@@ -1413,16 +1445,17 @@ public sealed class WorkerMcpServer : IAsyncDisposable
 
         if (session.Packs.Contains(CollaborationPack))
         {
-            tools.Add(new McpToolDefinition("send_message", "Routes a governed message to another session or agent.", SendMessageSchema));
+            tools.Add(new McpToolDefinition("broadcast_status", "Publishes a latest-value status snapshot for this session.", BroadcastStatusSchema));
             tools.Add(new McpToolDefinition("read_inbox", "Drains unread governed messages delivered to this session.", EmptyObjectSchema));
+            tools.Add(new McpToolDefinition("send_message", "Routes a governed message to another session or agent.", SendMessageSchema));
         }
 
         if (session.Packs.Contains(SubagentsPack))
         {
-            tools.Add(new McpToolDefinition("spawn_subagent", "Creates a fresh child subagent session for an agent package.", SpawnSubagentSchema));
+            tools.Add(new McpToolDefinition("await_subagents", "Records a durable wait for child subagents and yields cleanly.", AwaitSubagentsSchema));
             tools.Add(new McpToolDefinition("fork_subagent", "Forks the current session onto a new isolated branch.", ForkSubagentSchema));
             tools.Add(new McpToolDefinition("spawn_parallel", "Enqueues multiple child subagents concurrently.", SpawnParallelSchema));
-            tools.Add(new McpToolDefinition("await_subagents", "Records a durable wait for child subagents and yields cleanly.", AwaitSubagentsSchema));
+            tools.Add(new McpToolDefinition("spawn_subagent", "Creates a fresh child subagent session for an agent package.", SpawnSubagentSchema));
         }
 
         if (session.Packs.Contains(HumanGatesPack))

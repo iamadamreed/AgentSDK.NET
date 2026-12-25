@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
@@ -122,6 +123,7 @@ public sealed class SessionRuntime : IAgentSession
         _options = options;
         _timeProvider = options.TimeProvider;
         _currentSnapshot = NormalizeInitialSnapshot(options.InitialSnapshot, options.WorkerEpoch);
+        _eventCounter = _currentSnapshot.LastSequence;
         _activeAccountId = options.AccountId ?? _currentSnapshot.AccountId;
         _agentEpoch = _currentSnapshot.AgentEpoch;
         _lastProcessedSourceLine = _currentSnapshot.LastProcessedSourceLine;
@@ -1680,6 +1682,7 @@ public sealed class SessionRuntime : IAgentSession
 
             DisposeIdleTimer();
             await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+            await ExportCheckpointOnSleepAsync().ConfigureAwait(false);
 
             SessionStateChangedEvent asleep = new()
             {
@@ -1787,6 +1790,7 @@ public sealed class SessionRuntime : IAgentSession
 
         Directory.CreateDirectory(_options.ConfigDirectory);
         Directory.CreateDirectory(_options.TempDirectory);
+        await TryImportCheckpointForResumeAsync(mode, vendorSessionId, ct).ConfigureAwait(false);
 
         await AppendStateEventAsync(SessionState.Starting).ConfigureAwait(false);
 
@@ -3195,6 +3199,436 @@ public sealed class SessionRuntime : IAgentSession
     private sealed record ReattachCommand(
         TaskCompletionSource<bool> Completion,
         CancellationToken CancellationToken) : SessionCommand;
+
+    /// <summary>
+    /// Attempts to download and safely restore the latest portable session checkpoint from
+    /// <see cref="SessionRuntimeOptions.CheckpointStore"/> into <see cref="SessionRuntimeOptions.ConfigDirectory"/>,
+    /// remapping <c>&lt;encoded-cwd&gt;</c> path segments for <c>claude</c> and <c>grok</c>.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> if a checkpoint was found and restored; otherwise <see langword="false"/>.</returns>
+    public async Task<bool> TryRestoreLatestCheckpointAsync(CancellationToken ct = default)
+    {
+        if (_options.CheckpointStore is not { } checkpointStore)
+        {
+            return false;
+        }
+
+        SessionCheckpointManifest? manifest = await checkpointStore
+            .TryGetLatestManifestAsync(Id, ct)
+            .ConfigureAwait(false);
+        if (manifest is null)
+        {
+            return false;
+        }
+
+        string tempDir = Path.Combine(Path.GetTempPath(), $"agentsdk-rt-ckpt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string zipPath = Path.Combine(tempDir, "checkpoint.zip");
+            FileStream download = new(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+            await using (download.ConfigureAwait(false))
+            {
+                await checkpointStore.DownloadAsync(manifest, download, ct).ConfigureAwait(false);
+            }
+
+            Directory.CreateDirectory(_options.ConfigDirectory);
+            string targetEncodedCwd = EncodeCheckpointWorkingDirectory(_options.WorkingDirectory);
+            await ExtractCheckpointZipSafelyAsync(
+                zipPath,
+                Path.GetFullPath(_options.ConfigDirectory),
+                manifest.Provider,
+                manifest.SourceEncodedWorkingDirectory,
+                targetEncodedCwd,
+                ct).ConfigureAwait(false);
+            return true;
+        }
+        finally
+        {
+            TryDeleteCheckpointTempDirectory(tempDir);
+        }
+    }
+
+    private async Task ExportCheckpointOnSleepAsync()
+    {
+        if (_options.CheckpointStore is not { } checkpointStore
+            || !Directory.Exists(_options.ConfigDirectory))
+        {
+            return;
+        }
+
+        string fullConfigDir = Path.GetFullPath(_options.ConfigDirectory);
+        string tempDir = Path.Combine(Path.GetTempPath(), $"agentsdk-rt-ckpt-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string zipPath = Path.Combine(tempDir, "checkpoint.zip");
+            string effectiveSessionId = CurrentSnapshot.VendorSessionId ?? Id.Value;
+            int archivedCount = await BuildCheckpointZipAsync(Provider, fullConfigDir, effectiveSessionId, zipPath, _disposeCts.Token)
+                .ConfigureAwait(false);
+            if (archivedCount == 0)
+            {
+                return;
+            }
+
+            SessionCheckpointManifest manifest = new()
+            {
+                SessionId = Id,
+                Provider = Provider,
+                AgentEpoch = _agentEpoch,
+                VendorSessionId = CurrentSnapshot.VendorSessionId,
+                SourceEncodedWorkingDirectory = EncodeCheckpointWorkingDirectory(_options.WorkingDirectory),
+                ObjectKey = string.Empty,
+                Sha256 = string.Empty,
+                SizeBytes = 0,
+                CreatedAtUtc = _options.TimeProvider.GetUtcNow(),
+            };
+
+            FileStream stream = new(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
+            await using (stream.ConfigureAwait(false))
+            {
+                await checkpointStore.SaveAsync(manifest, stream, _disposeCts.Token).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            TryDeleteCheckpointTempDirectory(tempDir);
+        }
+    }
+
+    private async Task TryImportCheckpointForResumeAsync(StartMode mode, string vendorSessionId, CancellationToken ct)
+    {
+        if (mode != StartMode.Resume || _options.CheckpointStore is null)
+        {
+            return;
+        }
+
+        if (HasLocalCheckpointState(Provider, _options.ConfigDirectory, vendorSessionId))
+        {
+            return;
+        }
+
+        await TryRestoreLatestCheckpointAsync(ct).ConfigureAwait(false);
+    }
+
+    private static bool HasLocalCheckpointState(AgentProviderId provider, string configDir, string vendorSessionId)
+    {
+        if (!Directory.Exists(configDir))
+        {
+            return false;
+        }
+
+        string candidateDir = provider == AgentProviderId.Claude
+            ? Path.Combine(configDir, "claude", "projects")
+            : provider == AgentProviderId.Grok
+                ? Path.Combine(configDir, "grok-home", "sessions")
+                : Path.Combine(configDir, "home", ".gemini", "antigravity-cli", "conversations");
+        if (!Directory.Exists(candidateDir))
+        {
+            return false;
+        }
+
+        if (provider == AgentProviderId.Antigravity && !string.IsNullOrWhiteSpace(vendorSessionId))
+        {
+            return File.Exists(Path.Combine(candidateDir, $"{vendorSessionId}.db"));
+        }
+
+        return Directory.EnumerateFiles(candidateDir, "*", SearchOption.AllDirectories).Any();
+    }
+
+    private static async Task<int> BuildCheckpointZipAsync(
+        AgentProviderId provider,
+        string fullConfigDir,
+        string effectiveSessionId,
+        string zipPath,
+        CancellationToken ct)
+    {
+        int count = 0;
+        FileStream zipStream = new(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+        await using (zipStream.ConfigureAwait(false))
+        {
+            using ZipArchive archive = new(zipStream, ZipArchiveMode.Create, leaveOpen: true);
+            if (provider == AgentProviderId.Antigravity)
+            {
+                string dbRel = Path.Combine("home", ".gemini", "antigravity-cli", "conversations", $"{effectiveSessionId}.db");
+                string dbFull = Path.Combine(fullConfigDir, dbRel);
+                if (File.Exists(dbFull) && !IsCheckpointSymlink(dbFull) && await IsValidSqliteFileAsync(dbFull, ct).ConfigureAwait(false))
+                {
+                    await AddCheckpointFileAsync(archive, dbFull, dbRel.Replace('\\', '/'), ct).ConfigureAwait(false);
+                    count++;
+                }
+
+                return count;
+            }
+
+            foreach (string filePath in Directory.EnumerateFiles(fullConfigDir, "*", SearchOption.AllDirectories))
+            {
+                ct.ThrowIfCancellationRequested();
+                string relativePath = Path.GetRelativePath(fullConfigDir, filePath).Replace('\\', '/');
+                if (IsCheckpointSymlink(filePath) || ShouldExcludeFromCheckpoint(relativePath))
+                {
+                    continue;
+                }
+
+                await AddCheckpointFileAsync(archive, filePath, relativePath, ct).ConfigureAwait(false);
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    private static async Task ExtractCheckpointZipSafelyAsync(
+        string zipPath,
+        string fullTargetDir,
+        AgentProviderId provider,
+        string? sourceEncodedCwd,
+        string targetEncodedCwd,
+        CancellationToken ct)
+    {
+        string targetPrefix = fullTargetDir.EndsWith(Path.DirectorySeparatorChar)
+            ? fullTargetDir
+            : string.Concat(fullTargetDir, Path.DirectorySeparatorChar);
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        StringComparison comparison = OperatingSystem.IsWindows()
+            ? StringComparison.OrdinalIgnoreCase
+            : StringComparison.Ordinal;
+
+        FileStream zipStream = new(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
+        await using (zipStream.ConfigureAwait(false))
+        {
+            using ZipArchive archive = new(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+            List<(ZipArchiveEntry Entry, string Remapped)> plan = BuildCheckpointRestorePlan(
+                archive,
+                fullTargetDir,
+                targetPrefix,
+                comparison,
+                provider,
+                sourceEncodedCwd,
+                targetEncodedCwd,
+                seen);
+
+            foreach ((ZipArchiveEntry entry, string remapped) in plan)
+            {
+                ct.ThrowIfCancellationRequested();
+                await WriteCheckpointEntryAsync(entry, remapped, fullTargetDir, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static List<(ZipArchiveEntry Entry, string Remapped)> BuildCheckpointRestorePlan(
+        ZipArchive archive,
+        string fullTargetDir,
+        string targetPrefix,
+        StringComparison comparison,
+        AgentProviderId provider,
+        string? sourceEncodedCwd,
+        string targetEncodedCwd,
+        HashSet<string> seen)
+    {
+        List<(ZipArchiveEntry, string)> plan = new(archive.Entries.Count);
+        foreach (ZipArchiveEntry entry in archive.Entries)
+        {
+            ValidateCheckpointZipEntry(entry);
+            string normalized = entry.FullName.Replace('\\', '/');
+            if (ShouldExcludeFromCheckpoint(normalized))
+            {
+                throw new InvalidDataException($"Checkpoint contains disallowed path '{entry.FullName}'.");
+            }
+
+            string remapped = RemapCheckpointCwd(normalized, provider, sourceEncodedCwd, targetEncodedCwd);
+            if (!seen.Add(remapped.TrimEnd('/')))
+            {
+                throw new InvalidOperationException($"Checkpoint contains duplicate or case-colliding path '{remapped}'.");
+            }
+
+            string resolved = Path.GetFullPath(Path.Combine(fullTargetDir, remapped.Replace('/', Path.DirectorySeparatorChar)));
+            if (!resolved.StartsWith(targetPrefix, comparison) && !string.Equals(resolved, fullTargetDir, comparison))
+            {
+                throw new InvalidDataException($"Checkpoint entry '{entry.FullName}' escapes config directory.");
+            }
+
+            plan.Add((entry, remapped));
+        }
+
+        return plan;
+    }
+
+    private static async Task WriteCheckpointEntryAsync(
+        ZipArchiveEntry entry,
+        string remapped,
+        string fullTargetDir,
+        CancellationToken ct)
+    {
+        string destination = Path.GetFullPath(Path.Combine(fullTargetDir, remapped.Replace('/', Path.DirectorySeparatorChar)));
+        if (remapped.EndsWith('/'))
+        {
+            Directory.CreateDirectory(destination);
+            return;
+        }
+
+        string? parent = Path.GetDirectoryName(destination);
+        if (!string.IsNullOrEmpty(parent))
+        {
+            Directory.CreateDirectory(parent);
+        }
+
+        Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
+        await using (source.ConfigureAwait(false))
+        {
+            FileStream target = new(destination, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
+            await using (target.ConfigureAwait(false))
+            {
+                await source.CopyToAsync(target, 81920, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task AddCheckpointFileAsync(ZipArchive archive, string filePath, string entryName, CancellationToken ct)
+    {
+        ZipArchiveEntry entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
+        Stream dest = await entry.OpenAsync(ct).ConfigureAwait(false);
+        await using (dest.ConfigureAwait(false))
+        {
+            FileStream src = new(filePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 81920, useAsync: true);
+            await using (src.ConfigureAwait(false))
+            {
+                await src.CopyToAsync(dest, 81920, ct).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task<bool> IsValidSqliteFileAsync(string dbPath, CancellationToken ct)
+    {
+        byte[] magic = "SQLite format 3\0"u8.ToArray();
+        byte[] header = new byte[magic.Length];
+        FileStream stream = new(dbPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 64, useAsync: true);
+        await using (stream.ConfigureAwait(false))
+        {
+            int read = await stream.ReadAsync(header, ct).ConfigureAwait(false);
+            return read == magic.Length && header.AsSpan().SequenceEqual(magic);
+        }
+    }
+
+    private static void ValidateCheckpointZipEntry(ZipArchiveEntry entry)
+    {
+        string raw = entry.FullName;
+        if (string.IsNullOrEmpty(raw)
+            || Path.IsPathRooted(raw)
+            || raw.StartsWith('/')
+            || raw.StartsWith('\\')
+            || (raw.Length >= 2 && char.IsAsciiLetter(raw[0]) && raw[1] == ':'))
+        {
+            throw new InvalidDataException($"Checkpoint entry '{raw}' uses an unsafe path.");
+        }
+
+        string[] segments = raw.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        foreach (string segment in segments)
+        {
+            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            {
+                throw new InvalidDataException($"Checkpoint entry '{raw}' contains a parent-directory segment.");
+            }
+        }
+
+        if (((entry.ExternalAttributes >> 16) & 0xF000) == 0xA000)
+        {
+            throw new InvalidDataException($"Checkpoint entry '{raw}' is a symbolic link.");
+        }
+    }
+
+    private static string RemapCheckpointCwd(
+        string normalizedPath,
+        AgentProviderId provider,
+        string? sourceEncodedCwd,
+        string targetEncodedCwd)
+    {
+        if (string.IsNullOrWhiteSpace(sourceEncodedCwd)
+            || string.Equals(sourceEncodedCwd, targetEncodedCwd, StringComparison.Ordinal))
+        {
+            return normalizedPath;
+        }
+
+        string? prefix = provider == AgentProviderId.Claude
+            ? "claude/projects/"
+            : provider == AgentProviderId.Grok
+                ? "grok-home/sessions/"
+                : null;
+        if (prefix is null || !normalizedPath.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return normalizedPath;
+        }
+
+        string rest = normalizedPath[prefix.Length..];
+        string srcPrefix = $"{sourceEncodedCwd}/";
+        if (rest.StartsWith(srcPrefix, StringComparison.Ordinal))
+        {
+            return string.Concat(prefix, targetEncodedCwd, "/", rest[srcPrefix.Length..]);
+        }
+
+        return string.Equals(rest, sourceEncodedCwd, StringComparison.Ordinal)
+            ? string.Concat(prefix, targetEncodedCwd)
+            : normalizedPath;
+    }
+
+    private static string EncodeCheckpointWorkingDirectory(string workingDirectory)
+    {
+        string normalized = Path.GetFullPath(workingDirectory).TrimEnd('/', '\\');
+        StringBuilder builder = new(normalized.Length);
+        foreach (char ch in normalized)
+        {
+            bool replace = ch is '/' or '\\' or ':' or '.' || char.IsWhiteSpace(ch);
+            builder.Append(replace ? '-' : ch);
+        }
+
+        return builder.ToString();
+    }
+
+    private static bool ShouldExcludeFromCheckpoint(string relativePath)
+    {
+        string normalized = relativePath.Replace('\\', '/');
+        string[] segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        foreach (string segment in segments)
+        {
+            if (string.Equals(segment, "skill-bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "logs", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        string fileName = segments.Length > 0 ? segments[^1] : normalized;
+        return fileName.Contains(".oauth", StringComparison.OrdinalIgnoreCase)
+            || fileName.StartsWith(".credentials", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, "auth.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(".log.", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsCheckpointSymlink(string path)
+    {
+        FileInfo info = new(path);
+        return info.LinkTarget is not null || (info.Exists && info.Attributes.HasFlag(FileAttributes.ReparsePoint));
+    }
+
+    private static void TryDeleteCheckpointTempDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
 
     private sealed record SleepCommand(string Reason, TaskCompletionSource Completion) : SessionCommand;
 

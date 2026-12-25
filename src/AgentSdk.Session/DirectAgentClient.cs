@@ -19,6 +19,7 @@ using AgentSdk.Capabilities.Tools;
 using AgentSdk.Hosting.Processes.Accounts;
 using AgentSdk.Hosting.Processes.Execution;
 using AgentSdk.Mcp;
+using AgentSdk.Session.Collaboration;
 using AgentSdk.Session.Permissions;
 using AgentSdk.Session.Runtime;
 using AgentSdk.Session.Storage;
@@ -65,6 +66,8 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly bool _allowPreOutputAccountFailover;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
+    private readonly InMemoryCollaborationBusHandler _collaborationHandler;
+    private readonly InMemorySubagentBusHandler _subagentHandler;
     private readonly DirectYieldHandler _yieldHandler;
     private int _disposed;
 
@@ -122,7 +125,13 @@ public sealed class DirectAgentClient : IAgentClient
             _drivers[driver.ProviderId] = driver;
         }
 
+        _collaborationHandler = new InMemoryCollaborationBusHandler(_timeProvider);
         _yieldHandler = new DirectYieldHandler(this);
+        _subagentHandler = new InMemorySubagentBusHandler(
+            spawnDelegate: _yieldHandler.CreateChildSessionAsync,
+            forkDelegate: _yieldHandler.ForkChildSessionAsync,
+            awaitDelegate: _yieldHandler.RegisterSubagentWaitAsync,
+            timeProvider: _timeProvider);
     }
 
     /// <inheritdoc />
@@ -557,6 +566,7 @@ public sealed class DirectAgentClient : IAgentClient
             AgentSlug = package.Slug,
             GrantedToolPacks = toolPacks,
             ArtifactStore = _artifactStore,
+            CollaborationHandler = _collaborationHandler,
             HumanGateHandler = _yieldHandler,
             SubagentHandler = _yieldHandler,
             UpstreamServers = upstreams,
@@ -803,10 +813,37 @@ public sealed class DirectAgentClient : IAgentClient
                 string.Concat(WorkerMcpServer.YieldWaitPrefix, " Pending approval. End turn cleanly now."));
         }
 
-        public async Task<SpawnSubagentResult> SpawnSubagentAsync(
+        public Task<SpawnSubagentResult> SpawnSubagentAsync(
             SessionId parentSessionId,
             SpawnSubagentRequest request,
-            CancellationToken ct = default)
+            CancellationToken ct = default) =>
+            owner._subagentHandler.SpawnSubagentAsync(parentSessionId, request, ct);
+
+        public Task<ForkSubagentResult> ForkSubagentAsync(
+            SessionId parentSessionId,
+            string branchName,
+            string taskPrompt,
+            CancellationToken ct = default) =>
+            owner._subagentHandler.ForkSubagentAsync(parentSessionId, branchName, taskPrompt, ct);
+
+        public Task<ParallelSpawnResult> SpawnParallelAsync(
+            SessionId parentSessionId,
+            IReadOnlyList<ParallelTaskSpec> tasks,
+            string joinPolicy,
+            int? quorum,
+            CancellationToken ct = default) =>
+            owner._subagentHandler.SpawnParallelAsync(parentSessionId, tasks, joinPolicy, quorum, ct);
+
+        public Task<string> AwaitSubagentsAsync(
+            SessionId parentSessionId,
+            IReadOnlyList<string> childIds,
+            CancellationToken ct = default) =>
+            owner._subagentHandler.AwaitSubagentsAsync(parentSessionId, childIds, ct);
+
+        internal async Task<SpawnSubagentResult> CreateChildSessionAsync(
+            SessionId parentSessionId,
+            SpawnSubagentRequest request,
+            CancellationToken ct)
         {
             SessionRuntime parent = RequireSession(parentSessionId);
             IAgentSession child = await owner.CreateSessionAsync(
@@ -824,11 +861,11 @@ public sealed class DirectAgentClient : IAgentClient
             return new SpawnSubagentResult(childRunId, child.Id.Value);
         }
 
-        public async Task<ForkSubagentResult> ForkSubagentAsync(
+        internal async Task<ForkSubagentResult> ForkChildSessionAsync(
             SessionId parentSessionId,
             string branchName,
             string taskPrompt,
-            CancellationToken ct = default)
+            CancellationToken ct)
         {
             SessionRuntime parent = RequireSession(parentSessionId);
             IAgentSession child = await parent.ForkAsync(
@@ -837,21 +874,10 @@ public sealed class DirectAgentClient : IAgentClient
             return new ForkSubagentResult(child.Id.Value);
         }
 
-        public Task<ParallelSpawnResult> SpawnParallelAsync(
-            SessionId parentSessionId,
-            IReadOnlyList<ParallelTaskSpec> tasks,
-            string joinPolicy,
-            int? quorum,
-            CancellationToken ct = default)
-        {
-            string groupId = string.Concat("grp-", Guid.NewGuid().ToString("N"));
-            return Task.FromResult(new ParallelSpawnResult(groupId, []));
-        }
-
-        public async Task<string> AwaitSubagentsAsync(
+        internal async Task<string> RegisterSubagentWaitAsync(
             SessionId parentSessionId,
             IReadOnlyList<string> childIds,
-            CancellationToken ct = default)
+            CancellationToken ct)
         {
             SessionRuntime runtime = RequireSession(parentSessionId);
             string payloadJson = SerializeStringArray(childIds);

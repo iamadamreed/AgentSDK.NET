@@ -84,7 +84,7 @@ public sealed class NatsBrokerFixture : IAsyncDisposable
             return await StartLocalProcessAsync(localBinary, ct).ConfigureAwait(false);
         }
 
-        NatsContainer container = new NatsBuilder("nats:2.11-alpine")
+        NatsContainer container = new NatsBuilder("nats:2.15.1-alpine")
             .WithCommand("-js")
             .Build();
         await container.StartAsync(ct).ConfigureAwait(false);

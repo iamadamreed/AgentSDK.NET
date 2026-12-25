@@ -297,15 +297,30 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         return new AgentSessionOptions
         {
             SessionId = string.IsNullOrWhiteSpace(request.SessionId) ? null : new SessionId(request.SessionId),
+            RunId = string.IsNullOrWhiteSpace(request.RunId) ? null : new RunId(request.RunId),
             Agent = string.IsNullOrWhiteSpace(request.AgentSlug) ? null : request.AgentSlug,
             ProviderOverride = string.IsNullOrWhiteSpace(request.PreferredProvider)
                 ? null
                 : new AgentProviderId(request.PreferredProvider),
+            ModelOverride = string.IsNullOrWhiteSpace(request.ModelOverride) ? null : request.ModelOverride,
+            EffortOverride = request.EffortOverride,
+            WorkingDirectory = workingDir,
+            SystemPromptOverride = string.IsNullOrWhiteSpace(request.SystemPromptOverride)
+                ? null
+                : request.SystemPromptOverride,
             AccountId = string.IsNullOrWhiteSpace(request.PreferredAccountId)
                 ? null
                 : new AccountId(request.PreferredAccountId),
-            WorkingDirectory = workingDir,
-            IdleSleepTimeout = _workerOptions.DefaultIdleSleepTimeout,
+            AllowAccountSwitchOnResume = request.AllowAccountSwitchOnResume,
+            AllowPreOutputAccountFailover = request.AllowPreOutputAccountFailover,
+            IdleSleepTimeout = request.IdleSleepTimeout ?? _workerOptions.DefaultIdleSleepTimeout,
+            OutputJsonSchema = string.IsNullOrWhiteSpace(request.OutputJsonSchema) ? null : request.OutputJsonSchema,
+            MaxCostUsd = request.MaxCostUsd,
+            MaxTurns = request.MaxTurns,
+            ParentSessionId = string.IsNullOrWhiteSpace(request.ParentSessionId)
+                ? null
+                : new SessionId(request.ParentSessionId),
+            Depth = request.Depth,
         };
     }
 
