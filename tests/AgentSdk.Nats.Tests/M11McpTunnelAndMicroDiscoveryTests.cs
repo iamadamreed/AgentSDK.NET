@@ -580,7 +580,7 @@ public sealed class M11McpTunnelAndMicroDiscoveryTests
                 }
                 catch (Exception ex) when (ex is HttpListenerException or SocketException)
                 {
-                    listener.Close();
+                    CloseListenerQuietly(listener);
                     if (attempt == 15)
                     {
                         throw;
@@ -596,8 +596,7 @@ public sealed class M11McpTunnelAndMicroDiscoveryTests
         public async ValueTask DisposeAsync()
         {
             await _cts.CancelAsync().ConfigureAwait(false);
-            _listener.Stop();
-            _listener.Close();
+            CloseListenerQuietly(_listener);
             try
             {
 #pragma warning disable VSTHRD003 // Awaiting background listener loop owned by this server during disposal.
@@ -610,6 +609,18 @@ public sealed class M11McpTunnelAndMicroDiscoveryTests
             }
 
             _cts.Dispose();
+        }
+
+        private static void CloseListenerQuietly(HttpListener listener)
+        {
+            try
+            {
+                listener.Close();
+            }
+            catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
+            {
+                // Known macOS HttpEndPointManager race when tearing down a closing listener prefix.
+            }
         }
 
         private async Task ServeAsync(CancellationToken ct)
