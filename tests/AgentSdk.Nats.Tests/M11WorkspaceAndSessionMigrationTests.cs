@@ -218,7 +218,7 @@ public sealed class M11WorkspaceAndSessionMigrationTests
         using MemoryStream output = new();
         await store.DownloadObjectStreamAsync(objectKey, output, expectedSha, maxSizeBytes: payload.LongLength)
             .ConfigureAwait(false);
-        await Assert.That(output.ToArray()).IsEquivalentTo(payload);
+        await Assert.That(output.ToArray().AsSpan().SequenceEqual(payload)).IsTrue();
 
         using MemoryStream wrongShaOut = new();
         string wrongSha = new('0', 64);
@@ -242,7 +242,7 @@ public sealed class M11WorkspaceAndSessionMigrationTests
         using MemoryStream linkedOut = new();
         await store.DownloadObjectStreamAsync(linkKey, linkedOut, expectedSha, maxSizeBytes: payload.LongLength)
             .ConfigureAwait(false);
-        await Assert.That(linkedOut.ToArray()).IsEquivalentTo(payload);
+        await Assert.That(linkedOut.ToArray().AsSpan().SequenceEqual(payload)).IsTrue();
 
         using MemoryStream oversizedLinkOut = new();
         await Assert.That(async () =>
@@ -273,7 +273,7 @@ public sealed class M11WorkspaceAndSessionMigrationTests
         {
             using MemoryStream copy = new();
             await readStream.CopyToAsync(copy).ConfigureAwait(false);
-            await Assert.That(copy.ToArray()).IsEquivalentTo(payload);
+            await Assert.That(copy.ToArray().AsSpan().SequenceEqual(payload)).IsTrue();
         }
     }
 
@@ -378,7 +378,7 @@ public sealed class M11WorkspaceAndSessionMigrationTests
 
         string restoredDb = Path.Combine(restoreConfig, "home", ".gemini", "antigravity-cli", "conversations", "v-agy.db");
         await Assert.That(File.Exists(restoredDb)).IsTrue();
-        await Assert.That(await File.ReadAllBytesAsync(restoredDb).ConfigureAwait(false)).IsEquivalentTo(validSqlite);
+        await Assert.That((await File.ReadAllBytesAsync(restoredDb).ConfigureAwait(false)).AsSpan().SequenceEqual(validSqlite)).IsTrue();
 
         await Assert.That(async () =>
             await checkpointStore.ExportFromConfigDirectoryAsync(sid, AgentProviderId.Antigravity, 2, badConfig, "v-agy").ConfigureAwait(false))

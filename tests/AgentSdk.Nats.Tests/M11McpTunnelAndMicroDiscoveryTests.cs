@@ -562,12 +562,33 @@ public sealed class M11McpTunnelAndMicroDiscoveryTests
         public LoopbackHttpServer(Func<string, string, string?, string, (int Status, string ContentType, string Body)> handler)
         {
             _handler = handler;
-            int port = ReservePort();
-            BaseUri = new Uri($"http://127.0.0.1:{port}/mcp");
-            _listener = new HttpListener();
-            _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            _listener.Start();
+            (_listener, BaseUri) = StartListenerWithRetry();
             _loop = Task.Run(() => ServeAsync(_cts.Token));
+        }
+
+        private static (HttpListener Listener, Uri BaseUri) StartListenerWithRetry()
+        {
+            for (int attempt = 0; attempt < 16; attempt++)
+            {
+                int port = ReservePort();
+                HttpListener listener = new();
+                listener.Prefixes.Add($"http://127.0.0.1:{port}/");
+                try
+                {
+                    listener.Start();
+                    return (listener, new Uri($"http://127.0.0.1:{port}/mcp"));
+                }
+                catch (Exception ex) when (ex is HttpListenerException or SocketException)
+                {
+                    listener.Close();
+                    if (attempt == 15)
+                    {
+                        throw;
+                    }
+                }
+            }
+
+            throw new InvalidOperationException("Failed to bind loopback HttpListener.");
         }
 
         public Uri BaseUri { get; }

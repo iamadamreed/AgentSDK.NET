@@ -572,7 +572,7 @@ public static class LinuxBwrapSandboxBuilder
         // Re-apply protected read-only binds and .git AFTER writable binds so nothing can shadow them writable.
         if (policy.ReadOnlyGitMetadata)
         {
-            string gitDir = Path.Combine(workdir, ".git");
+            string gitDir = workdir.EndsWith('/') ? string.Concat(workdir, ".git") : string.Concat(workdir, "/.git");
             if (exists(gitDir))
             {
                 AddProtectedReadOnlyBind(args, workdir, gitDir);

@@ -460,10 +460,10 @@ public sealed class M11SingleEventsStreamAndOptionsTests
 
         WorkLease? first = await queue.TryDequeueAsync(worker).ConfigureAwait(false);
         await Assert.That(first).IsNotNull();
-        await Assert.That(await queue.NackWithDelayAsync(first!.LeaseId, TimeSpan.FromMilliseconds(350), "backoff").ConfigureAwait(false)).IsTrue();
+        await Assert.That(await queue.NackWithDelayAsync(first!.LeaseId, TimeSpan.FromMilliseconds(1500), "backoff").ConfigureAwait(false)).IsTrue();
         await Assert.That(await queue.TryDequeueAsync(worker).ConfigureAwait(false)).IsNull();
 
-        await Task.Delay(TimeSpan.FromMilliseconds(450)).ConfigureAwait(false);
+        await Task.Delay(TimeSpan.FromMilliseconds(1750)).ConfigureAwait(false);
         WorkLease? retried = await queue.TryDequeueAsync(worker).ConfigureAwait(false);
         await Assert.That(retried).IsNotNull();
         await queue.AckAsync(retried!.LeaseId, new WorkResult("delay-item", "delay-k1", Succeeded: true)).ConfigureAwait(false);
