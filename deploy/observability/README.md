@@ -112,7 +112,16 @@ The `traces` pipeline forwards spans emitted by `AgentSdkDiagnostics.ActivitySou
 - `agentsdk.workqueue.process` (`NatsWorkQueue`)
 - `agentsdk.worker.rpc.create`, `agentsdk.worker.rpc.send`, `agentsdk.worker.rpc.snapshot`, `agentsdk.worker.rpc.control` (`WorkerSessionRpcServer`)
 
-`NatsTracePropagator` propagates W3C `traceparent`, `tracestate`, and `baggage` headers across NATS Core and JetStream hops. The Collector's `attributes` processor leaves W3C `baggage` dimensions intact while inserting `deployment.environment.name`, `service.namespace`, and `telemetry.pipeline` only as non-destructive defaults.
+`NatsTracePropagator` propagates W3C `traceparent`, `tracestate`, and `baggage` headers across NATS Core and JetStream hops (`Inject`, `TryExtractContext`, `ExtractBaggage`, `StartConsumerActivity`). The Collector's `attributes` processor leaves W3C `baggage` dimensions intact while inserting `deployment.environment.name`, `service.namespace`, and `telemetry.pipeline` only as non-destructive defaults.
+
+### M12.5 Telemetry Helpers (`#77`)
+
+`AgentSdkDiagnostics` exposes four additional helpers for per-call tracing, inclusive token accounting, and child CLI trace propagation:
+
+- **`RecordInclusiveTokenUsage(...)`:** Records `gen_ai.client.token.usage` with `gen_ai.token.type="input"` **inclusive** of `uncached + cacheRead + cacheWrite5m + cacheWrite1h` while preserving separate `output`, `cache_read`, and `cache_write` measurements (plus optional `gen_ai.operation.name` and `Activity` token tags).
+- **`StartLlmRequestActivity(...)`:** Opens a per-call `llm_request` `ActivityKind.Client` span for individual provider requests.
+- **`RecordLlmRetryEvent(Activity?, int attempt, string reason)`:** Emits a `llm_request.retry` span event on retries.
+- **`ApplyOtelChildEnvironment(IDictionary<string, string> environment, Activity? activity)`:** Populates `TRACEPARENT`, optional `TRACESTATE`, and `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=cumulative` on child CLI environments when a trace context is active.
 
 ## Prompt-Cache Hit Ratio Formula
 
@@ -130,6 +139,8 @@ clamp_min(
   1
 )
 ```
+
+> **Migration note (`M12.5` `#77`):** Once all callers migrate from uncached `input` measurements to `RecordInclusiveTokenUsage(...)`, update the denominator selector in `prometheus/agentsdk-alerts.yaml` (`AgentSdkPromptCacheHitRatioLow`) from `gen_ai_token_type=~"input|cache_read|cache_write"` to `gen_ai_token_type="input"` so cache tokens are not double-counted.
 
 ## Alert Runbook Hints (`prometheus/agentsdk-alerts.yaml`)
 

@@ -195,12 +195,13 @@ public interface IStageGate
 
 > **Current implementation (M8, `#35` & `#37` — Implemented & Tested):** `CommandStageGate`, `DiffRatchetStageGate`, `ArtifactSchemaStageGate`, `CrossModelReviewStageGate`, `HumanApprovalStageGate`, and `CompositeStageGate` are implemented in `src/AgentSdk.StageGates/`. `ArtifactSchemaStageGate` validates Draft 2020-12 schemas via `Corvus.Text.Json.Validator 5.8.15` (`JsonSchemaEvaluator.Compile` with `JsonSchemaCodeGeneration.Disabled` — collision-free across `$id`-less schemas and NativeAOT-safe), `CrossModelReviewStageGate` exports `ReviewVerdictSchemaJson` via BCL `System.Text.Json.Schema.JsonSchemaExporter` (`StageGatesJsonContext.Default.ReviewVerdict`), `DiffRatchetStageGate` and `HumanApprovalStageGate` share streaming `UnifiedDiffScanner`, and `GlobMatcher` delegates to `AgentSdk.Capabilities.Tools.PathGlobMatcher` (`Microsoft.Extensions.FileSystemGlobbing 11.0.1`).
 >
-> **Planned M10 & M12 Gate Hardening (`#63`, `#74`, `#75`):**
+> **Implemented M10 & M12 Gate Hardening (`#63`, `#74`, `#75`, `#78`):**
 > - `CommandStageGate` (`#63`): structured `TRX`/MTP/`go test -json` parsing requiring `executed > 0`, surfacing skipped suites, and failing closed on output truncation (>4 MiB).
-> - `DiffRatchetStageGate` (`#63`): fail closed on empty `CandidateDiffText`, language-aware **BLOCK** test-integrity rules (`unconditional skip`, `test-moved-out`, `assert-nothing`, `mock-replaces-unit`), per-file/per-family suppression ratchet (`#pragma`, `<NoWarn>`, `as unknown as`, `#nosec`, `gitleaks:allow`), and `.gitattributes` `-diff`/`binary` checks.
-> - `CrossModelReviewStageGate` (`#63`): fail closed on missing `BRIEF.md`/`PLAN.md`/diff and enforce read-only tool policy strictly in code.
-> - `LockfileAdmissionStageGate` & exact-bytes `UndoWindow` (`#74`): metadata-based admission (`DENY` missing/security-holder, `HOLD` `<7d`, `REVIEW` `<90d`/install-scripts/typosquat, private-mirror routing), lockfiles/manifests/`.gitattributes` in `RiskTriggerPolicy.RiskyPathGlobs`, and SHA-256-verified `UndoWindow` bytes persisted with typed `ReleaseAtUtc` backed by JetStream `AllowMsgSchedules`.
-> - Optional in-loop `PostToolUse` / `PostToolBatch` hook shim (`#75`): sub-20ms Unix-socket file-hash tamper + `<=3s` check, gated strictly on verified public CLI hook contracts (kernel sandboxes + `StageGate`s remain the hard boundary).
+> - `DiffRatchetStageGate` (`#63`): fails closed on empty `CandidateDiffText`, enforces language-aware **BLOCK** test-integrity rules (`unconditional skip`, `test-moved-out`, `assert-nothing`, `mock-replaces-unit`), per-file/per-family suppression ratchets (`#pragma`, `<NoWarn>`, `as unknown as`, `#nosec`, `gitleaks:allow`), and `.gitattributes` `-diff`/`binary` checks.
+> - `CrossModelReviewStageGate` (`#63`): fails closed on missing `BRIEF.md`/`PLAN.md`/diff and enforces read-only tool policy strictly in code.
+> - `LockfileAdmissionStageGate` & exact-bytes `UndoWindow` (`#74`): scans 8 lockfile formats (`Directory.Packages.props`, `packages.lock.json`, `package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock`, `go.sum`, `poetry.lock`, `uv.lock`) with metadata-based classification (`DENY` missing/security-holder/floating/integrity-removed/unapproved URL, `HOLD` `<7d`, `REVIEW` `<90d`/install-scripts/Levenshtein + adjacent-transposition typosquat, private-mirror routing), expands `RiskTriggerPolicy.RiskyPathGlobs`, and backs SHA-256-verified `UndoWindowRecord` bytes with ADR-51 `NatsScheduleStore` (`AllowMsgSchedules` + `AllowMsgTTL` + `ScheduleTargetSubject`).
+> - Optional in-loop `PreToolUse` / `PostToolUse` / `PostToolBatch` hook shim (`#75`): `UnixSocketToolHookShim` (sub-20ms `AF_UNIX` socket file-hash tamper + `<=3s` check) and `ClaudeHookConfigBuilder` opt-in stanzas (kernel sandboxes + `StageGate`s remain the hard boundary).
+> - Hierarchical triage classifier (`#78`): `HierarchicalTriageClassifier` enforces code-owned confidence thresholds (`>0.8` `Accept`, `0.2..0.8` `UnknownEscalate`, `<0.2` `Absent`), option-order bias checks, and `SecretRedactor` scrubbing.
 
 ### Circuit-Broken Retry Loop
 - `FailedRetryable(findings)` wakes/continues the **same builder session** (`Warm` or `Resume` → warm prompt cache) with exact structured `GateFinding[]` — never raw 5,000-line log dumps.
@@ -210,7 +211,7 @@ public interface IStageGate
 
 ## 4. Work Queues (`AgentSdk.WorkQueue`)
 
-Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` (implemented in `src/AgentSdk.WorkQueue/`) or JetStream `WorkQueue` (`AgentSdk.Nats`, **M5 `#18`–`#21`**).
+Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` (implemented in `src/AgentSdk.WorkQueue/`) or JetStream `WorkQueue` (`AgentSdk.Nats`, implemented in **M7/M11**).
 
 ### 4.1 Two-Tier Routing: Affinity vs. Capability Pool
 

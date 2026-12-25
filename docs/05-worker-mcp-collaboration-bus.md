@@ -25,7 +25,7 @@ External Upstream MCP Gateway Proxy (auth injection, SSE->HTTP bridge, tool filt
 2. **Scoped tool surface:** A read-only `pr-reviewer` sees only `read_artifact`, `write_artifact`, and `choose_transition` — never `spawn_subagent` or mutating host tools.
 3. **Deterministic sorted schemas (prompt-cache invariant):** Tool names, descriptions, and JSON Schema property keys are emitted in **strictly sorted lexicographic order** on every reconnect so `Resume` and `Fork` never invalidate vendor prompt caches.
 4. **Universal across all 3 harnesses:** Standard Streamable HTTP MCP (`Stateless = true`, requiring no sticky `Mcp-Session-Id` across `Sleep`/`Resume` cycles) is `[CONFIRMED]` across all three harnesses in M0 `P-05` (`claude 2.1.357` `--mcp-config --strict-mcp-config` `tools/list`, `agy 1.6.3` `call_mcp_tool` → `probe_bus/probe_ping`, and `grok 1.0.116` `use_tool` with `rawInput.tool_name` → `probe_bus/probe_ping`).
-5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`, **M5 `#18`–`#21`**), the exact same handlers publish over NATS + Governor.
+5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`, implemented in **M7/M11**), the exact same handlers publish over NATS + Governor.
 
 ---
 
@@ -86,6 +86,13 @@ Prevents dragging 150k-token raw transcripts between different models/hosts:
 
 ### Pack 6 · Host Application Tools (`custom`)
 Applications register strongly-typed C# tool handlers scoped to a session or agent (for example, chat/ticket adapters such as `channel_respond`, `channel_respond_with_files`, and `channel_react` for Slack, Mattermost, Discord, or GitHub apps). Because the MCP server runs in the gateway or worker proxy, **external bot tokens never enter the agent subprocess environment**.
+
+### Pack 7 · Diagnostics (`diagnostics`, *M12.4 `#76`*)
+Exposes read-only runtime health via `IMcpStatusProvider` (implemented by `WorkerMcpServer`) so authorized agents and operators can inspect MCP wiring without touching host secrets:
+
+| Tool | Signature | Behavior |
+|---|---|---|
+| `mcp_status` | `() -> { isRunning, protocolVersion, activeSessionCount, registeredUpstreamNames }` | Returns server liveness, protocol version, active session count, and lexicographically sorted registered upstream server names. Available only when the `diagnostics` tool pack is granted. |
 
 ---
 

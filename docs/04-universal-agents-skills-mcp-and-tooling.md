@@ -326,3 +326,8 @@ public sealed record InstalledToolchain(string Name, string Version, string Reso
 ```
 
 On startup (and periodically on upgrade), every worker runs `WorkerToolchainProbe` against its configured toolchain allowlist (e.g., `dotnet`, `git`, `gh`, `bw`, `jq`, `curl`, `python3`, `rg`, `xcodebuild`) and publishes `InstalledToolchain[]` + `HostCapabilities[]` (such as `"bw-daemon-socket"`) into `<P>_WORKERS` KV. Placement never dispatches an `AgentPackage` or `SkillPackage` to a host missing a required binary or minimum version.
+
+### 5.4 Cache-Safe Status Probes & Tail Context Injection *(M12.4, `#76`)*
+
+- **`SkillStatusProbeRunner` (`AgentSdk.Capabilities.Skills`):** Executes declarative `SkillStatusProbe` argv arrays directly (no shell interpolation), enforces strict per-probe `TimeProvider`-backed timeouts and output character caps (`DefaultMaxOutputChars = 1024`), validates arguments against NUL bytes, sorts results deterministically (`StringComparer.Ordinal`), and scrubs output via `SecretRedactor`.
+- **`TailContextInjector` (`AgentSdk.Capabilities.Prompts`):** Appends matched lesson snippets and sorted probe results strictly onto the per-turn tail (`<= 1,500`-token budget cap, deterministic truncation) while preserving the frozen `SystemPromptSnapshot` byte-identically so `Resume` and `Fork` never invalidate vendor prompt caches.

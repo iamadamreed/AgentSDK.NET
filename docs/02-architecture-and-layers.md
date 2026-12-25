@@ -46,7 +46,7 @@ AgentSDK.NET/
 │   ├── AgentSdk.Harness.Antigravity/        # Ring 0: agy acp adapter
 │   ├── AgentSdk.Harness.Grok/               # Ring 0: grok agent stdio adapter
 │   ├── AgentSdk.Harness.Claude/             # Ring 0: claude stream-json adapter
-│   ├── AgentSdk.Mcp/                        # Ring 1: Worker HTTP MCP server, McpGateway proxy, 6 tool packs
+│   ├── AgentSdk.Mcp/                        # Ring 1: Worker HTTP MCP server, McpGateway proxy, 7 tool packs (incl. diagnostics/mcp_status)
 │   ├── AgentSdk.Capabilities/               # Ring 1: Universal Agents, Skills, MCP specs, Tooling, importers & bundle materializer
 │   ├── AgentSdk.Session/                    # Ring 1: SessionFold, SessionRuntime actor, PermissionPolicy, DirectAgentClient
 │   ├── AgentSdk.StageGates/                 # Ring 1: IStageGate, build/test/diff/ratchet/schema/review/human gates
@@ -232,8 +232,8 @@ public enum AgentErrorCode
     GovernanceViolation = 11,
     FabricUnavailable = 12,
     GateFailed = 13,
-    CircuitOpen = 14,      // Planned M5.2 (#50)
-    HostOverloaded = 15,   // Planned M5.2 (#50)
+    CircuitOpen = 14,
+    HostOverloaded = 15,
 }
 
 public class AgentSdkException(
@@ -320,7 +320,7 @@ public sealed class FabricUnavailableException(string message, Exception? inner 
     : AgentSdkException(AgentErrorCode.FabricUnavailable, isTransient: true, message, inner);
 ```
 
-**Planned `ProcessExitReason` Extensions (M5–M6, `#49`/`#23`):**
+**Implemented `ProcessExitReason` Extensions (M5–M6, `#49`/`#23`):**
 - `WatchdogKilled = 6` — terminated by startup handshake, stall, turn wall-clock, or max-lifetime watchdog.
 - `LeaseExpired = 7` — terminated by `HolderProcessHost` dead-man parent lease expiry after worker disconnect.
 - `HolderLost = 8` — detached holder IPC lost unexpectedly.

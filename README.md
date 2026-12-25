@@ -19,8 +19,8 @@ AgentSDK.NET runs the coding-agent CLIs you already have and gives your app type
 - 🔀 **One API, three agents.** Switch between Claude, Antigravity, and Grok by changing one field.
 - ✍️ **Write agents and skills once.** They work with every CLI, and the SDK never writes its config into your repo.
 - 💤 **Pay no RAM for idle agents.** Sleeping sessions use `0 MB`. Resume or fork them later and keep the prompt cache working for you.
-- 🛡️ **Put checks in code, not prompts.** Use build and test gates, guarded workflows, cross-model review, and OS sandboxing.
-- 🚀 **Go from laptop to fleet.** Start with no broker. Add NATS when you need more machines, and Protobuf when you need other languages.
+- 🛡️ **Put checks in code, not prompts.** Use build, test, and lockfile-admission gates, SHA-256 CLI pinning, guarded workflows, cross-model review, and OS sandboxing.
+- 🚀 **Go from laptop to fleet.** Start with no broker. Add zero-trust NATS (Auth Callout & edge leaf nodes) when you need more machines, and Protobuf when you need other languages.
 - ⚡ **Feel at home in .NET.** Every package is NativeAOT-compatible, and any agent can act as a `Microsoft.Extensions.AI` `IChatClient`.
 
 ## 60-second quickstart
@@ -141,20 +141,20 @@ Install only what you need. Dependencies point inward, and the core never depend
 | Ring | Package | What it gives you |
 |---|---|---|
 | **0 · Core** | `AgentSdk.Abstractions` | Contracts, events, IDs, and errors |
-| | `AgentSdk.Hosting.Processes` | Process hosting, containment, sandboxing, and crash recovery |
+| | `AgentSdk.Hosting.Processes` | Process hosting, containment, OS sandboxing, crash recovery, SHA-256 CLI pinning, hook shim & credential-swap proxy |
 | | `AgentSdk.Harness.Claude` | Claude Code driver |
 | | `AgentSdk.Harness.Antigravity` | Antigravity driver |
 | | `AgentSdk.Harness.Grok` | Grok Build driver |
 | | `AgentSdk.Harness.Acp` | Shared base for ACP drivers |
 | **1 · Building blocks** | `AgentSdk.Session` | Local client, sessions, and in-memory storage |
-| | `AgentSdk.Capabilities` | Portable agents, skills, MCP specs, and tool policies |
-| | `AgentSdk.Mcp` | Built-in MCP server and secure gateway |
-| | `AgentSdk.StageGates` | Command, diff, schema, review, and human-approval gates |
+| | `AgentSdk.Capabilities` | Portable agents, skills, MCP specs, tool policies, status probes & cache-safe tail context |
+| | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), secure gateway & NATS tunneling hooks |
+| | `AgentSdk.StageGates` | Build/test, diff-ratchet, lockfile admission, schema, cross-model review, human-approval, `UndoWindow` & triage gates |
 | | `AgentSdk.Statechart` | Guarded workflows with static path checking |
 | | `AgentSdk.WorkQueue` | Priority queues, budgets, and subagent limits |
 | **2 · Add-ons** | `AgentSdk.Extensions.DependencyInjection` | `AddAgentSdk()` and `AddHarnessDriver()` |
 | | `AgentSdk.Extensions.AI` | `IChatClient` adapter |
-| | `AgentSdk.Nats` | Distributed sessions, storage, and queues |
+| | `AgentSdk.Nats` | Distributed sessions (`<P>_EVENTS`), KV/Object Store, queues, ADR-51 schedules, immutable `pbver` versions, Auth Callout & edge leaves |
 | | `AgentSdk.Worker` | Worker daemon for fleet machines |
 | | `AgentSdk.Serialization.Protobuf` | Protobuf v3 messages for other languages |
 | | `AgentSdk.Testing` | Fakes, in-memory harness, and fault injection |
@@ -179,7 +179,8 @@ Install only what you need. Dependencies point inward, and the core never depend
 | [07 · NATS](docs/07-nats-distributed-feature.md) | Running a distributed fleet |
 | [08 · Integration patterns](docs/08-integration-patterns-and-roadmap.md) | Three reference designs and the roadmap |
 | [09 · Developer tooling](docs/09-dev-tooling-skills-and-best-practices.md) | Build, test, and packaging conventions |
-| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Current status and test baseline |
+| [09b · Testing & pin-bump workflow](docs/09-testing-and-verification.md) | SHA-256 CLI pin-bump re-probe checklist & offline toolchain presets |
+| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed) and verified test baseline |
 | [ADR 0001](docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md) | Why we adopted or skipped upstream SDKs |
 | [Templates](templates/README.md) | [Chat gateway](templates/chat-gateway-mcp-bridge/README.md) and [issue-to-PR factory](templates/issue-to-pr-factory/README.md) |
 | [Observability](deploy/observability/README.md) | OpenTelemetry, Prometheus alerts, and Grafana dashboard |

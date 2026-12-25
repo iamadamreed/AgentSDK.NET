@@ -25,7 +25,7 @@ Ideal for CLI utilities, desktop applications, CI steps, and fast deterministic 
 | Web/chat API container embeds CLI binaries and spawns subprocesses locally | Host application becomes a **stateless NATS gateway** (`NatsAgentClient`) with zero CLI binaries in its image; `AgentSdk.Worker.Host` scales across Linux build VMs, GPU nodes, and macOS workers. |
 | Locked to one CLI/provider | Per-agent / per-stage multi-harness routing across **Claude Code**, **Antigravity**, and **Grok Build** with cross-provider fallback chains. |
 | Skills & agent prompts baked into container images | Published as versioned manifests (`<P>_CAPABILITIES` KV) and SHA-256 archives (`<P>_ARTIFACTS` Object Store), materialized cleanly per session with zero repo pollution. |
-| In-memory session dictionaries & volatile sequence numbers | Durable JetStream journal `<P>_EV_<sid>` + `<P>_SESSIONS` KV; gateway restarts lose zero events or sequence continuity. |
+| In-memory session dictionaries & volatile sequence numbers | Durable JetStream journal `<P>_EVENTS` (`<p>.ev.<sid>`) + `<P>_SESSIONS` KV; gateway restarts lose zero events or sequence continuity. |
 | Global rate-limit flag trips all users/agents at once | Per-provider, per-account `QuotaObservedEvent` in `<P>_META`; workers pause pulling exhausted accounts and route to healthy accounts or fallback providers. |
 | Permissive defaults + prose prompt rules | Code-enforced `ToolPolicySpec` (launch pruning + runtime `can_use_tool` / `session/request_permission` callbacks) + deterministic `StageGate`s. |
 | Chat/API bot tokens placed inside agent subprocess environments | Gateway exposes chat/ticket tools as a scoped HTTP MCP bridge; remote workers call back through `McpGateway` without ever holding external bot tokens. |
