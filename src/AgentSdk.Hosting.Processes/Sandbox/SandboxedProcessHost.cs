@@ -4,6 +4,7 @@ using System.Text;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -72,7 +73,7 @@ public sealed class SandboxedProcessHost : IProcessHost
     public async Task<IProcessHandle> LaunchAsync(ProcessLaunchRequest request, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        LinuxBwrapSandboxBuilder.ValidateContainerRuntimeSockets(Policy);
+        SandboxPolicyHelpers.ValidateContainerRuntimeSockets(Policy);
 
         if (Path.IsPathRooted(request.Plan.WorkingDirectory))
         {
@@ -239,7 +240,7 @@ public sealed class SandboxedProcessHost : IProcessHost
         {
             (proxy, string? proxySocketPath) = await StartLinuxProxyIfNeededAsync(ct).ConfigureAwait(false);
             IReadOnlyDictionary<string, string> effectiveEnv = ApplyLinuxProxyEnvironment(request.Plan.Environment, Policy, proxySocketPath);
-            (_, IReadOnlyDictionary<string, string> sensitiveEnv) = LinuxBwrapSandboxBuilder.PartitionEnvironment(effectiveEnv);
+            (_, IReadOnlyDictionary<string, string> sensitiveEnv) = SandboxPolicyHelpers.PartitionEnvironment(effectiveEnv);
             tempEnvPath = sensitiveEnv.Count > 0 ? await WriteSecretEnvFileAsync(sensitiveEnv, ct).ConfigureAwait(false) : null;
 
             string? seccompFdText = null;
@@ -393,31 +394,6 @@ public sealed class SandboxedProcessHost : IProcessHost
         return path;
     }
 
-    private static async Task WriteRestrictedTempFileAsync(string path, byte[] content, CancellationToken ct)
-    {
-        FileStreamOptions options = new()
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-        };
-
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        FileStream stream = new(path, options);
-        await using (stream.ConfigureAwait(false))
-        {
-            await stream.WriteAsync(content, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-    }
+    private static Task WriteRestrictedTempFileAsync(string path, byte[] content, CancellationToken ct) =>
+        SecureFileOperations.WriteRestrictedFileAsync(path, content, ct);
 }

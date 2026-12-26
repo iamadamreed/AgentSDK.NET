@@ -1,8 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
-using System.Globalization;
 using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
 using AgentSdk.Abstractions.Diagnostics;
@@ -22,9 +20,6 @@ public sealed class LocalProcessHandle : IProcessHandle
 {
     private const int DefaultMaxStderrTailLines = 64;
     private const int DefaultMaxStderrTailChars = 16 * 1024;
-    private const int WindowsStatusNoMemory = unchecked((int)0xC0000017);
-    private const int WindowsStatusCommitmentLimit = unchecked((int)0xC000012D);
-    private const int WindowsErrorNotEnoughMemory = 8;
 
     private static readonly byte[] s_newline = [(byte)'\n'];
     private static readonly TimeSpan s_drainGrace = TimeSpan.FromSeconds(1);
@@ -234,9 +229,9 @@ public sealed class LocalProcessHandle : IProcessHandle
         finally
         {
             _resourceMonitorTimer?.Dispose();
-            DisposeStreamQuietly(() => _process.StandardInput.Dispose());
-            DisposeStreamQuietly(() => _process.StandardOutput.Dispose());
-            DisposeStreamQuietly(() => _process.StandardError.Dispose());
+            DisposeStreamQuietly(_process.StandardInput);
+            DisposeStreamQuietly(_process.StandardOutput);
+            DisposeStreamQuietly(_process.StandardError);
 
             _jobObject?.Dispose();
             _process.Dispose();
@@ -283,7 +278,7 @@ public sealed class LocalProcessHandle : IProcessHandle
         try
         {
             long? currentMemoryBytes = SamplePlatformMemoryBytes();
-            if (currentMemoryBytes is long memoryBytes && memoryBytes > 0)
+            if (currentMemoryBytes is { } memoryBytes && memoryBytes > 0)
             {
                 RecordMemorySampleAndEnforceLimit(memoryBytes);
             }
@@ -329,7 +324,7 @@ public sealed class LocalProcessHandle : IProcessHandle
             memoryBytes,
             new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProcessHostKindTag, "local"));
 
-        if (_policy.Limits.MemoryMaxBytes is long maxBytes && maxBytes > 0 && memoryBytes > maxBytes)
+        if (_policy.Limits.MemoryMaxBytes is { } maxBytes && maxBytes > 0 && memoryBytes > maxBytes)
         {
             Interlocked.Exchange(ref _killedForMemory, 1);
             AgentSdkDiagnostics.ProcessWatchdogKills.Add(
@@ -417,13 +412,13 @@ public sealed class LocalProcessHandle : IProcessHandle
         {
 #if NET11_0_OR_GREATER
             ProcessExitStatus status = await _process.WaitForExitStatusAsync(_exitCts.Token).ConfigureAwait(false);
-            string? signalName = ResolveSignalName(status.Signal, status.ExitCode);
+            string? signalName = ProcessExitClassifier.ResolveSignalName(status.Signal, status.ExitCode);
             bool wasSignaled = status.Signal is not null || Volatile.Read(ref _explicitTerminate) != 0;
             return (status.ExitCode, signalName, wasSignaled);
 #else
             await _process.WaitForExitAsync(_exitCts.Token).ConfigureAwait(false);
             int exitCode = _process.ExitCode;
-            string? signalName = ResolveSignalNameFromExitCode(exitCode);
+            string? signalName = ProcessExitClassifier.ResolveSignalNameFromExitCode(exitCode);
             bool wasSignaled = signalName is not null || Volatile.Read(ref _explicitTerminate) != 0;
             return (exitCode, signalName, wasSignaled);
 #endif
@@ -452,7 +447,7 @@ public sealed class LocalProcessHandle : IProcessHandle
         CleanupSecrets();
         ReleaseAdmissionSlot();
 
-        ProcessExitReason reason = ClassifyExitReason(
+        ProcessExitReason reason = ProcessExitClassifier.ClassifyExitReason(
             exitCode, signalName, wasSignaled, explicitTerminate, killedForMemory, cgroupOom);
         RecordExitTelemetry(reason, totalCpu, peakMemory);
 
@@ -465,158 +460,9 @@ public sealed class LocalProcessHandle : IProcessHandle
         };
     }
 
-    private static ProcessExitReason ClassifyExitReason(
-        int? exitCode,
-        string? signalName,
-        bool wasSignaled,
-        bool explicitTerminate,
-        bool killedForMemory,
-        bool cgroupOom)
-    {
-        if (killedForMemory)
-        {
-            return ProcessExitReason.MemoryLimitExceeded;
-        }
+    private void TrySendInterrupt() => PlatformProcessSignaler.SendInterrupt(_process, ProcessId);
 
-        if (cgroupOom || IsWindowsMemoryExitCode(exitCode) || (exitCode == 137 && !explicitTerminate))
-        {
-            return ProcessExitReason.Oom;
-        }
-
-        if (exitCode == 0 && !explicitTerminate && !wasSignaled)
-        {
-            return ProcessExitReason.Normal;
-        }
-
-        if (IsCrashSignal(signalName))
-        {
-            return ProcessExitReason.Crash;
-        }
-
-        if (wasSignaled || explicitTerminate)
-        {
-            return ProcessExitReason.Signaled;
-        }
-
-        return ProcessExitReason.NonZeroExit;
-    }
-
-    private static bool IsWindowsMemoryExitCode(int? exitCode)
-    {
-        if (!OperatingSystem.IsWindows() || exitCode is null)
-        {
-            return false;
-        }
-
-        return exitCode.Value is WindowsStatusNoMemory or WindowsStatusCommitmentLimit or WindowsErrorNotEnoughMemory;
-    }
-
-    private static bool IsCrashSignal(string? signalName)
-    {
-        return signalName is "SIGSEGV" or "SIGABRT" or "SIGBUS" or "SIGILL" or "SIGFPE" or "SIGSYS";
-    }
-
-#if NET11_0_OR_GREATER
-    private static string? ResolveSignalName(PosixSignal? signal, int? exitCode)
-    {
-        if (OperatingSystem.IsWindows() || signal is null)
-        {
-            return ResolveSignalNameFromExitCode(exitCode);
-        }
-
-        return signal.Value switch
-        {
-            PosixSignal.SIGHUP => "SIGHUP",
-            PosixSignal.SIGINT => "SIGINT",
-            PosixSignal.SIGQUIT => "SIGQUIT",
-            PosixSignal.SIGTERM => "SIGTERM",
-            PosixSignal.SIGKILL => "SIGKILL",
-            _ => MapNumericSignal((int)signal.Value) ?? ResolveSignalNameFromExitCode(exitCode),
-        };
-    }
-#endif
-
-    private static string? ResolveSignalNameFromExitCode(int? exitCode)
-    {
-        if (OperatingSystem.IsWindows() || exitCode is null || exitCode.Value <= 128)
-        {
-            return null;
-        }
-
-        return MapNumericSignal(exitCode.Value - 128);
-    }
-
-    private static string? MapNumericSignal(int signalNumber) => signalNumber switch
-    {
-        4 => "SIGILL",
-        6 => "SIGABRT",
-        7 when OperatingSystem.IsLinux() => "SIGBUS",
-        8 => "SIGFPE",
-        9 => "SIGKILL",
-        10 when OperatingSystem.IsMacOS() => "SIGBUS",
-        11 => "SIGSEGV",
-        12 when OperatingSystem.IsMacOS() => "SIGSYS",
-        15 => "SIGTERM",
-        31 when OperatingSystem.IsLinux() => "SIGSYS",
-        > 0 => string.Concat("SIG", signalNumber.ToString(CultureInfo.InvariantCulture)),
-        _ => null,
-    };
-
-    private void TrySendInterrupt()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-#if NET11_0_OR_GREATER
-        try
-        {
-            _ = _process.SafeHandle.Signal(PosixSignal.SIGINT);
-        }
-        catch (InvalidOperationException)
-        {
-            // Process already exited.
-        }
-#else
-        if (OperatingSystem.IsLinux())
-        {
-            _ = LinuxContainment.TryKillProcess(ProcessId, LinuxContainment.SigInt);
-        }
-        else if (OperatingSystem.IsMacOS())
-        {
-            _ = MacOsContainment.TryKillProcess(ProcessId, MacOsContainment.SigInt);
-        }
-#endif
-    }
-
-    private void TrySendGracefulTerminate()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            if (_jobObject is not null && _jobObject.TryTerminate(1))
-            {
-                return;
-            }
-
-            TryKillProcessTree();
-            return;
-        }
-
-        if (OperatingSystem.IsLinux())
-        {
-            LinuxContainment.KillProcessTreeSweep(ProcessId, LinuxContainment.SigTerm);
-            return;
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            MacOsContainment.KillProcessTreeSweep(ProcessId, MacOsContainment.SigTerm);
-            return;
-        }
-
-        TryKillProcessTree();
-    }
+    private void TrySendGracefulTerminate() => PlatformProcessSignaler.SendGracefulTerminate(_process, ProcessId, _jobObject);
 
     private async Task EscalateAfterGracePeriodAsync(CancellationToken ct)
     {
@@ -648,48 +494,8 @@ public sealed class LocalProcessHandle : IProcessHandle
         }
     }
 
-    private void KillTreeHard()
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            _ = _jobObject?.TryTerminate(1);
-            TryKillProcessTree();
-            return;
-        }
-
-        if (OperatingSystem.IsLinux())
-        {
-            _ = LinuxContainment.TryKillCgroup(_linuxCgroupPath);
-            _ = LinuxContainment.TryKillProcessGroup(ProcessId, LinuxContainment.SigKill);
-            TryKillProcessTree();
-            return;
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            MacOsContainment.KillProcessTreeSweep(ProcessId, MacOsContainment.SigKill);
-            TryKillProcessTree();
-            return;
-        }
-
-        TryKillProcessTree();
-    }
-
-    private void TryKillProcessTree()
-    {
-        try
-        {
-            _process.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException)
-        {
-            // Process already exited.
-        }
-        catch (Win32Exception)
-        {
-            // Best-effort termination during teardown.
-        }
-    }
+    private void KillTreeHard() =>
+        PlatformProcessSignaler.KillTreeHard(_process, ProcessId, _jobObject, _linuxCgroupPath);
 
     private TimeSpan? TryGetTotalProcessorTime()
     {
@@ -734,14 +540,14 @@ public sealed class LocalProcessHandle : IProcessHandle
             1,
             new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProcessExitReasonTag, reason.ToString()));
 
-        if (totalCpu is TimeSpan cpu && cpu > TimeSpan.Zero)
+        if (totalCpu is { } cpu && cpu > TimeSpan.Zero)
         {
             AgentSdkDiagnostics.ProcessCpuTime.Add(
                 cpu.TotalSeconds,
                 new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProcessHostKindTag, "local"));
         }
 
-        if (peakMemory is long mem && mem > 0)
+        if (peakMemory is { } mem && mem > 0)
         {
             AgentSdkDiagnostics.ProcessMemoryUsage.Record(
                 mem,
@@ -783,11 +589,16 @@ public sealed class LocalProcessHandle : IProcessHandle
         while (Interlocked.CompareExchange(ref target, candidate, current) != current);
     }
 
-    private static void DisposeStreamQuietly(Action disposeAction)
+    private static void DisposeStreamQuietly(IDisposable? disposable)
     {
+        if (disposable is null)
+        {
+            return;
+        }
+
         try
         {
-            disposeAction();
+            disposable.Dispose();
         }
         catch (Exception ex) when (ex is IOException or InvalidOperationException or ObjectDisposedException)
         {

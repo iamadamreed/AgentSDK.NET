@@ -55,6 +55,7 @@ public sealed class Utf8LinePipeReader
     {
         ulong lineNumber = 0;
         Exception? completionError = null;
+        List<ReadOnlyMemory<byte>>? reusableLines = null;
 
         try
         {
@@ -62,27 +63,33 @@ public sealed class Utf8LinePipeReader
             {
                 ReadResult result = await _reader.ReadAsync(ct).ConfigureAwait(false);
                 ReadOnlySequence<byte> buffer = result.Buffer;
+                reusableLines?.Clear();
 
                 int lineCount = ParseChunk(
                     ref buffer,
                     result.IsCompleted,
                     _maxLineBytes,
                     out ReadOnlyMemory<byte> singleLine,
-                    out List<ReadOnlyMemory<byte>>? lines);
+                    ref reusableLines);
 
                 _reader.AdvanceTo(buffer.Start, buffer.End);
 
-                if (lineCount == 1)
+                if (lineCount > 0)
                 {
-                    lineNumber++;
-                    yield return new TimestampedLine(lineNumber, _timeProvider.GetUtcNow(), singleLine);
-                }
-                else if (lines is not null)
-                {
-                    foreach (ReadOnlyMemory<byte> line in lines)
+                    bool batchTimestamp = ReferenceEquals(_timeProvider, TimeProvider.System);
+                    DateTimeOffset chunkTimestampUtc = batchTimestamp ? _timeProvider.GetUtcNow() : default;
+                    if (lineCount == 1)
                     {
                         lineNumber++;
-                        yield return new TimestampedLine(lineNumber, _timeProvider.GetUtcNow(), line);
+                        yield return new TimestampedLine(lineNumber, batchTimestamp ? chunkTimestampUtc : _timeProvider.GetUtcNow(), singleLine);
+                    }
+                    else if (reusableLines is not null)
+                    {
+                        for (int i = 0; i < reusableLines.Count; i++)
+                        {
+                            lineNumber++;
+                            yield return new TimestampedLine(lineNumber, batchTimestamp ? chunkTimestampUtc : _timeProvider.GetUtcNow(), reusableLines[i]);
+                        }
                     }
                 }
 
@@ -103,10 +110,9 @@ public sealed class Utf8LinePipeReader
         bool isCompleted,
         int maxLineBytes,
         out ReadOnlyMemory<byte> singleLine,
-        out List<ReadOnlyMemory<byte>>? lines)
+        ref List<ReadOnlyMemory<byte>>? lines)
     {
         singleLine = ReadOnlyMemory<byte>.Empty;
-        lines = null;
         int lineCount = 0;
 
         while (TryExtractLine(ref buffer, maxLineBytes, out ReadOnlyMemory<byte> payload))
@@ -144,7 +150,15 @@ public sealed class Utf8LinePipeReader
         }
         else
         {
-            lines ??= [singleLine];
+            if (lines is null)
+            {
+                lines = [singleLine];
+            }
+            else if (lineCount == 1)
+            {
+                lines.Add(singleLine);
+            }
+
             lines.Add(payload);
         }
 

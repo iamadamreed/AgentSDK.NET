@@ -311,13 +311,13 @@ internal static unsafe partial class LinuxContainment
             _ = TrySetLimit(processId, RlimitCore, 0, 0);
         }
 
-        if (limits.MaxOpenFiles is int maxFiles && maxFiles > 0)
+        if (limits.MaxOpenFiles is { } maxFiles && maxFiles > 0)
         {
             ulong limit = (ulong)maxFiles;
             _ = TrySetLimit(processId, RlimitNoFile, limit, limit);
         }
 
-        if (limits.MaxFileSizeBytes is long maxFileSize && maxFileSize > 0)
+        if (limits.MaxFileSizeBytes is { } maxFileSize && maxFileSize > 0)
         {
             ulong limit = (ulong)maxFileSize;
             _ = TrySetLimit(processId, RlimitFsize, limit, limit);
@@ -346,12 +346,12 @@ internal static unsafe partial class LinuxContainment
         }
 
         bool applied = false;
-        if (limits.MemoryMaxBytes is long memoryMax && memoryMax > 0)
+        if (limits.MemoryMaxBytes is { } memoryMax && memoryMax > 0)
         {
             applied |= TryWriteCgroupFile(cgroupPath, "memory.max", memoryMax.ToString(CultureInfo.InvariantCulture));
         }
 
-        if (limits.MemoryHighBytes is long memoryHigh && memoryHigh > 0)
+        if (limits.MemoryHighBytes is { } memoryHigh && memoryHigh > 0)
         {
             applied |= TryWriteCgroupFile(cgroupPath, "memory.high", memoryHigh.ToString(CultureInfo.InvariantCulture));
         }

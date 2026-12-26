@@ -105,7 +105,7 @@ internal sealed unsafe partial class Win32JobObject : IDisposable
         JobObjectExtendedLimitInformation extended = default;
         uint flags = JobObjectLimitKillOnJobClose | JobObjectLimitDieOnUnhandledException;
 
-        if (limits.MemoryMaxBytes is long memoryMax && memoryMax > 0)
+        if (limits.MemoryMaxBytes is { } memoryMax && memoryMax > 0)
         {
             flags |= JobObjectLimitJobMemory | JobObjectLimitProcessMemory;
             nuint memoryLimit = (nuint)memoryMax;
@@ -113,7 +113,7 @@ internal sealed unsafe partial class Win32JobObject : IDisposable
             extended.ProcessMemoryLimit = memoryLimit;
         }
 
-        if (limits.PidsMax is int pidsMax && pidsMax > 0)
+        if (limits.PidsMax is { } pidsMax && pidsMax > 0)
         {
             flags |= JobObjectLimitActiveProcess;
             extended.BasicLimitInformation.ActiveProcessLimit = (uint)pidsMax;
@@ -130,7 +130,7 @@ internal sealed unsafe partial class Win32JobObject : IDisposable
             return false;
         }
 
-        if (limits.CpuQuotaPercent is int cpuPercent && cpuPercent > 0)
+        if (limits.CpuQuotaPercent is { } cpuPercent && cpuPercent > 0)
         {
             int cpuRate = Math.Clamp((cpuPercent * 100) / Math.Max(1, Environment.ProcessorCount), 1, 10_000);
             JobObjectCpuRateControlInformation cpuInfo = new()

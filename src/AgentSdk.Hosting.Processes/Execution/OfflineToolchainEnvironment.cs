@@ -72,7 +72,7 @@ public static class OfflineToolchainEnvironment
 
         foreach (KeyValuePair<string, string> entry in DefaultVariables)
         {
-            if (LinuxBwrapSandboxBuilder.IsSensitiveEnvironmentVariable(entry.Key))
+            if (SandboxPolicyHelpers.IsSensitiveEnvironmentVariable(entry.Key))
             {
                 continue;
             }

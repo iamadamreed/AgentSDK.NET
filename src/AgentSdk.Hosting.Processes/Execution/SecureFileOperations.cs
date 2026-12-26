@@ -2,17 +2,15 @@ using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using AgentSdk.Hosting.Processes.Execution.Native;
 
-namespace AgentSdk.Hosting.Processes.Holder;
+namespace AgentSdk.Hosting.Processes.Execution;
 
 /// <summary>
-/// Restricted directory creation, atomic owner-only JSON persistence, and advisory lock helpers for holder state.
+/// Shared owner-only directory creation, atomic restricted file/JSON persistence,
+/// advisory lock file acquisition, zero-wipe secret deletion, and best-effort cleanup.
 /// </summary>
-internal static class HolderFileSecurity
+internal static class SecureFileOperations
 {
-    internal const string MetadataFileName = "holder-meta.json";
-    internal const string LaunchSpecFileName = "holder-spec.json";
-    internal const string JournalFileName = "journal.agjf";
-    internal const string LockFileName = "holder.lock";
+    private static readonly byte[] s_zeroBlock = new byte[4096];
 
     internal static void CreateRestrictedDirectory(string directoryPath)
     {
@@ -30,6 +28,34 @@ internal static class HolderFileSecurity
         Directory.CreateDirectory(directoryPath, mode);
         WindowsSecretAcl.EnsureNotReparsePoint(directoryPath);
         File.SetUnixFileMode(directoryPath, mode);
+    }
+
+    internal static async Task WriteRestrictedFileAsync(
+        string path,
+        ReadOnlyMemory<byte> content,
+        CancellationToken ct = default)
+    {
+        FileStreamOptions options = new()
+        {
+            Mode = FileMode.CreateNew,
+            Access = FileAccess.Write,
+            Share = FileShare.None,
+            Options = FileOptions.Asynchronous,
+        };
+
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        FileStream stream = new(path, options);
+        await using (stream.ConfigureAwait(false))
+        {
+            await stream.WriteAsync(content, ct).ConfigureAwait(false);
+            await stream.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        ApplyOwnerOnlyFilePermissions(path);
     }
 
     internal static async Task WriteAtomicRestrictedJsonAsync<T>(
@@ -50,27 +76,7 @@ internal static class HolderFileSecurity
 
         try
         {
-            FileStreamOptions options = new()
-            {
-                Mode = FileMode.CreateNew,
-                Access = FileAccess.Write,
-                Share = FileShare.None,
-                Options = FileOptions.Asynchronous,
-            };
-
-            if (!OperatingSystem.IsWindows())
-            {
-                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-            }
-
-            FileStream stream = new(tempPath, options);
-            await using (stream.ConfigureAwait(false))
-            {
-                await stream.WriteAsync(jsonBytes, ct).ConfigureAwait(false);
-                await stream.FlushAsync(ct).ConfigureAwait(false);
-            }
-
-            ApplyOwnerOnlyFilePermissions(tempPath);
+            await WriteRestrictedFileAsync(tempPath, jsonBytes, ct).ConfigureAwait(false);
             File.Move(tempPath, fullPath, overwrite: true);
         }
         catch
@@ -139,6 +145,61 @@ internal static class HolderFileSecurity
         else
         {
             File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+    }
+
+    internal static void ZeroAndDeleteSecrets(IReadOnlyList<string> secretFiles, string? secretsDirectory)
+    {
+        foreach (string path in secretFiles)
+        {
+            ZeroAndDeleteFile(path);
+        }
+
+        if (!string.IsNullOrEmpty(secretsDirectory))
+        {
+            try
+            {
+                if (Directory.Exists(secretsDirectory))
+                {
+                    Directory.Delete(secretsDirectory, recursive: true);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort cleanup.
+            }
+        }
+    }
+
+    internal static void ZeroAndDeleteFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            long length = new FileInfo(path).Length;
+            if (length > 0)
+            {
+                using FileStream stream = new(path, FileMode.Open, FileAccess.Write, FileShare.None);
+                long remaining = length;
+                while (remaining > 0)
+                {
+                    int toWrite = (int)Math.Min(remaining, s_zeroBlock.Length);
+                    stream.Write(s_zeroBlock, 0, toWrite);
+                    remaining -= toWrite;
+                }
+
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Best-effort cleanup; never throw during process exit or dispose.
         }
     }
 

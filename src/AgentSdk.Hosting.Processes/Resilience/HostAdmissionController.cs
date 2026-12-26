@@ -65,7 +65,7 @@ public sealed class HostAdmissionController : IHostAdmissionController
                     _options.ProbeCacheInterval));
             }
 
-            if (TryGetMemoryLoadRatio(now) is double memoryRatio && memoryRatio >= _options.MaxMemoryLoadRatio)
+            if (TryGetMemoryLoadRatio(now) is { } memoryRatio && memoryRatio >= _options.MaxMemoryLoadRatio)
             {
                 return ValueTask.FromResult(AdmissionDecision.Deny(
                     $"Host memory load ratio ({memoryRatio:F2}) exceeded threshold ({_options.MaxMemoryLoadRatio:F2}).",
@@ -124,7 +124,7 @@ public sealed class HostAdmissionController : IHostAdmissionController
 
         string? workRoot = TryGetDriveRoot(workingDirectory);
         if (workRoot is not null
-            && TryGetAvailableFreeBytes(workRoot, now) is long workFreeBytes
+            && TryGetAvailableFreeBytes(workRoot, now) is { } workFreeBytes
             && workFreeBytes < _options.MinFreeDiskBytes)
         {
             return AdmissionDecision.Deny(
@@ -141,7 +141,7 @@ public sealed class HostAdmissionController : IHostAdmissionController
 
             if (tempRoot is not null
                 && !comparer.Equals(tempRoot, workRoot)
-                && TryGetAvailableFreeBytes(tempRoot, now) is long tempFreeBytes
+                && TryGetAvailableFreeBytes(tempRoot, now) is { } tempFreeBytes
                 && tempFreeBytes < _options.MinFreeDiskBytes)
             {
                 return AdmissionDecision.Deny(

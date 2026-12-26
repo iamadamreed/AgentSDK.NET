@@ -2,6 +2,7 @@ using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Security;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Git;
 
@@ -21,12 +22,6 @@ namespace AgentSdk.Hosting.Processes.Git;
 public sealed class SafeGitWorkspaceCloner
 {
     private static readonly SessionId s_gitSessionId = new("git-host");
-    private static readonly string[] s_unixSystemBinDirectories =
-    [
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-    ];
 
     private static readonly string[] s_hardenedGitConfigArgs =
     [
@@ -226,33 +221,14 @@ public sealed class SafeGitWorkspaceCloner
         IReadOnlyList<string> arguments,
         CancellationToken ct = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
-        ArgumentNullException.ThrowIfNull(arguments);
-
-        List<string> safeArguments = BuildSafeArguments(arguments, allowLocalFileProtocol: false);
-        AgentLaunchPlan plan = new()
-        {
-            ExecutablePath = _gitExecutablePath,
-            Arguments = safeArguments,
-            WorkingDirectory = workingDirectory,
-            Environment = BuildGitEnvironment(_gitExecutablePath, allowLocalFileProtocol: false),
-        };
-
-        ulong epoch = unchecked((ulong)Interlocked.Increment(ref _nextEpoch));
-        ProcessLaunchRequest request = new(s_gitSessionId, epoch, plan);
-
         List<string> capturedLines = [];
-        IProcessHandle handle = await _processHost.LaunchAsync(request, ct).ConfigureAwait(false);
-        await using (handle.ConfigureAwait(false))
-        {
-            Task drainStdout = CaptureStdoutAsync(handle, capturedLines, ct);
-            Task drainStderr = DrainStderrAsync(handle, ct);
-
-            ProcessExitInfo exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
-            await Task.WhenAll(drainStdout, drainStderr).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
-            return (exitInfo, capturedLines);
-        }
+        ProcessExitInfo exitInfo = await LaunchAndDrainGitCommandAsync(
+            workingDirectory,
+            arguments,
+            allowLocalFileProtocol: false,
+            capturedLines,
+            ct).ConfigureAwait(false);
+        return (exitInfo, capturedLines);
     }
 
     /// <summary>
@@ -274,17 +250,24 @@ public sealed class SafeGitWorkspaceCloner
             ct);
     }
 
-    private async Task<ProcessExitInfo> RunSafeGitCommandCoreAsync(
+    private Task<ProcessExitInfo> RunSafeGitCommandCoreAsync(
         string workingDirectory,
         IReadOnlyList<string> arguments,
         bool allowLocalFileProtocol,
+        CancellationToken ct) =>
+        LaunchAndDrainGitCommandAsync(workingDirectory, arguments, allowLocalFileProtocol, capturedLines: null, ct);
+
+    private async Task<ProcessExitInfo> LaunchAndDrainGitCommandAsync(
+        string workingDirectory,
+        IReadOnlyList<string> arguments,
+        bool allowLocalFileProtocol,
+        List<string>? capturedLines,
         CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
         ArgumentNullException.ThrowIfNull(arguments);
 
         List<string> safeArguments = BuildSafeArguments(arguments, allowLocalFileProtocol);
-
         AgentLaunchPlan plan = new()
         {
             ExecutablePath = _gitExecutablePath,
@@ -299,7 +282,9 @@ public sealed class SafeGitWorkspaceCloner
         IProcessHandle handle = await _processHost.LaunchAsync(request, ct).ConfigureAwait(false);
         await using (handle.ConfigureAwait(false))
         {
-            Task drainStdout = DrainStdoutAsync(handle, ct);
+            Task drainStdout = capturedLines is not null
+                ? CaptureStdoutAsync(handle, capturedLines, ct)
+                : DrainStdoutAsync(handle, ct);
             Task drainStderr = DrainStderrAsync(handle, ct);
 
             ProcessExitInfo exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
@@ -474,25 +459,6 @@ public sealed class SafeGitWorkspaceCloner
         string gitExecutablePath,
         bool allowLocalFileProtocol)
     {
-        List<string> pathEntries = [];
-        string? exeDir = Path.IsPathRooted(gitExecutablePath) ? Path.GetDirectoryName(gitExecutablePath) : null;
-        if (!string.IsNullOrWhiteSpace(exeDir))
-        {
-            pathEntries.Add(exeDir);
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            if (!string.IsNullOrWhiteSpace(Environment.SystemDirectory))
-            {
-                pathEntries.Add(Environment.SystemDirectory);
-            }
-        }
-        else
-        {
-            pathEntries.AddRange(s_unixSystemBinDirectories);
-        }
-
         return new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["GIT_TERMINAL_PROMPT"] = "0",
@@ -501,7 +467,7 @@ public sealed class SafeGitWorkspaceCloner
             ["GIT_NO_REPLACE_OBJECTS"] = "1",
             ["GIT_ALLOW_PROTOCOL"] = allowLocalFileProtocol ? "https:ssh:file" : "https:ssh",
             ["LANG"] = "en_US.UTF-8",
-            ["PATH"] = string.Join(Path.PathSeparator, pathEntries),
+            ["PATH"] = SafeEnvironmentBuilder.BuildSafePath(gitExecutablePath),
         };
     }
 

@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Globalization;
-using System.Runtime.InteropServices;
 using System.Text;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Errors;
@@ -27,7 +25,9 @@ namespace AgentSdk.Hosting.Processes.Execution;
 /// </remarks>
 public sealed partial class LocalProcessHost : IProcessHost
 {
+#if NET11_0_OR_GREATER
     private const int MaxPipeCredentialBytes = 16 * 1024;
+#endif
 
     // Emit no UTF-8 BOM so redirected stdin/stdout/stderr never prepend U+FEFF to JSON/NDJSON frames.
     private static readonly Encoding s_utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
@@ -138,28 +138,8 @@ public sealed partial class LocalProcessHost : IProcessHost
         return Task.FromResult<IProcessHandle?>(null);
     }
 
-    internal static void ZeroAndDeleteSecrets(IReadOnlyList<string> secretFiles, string? secretsDirectory)
-    {
-        foreach (string path in secretFiles)
-        {
-            ZeroAndDeleteFile(path);
-        }
-
-        if (!string.IsNullOrEmpty(secretsDirectory))
-        {
-            try
-            {
-                if (Directory.Exists(secretsDirectory))
-                {
-                    Directory.Delete(secretsDirectory, recursive: true);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                // Best-effort cleanup.
-            }
-        }
-    }
+    internal static void ZeroAndDeleteSecrets(IReadOnlyList<string> secretFiles, string? secretsDirectory) =>
+        SecureFileOperations.ZeroAndDeleteSecrets(secretFiles, secretsDirectory);
 
     private async Task<bool> TryAcquireAdmissionSlotAsync(
         string workingDirectory,
@@ -227,39 +207,6 @@ public sealed partial class LocalProcessHost : IProcessHost
         handles.Clear();
     }
 
-    private static void ZeroAndDeleteFile(string path)
-    {
-        try
-        {
-            if (!File.Exists(path))
-            {
-                return;
-            }
-
-            long length = new FileInfo(path).Length;
-            if (length > 0)
-            {
-                using FileStream stream = new(path, FileMode.Open, FileAccess.Write, FileShare.None);
-                byte[] zeros = new byte[(int)Math.Min(length, 4096)];
-                long remaining = length;
-                while (remaining > 0)
-                {
-                    int toWrite = (int)Math.Min(remaining, zeros.Length);
-                    stream.Write(zeros, 0, toWrite);
-                    remaining -= toWrite;
-                }
-
-                stream.Flush(flushToDisk: true);
-            }
-
-            File.Delete(path);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Best-effort cleanup; never throw during process exit or dispose.
-        }
-    }
-
     private static string ResolveBaseTempDirectory(AgentLaunchPlan plan)
     {
         return plan.Environment.TryGetValue("TMPDIR", out string? envTempDir)
@@ -296,6 +243,9 @@ public sealed partial class LocalProcessHost : IProcessHost
 
     private static ProcessStartInfo BuildProcessStartInfo(AgentLaunchPlan plan, ProcessContainmentPolicy policy)
     {
+#if !NET11_0_OR_GREATER
+        _ = policy;
+#endif
         // Intentionally leave UseShellExecute unset (defaults to false) so NativeAOT trims shell-execution code.
 #pragma warning disable MA0163
         ProcessStartInfo startInfo = new()
@@ -491,7 +441,7 @@ public sealed partial class LocalProcessHost : IProcessHost
             startInfo.InheritedHandles.Add(readEnd);
             inheritedReadEnds.Add(readEnd);
 
-            string fdText = ((int)readEnd.DangerousGetHandle()).ToString(CultureInfo.InvariantCulture);
+            string fdText = ((int)readEnd.DangerousGetHandle()).ToString(System.Globalization.CultureInfo.InvariantCulture);
             startInfo.Environment[binding.TargetEnvVar] = binding.TargetEnvVar.EndsWith("_FILE_DESCRIPTOR", StringComparison.Ordinal)
                 ? fdText
                 : string.Concat("/dev/fd/", fdText);
@@ -507,6 +457,9 @@ public sealed partial class LocalProcessHost : IProcessHost
             throw;
         }
 #else
+        _ = binding;
+        _ = startInfo;
+        _ = inheritedReadEnds;
         return false;
 #endif
     }
@@ -516,8 +469,8 @@ public sealed partial class LocalProcessHost : IProcessHost
         string secretsRoot = Path.Combine(baseTempDir, ".secrets");
         string launchSecretsDir = Path.Combine(secretsRoot, Guid.NewGuid().ToString("N"));
 
-        CreateRestrictedDirectory(secretsRoot);
-        CreateRestrictedDirectory(launchSecretsDir);
+        SecureFileOperations.CreateRestrictedDirectory(secretsRoot);
+        SecureFileOperations.CreateRestrictedDirectory(launchSecretsDir);
         return launchSecretsDir;
     }
 
@@ -529,55 +482,8 @@ public sealed partial class LocalProcessHost : IProcessHost
     {
         string safeName = SanitizeFileName(binding.Name);
         string secretPath = Path.Combine(launchSecretsDir, $"{index:D2}-{safeName}");
-
-        FileStreamOptions options = new()
-        {
-            Mode = FileMode.CreateNew,
-            Access = FileAccess.Write,
-            Share = FileShare.None,
-            Options = FileOptions.Asynchronous,
-        };
-
-        if (!OperatingSystem.IsWindows())
-        {
-            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        }
-
-        FileStream stream = new(secretPath, options);
-        await using (stream.ConfigureAwait(false))
-        {
-            await stream.WriteAsync(binding.SecretBytes, ct).ConfigureAwait(false);
-            await stream.FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            WindowsSecretAcl.ApplyFileAcl(secretPath);
-        }
-        else
-        {
-            File.SetUnixFileMode(secretPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-        }
-
+        await SecureFileOperations.WriteRestrictedFileAsync(secretPath, binding.SecretBytes, ct).ConfigureAwait(false);
         return secretPath;
-    }
-
-    private static void CreateRestrictedDirectory(string directoryPath)
-    {
-        WindowsSecretAcl.EnsureNotReparsePoint(directoryPath);
-
-        if (OperatingSystem.IsWindows())
-        {
-            Directory.CreateDirectory(directoryPath);
-            WindowsSecretAcl.EnsureNotReparsePoint(directoryPath);
-            WindowsSecretAcl.ApplyDirectoryAcl(directoryPath);
-            return;
-        }
-
-        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-        Directory.CreateDirectory(directoryPath, mode);
-        WindowsSecretAcl.EnsureNotReparsePoint(directoryPath);
-        File.SetUnixFileMode(directoryPath, mode);
     }
 
     private static string SanitizeFileName(string name)

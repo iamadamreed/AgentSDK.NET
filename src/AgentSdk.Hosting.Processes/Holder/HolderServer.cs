@@ -1,5 +1,3 @@
-using System.IO.Pipes;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Hosting;
@@ -14,6 +12,11 @@ namespace AgentSdk.Hosting.Processes.Holder;
 /// </summary>
 public sealed partial class HolderServer : IAsyncDisposable
 {
+    internal const string MetadataFileName = "holder-meta.json";
+    internal const string LaunchSpecFileName = "holder-spec.json";
+    internal const string JournalFileName = "journal.agjf";
+    internal const string LockFileName = "holder.lock";
+
     private const int DefaultStdoutDrainMs = 1500;
     private static readonly TimeSpan s_minTimerInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxTimerInterval = TimeSpan.FromSeconds(1);
@@ -34,7 +37,7 @@ public sealed partial class HolderServer : IAsyncDisposable
     private HolderFrameJournal? _journal;
     private LocalProcessHost? _localHost;
     private IProcessHandle? _childHandle;
-    private Socket? _unixListener;
+    private HolderIpcListener? _ipcListener;
     private ITimer? _leaseTimer;
     private Task? _stdoutTask;
     private Task? _stderrTask;
@@ -159,11 +162,15 @@ public sealed partial class HolderServer : IAsyncDisposable
 
         if (!OperatingSystem.IsWindows())
         {
-            HolderFileSecurity.TryDeleteFile(_socketOrPipePath);
+            SecureFileOperations.TryDeleteFile(_socketOrPipePath);
         }
 
         _journal?.Dispose();
-        _lockFile?.Dispose();
+        if (_lockFile is not null)
+        {
+            await _lockFile.DisposeAsync().ConfigureAwait(false);
+        }
+
         _serverCts.Dispose();
         _dispatchGate.Dispose();
         _ = _completionTcs.TrySetResult();
@@ -171,13 +178,13 @@ public sealed partial class HolderServer : IAsyncDisposable
 
     private async Task StartCoreAsync(CancellationToken ct)
     {
-        HolderFileSecurity.CreateRestrictedDirectory(_stateDirectory);
-        string lockPath = Path.Combine(_stateDirectory, HolderFileSecurity.LockFileName);
-        _lockFile = HolderFileSecurity.TryAcquireLockFile(lockPath)
+        SecureFileOperations.CreateRestrictedDirectory(_stateDirectory);
+        string lockPath = Path.Combine(_stateDirectory, LockFileName);
+        _lockFile = SecureFileOperations.TryAcquireLockFile(lockPath)
             ?? throw new IOException($"Unable to acquire holder lock file '{lockPath}'.");
 
-        _journalPath = Path.Combine(_stateDirectory, HolderFileSecurity.JournalFileName);
-        _metadataPath = Path.Combine(_stateDirectory, HolderFileSecurity.MetadataFileName);
+        _journalPath = Path.Combine(_stateDirectory, JournalFileName);
+        _metadataPath = Path.Combine(_stateDirectory, MetadataFileName);
         _journal = HolderFrameJournal.OpenOrRecover(_journalPath, _options.MaxJournalBytes);
         _stderrLineCounter = _journal.LastStderrLine;
 
@@ -194,34 +201,14 @@ public sealed partial class HolderServer : IAsyncDisposable
             ? HolderIpcPeerAuth.ComputeNamedPipeName(_stateDirectory, _request.SessionId, _request.AgentEpoch)
             : HolderIpcPeerAuth.ComputeUnixSocketPath(_stateDirectory, _request.SessionId, _request.AgentEpoch);
 
-        BindUnixListenerIfNeeded(_socketOrPipePath);
+        HolderIpcListener listener = new(_socketOrPipePath, _options.RequirePeerCredentialCheck);
+        listener.Bind();
+        _ipcListener = listener;
+
         RenewLeaseInternal(_parentLeaseTtl);
         await PersistMetadataAsync(exited: false, ct).ConfigureAwait(false);
 
         StartBackgroundLoops();
-    }
-
-    private void BindUnixListenerIfNeeded(string socketPath)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        HolderFileSecurity.TryDeleteFile(socketPath);
-        Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        try
-        {
-            listener.Bind(new UnixDomainSocketEndPoint(socketPath));
-            listener.Listen(backlog: 8);
-            HolderFileSecurity.ApplyOwnerOnlyFilePermissions(socketPath);
-            _unixListener = listener;
-        }
-        catch
-        {
-            listener.Dispose();
-            throw;
-        }
     }
 
     private void StartBackgroundLoops()
@@ -392,7 +379,7 @@ public sealed partial class HolderServer : IAsyncDisposable
 
         if (!OperatingSystem.IsWindows())
         {
-            HolderFileSecurity.TryDeleteFile(_socketOrPipePath);
+            SecureFileOperations.TryDeleteFile(_socketOrPipePath);
         }
 
         DisposeListener();
@@ -421,7 +408,13 @@ public sealed partial class HolderServer : IAsyncDisposable
     {
         while (!_serverCts.IsCancellationRequested && Volatile.Read(ref _exited) == 0)
         {
-            Stream? stream = await AcceptSingleClientAsync().ConfigureAwait(false);
+            HolderIpcListener? listener = Volatile.Read(ref _ipcListener);
+            if (listener is null)
+            {
+                break;
+            }
+
+            Stream? stream = await listener.AcceptClientAsync(_serverCts.Token).ConfigureAwait(false);
             if (stream is null)
             {
                 break;
@@ -429,62 +422,6 @@ public sealed partial class HolderServer : IAsyncDisposable
 
             _ = Task.Run(() => ServeClientAsync(stream));
         }
-    }
-
-    private async Task<Stream?> AcceptSingleClientAsync()
-    {
-        try
-        {
-            return OperatingSystem.IsWindows()
-                ? await AcceptNamedPipeClientAsync().ConfigureAwait(false)
-                : await AcceptUnixSocketClientAsync().ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (_serverCts.IsCancellationRequested)
-        {
-            return null;
-        }
-        catch (Exception ex) when (ex is SocketException or IOException or ObjectDisposedException)
-        {
-            return null;
-        }
-    }
-
-    private async Task<Stream?> AcceptNamedPipeClientAsync()
-    {
-        NamedPipeServerStream pipe = new(
-            _socketOrPipePath!,
-            PipeDirection.InOut,
-            NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
-        try
-        {
-            await pipe.WaitForConnectionAsync(_serverCts.Token).ConfigureAwait(false);
-            return pipe;
-        }
-        catch
-        {
-            await pipe.DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private async Task<Stream?> AcceptUnixSocketClientAsync()
-    {
-        Socket? listener = _unixListener;
-        if (listener is null)
-        {
-            return null;
-        }
-
-        Socket clientSocket = await listener.AcceptAsync(_serverCts.Token).ConfigureAwait(false);
-        if (_options.RequirePeerCredentialCheck && !HolderIpcPeerAuth.IsAuthorizedPeer(clientSocket))
-        {
-            clientSocket.Dispose();
-            return null;
-        }
-
-        return new NetworkStream(clientSocket, ownsSocket: true);
     }
 
     private async Task ServeClientAsync(Stream stream)
@@ -556,7 +493,7 @@ public sealed partial class HolderServer : IAsyncDisposable
     {
         ulong afterStdout = command.AfterStdoutLine ?? 0;
         ulong afterStderr = command.AfterStderrLine ?? 0;
-        if (command.LeaseTtlMs is long leaseMs && leaseMs > 0)
+        if (command.LeaseTtlMs is { } leaseMs && leaseMs > 0)
         {
             RenewLeaseInternal(TimeSpan.FromMilliseconds(leaseMs));
             await PersistMetadataSafelyAsync(exited: Volatile.Read(ref _exited) != 0).ConfigureAwait(false);
@@ -645,7 +582,7 @@ public sealed partial class HolderServer : IAsyncDisposable
 
     private async Task HandleRenewLeaseAsync(ClientSession session, HolderIpcCommand command)
     {
-        TimeSpan extension = command.ExtensionMs is long ms && ms > 0
+        TimeSpan extension = command.ExtensionMs is { } ms && ms > 0
             ? TimeSpan.FromMilliseconds(ms)
             : _parentLeaseTtl;
         DateTimeOffset expiresAt = RenewLeaseInternal(extension);
@@ -755,7 +692,7 @@ public sealed partial class HolderServer : IAsyncDisposable
             StateDirectory = _stateDirectory,
             Exited = exited,
         };
-        await HolderFileSecurity.WriteAtomicRestrictedJsonAsync(
+        await SecureFileOperations.WriteAtomicRestrictedJsonAsync(
             _metadataPath!,
             metadata,
             HolderJsonContext.Default.HolderMetadata,
@@ -815,7 +752,7 @@ public sealed partial class HolderServer : IAsyncDisposable
 
     private void DisposeListener()
     {
-        Socket? listener = Interlocked.Exchange(ref _unixListener, null);
+        HolderIpcListener? listener = Interlocked.Exchange(ref _ipcListener, null);
         listener?.Dispose();
     }
 

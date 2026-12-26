@@ -1,7 +1,8 @@
+using System.Buffers;
 using System.Buffers.Binary;
 using System.Text.Json;
 using AgentSdk.Abstractions.Hosting;
-using AgentSdk.Hosting.Processes.Execution.Native;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Holder;
 
@@ -19,12 +20,18 @@ public sealed class HolderFrameJournal : IDisposable
     private const int FooterLength = 4; // CRC-32
     private const int FrameOverhead = HeaderLength + FooterLength; // 29 bytes
     private const int MaxFramePayloadBytes = 64 * 1024 * 1024;
-    private static readonly byte[] s_magic = [(byte)'A', (byte)'G', (byte)'J', (byte)'F'];
+    private const int StackallocFrameThreshold = 1024;
+    private const int InitialRecoveryPayloadBuffer = 4096;
+
+    private static ReadOnlySpan<byte> Magic => "AGJF"u8;
 
     private readonly Lock _gate = new();
     private readonly FileStream _stream;
     private readonly long _maxJournalBytes;
-    private readonly List<FrameIndexEntry> _entries = [];
+    private readonly List<FrameIndexEntry> _stdoutEntries = [];
+    private readonly List<FrameIndexEntry> _stderrEntries = [];
+    private bool _stdoutSorted = true;
+    private bool _stderrSorted = true;
     private long _currentLength;
     private ulong _lastStdoutLine;
     private ulong _lastStderrLine;
@@ -90,7 +97,7 @@ public sealed class HolderFrameJournal : IDisposable
         string? parentDir = Path.GetDirectoryName(fullPath);
         if (!string.IsNullOrEmpty(parentDir))
         {
-            HolderFileSecurity.CreateRestrictedDirectory(parentDir);
+            SecureFileOperations.CreateRestrictedDirectory(parentDir);
         }
 
         FileStream stream = OpenJournalStream(fullPath);
@@ -117,7 +124,7 @@ public sealed class HolderFrameJournal : IDisposable
     /// <param name="timestampUtc">UTC timestamp for the frame.</param>
     /// <param name="payload">Raw UTF-8 payload bytes.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>A completed <see cref="ValueTask"/> once the frame is flushed to the OS page cache (or dropped on cap).</returns>
+    /// <returns>A completed <see cref="ValueTask"/> once the frame is appended (and flushed on exit frames).</returns>
     public ValueTask AppendAsync(
         HolderFrameKind kind,
         ulong lineNumber,
@@ -166,23 +173,26 @@ public sealed class HolderFrameJournal : IDisposable
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            List<FrameIndexEntry> matching = [];
-            for (int i = 0; i < _entries.Count; i++)
+            List<FrameIndexEntry>? list = kind switch
             {
-                FrameIndexEntry entry = _entries[i];
-                if (entry.Kind == kind && entry.LineNumber > afterLine)
-                {
-                    matching.Add(entry);
-                }
-            }
+                HolderFrameKind.Stdout => _stdoutEntries,
+                HolderFrameKind.Stderr => _stderrEntries,
+                _ => null,
+            };
 
-            if (matching.Count == 0)
+            if (list is null || list.Count == 0)
             {
                 return [];
             }
 
-            matching.Sort(static (a, b) => a.LineNumber.CompareTo(b.LineNumber));
-            return ReadMatchingFramesLocked(matching);
+            EnsureSortedLocked(kind, list);
+            int startIndex = FindFirstGreaterThan(list, afterLine);
+            if (startIndex >= list.Count)
+            {
+                return [];
+            }
+
+            return ReadMatchingFramesLocked(list, startIndex);
         }
     }
 
@@ -220,14 +230,7 @@ public sealed class HolderFrameJournal : IDisposable
         FileStream stream = new(fullPath, options);
         if (!existed)
         {
-            if (OperatingSystem.IsWindows())
-            {
-                WindowsSecretAcl.ApplyFileAcl(fullPath);
-            }
-            else
-            {
-                File.SetUnixFileMode(fullPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
+            SecureFileOperations.ApplyOwnerOnlyFilePermissions(fullPath);
         }
 
         return stream;
@@ -237,18 +240,33 @@ public sealed class HolderFrameJournal : IDisposable
     {
         long originalLength = _stream.Length;
         long offset = 0;
-        byte[] header = new byte[HeaderLength];
-        byte[] crcBuffer = new byte[FooterLength];
+        Span<byte> header = stackalloc byte[HeaderLength];
+        Span<byte> crcBuffer = stackalloc byte[FooterLength];
+        byte[] payloadBuffer = ArrayPool<byte>.Shared.Rent(InitialRecoveryPayloadBuffer);
 
-        while (offset < originalLength)
+        try
         {
-            if (!TryReadValidFrameAt(offset, originalLength, header, crcBuffer, out FrameIndexEntry entry, out long nextOffset))
+            while (offset < originalLength)
             {
-                break;
-            }
+                if (!TryReadValidFrameAt(
+                        offset,
+                        originalLength,
+                        header,
+                        crcBuffer,
+                        ref payloadBuffer,
+                        out FrameIndexEntry entry,
+                        out long nextOffset))
+                {
+                    break;
+                }
 
-            RecordEntryMetadata(entry);
-            offset = nextOffset;
+                RecordEntryMetadata(entry);
+                offset = nextOffset;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(payloadBuffer);
         }
 
         if (offset < originalLength)
@@ -265,8 +283,9 @@ public sealed class HolderFrameJournal : IDisposable
     private bool TryReadValidFrameAt(
         long offset,
         long fileLength,
-        byte[] header,
-        byte[] crcBuffer,
+        Span<byte> header,
+        Span<byte> crcBuffer,
+        ref byte[] payloadBuffer,
         out FrameIndexEntry entry,
         out long nextOffset)
     {
@@ -278,15 +297,21 @@ public sealed class HolderFrameJournal : IDisposable
             return false;
         }
 
-        byte[] payload = payloadLen == 0 ? [] : new byte[payloadLen];
-        if ((payloadLen > 0 && !TryReadExact(_stream, payload)) || !TryReadExact(_stream, crcBuffer))
+        if (payloadLen > payloadBuffer.Length)
+        {
+            ArrayPool<byte>.Shared.Return(payloadBuffer);
+            payloadBuffer = ArrayPool<byte>.Shared.Rent(payloadLen);
+        }
+
+        Span<byte> payloadSpan = payloadLen == 0 ? Span<byte>.Empty : payloadBuffer.AsSpan(0, payloadLen);
+        if ((payloadLen > 0 && !TryReadExact(_stream, payloadSpan)) || !TryReadExact(_stream, crcBuffer))
         {
             return false;
         }
 
         uint expectedCrc = BinaryPrimitives.ReadUInt32LittleEndian(crcBuffer);
-        uint crc = Crc32.Update(Crc32.InitialValue, header.AsSpan(MagicLength));
-        crc = Crc32.Update(crc, payload);
+        uint crc = Crc32.Update(Crc32.InitialValue, header[MagicLength..]);
+        crc = Crc32.Update(crc, payloadSpan);
         if (Crc32.Finalize(crc) != expectedCrc)
         {
             return false;
@@ -294,7 +319,7 @@ public sealed class HolderFrameJournal : IDisposable
 
         if (kind == HolderFrameKind.Exit)
         {
-            _exitInfo = TryDeserializeExitInfo(payload);
+            _exitInfo = TryDeserializeExitInfo(payloadSpan);
         }
 
         entry = new FrameIndexEntry(kind, lineNumber, timestampTicks, offset + HeaderLength, payloadLen);
@@ -305,7 +330,7 @@ public sealed class HolderFrameJournal : IDisposable
     private bool TryParseHeaderAt(
         long offset,
         long fileLength,
-        byte[] header,
+        Span<byte> header,
         out HolderFrameKind kind,
         out ulong lineNumber,
         out long timestampTicks,
@@ -322,7 +347,7 @@ public sealed class HolderFrameJournal : IDisposable
         }
 
         _stream.Position = offset;
-        if (!TryReadExact(_stream, header) || !header.AsSpan(0, MagicLength).SequenceEqual(s_magic))
+        if (!TryReadExact(_stream, header) || !header[..MagicLength].SequenceEqual(Magic))
         {
             return false;
         }
@@ -333,9 +358,9 @@ public sealed class HolderFrameJournal : IDisposable
             return false;
         }
 
-        lineNumber = BinaryPrimitives.ReadUInt64LittleEndian(header.AsSpan(5, 8));
-        timestampTicks = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(13, 8));
-        payloadLen = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(21, 4));
+        lineNumber = BinaryPrimitives.ReadUInt64LittleEndian(header.Slice(5, 8));
+        timestampTicks = BinaryPrimitives.ReadInt64LittleEndian(header.Slice(13, 8));
+        payloadLen = BinaryPrimitives.ReadInt32LittleEndian(header.Slice(21, 4));
         if (payloadLen < 0 || payloadLen > MaxFramePayloadBytes)
         {
             return false;
@@ -351,49 +376,99 @@ public sealed class HolderFrameJournal : IDisposable
         long timestampUtcTicks,
         ReadOnlySpan<byte> payload)
     {
-        Span<byte> header = stackalloc byte[HeaderLength];
-        s_magic.CopyTo(header);
-        header[4] = (byte)kind;
-        BinaryPrimitives.WriteUInt64LittleEndian(header.Slice(5, 8), lineNumber);
-        BinaryPrimitives.WriteInt64LittleEndian(header.Slice(13, 8), timestampUtcTicks);
-        BinaryPrimitives.WriteInt32LittleEndian(header.Slice(21, 4), payload.Length);
-
-        uint crc = Crc32.Update(Crc32.InitialValue, header[MagicLength..]);
-        crc = Crc32.Update(crc, payload);
-        uint finalCrc = Crc32.Finalize(crc);
-
-        Span<byte> footer = stackalloc byte[FooterLength];
-        BinaryPrimitives.WriteUInt32LittleEndian(footer, finalCrc);
-
-        long payloadOffset = _currentLength + HeaderLength;
-        _stream.Position = _currentLength;
-        _stream.Write(header);
-        if (!payload.IsEmpty)
+        int totalLength = FrameOverhead + payload.Length;
+        byte[]? rented = totalLength > StackallocFrameThreshold ? ArrayPool<byte>.Shared.Rent(totalLength) : null;
+        try
         {
-            _stream.Write(payload);
+            Span<byte> frame = rented is null
+                ? stackalloc byte[totalLength]
+                : rented.AsSpan(0, totalLength);
+
+            Magic.CopyTo(frame);
+            frame[4] = (byte)kind;
+            BinaryPrimitives.WriteUInt64LittleEndian(frame.Slice(5, 8), lineNumber);
+            BinaryPrimitives.WriteInt64LittleEndian(frame.Slice(13, 8), timestampUtcTicks);
+            BinaryPrimitives.WriteInt32LittleEndian(frame.Slice(21, 4), payload.Length);
+            if (!payload.IsEmpty)
+            {
+                payload.CopyTo(frame.Slice(HeaderLength, payload.Length));
+            }
+
+            uint crc = Crc32.Update(Crc32.InitialValue, frame.Slice(MagicLength, HeaderLength - MagicLength + payload.Length));
+            BinaryPrimitives.WriteUInt32LittleEndian(frame.Slice(HeaderLength + payload.Length, FooterLength), Crc32.Finalize(crc));
+
+            long payloadOffset = _currentLength + HeaderLength;
+            if (_stream.Position != _currentLength)
+            {
+                _stream.Position = _currentLength;
+            }
+
+            _stream.Write(frame);
+            if (kind == HolderFrameKind.Exit)
+            {
+                _stream.Flush(flushToDisk: true);
+            }
+
+            _currentLength += totalLength;
+            RecordEntryMetadata(new FrameIndexEntry(kind, lineNumber, timestampUtcTicks, payloadOffset, payload.Length));
+
+            if (kind == HolderFrameKind.Exit)
+            {
+                _exitInfo = TryDeserializeExitInfo(payload);
+            }
         }
-
-        _stream.Write(footer);
-        _stream.Flush(flushToDisk: kind == HolderFrameKind.Exit);
-
-        _currentLength += FrameOverhead + payload.Length;
-        RecordEntryMetadata(new FrameIndexEntry(kind, lineNumber, timestampUtcTicks, payloadOffset, payload.Length));
-
-        if (kind == HolderFrameKind.Exit)
+        finally
         {
-            _exitInfo = TryDeserializeExitInfo(payload);
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
         }
     }
 
-    private List<HolderFrame> ReadMatchingFramesLocked(List<FrameIndexEntry> matching)
+    private void EnsureSortedLocked(HolderFrameKind kind, List<FrameIndexEntry> entries)
     {
-        List<HolderFrame> result = new(matching.Count);
+        if (kind == HolderFrameKind.Stdout && !_stdoutSorted)
+        {
+            entries.Sort(static (a, b) => a.LineNumber.CompareTo(b.LineNumber));
+            _stdoutSorted = true;
+        }
+        else if (kind == HolderFrameKind.Stderr && !_stderrSorted)
+        {
+            entries.Sort(static (a, b) => a.LineNumber.CompareTo(b.LineNumber));
+            _stderrSorted = true;
+        }
+    }
+
+    private static int FindFirstGreaterThan(List<FrameIndexEntry> sortedEntries, ulong afterLine)
+    {
+        int lo = 0;
+        int hi = sortedEntries.Count;
+        while (lo < hi)
+        {
+            int mid = lo + ((hi - lo) / 2);
+            if (sortedEntries[mid].LineNumber <= afterLine)
+            {
+                lo = mid + 1;
+            }
+            else
+            {
+                hi = mid;
+            }
+        }
+
+        return lo;
+    }
+
+    private List<HolderFrame> ReadMatchingFramesLocked(List<FrameIndexEntry> matching, int startIndex)
+    {
+        List<HolderFrame> result = new(matching.Count - startIndex);
         ulong? previousLine = null;
         long savedPosition = _stream.Position;
 
         try
         {
-            for (int i = 0; i < matching.Count; i++)
+            for (int i = startIndex; i < matching.Count; i++)
             {
                 FrameIndexEntry entry = matching[i];
                 if (previousLine == entry.LineNumber)
@@ -426,14 +501,31 @@ public sealed class HolderFrameJournal : IDisposable
 
     private void RecordEntryMetadata(FrameIndexEntry entry)
     {
-        _entries.Add(entry);
-        if (entry.Kind == HolderFrameKind.Stdout && entry.LineNumber > _lastStdoutLine)
+        if (entry.Kind == HolderFrameKind.Stdout)
         {
-            _lastStdoutLine = entry.LineNumber;
+            if (_stdoutEntries.Count > 0 && entry.LineNumber < _stdoutEntries[^1].LineNumber)
+            {
+                _stdoutSorted = false;
+            }
+
+            _stdoutEntries.Add(entry);
+            if (entry.LineNumber > _lastStdoutLine)
+            {
+                _lastStdoutLine = entry.LineNumber;
+            }
         }
-        else if (entry.Kind == HolderFrameKind.Stderr && entry.LineNumber > _lastStderrLine)
+        else if (entry.Kind == HolderFrameKind.Stderr)
         {
-            _lastStderrLine = entry.LineNumber;
+            if (_stderrEntries.Count > 0 && entry.LineNumber < _stderrEntries[^1].LineNumber)
+            {
+                _stderrSorted = false;
+            }
+
+            _stderrEntries.Add(entry);
+            if (entry.LineNumber > _lastStderrLine)
+            {
+                _lastStderrLine = entry.LineNumber;
+            }
         }
     }
 
@@ -479,10 +571,8 @@ public sealed class HolderFrameJournal : IDisposable
         return true;
     }
 
-    private static bool IsValidFrameKind(HolderFrameKind kind)
-    {
-        return kind is HolderFrameKind.Stdout or HolderFrameKind.Stderr or HolderFrameKind.Exit;
-    }
+    private static bool IsValidFrameKind(HolderFrameKind kind) =>
+        kind is HolderFrameKind.Stdout or HolderFrameKind.Stderr or HolderFrameKind.Exit;
 
     private static void ValidateFrameKind(HolderFrameKind kind)
     {

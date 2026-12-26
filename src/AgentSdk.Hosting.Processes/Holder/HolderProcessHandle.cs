@@ -337,9 +337,6 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
             case "lease_renewed":
                 HandleLeaseRenewedMessage(message);
                 break;
-
-            default:
-                break;
         }
     }
 
@@ -348,7 +345,7 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
         byte[] payload = string.IsNullOrEmpty(message.PayloadBase64)
             ? []
             : Convert.FromBase64String(message.PayloadBase64);
-        DateTimeOffset readAt = message.TimestampUtcTicks is long ticks
+        DateTimeOffset readAt = message.TimestampUtcTicks is { } ticks
             ? new DateTimeOffset(ticks, TimeSpan.Zero)
             : _timeProvider.GetUtcNow();
         Interlocked.Exchange(ref _lastIoActivityTicks, _timeProvider.GetUtcNow().UtcTicks);
@@ -361,7 +358,7 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
         byte[] payload = string.IsNullOrEmpty(message.PayloadBase64)
             ? []
             : Convert.FromBase64String(message.PayloadBase64);
-        DateTimeOffset readAt = message.TimestampUtcTicks is long ticks
+        DateTimeOffset readAt = message.TimestampUtcTicks is { } ticks
             ? new DateTimeOffset(ticks, TimeSpan.Zero)
             : _timeProvider.GetUtcNow();
         Interlocked.Exchange(ref _lastIoActivityTicks, _timeProvider.GetUtcNow().UtcTicks);

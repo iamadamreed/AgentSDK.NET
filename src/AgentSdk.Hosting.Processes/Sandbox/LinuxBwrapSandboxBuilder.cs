@@ -3,6 +3,8 @@ using System.Net;
 using System.Text;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -37,34 +39,6 @@ public static class LinuxBwrapSandboxBuilder
         "/etc/ssl",
         "/etc/alternatives",
         "/opt",
-    ];
-
-    private static readonly string[] s_containerRuntimeSocketNames =
-    [
-        "docker.sock",
-        "podman.sock",
-        "containerd.sock",
-    ];
-
-    private static readonly string[] s_sensitiveEnvTokens =
-    [
-        "API_KEY",
-        "ACCESS_KEY",
-        "PRIVATE_KEY",
-        "SECRET",
-        "TOKEN",
-        "PASSWORD",
-        "PASSWD",
-        "CREDENTIAL",
-        "BEARER",
-        "COOKIE",
-        "SESSION_KEY",
-    ];
-
-    private static readonly string[] s_sensitiveEnvExactNames =
-    [
-        "AUTHORIZATION",
-        "GOOGLE_APPLICATION_CREDENTIALS",
     ];
 
     /// <summary>
@@ -115,17 +89,8 @@ public static class LinuxBwrapSandboxBuilder
     /// </summary>
     /// <param name="policy">The sandbox policy to inspect.</param>
     /// <exception cref="AgentStartupException">Thrown when a forbidden container runtime socket path is configured.</exception>
-    public static void ValidateContainerRuntimeSockets(SandboxPolicy policy)
-    {
-        ArgumentNullException.ThrowIfNull(policy);
-        if (policy.AllowContainerRuntimeSockets)
-        {
-            return;
-        }
-
-        ValidateSocketList(policy.ExtraReadOnlyPaths, nameof(policy.ExtraReadOnlyPaths));
-        ValidateSocketList(policy.ExtraWritablePaths, nameof(policy.ExtraWritablePaths));
-    }
+    public static void ValidateContainerRuntimeSockets(SandboxPolicy policy) =>
+        SandboxPolicyHelpers.ValidateContainerRuntimeSockets(policy);
 
     /// <summary>
     /// Returns <see langword="true"/> when <paramref name="envVarName"/> carries a sensitive secret value
@@ -133,37 +98,8 @@ public static class LinuxBwrapSandboxBuilder
     /// </summary>
     /// <param name="envVarName">The environment variable name to inspect.</param>
     /// <returns><see langword="true"/> if the variable should be delivered via an inherited file descriptor.</returns>
-    public static bool IsSensitiveEnvironmentVariable(string envVarName)
-    {
-        if (string.IsNullOrWhiteSpace(envVarName))
-        {
-            return false;
-        }
-
-        if (envVarName.EndsWith("_FILE", StringComparison.OrdinalIgnoreCase)
-            || envVarName.EndsWith("_FILE_DESCRIPTOR", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        foreach (string exact in s_sensitiveEnvExactNames)
-        {
-            if (string.Equals(envVarName, exact, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        foreach (string token in s_sensitiveEnvTokens)
-        {
-            if (envVarName.Contains(token, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    public static bool IsSensitiveEnvironmentVariable(string envVarName) =>
+        SandboxPolicyHelpers.IsSensitiveEnvironmentVariable(envVarName);
 
     /// <summary>
     /// Partitions <paramref name="environment"/> into non-sensitive entries safe for <c>--setenv</c>
@@ -172,26 +108,8 @@ public static class LinuxBwrapSandboxBuilder
     /// <param name="environment">The complete child environment dictionary.</param>
     /// <returns>The partitioned safe and sensitive environment dictionaries.</returns>
     public static (IReadOnlyDictionary<string, string> SafeEnvironment, IReadOnlyDictionary<string, string> SensitiveEnvironment)
-        PartitionEnvironment(IReadOnlyDictionary<string, string> environment)
-    {
-        ArgumentNullException.ThrowIfNull(environment);
-        Dictionary<string, string> safe = new(StringComparer.Ordinal);
-        Dictionary<string, string> sensitive = new(StringComparer.Ordinal);
-
-        foreach (KeyValuePair<string, string> entry in environment)
-        {
-            if (IsSensitiveEnvironmentVariable(entry.Key))
-            {
-                sensitive[entry.Key] = entry.Value;
-            }
-            else
-            {
-                safe[entry.Key] = entry.Value;
-            }
-        }
-
-        return (safe, sensitive);
-    }
+        PartitionEnvironment(IReadOnlyDictionary<string, string> environment) =>
+        SandboxPolicyHelpers.PartitionEnvironment(environment);
 
     /// <summary>
     /// Formats sensitive environment variables as POSIX-safe single-quoted <c>export</c> statements
@@ -393,26 +311,14 @@ public static class LinuxBwrapSandboxBuilder
 
     internal static string? DefaultFindExecutable(string name)
     {
-        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        if (pathEnv.Length == 0)
+        try
+        {
+            return ExecutableResolver.Resolve(new AgentProviderId("sandbox"), name);
+        }
+        catch (CliNotFoundException)
         {
             return null;
         }
-
-        string[] directories = pathEnv.Split(
-            Path.PathSeparator,
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        foreach (string directory in directories)
-        {
-            string candidate = Path.Combine(directory, name);
-            if (File.Exists(candidate))
-            {
-                return candidate;
-            }
-        }
-
-        return null;
     }
 
     private static bool DefaultIsAppArmorUserNsRestricted()
@@ -431,62 +337,6 @@ public static class LinuxBwrapSandboxBuilder
         {
             return false;
         }
-    }
-
-    private static void ValidateSocketList(IReadOnlyList<string> paths, string listName)
-    {
-        foreach (string rawPath in paths)
-        {
-            if (string.IsNullOrWhiteSpace(rawPath))
-            {
-                continue;
-            }
-
-            if (IsContainerRuntimeSocketPath(rawPath))
-            {
-                throw new AgentStartupException(
-                    $"Refusing to mount container runtime socket '{rawPath}' from {listName} because AllowContainerRuntimeSockets is false.");
-            }
-        }
-    }
-
-    private static bool IsContainerRuntimeSocketPath(string rawPath)
-    {
-        if (MatchesContainerSocketName(rawPath))
-        {
-            return true;
-        }
-
-        try
-        {
-            FileSystemInfo? resolved = File.Exists(rawPath)
-                ? File.ResolveLinkTarget(rawPath, returnFinalTarget: true)
-                : null;
-            if (resolved is not null && MatchesContainerSocketName(resolved.FullName))
-            {
-                return true;
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-        }
-
-        return false;
-    }
-
-    private static bool MatchesContainerSocketName(string path)
-    {
-        string trimmed = path.TrimEnd('/', '\\');
-        string fileName = Path.GetFileName(trimmed);
-        foreach (string forbidden in s_containerRuntimeSocketNames)
-        {
-            if (string.Equals(fileName, forbidden, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static void AddNetworkFlags(List<string> args, SandboxPolicy policy, string? proxySocketPath)

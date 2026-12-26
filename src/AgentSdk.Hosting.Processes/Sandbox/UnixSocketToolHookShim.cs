@@ -1,9 +1,11 @@
 using System.Buffers;
+using System.IO.Pipelines;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Security;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -17,38 +19,28 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
 {
     private const int MaxFrameBytes = 1024 * 1024;
     private static readonly TimeSpan s_maxCheckTimeout = TimeSpan.FromSeconds(3);
-    private static readonly byte[] s_newline = [(byte)'\n'];
 
-    private readonly Socket _listener;
-    private readonly bool _ownsSocketFile;
+    private readonly LoopbackSocketServer _server;
     private readonly KeyValuePair<string, byte[]?>[] _protectedBaselines;
     private readonly IRuntimePermissionCallback? _permissionCallback;
     private readonly Func<ToolHookEvent, CancellationToken, ValueTask<ToolHookVerdict>>? _checkCallback;
-    private readonly CancellationTokenSource _shutdownCts = new();
-    private readonly Task _acceptLoopTask;
-    private int _disposed;
 
     private UnixSocketToolHookShim(
-        Socket listener,
         string socketPath,
-        bool ownsSocketFile,
         KeyValuePair<string, byte[]?>[] protectedBaselines,
         IRuntimePermissionCallback? permissionCallback,
         Func<ToolHookEvent, CancellationToken, ValueTask<ToolHookVerdict>>? checkCallback,
         TimeSpan checkTimeout)
     {
-        _listener = listener;
-        SocketPath = socketPath;
-        _ownsSocketFile = ownsSocketFile;
         _protectedBaselines = protectedBaselines;
         _permissionCallback = permissionCallback;
         _checkCallback = checkCallback;
         CheckTimeout = checkTimeout;
-        _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_shutdownCts.Token));
+        _server = LoopbackSocketServer.StartUnixSocket(socketPath, "agentsdk-hook", HandleClientAsync);
     }
 
     /// <summary>Gets the bound Unix domain socket path.</summary>
-    public string SocketPath { get; }
+    public string SocketPath => _server.UnixSocketPath!;
 
     /// <summary>Gets the bounded timeout enforced for permission and check callbacks.</summary>
     public TimeSpan CheckTimeout { get; }
@@ -87,39 +79,12 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
             ? Path.Combine(Path.GetTempPath(), $"agentsdk-hook-{Guid.NewGuid():N}.sock")
             : Path.GetFullPath(socketPath);
 
-        string? parentDir = Path.GetDirectoryName(resolvedPath);
-        if (!string.IsNullOrEmpty(parentDir))
-        {
-            Directory.CreateDirectory(parentDir);
-        }
-
-        TryDeleteFile(resolvedPath);
-
-        Socket listener = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        try
-        {
-            listener.Bind(new UnixDomainSocketEndPoint(resolvedPath));
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(resolvedPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            listener.Listen(64);
-            return Task.FromResult(new UnixSocketToolHookShim(
-                listener,
-                resolvedPath,
-                ownsSocketFile: true,
-                baselines,
-                permissionCallback,
-                checkCallback,
-                effectiveTimeout));
-        }
-        catch
-        {
-            listener.Dispose();
-            TryDeleteFile(resolvedPath);
-            throw;
-        }
+        return Task.FromResult(new UnixSocketToolHookShim(
+            resolvedPath,
+            baselines,
+            permissionCallback,
+            checkCallback,
+            effectiveTimeout));
     }
 
     /// <summary>
@@ -139,16 +104,18 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
 
         using Socket client = new(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
         await client.ConnectAsync(new UnixDomainSocketEndPoint(socketPath), ct).ConfigureAwait(false);
-        using NetworkStream stream = new(client, ownsSocket: false);
-
-        await WriteFrameAsync(stream, SerializeEvent(hookEvent), ct).ConfigureAwait(false);
-        byte[]? responseBytes = await ReadLineAsync(stream, ct).ConfigureAwait(false);
-        if (responseBytes is null)
+        NetworkStream stream = new(client, ownsSocket: false);
+        await using (stream.ConfigureAwait(false))
         {
-            return ToolHookVerdict.Deny("Hook shim closed the connection without returning a verdict.");
-        }
+            await WriteFrameAsync(stream, SerializeEvent(hookEvent), ct).ConfigureAwait(false);
+            byte[]? responseBytes = await ReadLineAsync(stream, ct).ConfigureAwait(false);
+            if (responseBytes is null)
+            {
+                return ToolHookVerdict.Deny("Hook shim closed the connection without returning a verdict.");
+            }
 
-        return DeserializeVerdict(responseBytes);
+            return DeserializeVerdict(responseBytes);
+        }
     }
 
     /// <summary>
@@ -191,33 +158,7 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
     }
 
     /// <summary>Stops accepting connections, closes the listener socket, and deletes the socket file.</summary>
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
-
-        await _shutdownCts.CancelAsync().ConfigureAwait(false);
-        _listener.Dispose();
-
-        try
-        {
-#pragma warning disable VSTHRD003
-            await _acceptLoopTask.ConfigureAwait(false);
-#pragma warning restore VSTHRD003
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
-        {
-        }
-
-        if (_ownsSocketFile)
-        {
-            TryDeleteFile(SocketPath);
-        }
-
-        _shutdownCts.Dispose();
-    }
+    public ValueTask DisposeAsync() => _server.DisposeAsync();
 
     internal static byte[] SerializeEvent(ToolHookEvent hookEvent)
     {
@@ -257,25 +198,57 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray());
-            JsonElement root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
+            Utf8JsonReader reader = new(utf8Json);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
             {
                 return null;
             }
 
-            if (!root.TryGetProperty("eventType"u8, out JsonElement eventTypeEl)
-                || eventTypeEl.ValueKind != JsonValueKind.String)
+            string? eventType = null;
+            string? toolName = null;
+            string? toolCallId = null;
+            string? inputJson = null;
+            string? outputJson = null;
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
             {
-                return null;
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                {
+                    return null;
+                }
+
+                if (reader.ValueTextEquals("eventType"u8))
+                {
+                    eventType = ReadNullableString(ref reader);
+                }
+                else if (reader.ValueTextEquals("toolName"u8))
+                {
+                    toolName = ReadNullableString(ref reader);
+                }
+                else if (reader.ValueTextEquals("toolCallId"u8))
+                {
+                    toolCallId = ReadNullableString(ref reader);
+                }
+                else if (reader.ValueTextEquals("inputJson"u8))
+                {
+                    inputJson = ReadNullableString(ref reader);
+                }
+                else if (reader.ValueTextEquals("outputJson"u8))
+                {
+                    outputJson = ReadNullableString(ref reader);
+                }
+                else
+                {
+                    if (!reader.Read())
+                    {
+                        return null;
+                    }
+
+                    reader.Skip();
+                }
             }
 
-            string eventType = eventTypeEl.GetString() ?? string.Empty;
-            string? toolName = ReadOptionalString(root, "toolName"u8);
-            string? toolCallId = ReadOptionalString(root, "toolCallId"u8);
-            string? inputJson = ReadOptionalString(root, "inputJson"u8);
-            string? outputJson = ReadOptionalString(root, "outputJson"u8);
-            return new ToolHookEvent(eventType, toolName, toolCallId, inputJson, outputJson);
+            return eventType is null ? null : new ToolHookEvent(eventType, toolName, toolCallId, inputJson, outputJson);
         }
         catch (JsonException)
         {
@@ -318,19 +291,54 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(utf8Json.ToArray());
-            JsonElement root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("allowed"u8, out JsonElement allowedEl)
-                || (allowedEl.ValueKind != JsonValueKind.True && allowedEl.ValueKind != JsonValueKind.False))
+            Utf8JsonReader reader = new(utf8Json);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
             {
                 return ToolHookVerdict.Deny("Malformed hook verdict payload.");
             }
 
-            bool allowed = allowedEl.GetBoolean();
-            string? reason = ReadOptionalString(root, "reason"u8);
-            IReadOnlyList<string>? tampered = ReadOptionalStringArray(root, "tamperedFiles"u8);
-            return new ToolHookVerdict(allowed, reason, tampered);
+            bool? allowed = null;
+            string? reason = null;
+            List<string>? tampered = null;
+
+            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+            {
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                {
+                    return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+                }
+
+                if (reader.ValueTextEquals("allowed"u8))
+                {
+                    if (!reader.Read() || reader.TokenType is not (JsonTokenType.True or JsonTokenType.False))
+                    {
+                        return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+                    }
+
+                    allowed = reader.GetBoolean();
+                }
+                else if (reader.ValueTextEquals("reason"u8))
+                {
+                    reason = ReadNullableString(ref reader);
+                }
+                else if (reader.ValueTextEquals("tamperedFiles"u8))
+                {
+                    tampered = ReadOptionalStringArray(ref reader);
+                }
+                else
+                {
+                    if (!reader.Read())
+                    {
+                        return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+                    }
+
+                    reader.Skip();
+                }
+            }
+
+            return allowed is bool isAllowed
+                ? new ToolHookVerdict(isAllowed, reason, tampered)
+                : ToolHookVerdict.Deny("Malformed hook verdict payload.");
         }
         catch (JsonException)
         {
@@ -340,60 +348,127 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
 
     internal static async Task WriteFrameAsync(Stream stream, byte[] payload, CancellationToken ct)
     {
-        await stream.WriteAsync(payload, ct).ConfigureAwait(false);
-        await stream.WriteAsync(s_newline, ct).ConfigureAwait(false);
+        ArrayBufferWriter<byte> writer = new(payload.Length + 1);
+        writer.Write(payload);
+        Span<byte> nl = writer.GetSpan(1);
+        nl[0] = (byte)'\n';
+        writer.Advance(1);
+
+        await stream.WriteAsync(writer.WrittenMemory, ct).ConfigureAwait(false);
         await stream.FlushAsync(ct).ConfigureAwait(false);
     }
 
     internal static async Task<byte[]?> ReadLineAsync(Stream stream, CancellationToken ct)
     {
-        ArrayBufferWriter<byte> line = new(256);
-        byte[] oneByte = new byte[1];
-        while (line.WrittenCount < MaxFrameBytes)
+        PipeReader reader = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));
+        try
         {
-            int read = await stream.ReadAsync(oneByte, ct).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return line.WrittenCount == 0 ? null : line.WrittenMemory.ToArray();
-            }
-
-            if (oneByte[0] == (byte)'\n')
-            {
-                return line.WrittenMemory.ToArray();
-            }
-
-            if (oneByte[0] != (byte)'\r')
-            {
-                line.Write(oneByte);
-            }
+            return await ReadLineFromPipeAsync(reader, ct).ConfigureAwait(false);
         }
-
-        return null;
+        finally
+        {
+            await reader.CompleteAsync().ConfigureAwait(false);
+        }
     }
 
-    private static string? ReadOptionalString(JsonElement root, ReadOnlySpan<byte> propertyName)
+    private static async Task<byte[]?> ReadLineFromPipeAsync(PipeReader reader, CancellationToken ct)
     {
-        if (root.TryGetProperty(propertyName, out JsonElement el) && el.ValueKind == JsonValueKind.String)
+        while (true)
         {
-            return el.GetString();
-        }
+            ReadResult result = await reader.ReadAsync(ct).ConfigureAwait(false);
+            ReadOnlySequence<byte> buffer = result.Buffer;
 
-        return null;
+            SequenceReader<byte> seqReader = new(buffer);
+            if (seqReader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+            {
+                if (line.Length > 0 && line.Slice(line.Length - 1, 1).FirstSpan[0] == (byte)'\r')
+                {
+                    line = line.Slice(0, line.Length - 1);
+                }
+
+                if (line.Length > MaxFrameBytes)
+                {
+                    reader.AdvanceTo(buffer.End);
+                    return null;
+                }
+
+                byte[] payload = line.IsEmpty ? [] : line.ToArray();
+                reader.AdvanceTo(seqReader.Position);
+                return payload;
+            }
+
+            if (buffer.Length > MaxFrameBytes + 1)
+            {
+                reader.AdvanceTo(buffer.End);
+                return null;
+            }
+
+            if (result.IsCompleted)
+            {
+                if (buffer.IsEmpty)
+                {
+                    reader.AdvanceTo(buffer.End);
+                    return null;
+                }
+
+                ReadOnlySequence<byte> tail = buffer;
+                if (tail.Length > 0 && tail.Slice(tail.Length - 1, 1).FirstSpan[0] == (byte)'\r')
+                {
+                    tail = tail.Slice(0, tail.Length - 1);
+                }
+
+                byte[] payload = tail.Length > MaxFrameBytes ? [] : tail.ToArray();
+                reader.AdvanceTo(buffer.End);
+                return tail.Length > MaxFrameBytes ? null : payload;
+            }
+
+            reader.AdvanceTo(buffer.Start, buffer.End);
+        }
     }
 
-    private static List<string>? ReadOptionalStringArray(JsonElement root, ReadOnlySpan<byte> propertyName)
+    private static string? ReadNullableString(ref Utf8JsonReader reader)
     {
-        if (!root.TryGetProperty(propertyName, out JsonElement el) || el.ValueKind != JsonValueKind.Array)
+        if (!reader.Read())
         {
             return null;
         }
 
-        List<string> values = [];
-        foreach (JsonElement item in el.EnumerateArray())
+        if (reader.TokenType == JsonTokenType.String)
         {
-            if (item.ValueKind == JsonValueKind.String && item.GetString() is string text)
+            return reader.GetString();
+        }
+
+        if (reader.TokenType != JsonTokenType.Null)
+        {
+            reader.Skip();
+        }
+
+        return null;
+    }
+
+    private static List<string>? ReadOptionalStringArray(ref Utf8JsonReader reader)
+    {
+        if (!reader.Read())
+        {
+            return null;
+        }
+
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        List<string> values = [];
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            if (reader.TokenType == JsonTokenType.String && reader.GetString() is { } text)
             {
                 values.Add(text);
+            }
+            else
+            {
+                reader.Skip();
             }
         }
 
@@ -514,64 +589,43 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         }
     }
 
-    private async Task AcceptLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            Socket client;
-            try
-            {
-                client = await _listener.AcceptAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
-            {
-                break;
-            }
-
-            _ = Task.Run(() => HandleClientAsync(client, ct), CancellationToken.None);
-        }
-    }
-
     private async Task HandleClientAsync(Socket client, CancellationToken ct)
     {
         using (client)
         {
             try
             {
-                using NetworkStream stream = new(client, ownsSocket: false);
-                while (!ct.IsCancellationRequested)
+                NetworkStream stream = new(client, ownsSocket: false);
+                await using (stream.ConfigureAwait(false))
                 {
-                    byte[]? line = await ReadLineAsync(stream, ct).ConfigureAwait(false);
-                    if (line is null)
+                    PipeReader reader = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));
+                    try
                     {
-                        break;
+                        while (!ct.IsCancellationRequested)
+                        {
+                            byte[]? line = await ReadLineFromPipeAsync(reader, ct).ConfigureAwait(false);
+                            if (line is null)
+                            {
+                                break;
+                            }
+
+                            ToolHookEvent? hookEvent = DeserializeEvent(line);
+                            ToolHookVerdict verdict = hookEvent is null
+                                ? ToolHookVerdict.Deny("Malformed hook event JSON.")
+                                : await EvaluateAsync(hookEvent, ct).ConfigureAwait(false);
+
+                            await WriteFrameAsync(stream, SerializeVerdict(verdict), ct).ConfigureAwait(false);
+                        }
                     }
-
-                    ToolHookEvent? hookEvent = DeserializeEvent(line);
-                    ToolHookVerdict verdict = hookEvent is null
-                        ? ToolHookVerdict.Deny("Malformed hook event JSON.")
-                        : await EvaluateAsync(hookEvent, ct).ConfigureAwait(false);
-
-                    await WriteFrameAsync(stream, SerializeVerdict(verdict), ct).ConfigureAwait(false);
+                    finally
+                    {
+                        await reader.CompleteAsync().ConfigureAwait(false);
+                    }
                 }
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
             {
             }
-        }
-    }
-
-    private static void TryDeleteFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
         }
     }
 }

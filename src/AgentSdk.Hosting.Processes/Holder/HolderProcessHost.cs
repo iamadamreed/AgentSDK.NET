@@ -1,12 +1,10 @@
 using System.Collections.Concurrent;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Hosting.Processes.Execution;
-using AgentSdk.Hosting.Processes.Execution.Native;
 using Microsoft.Extensions.Logging;
 
 namespace AgentSdk.Hosting.Processes.Holder;
@@ -88,7 +86,7 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
 
         bool useOutOfProcess = ResolveLaunchMode(_options.HolderExecutablePath, RequireOutOfProcessHolder);
         string stateDir = GetStateDirectory(request.SessionId, request.AgentEpoch);
-        HolderFileSecurity.CreateRestrictedDirectory(stateDir);
+        SecureFileOperations.CreateRestrictedDirectory(stateDir);
 
         HolderMetadata metadata = useOutOfProcess
             ? await SpawnDetachedHolderProcessAsync(stateDir, request, ct).ConfigureAwait(false)
@@ -140,11 +138,9 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
                 throw new AgentStartupException(
                     $"Out-of-process holder supervision is required, but HolderExecutablePath '{holderExecutablePath}' could not be resolved.");
             }
-
-            // Preserve existing behavior when out-of-process mode is not strictly enforced.
-            return true;
         }
 
+        // Preserve existing behavior when out-of-process mode is not strictly enforced.
         return true;
     }
 
@@ -157,31 +153,15 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
             return false;
         }
 
-        if (Path.IsPathRooted(executablePath))
+        try
         {
-            return File.Exists(executablePath);
+            _ = ExecutableResolver.Resolve(new AgentProviderId("holder"), executablePath);
+            return true;
         }
-
-        string pathEnv = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
-        if (pathEnv.Length == 0)
+        catch (CliNotFoundException)
         {
             return false;
         }
-
-        string[] directories = pathEnv.Split(
-            Path.PathSeparator,
-            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
-        foreach (string directory in directories)
-        {
-            string candidate = Path.Combine(directory, executablePath);
-            if (File.Exists(candidate))
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     /// <inheritdoc />
@@ -191,8 +171,8 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         ArgumentNullException.ThrowIfNull(request);
 
         string stateDir = GetStateDirectory(request.SessionId, request.AgentEpoch);
-        string metaPath = Path.Combine(stateDir, HolderFileSecurity.MetadataFileName);
-        HolderMetadata? meta = await HolderFileSecurity
+        string metaPath = Path.Combine(stateDir, HolderServer.MetadataFileName);
+        HolderMetadata? meta = await SecureFileOperations
             .TryReadJsonAsync(metaPath, HolderJsonContext.Default.HolderMetadata, ct)
             .ConfigureAwait(false);
         if (meta is null || meta.Exited)
@@ -200,7 +180,7 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
             return null;
         }
 
-        if (request.ExpectedIdentity is ProcessIdentity expected
+        if (request.ExpectedIdentity is { } expected
             && (meta.ChildIdentity.ProcessId != expected.ProcessId
                 || meta.ChildIdentity.StartTimeUtcTicks != expected.StartTimeUtcTicks))
         {
@@ -236,8 +216,8 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
             foreach (string epochDir in EnumerateDirectoriesSafe(sessionDir))
             {
                 ct.ThrowIfCancellationRequested();
-                string metaPath = Path.Combine(epochDir, HolderFileSecurity.MetadataFileName);
-                HolderMetadata? meta = await HolderFileSecurity
+                string metaPath = Path.Combine(epochDir, HolderServer.MetadataFileName);
+                HolderMetadata? meta = await SecureFileOperations
                     .TryReadJsonAsync(metaPath, HolderJsonContext.Default.HolderMetadata, ct)
                     .ConfigureAwait(false);
                 if (meta is null)
@@ -264,8 +244,8 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         string stateDir = GetStateDirectory(sessionId, agentEpoch);
-        string metaPath = Path.Combine(stateDir, HolderFileSecurity.MetadataFileName);
-        HolderMetadata? meta = await HolderFileSecurity
+        string metaPath = Path.Combine(stateDir, HolderServer.MetadataFileName);
+        HolderMetadata? meta = await SecureFileOperations
             .TryReadJsonAsync(metaPath, HolderJsonContext.Default.HolderMetadata, ct)
             .ConfigureAwait(false);
         if (meta is null)
@@ -286,11 +266,11 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
 
         if (!OperatingSystem.IsWindows())
         {
-            HolderFileSecurity.TryDeleteFile(meta.SocketOrPipePath);
+            SecureFileOperations.TryDeleteFile(meta.SocketOrPipePath);
         }
 
         LocalProcessHost.ZeroAndDeleteSecrets([], meta.SecretsDirectory);
-        await HolderFileSecurity.WriteAtomicRestrictedJsonAsync(
+        await SecureFileOperations.WriteAtomicRestrictedJsonAsync(
             metaPath,
             meta with { Exited = true },
             HolderJsonContext.Default.HolderMetadata,
@@ -325,8 +305,8 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         await server.StartAsync(ct).ConfigureAwait(false);
         _hostedServers[(request.SessionId.Value, request.AgentEpoch)] = server;
 
-        string metaPath = Path.Combine(stateDir, HolderFileSecurity.MetadataFileName);
-        return await HolderFileSecurity
+        string metaPath = Path.Combine(stateDir, HolderServer.MetadataFileName);
+        return await SecureFileOperations
             .TryReadJsonAsync(metaPath, HolderJsonContext.Default.HolderMetadata, ct)
             .ConfigureAwait(false)
             ?? throw new IOException($"Holder server started but metadata file '{metaPath}' could not be read.");
@@ -337,9 +317,9 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         ProcessLaunchRequest request,
         CancellationToken ct)
     {
-        string specPath = Path.Combine(stateDir, HolderFileSecurity.LaunchSpecFileName);
+        string specPath = Path.Combine(stateDir, HolderServer.LaunchSpecFileName);
         HolderLaunchSpec spec = HolderDaemon.ToLaunchSpec(request, _options);
-        await HolderFileSecurity.WriteAtomicRestrictedJsonAsync(
+        await SecureFileOperations.WriteAtomicRestrictedJsonAsync(
             specPath,
             spec,
             HolderJsonContext.Default.HolderLaunchSpec,
@@ -391,13 +371,13 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
 
     private async Task<HolderMetadata> WaitForMetadataAsync(string stateDir, CancellationToken ct)
     {
-        string metaPath = Path.Combine(stateDir, HolderFileSecurity.MetadataFileName);
+        string metaPath = Path.Combine(stateDir, HolderServer.MetadataFileName);
         DateTimeOffset deadline = _timeProvider.GetUtcNow() + _options.ReattachConnectTimeout;
 
         while (_timeProvider.GetUtcNow() < deadline)
         {
             ct.ThrowIfCancellationRequested();
-            HolderMetadata? meta = await HolderFileSecurity
+            HolderMetadata? meta = await SecureFileOperations
                 .TryReadJsonAsync(metaPath, HolderJsonContext.Default.HolderMetadata, ct)
                 .ConfigureAwait(false);
             if (meta is not null)
@@ -492,7 +472,7 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         }
 
         int pid = (int)identity.ProcessId;
-        SendPlatformSignal(pid, isHardKill: false);
+        PlatformProcessSignaler.SendPlatformSignal(pid, isHardKill: false);
 
         DateTimeOffset deadline = _timeProvider.GetUtcNow() + s_reapGrace;
         while (_timeProvider.GetUtcNow() < deadline)
@@ -507,35 +487,10 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
 
         if (ProcessIdentityInspector.VerifyMatches(identity))
         {
-            SendPlatformSignal(pid, isHardKill: true);
+            PlatformProcessSignaler.SendPlatformSignal(pid, isHardKill: true);
         }
 
         return true;
-    }
-
-    private static void SendPlatformSignal(int pid, bool isHardKill)
-    {
-        if (OperatingSystem.IsLinux())
-        {
-            LinuxContainment.KillProcessTreeSweep(pid, isHardKill ? LinuxContainment.SigKill : LinuxContainment.SigTerm);
-            return;
-        }
-
-        if (OperatingSystem.IsMacOS())
-        {
-            MacOsContainment.KillProcessTreeSweep(pid, isHardKill ? MacOsContainment.SigKill : MacOsContainment.SigTerm);
-            return;
-        }
-
-        try
-        {
-            using Process process = Process.GetProcessById(pid);
-            process.Kill(entireProcessTree: true);
-        }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception)
-        {
-            // Already exited.
-        }
     }
 
     private string GetStateDirectory(SessionId sessionId, ulong agentEpoch)

@@ -4,6 +4,7 @@ using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Accounts;
 
@@ -13,12 +14,6 @@ internal static class AccountProbeHelpers
     internal static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(15);
 
     private static readonly SessionId s_probeSessionId = new("account-probe");
-    private static readonly string[] s_unixSystemBinDirectories =
-    [
-        "/usr/local/bin",
-        "/usr/bin",
-        "/bin",
-    ];
 
     internal static string CreateIsolatedTempDirectory(string prefix)
     {
@@ -284,27 +279,6 @@ internal static class AccountProbeHelpers
         };
     }
 
-    private static string BuildSafePath(string executablePath)
-    {
-        List<string> entries = [];
-        string? exeDir = Path.IsPathRooted(executablePath) ? Path.GetDirectoryName(executablePath) : null;
-        if (!string.IsNullOrWhiteSpace(exeDir))
-        {
-            entries.Add(exeDir);
-        }
-
-        if (OperatingSystem.IsWindows())
-        {
-            if (!string.IsNullOrWhiteSpace(Environment.SystemDirectory))
-            {
-                entries.Add(Environment.SystemDirectory);
-            }
-        }
-        else
-        {
-            entries.AddRange(s_unixSystemBinDirectories);
-        }
-
-        return string.Join(Path.PathSeparator, entries);
-    }
+    private static string BuildSafePath(string executablePath) =>
+        SafeEnvironmentBuilder.BuildSafePath(executablePath);
 }

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 
 namespace AgentSdk.Hosting.Processes.Execution.Native;
@@ -50,32 +51,38 @@ internal static unsafe partial class MacOsContainment
         HashSet<int> visited = [rootPid];
         Queue<int> queue = new();
         queue.Enqueue(rootPid);
-        int[] buffer = new int[MaxChildPidsPerNode];
-
-        while (queue.Count > 0 && visited.Count < MaxTreeProcesses)
+        int[] buffer = ArrayPool<int>.Shared.Rent(MaxChildPidsPerNode);
+        try
         {
-            int currentPid = queue.Dequeue();
-            int count;
-            fixed (int* ptr = buffer)
+            while (queue.Count > 0 && visited.Count < MaxTreeProcesses)
             {
-                count = NativeListChildPids(currentPid, ptr, buffer.Length * sizeof(int));
-            }
-
-            if (count <= 0)
-            {
-                continue;
-            }
-
-            int clamped = Math.Min(count, buffer.Length);
-            for (int i = 0; i < clamped; i++)
-            {
-                int childPid = buffer[i];
-                if (childPid > 0 && visited.Add(childPid))
+                int currentPid = queue.Dequeue();
+                int count;
+                fixed (int* ptr = buffer)
                 {
-                    descendants.Add(childPid);
-                    queue.Enqueue(childPid);
+                    count = NativeListChildPids(currentPid, ptr, MaxChildPidsPerNode * sizeof(int));
+                }
+
+                if (count <= 0)
+                {
+                    continue;
+                }
+
+                int clamped = Math.Min(count, MaxChildPidsPerNode);
+                for (int i = 0; i < clamped; i++)
+                {
+                    int childPid = buffer[i];
+                    if (childPid > 0 && visited.Add(childPid))
+                    {
+                        descendants.Add(childPid);
+                        queue.Enqueue(childPid);
+                    }
                 }
             }
+        }
+        finally
+        {
+            ArrayPool<int>.Shared.Return(buffer);
         }
 
         return descendants;
@@ -94,7 +101,7 @@ internal static unsafe partial class MacOsContainment
 
         if (TryReadRusage(rootPid, out RusageInfoV4Data rootUsage))
         {
-            totalFootprint += (long)Math.Min(rootUsage.RiPhysFootprint, (ulong)long.MaxValue);
+            totalFootprint += (long)Math.Min(rootUsage.RiPhysFootprint, long.MaxValue);
             totalMachCpu += rootUsage.RiUserTime + rootUsage.RiSystemTime;
             sampled++;
         }
@@ -103,7 +110,7 @@ internal static unsafe partial class MacOsContainment
         {
             if (TryReadRusage(descendantPid, out RusageInfoV4Data childUsage))
             {
-                totalFootprint += (long)Math.Min(childUsage.RiPhysFootprint, (ulong)long.MaxValue);
+                totalFootprint += (long)Math.Min(childUsage.RiPhysFootprint, long.MaxValue);
                 totalMachCpu += childUsage.RiUserTime + childUsage.RiSystemTime;
                 sampled++;
             }
@@ -168,7 +175,7 @@ internal static unsafe partial class MacOsContainment
 
         UInt128 nanoseconds = ((UInt128)ticks * numer) / denom;
         UInt128 timeSpanTicks = nanoseconds / 100;
-        return timeSpanTicks >= (ulong)long.MaxValue
+        return timeSpanTicks >= long.MaxValue
             ? TimeSpan.MaxValue
             : TimeSpan.FromTicks((long)timeSpanTicks);
     }

@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Net.Security;
@@ -17,21 +16,10 @@ namespace AgentSdk.Hosting.Processes.Sandbox;
 /// </summary>
 public sealed class EgressCredentialSwapProxy : IAsyncDisposable
 {
-    private const int MaxHeaderBytes = 16 * 1024;
     private const int MaxResponseBytes = 4 * 1024 * 1024;
-    private const int IoTimeoutSeconds = 15;
-    private const string RedactedPlaceholder = "[REDACTED]";
+    private static readonly TimeSpan s_ioTimeout = TimeSpan.FromSeconds(15);
 
-    private static readonly byte[] s_forbiddenResponse =
-        Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-
-    private static readonly byte[] s_badRequestResponse =
-        Encoding.ASCII.GetBytes("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-
-    private static readonly byte[] s_badGatewayResponse =
-        Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
-
-    private readonly Socket _listener;
+    private readonly LoopbackSocketServer _server;
     private readonly ParsedRule[] _rules;
     private readonly ICredentialResolver? _credentialResolver;
     private readonly Func<string, CancellationToken, ValueTask<string?>>? _secretLookup;
@@ -39,14 +27,8 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
     private readonly int _allowedPort;
     private readonly bool _allowLoopback;
     private readonly Func<string, CancellationToken, ValueTask<IPAddress[]>>? _dnsResolver;
-    private readonly CancellationTokenSource _shutdownCts = new();
-    private readonly Task _acceptLoopTask;
-    private int _disposed;
 
     private EgressCredentialSwapProxy(
-        Socket listener,
-        Uri proxyUri,
-        int port,
         ParsedRule[] rules,
         ICredentialResolver? credentialResolver,
         Func<string, CancellationToken, ValueTask<string?>>? secretLookup,
@@ -55,9 +37,6 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         bool allowLoopback,
         Func<string, CancellationToken, ValueTask<IPAddress[]>>? dnsResolver)
     {
-        _listener = listener;
-        ProxyUri = proxyUri;
-        Port = port;
         _rules = rules;
         _credentialResolver = credentialResolver;
         _secretLookup = secretLookup;
@@ -65,14 +44,14 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         _allowedPort = allowedPort;
         _allowLoopback = allowLoopback;
         _dnsResolver = dnsResolver;
-        _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_shutdownCts.Token));
+        _server = LoopbackSocketServer.StartTcpLoopback(HandleClientAsync);
     }
 
     /// <summary>Gets the loopback HTTP proxy URI clients connect to.</summary>
-    public Uri ProxyUri { get; }
+    public Uri ProxyUri => _server.ProxyUri;
 
     /// <summary>Gets the bound TCP loopback port.</summary>
-    public int Port { get; }
+    public int Port => _server.Port;
 
     /// <summary>
     /// Starts a new <see cref="EgressCredentialSwapProxy"/> enforcing <paramref name="rules"/>
@@ -122,47 +101,10 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             ct);
 
     /// <summary>Stops accepting connections and releases the loopback listener socket.</summary>
-    public async ValueTask DisposeAsync()
-    {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
+    public ValueTask DisposeAsync() => _server.DisposeAsync();
 
-        await _shutdownCts.CancelAsync().ConfigureAwait(false);
-        _listener.Dispose();
-
-        try
-        {
-#pragma warning disable VSTHRD003
-            await _acceptLoopTask.ConfigureAwait(false);
-#pragma warning restore VSTHRD003
-        }
-        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
-        {
-        }
-
-        _shutdownCts.Dispose();
-    }
-
-    internal static string ScrubSecrets(string input, IReadOnlyList<string> secrets)
-    {
-        if (string.IsNullOrEmpty(input))
-        {
-            return string.Empty;
-        }
-
-        string result = input;
-        foreach (string secret in secrets)
-        {
-            if (!string.IsNullOrEmpty(secret))
-            {
-                result = result.Replace(secret, RedactedPlaceholder, StringComparison.Ordinal);
-            }
-        }
-
-        return SecretRedactor.Redact(result);
-    }
+    internal static string ScrubSecrets(string input, IReadOnlyList<string> secrets) =>
+        EgressResponseSanitizer.ScrubSecrets(input, secrets);
 
     private static Task<EgressCredentialSwapProxy> StartCoreAsync(
         IReadOnlyList<EgressCredentialSwapRule> rules,
@@ -185,30 +127,14 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         }
 
         ParsedRule[] parsedRules = ParseRules(rules);
-        Socket listener = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-        try
-        {
-            listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
-            listener.Listen(64);
-            int port = ((IPEndPoint)listener.LocalEndPoint!).Port;
-            Uri proxyUri = new($"http://{IPAddress.Loopback}:{port}/");
-            return Task.FromResult(new EgressCredentialSwapProxy(
-                listener,
-                proxyUri,
-                port,
-                parsedRules,
-                credentialResolver,
-                secretLookup,
-                normalizedScheme,
-                effectivePort,
-                allowLoopback,
-                dnsResolver));
-        }
-        catch
-        {
-            listener.Dispose();
-            throw;
-        }
+        return Task.FromResult(new EgressCredentialSwapProxy(
+            parsedRules,
+            credentialResolver,
+            secretLookup,
+            normalizedScheme,
+            effectivePort,
+            allowLoopback,
+            dnsResolver));
     }
 
     private static string ValidateScheme(string allowedScheme)
@@ -237,7 +163,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
                 throw new ArgumentException(error, nameof(rules));
             }
 
-            string host = NormalizeHost(rule.AllowedHost);
+            string host = HttpProxyPrimitives.NormalizeHost(rule.AllowedHost);
             string dedupKey = $"{host}\n{rule.HeaderName.Trim()}";
             if (!seenKeys.Add(dedupKey))
             {
@@ -256,7 +182,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         return [.. parsed];
     }
 
-    private static string? ValidateRule(EgressCredentialSwapRule rule)
+    private static string? ValidateRule(EgressCredentialSwapRule? rule)
     {
         if (rule is null)
         {
@@ -265,7 +191,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
 
         if (string.IsNullOrWhiteSpace(rule.AllowedHost)
             || rule.AllowedHost.Contains('*', StringComparison.Ordinal)
-            || HasForbiddenHostChars(rule.AllowedHost))
+            || HttpProxyPrimitives.HasForbiddenHostChars(rule.AllowedHost.Trim()))
         {
             return $"Invalid exact AllowedHost '{rule.AllowedHost}'.";
         }
@@ -275,7 +201,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             return $"Invalid HeaderName '{rule.HeaderName}'.";
         }
 
-        if (string.IsNullOrWhiteSpace(rule.PlaceholderToken) || HasCrlf(rule.PlaceholderToken))
+        if (string.IsNullOrWhiteSpace(rule.PlaceholderToken) || HttpProxyPrimitives.HasCrlf(rule.PlaceholderToken))
         {
             return "PlaceholderToken must be non-empty and must not contain CR/LF.";
         }
@@ -285,36 +211,12 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             return "CredentialRef must be non-empty.";
         }
 
-        if (rule.HeaderPrefix is not null && HasCrlf(rule.HeaderPrefix))
+        if (rule.HeaderPrefix is not null && HttpProxyPrimitives.HasCrlf(rule.HeaderPrefix))
         {
             return "HeaderPrefix must not contain CR/LF.";
         }
 
         return null;
-    }
-
-    private static string NormalizeHost(string host)
-    {
-        string trimmed = host.Trim();
-        if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
-        {
-            trimmed = trimmed[1..^1];
-        }
-
-        return trimmed.TrimEnd('.');
-    }
-
-    private static bool HasForbiddenHostChars(string value)
-    {
-        foreach (char c in value.Trim())
-        {
-            if (char.IsWhiteSpace(c) || char.IsControl(c) || c is '/' or '\\' or ':')
-            {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private static bool HasForbiddenHeaderNameChars(string value)
@@ -330,42 +232,25 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         return false;
     }
 
-    private static bool HasCrlf(string value) =>
-        value.Contains('\r', StringComparison.Ordinal) || value.Contains('\n', StringComparison.Ordinal);
-
-    private async Task AcceptLoopAsync(CancellationToken ct)
-    {
-        while (!ct.IsCancellationRequested)
-        {
-            Socket client;
-            try
-            {
-                client = await _listener.AcceptAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
-            {
-                break;
-            }
-
-            _ = Task.Run(() => HandleClientAsync(client, ct), CancellationToken.None);
-        }
-    }
-
     private async Task HandleClientAsync(Socket client, CancellationToken ct)
     {
         using (client)
         {
             try
             {
-                using NetworkStream clientStream = new(client, ownsSocket: false);
-                ParsedRequest? request = await ReadRequestAsync(clientStream, ct).ConfigureAwait(false);
-                if (request is null)
+                NetworkStream clientStream = new(client, ownsSocket: false);
+                await using (clientStream.ConfigureAwait(false))
                 {
-                    await SendStaticAsync(clientStream, s_badRequestResponse, ct).ConfigureAwait(false);
-                    return;
-                }
+                    ParsedRequest? request = await ReadRequestAsync(clientStream, ct).ConfigureAwait(false);
+                    if (request is null)
+                    {
+                        await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.BadRequestResponse, ct)
+                            .ConfigureAwait(false);
+                        return;
+                    }
 
-                await ProcessRequestAsync(clientStream, request, ct).ConfigureAwait(false);
+                    await ProcessRequestAsync(clientStream, request, ct).ConfigureAwait(false);
+                }
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
             {
@@ -377,27 +262,33 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
     {
         if (string.Equals(request.Method, "CONNECT", StringComparison.OrdinalIgnoreCase))
         {
-            await SendStaticAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
             return;
         }
 
         if (!TryValidateTarget(request, out Uri? targetUri, out string normalizedHost))
         {
-            await SendStaticAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
             return;
         }
 
         List<ParsedRule> hostRules = MatchExactRules(normalizedHost);
         if (hostRules.Count == 0)
         {
-            await SendStaticAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
             return;
         }
 
-        IPAddress? resolved = await ResolveAndCheckSsrfAsync(normalizedHost, ct).ConfigureAwait(false);
+        IPAddress? resolved = await HttpProxyPrimitives
+            .ResolveAndCheckSsrfAsync(normalizedHost, _allowLoopback, _dnsResolver, ct)
+            .ConfigureAwait(false);
         if (resolved is null)
         {
-            await SendStaticAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
             return;
         }
 
@@ -405,7 +296,8 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             await ValidateAndResolveSecretsAsync(request.Headers, hostRules, ct).ConfigureAwait(false);
         if (swappedHeaders is null)
         {
-            await SendStaticAsync(clientStream, s_forbiddenResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
             return;
         }
 
@@ -429,13 +321,8 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             return false;
         }
 
-        normalizedHost = NormalizeHost(parsed.Host);
-        if (normalizedHost.Length == 0)
-        {
-            return false;
-        }
-
-        if (!ValidateHostHeader(request.Headers, normalizedHost, parsed.Port))
+        normalizedHost = HttpProxyPrimitives.NormalizeHost(parsed.Host);
+        if (normalizedHost.Length == 0 || !ValidateHostHeader(request.Headers, normalizedHost, parsed.Port))
         {
             return false;
         }
@@ -456,7 +343,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             string value = header.Value.Trim();
             int colon = value.LastIndexOf(':');
             string hostPart = colon > 0 && !value.EndsWith(']') ? value[..colon] : value;
-            if (!string.Equals(NormalizeHost(hostPart), targetHost, StringComparison.OrdinalIgnoreCase))
+            if (!string.Equals(HttpProxyPrimitives.NormalizeHost(hostPart), targetHost, StringComparison.OrdinalIgnoreCase))
             {
                 return false;
             }
@@ -488,47 +375,6 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         return matches;
     }
 
-    private async Task<IPAddress?> ResolveAndCheckSsrfAsync(string host, CancellationToken ct)
-    {
-        if (IPAddress.TryParse(host, out IPAddress? literal))
-        {
-            return IsBlocked(literal) ? null : literal;
-        }
-
-        IPAddress[] addresses;
-        try
-        {
-            addresses = _dnsResolver is not null
-                ? await _dnsResolver(host, ct).ConfigureAwait(false)
-                : await Dns.GetHostAddressesAsync(host, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is SocketException or ArgumentException)
-        {
-            return null;
-        }
-
-        if (addresses.Length == 0)
-        {
-            return null;
-        }
-
-        foreach (IPAddress address in addresses)
-        {
-            if (IsBlocked(address))
-            {
-                return null;
-            }
-        }
-
-        return addresses[0];
-    }
-
-    private bool IsBlocked(IPAddress address) =>
-        SsrfAddressClassifier.IsBlockedAddress(
-            address,
-            allowLoopback: _allowLoopback,
-            includeLocalInterfaces: !_allowLoopback);
-
     private async Task<(Dictionary<string, string>? SwappedHeaders, List<string> Secrets)> ValidateAndResolveSecretsAsync(
         List<KeyValuePair<string, string>> requestHeaders,
         List<ParsedRule> hostRules,
@@ -552,7 +398,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             }
 
             string? secret = await ResolveSecretAsync(rule.CredentialRef, ct).ConfigureAwait(false);
-            if (string.IsNullOrEmpty(secret) || HasCrlf(secret))
+            if (string.IsNullOrEmpty(secret) || HttpProxyPrimitives.HasCrlf(secret))
             {
                 return (null, []);
             }
@@ -618,7 +464,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         CancellationToken ct)
     {
         using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(IoTimeoutSeconds));
+        timeoutCts.CancelAfter(s_ioTimeout);
 
         using Socket upstream = new(resolvedAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
         Stream? upstreamStream = null;
@@ -636,13 +482,14 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
 
             await upstreamStream.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
 
-            byte[] sanitizedResponse = await ReadAndSanitizeResponseAsync(upstreamStream, secrets, timeoutCts.Token).ConfigureAwait(false);
-            await clientStream.WriteAsync(sanitizedResponse, timeoutCts.Token).ConfigureAwait(false);
-            await clientStream.FlushAsync(timeoutCts.Token).ConfigureAwait(false);
+            await EgressResponseSanitizer
+                .ForwardSanitizedResponseAsync(upstreamStream, clientStream, MaxResponseBytes, secrets, timeoutCts.Token)
+                .ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is SocketException or IOException or OperationCanceledException or System.Security.Authentication.AuthenticationException)
         {
-            await TrySendStaticAsync(clientStream, s_badGatewayResponse, ct).ConfigureAwait(false);
+            await HttpProxyPrimitives.TrySendStaticAsync(clientStream, HttpProxyPrimitives.BadGatewayResponse, ct)
+                .ConfigureAwait(false);
         }
         finally
         {
@@ -708,289 +555,72 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         || string.Equals(name, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase);
 
-    private static async Task<byte[]> ReadAndSanitizeResponseAsync(
-        Stream upstream,
-        List<string> secrets,
-        CancellationToken ct)
-    {
-        byte[] raw = await ReadBoundedStreamAsync(upstream, MaxResponseBytes, ct).ConfigureAwait(false);
-        int headerEnd = FindHeaderTerminatorEnd(raw);
-        if (headerEnd < 0)
-        {
-            return s_badGatewayResponse;
-        }
-
-        string headerText = Encoding.Latin1.GetString(raw.AsSpan(0, headerEnd));
-        string[] lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length == 0)
-        {
-            return s_badGatewayResponse;
-        }
-
-        byte[] body = raw[headerEnd..];
-        string sanitizedHeaders = BuildSanitizedResponseHeaders(lines, secrets, out bool isChunked, out bool isTextBody);
-        if (isChunked)
-        {
-            body = DecodeChunkedBody(body);
-        }
-
-        byte[] sanitizedBody = SanitizeBodyBytes(body, secrets, isTextBody);
-        StringBuilder response = new(sanitizedHeaders.Length + 64);
-        response.Append(sanitizedHeaders);
-        response.Append("Content-Length: ").Append(sanitizedBody.Length.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
-        response.Append("Connection: close\r\n\r\n");
-
-        byte[] headBytes = Encoding.UTF8.GetBytes(response.ToString());
-        byte[] result = new byte[headBytes.Length + sanitizedBody.Length];
-        headBytes.CopyTo(result, 0);
-        sanitizedBody.CopyTo(result, headBytes.Length);
-        return result;
-    }
-
-    private static string BuildSanitizedResponseHeaders(
-        string[] lines,
-        List<string> secrets,
-        out bool isChunked,
-        out bool isTextBody)
-    {
-        isChunked = false;
-        isTextBody = true;
-        StringBuilder sb = new();
-        sb.Append(ScrubSecrets(lines[0], secrets)).Append("\r\n");
-
-        for (int i = 1; i < lines.Length; i++)
-        {
-            int colon = lines[i].IndexOf(':');
-            if (colon <= 0)
-            {
-                continue;
-            }
-
-            string name = lines[i][..colon].Trim();
-            string value = lines[i][(colon + 1)..].Trim();
-
-            if (string.Equals(name, "Transfer-Encoding", StringComparison.OrdinalIgnoreCase))
-            {
-                isChunked = value.Contains("chunked", StringComparison.OrdinalIgnoreCase);
-                continue;
-            }
-
-            if (string.Equals(name, "Content-Length", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Connection", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (string.Equals(name, "Content-Type", StringComparison.OrdinalIgnoreCase))
-            {
-                isTextBody = IsTextContentType(value);
-            }
-
-            string scrubbedValue = ScrubResponseHeaderValue(name, value, secrets);
-            sb.Append(name).Append(": ").Append(scrubbedValue).Append("\r\n");
-        }
-
-        return sb.ToString();
-    }
-
-    private static string ScrubResponseHeaderValue(string name, string value, List<string> secrets)
-    {
-        string scrubbed = value;
-        foreach (string secret in secrets)
-        {
-            if (!string.IsNullOrEmpty(secret))
-            {
-                scrubbed = scrubbed.Replace(secret, RedactedPlaceholder, StringComparison.Ordinal);
-            }
-        }
-
-        return IsSensitiveResponseHeader(name) ? RedactedPlaceholder : SecretRedactor.Redact(scrubbed);
-    }
-
-    private static bool IsSensitiveResponseHeader(string name) =>
-        string.Equals(name, "Authorization", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(name, "Proxy-Authorization", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(name, "X-Api-Key", StringComparison.OrdinalIgnoreCase)
-        || string.Equals(name, "X-Auth-Token", StringComparison.OrdinalIgnoreCase);
-
-    private static bool IsTextContentType(string contentType) =>
-        contentType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("json", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("xml", StringComparison.OrdinalIgnoreCase)
-        || contentType.Contains("x-www-form-urlencoded", StringComparison.OrdinalIgnoreCase);
-
-    private static byte[] SanitizeBodyBytes(byte[] body, List<string> secrets, bool isTextBody)
-    {
-        if (body.Length == 0)
-        {
-            return body;
-        }
-
-        if (isTextBody)
-        {
-            string text = Encoding.UTF8.GetString(body);
-            string scrubbed = ScrubSecrets(text, secrets);
-            return Encoding.UTF8.GetBytes(scrubbed);
-        }
-
-        return ReplaceRawSecrets(body, secrets);
-    }
-
-    private static byte[] ReplaceRawSecrets(byte[] body, List<string> secrets)
-    {
-        byte[] current = body;
-        byte[] replacement = Encoding.UTF8.GetBytes(RedactedPlaceholder);
-        foreach (string secret in secrets)
-        {
-            if (string.IsNullOrEmpty(secret))
-            {
-                continue;
-            }
-
-            byte[] needle = Encoding.UTF8.GetBytes(secret);
-            if (current.AsSpan().IndexOf(needle) >= 0)
-            {
-                current = ReplaceAllBytes(current, needle, replacement);
-            }
-        }
-
-        return current;
-    }
-
-    private static byte[] ReplaceAllBytes(byte[] source, byte[] needle, byte[] replacement)
-    {
-        ArrayBufferWriter<byte> writer = new(source.Length);
-        ReadOnlySpan<byte> remaining = source;
-        while (true)
-        {
-            int idx = remaining.IndexOf(needle);
-            if (idx < 0)
-            {
-                writer.Write(remaining);
-                break;
-            }
-
-            writer.Write(remaining[..idx]);
-            writer.Write(replacement);
-            remaining = remaining[(idx + needle.Length)..];
-        }
-
-        return writer.WrittenMemory.ToArray();
-    }
-
-    private static byte[] DecodeChunkedBody(byte[] chunked)
-    {
-        ArrayBufferWriter<byte> output = new(chunked.Length);
-        int offset = 0;
-
-        while (offset < chunked.Length)
-        {
-            int lineEnd = FindCrlf(chunked.AsSpan(offset));
-            if (lineEnd < 0)
-            {
-                break;
-            }
-
-            string sizeText = Encoding.ASCII.GetString(chunked.AsSpan(offset, lineEnd));
-            int semi = sizeText.IndexOf(';');
-            if (semi >= 0)
-            {
-                sizeText = sizeText[..semi];
-            }
-
-            if (!int.TryParse(sizeText.Trim(), NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int chunkSize) || chunkSize < 0)
-            {
-                break;
-            }
-
-            offset += lineEnd + 2;
-            if (chunkSize == 0 || offset + chunkSize > chunked.Length)
-            {
-                break;
-            }
-
-            output.Write(chunked.AsSpan(offset, chunkSize));
-            offset += chunkSize + 2;
-        }
-
-        return output.WrittenMemory.ToArray();
-    }
-
-    private static int FindCrlf(ReadOnlySpan<byte> data)
-    {
-        for (int i = 0; i <= data.Length - 2; i++)
-        {
-            if (data[i] == '\r' && data[i + 1] == '\n')
-            {
-                return i;
-            }
-        }
-
-        return -1;
-    }
-
     private static async Task<ParsedRequest?> ReadRequestAsync(NetworkStream stream, CancellationToken ct)
     {
-        using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(IoTimeoutSeconds));
-
-        byte[] buffer = new byte[MaxHeaderBytes];
-        int totalRead = 0;
-        int headerEnd = -1;
-
-        while (totalRead < buffer.Length)
-        {
-            int read = await stream.ReadAsync(buffer.AsMemory(totalRead), timeoutCts.Token).ConfigureAwait(false);
-            if (read == 0)
-            {
-                return null;
-            }
-
-            totalRead += read;
-            headerEnd = FindHeaderTerminatorEnd(buffer.AsSpan(0, totalRead));
-            if (headerEnd >= 0)
-            {
-                break;
-            }
-        }
-
-        if (headerEnd < 0)
+        HttpProxyPrimitives.PooledHeaderBlock? block = await HttpProxyPrimitives
+            .ReadHeaderBlockPooledAsync(stream, s_ioTimeout, ct: ct)
+            .ConfigureAwait(false);
+        if (block is null)
         {
             return null;
         }
 
-        return await ParseRequestHeadersAndBodyAsync(buffer, totalRead, headerEnd, stream, timeoutCts.Token)
-            .ConfigureAwait(false);
+        using HttpProxyPrimitives.PooledHeaderBlock ownedBlock = block.Value;
+        if (!TryParseRequestHead(ownedBlock.HeaderSpan, out string method, out string target, out List<KeyValuePair<string, string>> headers, out int contentLength))
+        {
+            return null;
+        }
+
+        ReadOnlySpan<byte> trailing = ownedBlock.TrailingMemory.Span;
+        byte[] body;
+        if (contentLength > 0 && trailing.Length < contentLength)
+        {
+            using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeoutCts.CancelAfter(s_ioTimeout);
+            body = await ReadRemainingBodyAsync(stream, trailing.ToArray(), contentLength, timeoutCts.Token)
+                .ConfigureAwait(false);
+        }
+        else
+        {
+            body = trailing.IsEmpty ? [] : trailing.ToArray();
+        }
+
+        return new ParsedRequest(method, target, headers, body);
     }
 
-    private static async Task<ParsedRequest?> ParseRequestHeadersAndBodyAsync(
-        byte[] buffer,
-        int totalRead,
-        int headerEnd,
-        NetworkStream stream,
-        CancellationToken ct)
+    private static bool TryParseRequestHead(
+        ReadOnlySpan<byte> headerSpan,
+        out string method,
+        out string target,
+        out List<KeyValuePair<string, string>> headers,
+        out int contentLength)
     {
-        string headerText = Encoding.ASCII.GetString(buffer.AsSpan(0, headerEnd));
-        string[] lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        method = string.Empty;
+        target = string.Empty;
+        headers = [];
+        contentLength = 0;
+
+        string[] lines = Encoding.ASCII.GetString(headerSpan).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length == 0)
         {
-            return null;
+            return false;
         }
 
         string[] requestLineParts = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
         if (requestLineParts.Length < 3)
         {
-            return null;
+            return false;
         }
 
-        List<KeyValuePair<string, string>> headers = [];
-        int contentLength = 0;
+        method = requestLineParts[0];
+        target = requestLineParts[1];
+
         for (int i = 1; i < lines.Length; i++)
         {
             int colon = lines[i].IndexOf(':');
             if (colon <= 0)
             {
-                return null;
+                return false;
             }
 
             string name = lines[i][..colon].Trim();
@@ -1003,20 +633,14 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             }
         }
 
-        byte[] trailing = totalRead > headerEnd ? buffer[headerEnd..totalRead] : [];
-        if (contentLength > MaxResponseBytes)
-        {
-            return null;
-        }
-
-        byte[] body = contentLength > 0 && trailing.Length < contentLength
-            ? await ReadRemainingBodyAsync(stream, trailing, contentLength, ct).ConfigureAwait(false)
-            : trailing;
-
-        return new ParsedRequest(requestLineParts[0], requestLineParts[1], headers, body);
+        return contentLength <= MaxResponseBytes;
     }
 
-    private static async Task<byte[]> ReadRemainingBodyAsync(NetworkStream stream, byte[] trailing, int contentLength, CancellationToken ct)
+    private static async Task<byte[]> ReadRemainingBodyAsync(
+        NetworkStream stream,
+        byte[] trailing,
+        int contentLength,
+        CancellationToken ct)
     {
         byte[] body = new byte[contentLength];
         trailing.CopyTo(body, 0);
@@ -1033,59 +657,6 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         }
 
         return offset == contentLength ? body : body[..offset];
-    }
-
-    private static async Task<byte[]> ReadBoundedStreamAsync(Stream stream, int maxBytes, CancellationToken ct)
-    {
-        ArrayBufferWriter<byte> output = new(4096);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
-        try
-        {
-            while (output.WrittenCount < maxBytes)
-            {
-                int remaining = Math.Min(buffer.Length, maxBytes - output.WrittenCount);
-                int read = await stream.ReadAsync(buffer.AsMemory(0, remaining), ct).ConfigureAwait(false);
-                if (read == 0)
-                {
-                    break;
-                }
-
-                output.Write(buffer.AsSpan(0, read));
-            }
-
-            return output.WrittenMemory.ToArray();
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-        }
-    }
-
-    private static int FindHeaderTerminatorEnd(ReadOnlySpan<byte> data)
-    {
-        for (int i = 0; i <= data.Length - 4; i++)
-        {
-            if (data[i] == '\r' && data[i + 1] == '\n' && data[i + 2] == '\r' && data[i + 3] == '\n')
-            {
-                return i + 4;
-            }
-        }
-
-        return -1;
-    }
-
-    private static Task SendStaticAsync(NetworkStream stream, byte[] response, CancellationToken ct) =>
-        stream.WriteAsync(response, ct).AsTask();
-
-    private static async Task TrySendStaticAsync(NetworkStream stream, byte[] response, CancellationToken ct)
-    {
-        try
-        {
-            await stream.WriteAsync(response, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException or OperationCanceledException)
-        {
-        }
     }
 
     private sealed record ParsedRule(

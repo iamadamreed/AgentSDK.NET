@@ -1,4 +1,5 @@
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Holder;
 
@@ -32,8 +33,8 @@ public static class HolderDaemon
         _ = ProcessIdentityInspector.TryEnableChildSubreaper();
         _ = ProcessIdentityInspector.TryBecomeProcessGroupLeader();
 
-        string specPath = Path.Combine(stateDir, HolderFileSecurity.LaunchSpecFileName);
-        HolderLaunchSpec spec = await HolderFileSecurity
+        string specPath = Path.Combine(stateDir, HolderServer.LaunchSpecFileName);
+        HolderLaunchSpec spec = await SecureFileOperations
             .TryReadJsonAsync(specPath, HolderJsonContext.Default.HolderLaunchSpec, ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Failed to load holder launch specification from '{specPath}'.");

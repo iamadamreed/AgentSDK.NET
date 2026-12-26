@@ -182,7 +182,7 @@ public sealed class SlidingWindowCrashLoopBreaker : ICrashLoopBreaker
 
     private static void AdvanceOpenToHalfOpenIfElapsed(CircuitEntry entry, string key, DateTimeOffset now)
     {
-        if (entry.State == CircuitState.Open && entry.OpenedUntilUtc is DateTimeOffset until && now >= until)
+        if (entry.State == CircuitState.Open && entry.OpenedUntilUtc is { } until && now >= until)
         {
             entry.HalfOpenProbeInFlight = false;
             TransitionState(entry, key, CircuitState.HalfOpen);

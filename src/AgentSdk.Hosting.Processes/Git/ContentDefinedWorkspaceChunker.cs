@@ -80,12 +80,14 @@ public sealed class ContentDefinedWorkspaceChunker
         List<ChunkDescriptor> chunks = [];
         int offset = 0;
 
+        Span<byte> hashBuffer = stackalloc byte[SHA256.HashSizeInBytes];
         while (offset < data.Length)
         {
             int remaining = data.Length - offset;
             int length = FindChunkBoundary(data.Slice(offset, Math.Min(remaining, _maxChunkSize)));
             ReadOnlySpan<byte> slice = data.Slice(offset, length);
-            string sha256 = Convert.ToHexStringLower(SHA256.HashData(slice));
+            SHA256.HashData(slice, hashBuffer);
+            string sha256 = Convert.ToHexStringLower(hashBuffer);
             chunks.Add(new ChunkDescriptor(offset, length, sha256));
             offset += length;
         }
@@ -107,7 +109,9 @@ public sealed class ContentDefinedWorkspaceChunker
         byte[] data = File.ReadAllBytes(filePath);
         long mtimeNs = GetMtimeUnixNanoseconds(filePath);
         IReadOnlyList<ChunkDescriptor> chunks = ChunkBytes(data);
-        string fileSha256 = Convert.ToHexStringLower(SHA256.HashData(data));
+        Span<byte> fileHash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(data, fileHash);
+        string fileSha256 = Convert.ToHexStringLower(fileHash);
 
         return new FileChunkManifest(
             RelativePath: NormalizeRelativePath(relativePath),
@@ -149,20 +153,34 @@ public sealed class ContentDefinedWorkspaceChunker
         ArgumentException.ThrowIfNullOrWhiteSpace(rootDirectory);
         ThrowIfReparsePoint(rootDirectory);
 
-        IReadOnlyList<SecretScanFinding> secretFindings = ScanForSecrets(rootDirectory);
-        if (failOnSecrets && secretFindings.Count > 0)
-        {
-            SecretScanFinding first = secretFindings[0];
-            throw new InvalidOperationException(
-                $"Pre-snapshot secret scan detected {secretFindings.Count} potential secret(s) " +
-                $"(first at '{first.RelativePath}:{first.LineNumber}': {first.RedactedPreview}).");
-        }
-
+        List<SecretScanFinding> secretFindings = [];
         List<FileChunkManifest> files = [];
+        Span<byte> fileHash = stackalloc byte[SHA256.HashSizeInBytes];
+
+        // Single directory walk and single file read pass for both secret scanning and chunking.
         foreach (string filePath in EnumerateRegularFilesSorted(rootDirectory))
         {
-            string relativePath = Path.GetRelativePath(rootDirectory, filePath);
-            files.Add(ChunkFile(filePath, relativePath));
+            string relativePath = NormalizeRelativePath(Path.GetRelativePath(rootDirectory, filePath));
+            byte[] data = File.ReadAllBytes(filePath);
+            ScanBytesForSecrets(data, relativePath, secretFindings);
+
+            if (failOnSecrets && secretFindings.Count > 0)
+            {
+                SecretScanFinding first = secretFindings[0];
+                throw new InvalidOperationException(
+                    $"Pre-snapshot secret scan detected {secretFindings.Count} potential secret(s) " +
+                    $"(first at '{first.RelativePath}:{first.LineNumber}': {first.RedactedPreview}).");
+            }
+
+            long mtimeNs = GetMtimeUnixNanoseconds(filePath);
+            IReadOnlyList<ChunkDescriptor> chunks = ChunkBytes(data);
+            SHA256.HashData(data, fileHash);
+            files.Add(new FileChunkManifest(
+                RelativePath: relativePath,
+                TotalBytes: data.LongLength,
+                FileSha256: Convert.ToHexStringLower(fileHash),
+                MtimeUnixNanoseconds: mtimeNs,
+                Chunks: chunks));
         }
 
         return new WorkspaceManifest(files, secretFindings);
@@ -327,19 +345,30 @@ public sealed class ContentDefinedWorkspaceChunker
 
     private static void ScanSingleFileForSecrets(string filePath, string relativePath, List<SecretScanFinding> findings)
     {
+        byte[] bytes = File.ReadAllBytes(filePath);
+        ScanBytesForSecrets(bytes, relativePath, findings);
+    }
+
+    private static void ScanBytesForSecrets(ReadOnlySpan<byte> bytes, string relativePath, List<SecretScanFinding> findings)
+    {
         string redactedPath = SecretRedactor.Redact(relativePath);
         if (!string.Equals(redactedPath, relativePath, StringComparison.Ordinal))
         {
             findings.Add(new SecretScanFinding(relativePath, LineNumber: 0, redactedPath));
         }
 
-        byte[] bytes = File.ReadAllBytes(filePath);
         if (LooksBinary(bytes))
         {
             return;
         }
 
         string text = Encoding.UTF8.GetString(bytes);
+        // Fast path: skip per-line string allocations when the whole file contains no redactable secrets.
+        if (ReferenceEquals(SecretRedactor.Redact(text), text))
+        {
+            return;
+        }
+
         int lineNumber = 1;
         foreach (ReadOnlySpan<char> line in text.AsSpan().EnumerateLines())
         {

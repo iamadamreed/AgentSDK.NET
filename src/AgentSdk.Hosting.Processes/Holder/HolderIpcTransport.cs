@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text;
@@ -8,12 +9,11 @@ namespace AgentSdk.Hosting.Processes.Holder;
 
 /// <summary>
 /// Cross-platform client IPC transport helpers (Unix domain sockets and Windows current-user named pipes)
-/// with newline-delimited source-generated JSON framing.
+/// with single-write newline-delimited source-generated JSON framing.
 /// </summary>
 internal static class HolderIpcTransport
 {
     internal static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-    private static readonly byte[] s_newline = [(byte)'\n'];
 
     internal static async Task<Stream?> TryConnectClientAsync(
         string endpointPath,
@@ -50,12 +50,22 @@ internal static class HolderIpcTransport
         SemaphoreSlim writeLock,
         CancellationToken ct)
     {
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
+        ArrayBufferWriter<byte> buffer = new(256);
+        Utf8JsonWriter writer = new(buffer);
+        await using (writer.ConfigureAwait(false))
+        {
+            JsonSerializer.Serialize(writer, value, typeInfo);
+            await writer.FlushAsync(ct).ConfigureAwait(false);
+        }
+
+        Span<byte> nl = buffer.GetSpan(1);
+        nl[0] = (byte)'\n';
+        buffer.Advance(1);
+
         await writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            await stream.WriteAsync(json, ct).ConfigureAwait(false);
-            await stream.WriteAsync(s_newline, ct).ConfigureAwait(false);
+            await stream.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
             await stream.FlushAsync(ct).ConfigureAwait(false);
         }
         finally

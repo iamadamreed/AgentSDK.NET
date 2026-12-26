@@ -70,7 +70,7 @@ public static class MacOsSeatbeltProfileBuilder
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(policy);
-        LinuxBwrapSandboxBuilder.ValidateContainerRuntimeSockets(policy);
+        SandboxPolicyHelpers.ValidateContainerRuntimeSockets(policy);
 
         StringBuilder sb = new(1536);
         AppendBaseAllows(sb);
@@ -83,45 +83,12 @@ public static class MacOsSeatbeltProfileBuilder
     internal static string CanonicalizeMacPath(string path)
     {
         RejectLineBreaksOrNull(path, nameof(path));
-        string normalized = NormalizePosixOrHostPath(path);
         if (OperatingSystem.IsWindows() && path.StartsWith('/'))
         {
-            return normalized;
+            return CanonicalPathValidator.NormalizeMacOsSystemAlias(path);
         }
 
-        try
-        {
-            FileSystemInfo? resolved = Directory.Exists(normalized)
-                ? Directory.ResolveLinkTarget(normalized, returnFinalTarget: true)
-                : File.Exists(normalized)
-                    ? File.ResolveLinkTarget(normalized, returnFinalTarget: true)
-                    : null;
-
-            if (resolved is not null)
-            {
-                normalized = TrimTrailingSlash(Path.GetFullPath(resolved.FullName));
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-        }
-
-        if (MatchesRootPrefix(normalized, "/var"))
-        {
-            return string.Concat("/private", normalized);
-        }
-
-        if (MatchesRootPrefix(normalized, "/tmp"))
-        {
-            return string.Concat("/private", normalized);
-        }
-
-        if (MatchesRootPrefix(normalized, "/etc"))
-        {
-            return string.Concat("/private", normalized);
-        }
-
-        return normalized;
+        return CanonicalPathValidator.ResolveCanonicalPath(path, treatAsMacOs: true);
     }
 
     internal static string EscapeSbplString(string value)
@@ -432,12 +399,6 @@ public static class MacOsSeatbeltProfileBuilder
 
         return normalized;
     }
-
-    private static bool MatchesRootPrefix(string path, string root) =>
-        string.Equals(path, root, StringComparison.Ordinal)
-        || (path.Length > root.Length
-            && path.StartsWith(root, StringComparison.Ordinal)
-            && path[root.Length] == '/');
 
     private static string EscapeSbplRegex(string value)
     {
