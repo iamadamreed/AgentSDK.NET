@@ -1,0 +1,416 @@
+using System.Diagnostics;
+using System.Text;
+using System.Threading.Channels;
+using AgentSdk.Abstractions.Diagnostics;
+using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Pricing;
+using AgentSdk.Abstractions.Prompts;
+using AgentSdk.Abstractions.Sessions;
+
+namespace AgentSdk.Session.Runtime;
+
+/// <summary>
+/// Tracks active turn execution state, usage/cost normalization, OpenTelemetry turn/token metrics,
+/// bounded idempotent turn result caching, and bounded resolved interaction tracking.
+/// </summary>
+internal sealed class SessionTurnCoordinator(
+    SessionRuntimeOptions options,
+    SessionId sessionId,
+    AgentProviderId provider,
+    TimeProvider timeProvider,
+    decimal? initialLastCumulativeProcessCostUsd)
+{
+    private const int DefaultMaxTurnOutputBytes = 8 * 1024 * 1024;
+
+    private readonly Lock _cacheLock = new();
+    private readonly Dictionary<string, TurnResult> _cachedTurnResults = new(StringComparer.Ordinal);
+    private readonly Queue<string> _cachedTurnOrder = new();
+    private readonly HashSet<string> _resolvedInteractionIds = new(StringComparer.Ordinal);
+    private readonly Queue<string> _resolvedInteractionOrder = new();
+    private decimal? _lastCumulativeProcessCostUsd = initialLastCumulativeProcessCostUsd;
+
+    public ActiveTurnState? ActiveTurn { get; private set; }
+
+    public TurnOutcome? LastTurnOutcome { get; set; }
+
+    public void ResetCumulativeProcessCost()
+    {
+        _lastCumulativeProcessCostUsd = null;
+    }
+
+    public ActiveTurnState StartTurn(
+        string turnId,
+        string sendKey,
+        PromptInput prompt,
+        SendOptions? sendOptions,
+        TaskCompletionSource<TurnResult>? completion,
+        ChannelWriter<AgentEvent>? streamSink,
+        bool checkCacheMissOnResume,
+        string? agentSlug)
+    {
+        Activity? activity = StartTurnActivity(agentSlug);
+        ActiveTurnState turnState = new(
+            turnId,
+            sendKey,
+            completion,
+            streamSink,
+            activity,
+            checkCacheMissOnResume,
+            timeProvider.GetTimestamp(),
+            timeProvider.GetUtcNow())
+        {
+            LastPrompt = prompt,
+            LastSendOptions = sendOptions,
+        };
+        ActiveTurn = turnState;
+        return turnState;
+    }
+
+    public void CompleteActiveTurn(ActiveTurnState turn, TurnResult result, Exception? exception)
+    {
+        ActiveTurn = null;
+        turn.Activity?.Dispose();
+
+        if (exception is null)
+        {
+            CacheTurnResult(turn.SendKey, result);
+            turn.StreamSink?.TryComplete();
+            turn.Completion?.TrySetResult(result);
+        }
+        else
+        {
+            turn.StreamSink?.TryComplete(exception);
+            turn.Completion?.TrySetException(exception);
+        }
+    }
+
+    public void FailActiveTurn(Exception ex)
+    {
+        ActiveTurnState? turn = ActiveTurn;
+        if (turn is null)
+        {
+            return;
+        }
+
+        CompleteActiveTurn(turn, new TurnResult
+        {
+            SessionId = sessionId,
+            TurnId = turn.TurnId,
+            SendKey = turn.SendKey,
+            Outcome = TurnOutcome.Interrupted,
+            ResponseText = turn.ResponseText.ToString(),
+            Usage = new TurnUsage(),
+        }, ex);
+    }
+
+    public TurnResult BuildTurnResult(
+        ActiveTurnState turn,
+        TurnOutcome outcome,
+        string? structuredOutputJson,
+        IReadOnlyDictionary<string, PendingInteraction> pendingInteractions,
+        long? durationMsOverride = null)
+    {
+        long durationMs = durationMsOverride is > 0
+            ? durationMsOverride.Value
+            : (long)timeProvider.GetElapsedTime(turn.StartedTimestamp).TotalMilliseconds;
+
+        return new TurnResult
+        {
+            SessionId = sessionId,
+            TurnId = turn.TurnId,
+            SendKey = turn.SendKey,
+            Outcome = outcome,
+            ResponseText = turn.ResponseText.ToString(),
+            StructuredOutputJson = structuredOutputJson,
+            Usage = new TurnUsage
+            {
+                InputTokens = turn.InputTokens,
+                OutputTokens = turn.OutputTokens,
+                CacheReadTokens = turn.CacheReadTokens,
+                CacheWriteTokens = turn.CacheWriteTokens,
+                EstimatedCostUsd = turn.EstimatedCostUsd,
+            },
+            DurationMs = durationMs,
+            PendingInteractions = [.. pendingInteractions.Values],
+        };
+    }
+
+    public bool TryGetCachedTurnResult(string sendKey, out TurnResult? result)
+    {
+        lock (_cacheLock)
+        {
+            return _cachedTurnResults.TryGetValue(sendKey, out result);
+        }
+    }
+
+    public bool IsInteractionAlreadyResolved(string interactionId, IReadOnlySet<string> admittedSendKeys) =>
+        _resolvedInteractionIds.Contains(interactionId)
+        || admittedSendKeys.Contains(string.Concat("resolve:", interactionId));
+
+    public void TrackResolvedInteraction(string interactionId)
+    {
+        if (!_resolvedInteractionIds.Add(interactionId))
+        {
+            return;
+        }
+
+        _resolvedInteractionOrder.Enqueue(interactionId);
+        int maxTracked = Math.Max(options.MaxCachedTurnResults, SessionFold.DefaultMaxAdmittedSendKeys);
+        while (_resolvedInteractionOrder.Count > maxTracked)
+        {
+            string oldest = _resolvedInteractionOrder.Dequeue();
+            _resolvedInteractionIds.Remove(oldest);
+        }
+    }
+
+    public UsageObservedEvent NormalizeUsageEvent(UsageObservedEvent usage)
+    {
+        IModelPricingCatalog catalog = options.PricingCatalog ?? DefaultModelPricingCatalog.Instance;
+        decimal? catalogCost = catalog.EstimateCostUsd(usage);
+        ulong totalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadTokens
+            + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
+        decimal? processDelta = ComputeProcessCostDelta(usage);
+
+        decimal? normalizedCost = catalogCost.HasValue && (catalogCost.Value > 0m || totalTokens > 0)
+            ? catalogCost.Value
+            : processDelta;
+
+        return normalizedCost == usage.EstimatedCostUsd
+            ? usage
+            : usage with { EstimatedCostUsd = normalizedCost };
+    }
+
+    public bool RecordUsageAndShouldWarnCacheMiss(UsageObservedEvent usage)
+    {
+        RecordTokenMetrics(usage);
+
+        ActiveTurnState? turn = ActiveTurn;
+        if (turn is null)
+        {
+            return false;
+        }
+
+        turn.InputTokens += usage.InputTokens;
+        turn.OutputTokens += usage.OutputTokens;
+        turn.CacheReadTokens += usage.CacheReadTokens;
+        turn.CacheWriteTokens += usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
+        turn.LastCacheReadRatio = usage.CacheReadRatio;
+        turn.SawUsage = true;
+        if (usage.EstimatedCostUsd.HasValue)
+        {
+            turn.EstimatedCostUsd = (turn.EstimatedCostUsd ?? 0m) + usage.EstimatedCostUsd.Value;
+        }
+
+        if (turn.Activity is not null)
+        {
+            turn.Activity.SetTag(AgentSdkDiagnostics.InputTokensTag, usage.InputTokens);
+            turn.Activity.SetTag(AgentSdkDiagnostics.OutputTokensTag, usage.OutputTokens);
+            turn.Activity.SetTag(AgentSdkDiagnostics.CacheReadTokensTag, usage.CacheReadTokens);
+            turn.Activity.SetTag(AgentSdkDiagnostics.CacheWriteTokensTag, usage.CacheWrite5mTokens + usage.CacheWrite1hTokens);
+        }
+
+        if (turn.CheckCacheMissOnResume
+            && !turn.CacheMissWarningEmitted
+            && usage.IsTurnTotal
+            && usage.CacheReadRatio == 0.0)
+        {
+            turn.CacheMissWarningEmitted = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    public void RecordTurnOperationDuration(ActiveTurnState turn, TurnOutcome outcome)
+    {
+        double elapsedSeconds = timeProvider.GetElapsedTime(turn.StartedTimestamp).TotalSeconds;
+        bool isErrorOutcome = outcome is TurnOutcome.Error or TurnOutcome.ProcessExit or TurnOutcome.BudgetExceeded or TurnOutcome.QuotaLimit;
+        if (isErrorOutcome)
+        {
+            AgentSdkDiagnostics.OperationDuration.Record(
+                elapsedSeconds,
+                new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProviderNameTag, provider.Value),
+                new KeyValuePair<string, object?>(AgentSdkDiagnostics.OperationNameTag, "invoke_agent"),
+                new KeyValuePair<string, object?>(AgentSdkDiagnostics.ErrorTypeTag, outcome.ToString()));
+        }
+        else
+        {
+            AgentSdkDiagnostics.OperationDuration.Record(
+                elapsedSeconds,
+                new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProviderNameTag, provider.Value),
+                new KeyValuePair<string, object?>(AgentSdkDiagnostics.OperationNameTag, "invoke_agent"));
+        }
+    }
+
+    public bool TryAppendResponseText(ActiveTurnState turn, string text, out int exceededLimit)
+    {
+        exceededLimit = 0;
+        if (turn.OutputLimitExceeded || string.IsNullOrEmpty(text))
+        {
+            return false;
+        }
+
+        int limit = options.MaxTurnOutputBytes > 0 ? options.MaxTurnOutputBytes : DefaultMaxTurnOutputBytes;
+        int remaining = limit - turn.ResponseText.Length;
+        if (remaining <= 0)
+        {
+            turn.OutputLimitExceeded = true;
+            exceededLimit = limit;
+            return true;
+        }
+
+        if (text.Length <= remaining)
+        {
+            turn.ResponseText.Append(text);
+            return false;
+        }
+
+        int safeLength = remaining < text.Length && char.IsHighSurrogate(text[remaining - 1])
+            ? remaining - 1
+            : remaining;
+        if (safeLength > 0)
+        {
+            turn.ResponseText.Append(text.AsSpan(0, safeLength));
+        }
+
+        turn.OutputLimitExceeded = true;
+        exceededLimit = limit;
+        return true;
+    }
+
+    private void CacheTurnResult(string sendKey, TurnResult result)
+    {
+        int max = options.MaxCachedTurnResults;
+        if (max <= 0)
+        {
+            return;
+        }
+
+        lock (_cacheLock)
+        {
+            if (!_cachedTurnResults.ContainsKey(sendKey))
+            {
+                _cachedTurnOrder.Enqueue(sendKey);
+            }
+
+            _cachedTurnResults[sendKey] = result;
+            while (_cachedTurnOrder.Count > max)
+            {
+                string oldest = _cachedTurnOrder.Dequeue();
+                _cachedTurnResults.Remove(oldest);
+            }
+        }
+    }
+
+    private decimal? ComputeProcessCostDelta(UsageObservedEvent usage)
+    {
+        if (usage.EstimatedCostUsd is not { } reportedCost)
+        {
+            return null;
+        }
+
+        if (!options.TreatProcessCostAsCumulative || !usage.IsTurnTotal)
+        {
+            return reportedCost;
+        }
+
+        decimal delta = _lastCumulativeProcessCostUsd is { } prev && reportedCost >= prev
+            ? reportedCost - prev
+            : reportedCost;
+        _lastCumulativeProcessCostUsd = reportedCost;
+        return delta;
+    }
+
+    private void RecordTokenMetrics(UsageObservedEvent usage)
+    {
+        KeyValuePair<string, object?> providerTag = new(AgentSdkDiagnostics.ProviderNameTag, provider.Value);
+        if (usage.InputTokens > 0)
+        {
+            AgentSdkDiagnostics.TokenUsage.Record(
+                (long)usage.InputTokens,
+                providerTag,
+                new KeyValuePair<string, object?>("gen_ai.token.type", "input"));
+        }
+
+        if (usage.OutputTokens > 0)
+        {
+            AgentSdkDiagnostics.TokenUsage.Record(
+                (long)usage.OutputTokens,
+                providerTag,
+                new KeyValuePair<string, object?>("gen_ai.token.type", "output"));
+        }
+
+        if (usage.CacheReadTokens > 0)
+        {
+            AgentSdkDiagnostics.TokenUsage.Record(
+                (long)usage.CacheReadTokens,
+                providerTag,
+                new KeyValuePair<string, object?>("gen_ai.token.type", "cache_read"));
+        }
+
+        ulong cacheWrite = usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
+        if (cacheWrite > 0)
+        {
+            AgentSdkDiagnostics.TokenUsage.Record(
+                (long)cacheWrite,
+                providerTag,
+                new KeyValuePair<string, object?>("gen_ai.token.type", "cache_write"));
+        }
+    }
+
+    private Activity? StartTurnActivity(string? agentSlug)
+    {
+        Activity? activity = AgentSdkDiagnostics.ActivitySource.StartActivity("gen_ai.turn", ActivityKind.Client);
+        if (activity is null)
+        {
+            return null;
+        }
+
+        activity.SetTag(AgentSdkDiagnostics.OperationNameTag, "invoke_agent");
+        activity.SetTag(AgentSdkDiagnostics.ProviderNameTag, provider.Value);
+        activity.SetTag(AgentSdkDiagnostics.ConversationIdTag, sessionId.Value);
+        if (!string.IsNullOrEmpty(agentSlug))
+        {
+            activity.SetTag(AgentSdkDiagnostics.AgentNameTag, agentSlug);
+        }
+
+        return activity;
+    }
+
+    internal sealed class ActiveTurnState(
+        string turnId,
+        string sendKey,
+        TaskCompletionSource<TurnResult>? completion,
+        ChannelWriter<AgentEvent>? streamSink,
+        Activity? activity,
+        bool checkCacheMissOnResume,
+        long startedTimestamp,
+        DateTimeOffset startedAtUtc)
+    {
+        public string TurnId { get; } = turnId;
+        public string SendKey { get; } = sendKey;
+        public TaskCompletionSource<TurnResult>? Completion { get; } = completion;
+        public ChannelWriter<AgentEvent>? StreamSink { get; } = streamSink;
+        public Activity? Activity { get; } = activity;
+        public bool CheckCacheMissOnResume { get; } = checkCacheMissOnResume;
+        public long StartedTimestamp { get; } = startedTimestamp;
+        public DateTimeOffset StartedAtUtc { get; } = startedAtUtc;
+        public StringBuilder ResponseText { get; } = new();
+        public ulong InputTokens { get; set; }
+        public ulong OutputTokens { get; set; }
+        public ulong CacheReadTokens { get; set; }
+        public ulong CacheWriteTokens { get; set; }
+        public decimal? EstimatedCostUsd { get; set; }
+        public double LastCacheReadRatio { get; set; }
+        public bool SawUsage { get; set; }
+        public bool CacheMissWarningEmitted { get; set; }
+        public bool YieldRequested { get; set; }
+        public bool OutputLimitExceeded { get; set; }
+        public bool EmittedOutput { get; set; }
+        public bool HasAttemptedAccountFailover { get; set; }
+        public HashSet<AccountId> ExcludedAccounts { get; } = [];
+        public PromptInput? LastPrompt { get; init; }
+        public SendOptions? LastSendOptions { get; init; }
+    }
+}

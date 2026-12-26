@@ -337,7 +337,7 @@ public sealed class DirectAgentClient : IAgentClient
                 ct).ConfigureAwait(false);
         }
 
-        SessionRuntime runtime = CreateAttachedRuntime(sessionId, replayed, driver, effectivePackage, configDir, tempDir, materialized);
+        SessionRuntime runtime = CreateAttachedRuntime(replayed, driver, effectivePackage, configDir, tempDir, materialized);
         _sessions[sessionId.Value] = runtime;
 
         if (replayed.ActiveProcess is not null && replayed.AgentEpoch > 0)
@@ -349,7 +349,6 @@ public sealed class DirectAgentClient : IAgentClient
     }
 
     private SessionRuntime CreateAttachedRuntime(
-        SessionId sessionId,
         SessionSnapshot replayed,
         IHarnessDriver driver,
         AgentPackage effectivePackage,

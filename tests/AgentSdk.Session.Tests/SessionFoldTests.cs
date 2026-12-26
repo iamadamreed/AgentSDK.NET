@@ -216,4 +216,76 @@ public sealed class SessionFoldTests
         });
         await Assert.That(state.PendingInteractions.Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task Replay_Matches_Apply_With_Bounded_SendKeys_And_Cumulative_Cost()
+    {
+        SessionSnapshot initial = new()
+        {
+            SessionId = TestSessionId,
+            Provider = AgentProviderId.Claude,
+            State = SessionState.AsleepIdle,
+            JournalEpoch = "j1",
+            UpdatedAtUtc = BaseTime,
+            AdmittedSendKeys = new HashSet<string>(["k0"], StringComparer.Ordinal),
+        };
+
+        AgentEvent[] events =
+        [
+            new SendAdmittedEvent
+            {
+                SessionId = TestSessionId, Sequence = 1, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "s1", SendKey = "k1", Verb = "prompt",
+            },
+            new SendAdmittedEvent
+            {
+                SessionId = TestSessionId, Sequence = 2, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "s2", SendKey = "k2", Verb = "prompt",
+            },
+            new SendAdmittedEvent
+            {
+                SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "s3", SendKey = "k3", Verb = "prompt",
+            },
+            new SendAdmittedEvent
+            {
+                SessionId = TestSessionId, Sequence = 4, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "s4", SendKey = "k2", Verb = "prompt",
+            },
+            new UsageObservedEvent
+            {
+                SessionId = TestSessionId, Sequence = 5, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "u1", TurnId = "t1", Model = "m", InputTokens = 10,
+                EstimatedCostUsd = 1.25m, IsTurnTotal = true,
+            },
+            new UsageObservedEvent
+            {
+                SessionId = TestSessionId, Sequence = 6, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "u2", TurnId = "t2", Model = "m", InputTokens = 20,
+                EstimatedCostUsd = 2.00m, IsTurnTotal = true,
+            },
+            new UsageObservedEvent
+            {
+                SessionId = TestSessionId, Sequence = 7, JournalEpoch = "j1", AgentEpoch = 2,
+                EventId = "u3", TurnId = "t3", Model = "m", InputTokens = 30,
+                EstimatedCostUsd = 0.50m, IsTurnTotal = true,
+            },
+        ];
+
+        SessionSnapshot replayed = SessionFold.Replay(initial, events, treatProcessCostAsCumulative: true, maxAdmittedSendKeys: 2);
+        SessionSnapshot folded = initial;
+        foreach (AgentEvent evt in events)
+        {
+            folded = SessionFold.Apply(folded, evt, treatProcessCostAsCumulative: true, maxAdmittedSendKeys: 2);
+        }
+
+        await Assert.That(replayed.AdmittedSendKeys.Count).IsEqualTo(2);
+        await Assert.That(replayed.AdmittedSendKeys.SetEquals(folded.AdmittedSendKeys)).IsTrue();
+        await Assert.That(replayed.AdmittedSendKeys.Contains("k2")).IsTrue();
+        await Assert.That(replayed.AdmittedSendKeys.Contains("k3")).IsTrue();
+        await Assert.That(replayed.TotalSpentUsd).IsEqualTo(2.50m);
+        await Assert.That(replayed.TotalSpentUsd).IsEqualTo(folded.TotalSpentUsd);
+        await Assert.That(replayed.LastCumulativeProcessCostUsd).IsEqualTo(folded.LastCumulativeProcessCostUsd);
+        await Assert.That(replayed.AgentEpoch).IsEqualTo(2UL);
+    }
 }

@@ -73,17 +73,14 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
             : null;
 
         ChildRecord record = new(
-            ChildId: result.SessionId,
             ParentSessionId: parentSessionId,
-            RunId: result.ChildRunId,
             Agent: request.Agent,
             Brief: request.Brief,
             ArtifactRefs: copiedRefs,
             Branch: request.Branch,
             TaskPrompt: null,
             IsFork: false,
-            GroupId: null,
-            CreatedAtUtc: _timeProvider.GetUtcNow());
+            GroupId: null);
 
         lock (_gate)
         {
@@ -109,17 +106,14 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
             : new ForkSubagentResult(string.Concat("fork-", Guid.NewGuid().ToString("N")));
 
         ChildRecord record = new(
-            ChildId: result.ChildSessionId,
             ParentSessionId: parentSessionId,
-            RunId: null,
             Agent: null,
             Brief: null,
             ArtifactRefs: null,
             Branch: branchName,
             TaskPrompt: taskPrompt,
             IsFork: true,
-            GroupId: null,
-            CreatedAtUtc: _timeProvider.GetUtcNow());
+            GroupId: null);
 
         lock (_gate)
         {
@@ -160,11 +154,6 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
         {
             string childId = await SpawnParallelTaskAsync(parentSessionId, groupId, task, ct).ConfigureAwait(false);
             childIds.Add(childId);
-        }
-
-        lock (_gate)
-        {
-            barrier.ChildIds.AddRange(childIds);
         }
 
         return new ParallelSpawnResult(groupId, childIds);
@@ -208,7 +197,7 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
         ArgumentException.ThrowIfNullOrWhiteSpace(childId);
 
         bool triggeredWake = false;
-        SessionId parentSessionId = default;
+        SessionId parentSessionId;
         string? groupId = null;
         bool earlyUnreachable = false;
         IReadOnlyList<string> completedSnapshot = [];
@@ -225,7 +214,7 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
                 return false;
             }
 
-            child.MarkCompleted(succeeded, summary, _timeProvider.GetUtcNow());
+            child.MarkCompleted();
             parentSessionId = child.ParentSessionId;
 
             if (child.GroupId is not null && _barriers.TryGetValue(child.GroupId, out BarrierRecord? barrier))
@@ -543,29 +532,20 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
     }
 
     private sealed record ChildRecord(
-        string ChildId,
         SessionId ParentSessionId,
-        string? RunId,
         string? Agent,
         string? Brief,
         IReadOnlyList<string>? ArtifactRefs,
         string? Branch,
         string? TaskPrompt,
         bool IsFork,
-        string? GroupId,
-        DateTimeOffset CreatedAtUtc)
+        string? GroupId)
     {
         public bool Completed { get; private set; }
-        public bool Succeeded { get; private set; }
-        public string? Summary { get; private set; }
-        public DateTimeOffset? CompletedAtUtc { get; private set; }
 
-        public void MarkCompleted(bool succeeded, string? summary, DateTimeOffset completedAtUtc)
+        public void MarkCompleted()
         {
             Completed = true;
-            Succeeded = succeeded;
-            Summary = summary;
-            CompletedAtUtc = completedAtUtc;
         }
     }
 
@@ -581,7 +561,6 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
         public string JoinPolicy { get; } = joinPolicy;
         public int RequiredCount { get; } = requiredCount;
         public int TotalCount { get; } = totalCount;
-        public List<string> ChildIds { get; } = [];
         public HashSet<string> Succeeded { get; } = new(StringComparer.Ordinal);
         public HashSet<string> Failed { get; } = new(StringComparer.Ordinal);
         public bool WakeEmitted { get; set; }

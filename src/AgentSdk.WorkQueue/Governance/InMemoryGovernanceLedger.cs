@@ -25,7 +25,7 @@ public sealed class InMemoryGovernanceLedger : IGovernanceLedger
     public Task<GovernanceRunState?> TryGetAsync(RunId rootRunId, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return Task.FromResult(_states.TryGetValue(rootRunId.Value, out GovernanceRunState? state) ? state : null);
+        return Task.FromResult(_states.GetValueOrDefault(rootRunId.Value));
     }
 
     /// <inheritdoc />

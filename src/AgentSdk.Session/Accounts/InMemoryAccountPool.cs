@@ -16,6 +16,7 @@ public sealed class InMemoryAccountPool : IAccountPool
     private readonly TimeProvider _timeProvider;
     private readonly Lock _lock = new();
     private readonly Dictionary<AccountKey, AccountEntryState> _entries = [];
+    private readonly Dictionary<string, List<AccountEntryState>> _entriesByProvider = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _lastPickedAccountId = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, LeaseRecord> _activeLeases = [];
 
@@ -41,7 +42,9 @@ public sealed class InMemoryAccountPool : IAccountPool
             AccountKey key = new(provider.Value, accountId.Value);
             if (!_entries.ContainsKey(key))
             {
-                _entries[key] = new AccountEntryState(provider, accountId, initialStatus);
+                AccountEntryState entry = new(provider, accountId, initialStatus);
+                _entries[key] = entry;
+                InsertSortedByAccountLocked(entry);
             }
         }
     }
@@ -62,7 +65,6 @@ public sealed class InMemoryAccountPool : IAccountPool
             DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
             PruneExpiredReservationsLocked(nowUtc);
 
-            List<AccountEntryState> nonExcluded = CollectNonExcludedEntriesLocked(provider, excludedAccounts);
             if (TryAcquirePreferredLocked(provider, preferredAccountId, excludedAccounts, nowUtc, out lease))
             {
                 metricOutcome = "sticky";
@@ -71,23 +73,33 @@ public sealed class InMemoryAccountPool : IAccountPool
             }
             else if (ShouldReturnPreferredFailureLocked(provider, preferredAccountId, excludedAccounts))
             {
-                earliestRetryAtUtc = GetEarliestRetryLocked(nonExcluded, nowUtc);
+                List<AccountEntryState>? providerEntries = _entriesByProvider.GetValueOrDefault(provider.Value);
+                earliestRetryAtUtc = providerEntries is not null
+                    ? GetEarliestRetryLocked(providerEntries, excludedAccounts, nowUtc)
+                    : null;
                 metricOutcome = "exhausted";
                 acquired = false;
-            }
-            else if (SelectBestEligibleLocked(provider, nonExcluded, nowUtc) is { } chosen)
-            {
-                lease = AcquireEntryLocked(chosen, nowUtc);
-                earliestRetryAtUtc = null;
-                metricOutcome = "selected";
-                acquired = true;
             }
             else
             {
-                lease = null;
-                earliestRetryAtUtc = GetEarliestRetryLocked(nonExcluded, nowUtc);
-                metricOutcome = "exhausted";
-                acquired = false;
+                List<AccountEntryState>? providerEntries = _entriesByProvider.GetValueOrDefault(provider.Value);
+                if (providerEntries is not null
+                    && SelectBestEligibleLocked(provider.Value, providerEntries, excludedAccounts, nowUtc) is { } chosen)
+                {
+                    lease = AcquireEntryLocked(chosen, nowUtc);
+                    earliestRetryAtUtc = null;
+                    metricOutcome = "selected";
+                    acquired = true;
+                }
+                else
+                {
+                    lease = null;
+                    earliestRetryAtUtc = providerEntries is not null
+                        ? GetEarliestRetryLocked(providerEntries, excludedAccounts, nowUtc)
+                        : null;
+                    metricOutcome = "exhausted";
+                    acquired = false;
+                }
             }
         }
 
@@ -278,9 +290,31 @@ public sealed class InMemoryAccountPool : IAccountPool
         {
             entry = new AccountEntryState(provider, accountId, AccountStatus.Ready);
             _entries[key] = entry;
+            InsertSortedByAccountLocked(entry);
         }
 
         return entry;
+    }
+
+    private void InsertSortedByAccountLocked(AccountEntryState entry)
+    {
+        if (!_entriesByProvider.TryGetValue(entry.Provider.Value, out List<AccountEntryState>? list))
+        {
+            list = [];
+            _entriesByProvider[entry.Provider.Value] = list;
+        }
+
+        int insertIndex = list.Count;
+        for (int i = 0; i < list.Count; i++)
+        {
+            if (string.CompareOrdinal(entry.AccountId.Value, list[i].AccountId.Value) < 0)
+            {
+                insertIndex = i;
+                break;
+            }
+        }
+
+        list.Insert(insertIndex, entry);
     }
 
     private static void MarkCooldownLocked(AccountEntryState entry, DateTimeOffset blockedUntilUtc, string? reason)
@@ -322,29 +356,6 @@ public sealed class InMemoryAccountPool : IAccountPool
         }
     }
 
-    private List<AccountEntryState> CollectNonExcludedEntriesLocked(
-        AgentProviderId provider,
-        IReadOnlySet<AccountId>? excludedAccounts)
-    {
-        List<AccountEntryState> result = [];
-        foreach (AccountEntryState entry in _entries.Values)
-        {
-            if (!string.Equals(entry.Provider.Value, provider.Value, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            if (excludedAccounts is not null && excludedAccounts.Contains(entry.AccountId))
-            {
-                continue;
-            }
-
-            result.Add(entry);
-        }
-
-        return result;
-    }
-
     private bool TryAcquirePreferredLocked(
         AgentProviderId provider,
         AccountId? preferredAccountId,
@@ -353,7 +364,7 @@ public sealed class InMemoryAccountPool : IAccountPool
         out AccountLease? lease)
     {
         lease = null;
-        if (preferredAccountId is not AccountId preferred)
+        if (preferredAccountId is not { } preferred)
         {
             return false;
         }
@@ -378,7 +389,7 @@ public sealed class InMemoryAccountPool : IAccountPool
         AccountId? preferredAccountId,
         IReadOnlySet<AccountId>? excludedAccounts)
     {
-        if (preferredAccountId is not AccountId preferred)
+        if (preferredAccountId is not { } preferred)
         {
             return false;
         }
@@ -392,35 +403,35 @@ public sealed class InMemoryAccountPool : IAccountPool
     }
 
     private AccountEntryState? SelectBestEligibleLocked(
-        AgentProviderId provider,
-        List<AccountEntryState> candidates,
+        string providerKey,
+        List<AccountEntryState> sortedCandidates,
+        IReadOnlySet<AccountId>? excludedAccounts,
         DateTimeOffset nowUtc)
     {
-        List<AccountEntryState> eligible = [];
-        foreach (AccountEntryState candidate in candidates)
-        {
-            if (IsEligibleLocked(candidate, nowUtc))
-            {
-                eligible.Add(candidate);
-            }
-        }
-
-        if (eligible.Count == 0)
+        if (sortedCandidates.Count == 0)
         {
             return null;
         }
 
-        eligible.Sort(static (a, b) => string.CompareOrdinal(a.AccountId.Value, b.AccountId.Value));
-        int startIndex = FindRoundRobinStartIndex(provider.Value, eligible);
+        int startIndex = FindRoundRobinStartIndex(providerKey, sortedCandidates);
+        AccountEntryState? best = null;
+        double bestUtil = 0.0;
 
-        AccountEntryState best = eligible[startIndex];
-        double bestUtil = EffectiveUtilization(best.Quota?.FiveHourUtilization, best.Quota?.FiveHourResetsAtUtc, nowUtc);
-
-        for (int offset = 1; offset < eligible.Count; offset++)
+        for (int offset = 0; offset < sortedCandidates.Count; offset++)
         {
-            AccountEntryState candidate = eligible[(startIndex + offset) % eligible.Count];
+            AccountEntryState candidate = sortedCandidates[(startIndex + offset) % sortedCandidates.Count];
+            if (excludedAccounts is not null && excludedAccounts.Contains(candidate.AccountId))
+            {
+                continue;
+            }
+
+            if (!IsEligibleLocked(candidate, nowUtc))
+            {
+                continue;
+            }
+
             double util = EffectiveUtilization(candidate.Quota?.FiveHourUtilization, candidate.Quota?.FiveHourResetsAtUtc, nowUtc);
-            if (util < bestUtil)
+            if (best is null || util < bestUtil)
             {
                 best = candidate;
                 bestUtil = util;
@@ -471,7 +482,7 @@ public sealed class InMemoryAccountPool : IAccountPool
             return false;
         }
 
-        if (_options.MaxConcurrentSessionsPerAccount is int max
+        if (_options.MaxConcurrentSessionsPerAccount is { } max
             && (entry.ActiveSessions + entry.Reservations.Count) >= max)
         {
             return false;
@@ -491,12 +502,20 @@ public sealed class InMemoryAccountPool : IAccountPool
         return new AccountLease(entry.Provider, entry.AccountId, leaseId, nowUtc);
     }
 
-    private DateTimeOffset? GetEarliestRetryLocked(List<AccountEntryState> entries, DateTimeOffset nowUtc)
+    private DateTimeOffset? GetEarliestRetryLocked(
+        List<AccountEntryState> entries,
+        IReadOnlySet<AccountId>? excludedAccounts,
+        DateTimeOffset nowUtc)
     {
         DateTimeOffset? earliest = null;
 
         foreach (AccountEntryState entry in entries)
         {
+            if (excludedAccounts is not null && excludedAccounts.Contains(entry.AccountId))
+            {
+                continue;
+            }
+
             if (entry.Cooldown is { } cooldown && cooldown.BlockedUntilUtc > nowUtc)
             {
                 earliest = MinTimestamp(earliest, cooldown.BlockedUntilUtc);
@@ -535,7 +554,7 @@ public sealed class InMemoryAccountPool : IAccountPool
         current is null || candidate < current.Value ? candidate : current.Value;
 
     private static double EffectiveUtilization(double? utilization, DateTimeOffset? resetsAtUtc, DateTimeOffset nowUtc) =>
-        resetsAtUtc is DateTimeOffset reset && nowUtc >= reset ? 0.0 : utilization ?? 0.0;
+        resetsAtUtc is { } reset && nowUtc >= reset ? 0.0 : utilization ?? 0.0;
 
     private static bool IsSevenDayWindow(string? limitingWindow) =>
         !string.IsNullOrEmpty(limitingWindow)
@@ -555,7 +574,19 @@ public sealed class InMemoryAccountPool : IAccountPool
         }
     }
 
-    private readonly record struct AccountKey(string Provider, string AccountId);
+    private readonly struct AccountKey(string provider, string accountId) : IEquatable<AccountKey>
+    {
+        private readonly string _provider = provider;
+        private readonly string _accountId = accountId;
+
+        public bool Equals(AccountKey other) =>
+            string.Equals(_provider, other._provider, StringComparison.Ordinal)
+            && string.Equals(_accountId, other._accountId, StringComparison.Ordinal);
+
+        public override bool Equals(object? obj) => obj is AccountKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(_provider, _accountId);
+    }
 
     [StructLayout(LayoutKind.Auto)]
     private readonly record struct PendingReservation(Guid LeaseId, DateTimeOffset ExpiresAtUtc);

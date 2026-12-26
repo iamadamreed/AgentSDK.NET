@@ -43,13 +43,16 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
     private readonly Lock _gate = new();
     private readonly Dictionary<string, QueueEntry> _entriesById = new(StringComparer.Ordinal);
     private readonly Dictionary<string, QueueEntry> _entriesByIdempotencyKey = new(StringComparer.Ordinal);
+    private readonly LinkedList<QueueEntry>[] _entriesByLane = [[], [], []];
     private readonly Dictionary<string, QueueEntry> _activeLeases = new(StringComparer.Ordinal);
+    private readonly PriorityQueue<LeaseExpiration, DateTimeOffset> _leaseExpirations = new();
     private readonly HashSet<string> _leasesWithAdmissionSlot = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CompletedEntry> _completedByIdempotencyKey = new(StringComparer.Ordinal);
     private readonly Queue<CompletedExpiration> _completedExpirations = new();
     private readonly Dictionary<WorkerId, WorkerCapabilityAdvertisement> _workers = [];
+    private readonly Dictionary<AgentProviderId, string> _providerCircuitKeys = [];
     private readonly Dictionary<ProviderAccountKey, DateTimeOffset> _accountQuotaResetUtc = [];
-    private readonly List<DeadLetterAdvisory> _deadLetters = [];
+    private readonly Queue<DeadLetterAdvisory> _deadLetters = new();
     private long _nextSequence;
     private long _nextLeaseId;
     private int _disposed;
@@ -131,6 +134,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
             QueueEntry entry = new(item, ++_nextSequence);
             _entriesById[item.Id] = entry;
             _entriesByIdempotencyKey[item.IdempotencyKey] = entry;
+            entry.LaneNode = GetLaneList(item.Lane).AddLast(entry);
             return Task.FromResult<WorkResult?>(null);
         }
     }
@@ -172,7 +176,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         DateTimeOffset now = _timeProvider.GetUtcNow();
         List<DeadLetterAdvisory>? advisories;
         int releasedSlots;
-        WorkLease? selectedLease = null;
+        WorkLease? selectedLease;
 
         lock (_gate)
         {
@@ -393,13 +397,62 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
 
     private WorkLease? SelectNextLeaseLocked(WorkerCapabilityAdvertisement worker, DateTimeOffset now)
     {
+        List<QueueEntry>? alreadyCompleted = null;
         QueueEntry? bestEntry = null;
         AgentProviderId? bestProvider = null;
         bool bestWasFailover = false;
 
-        List<QueueEntry>? alreadyCompleted = null;
+        for (int laneIndex = 0; laneIndex < _entriesByLane.Length; laneIndex++)
+        {
+            LinkedList<QueueEntry> laneEntries = _entriesByLane[laneIndex];
+            if (laneEntries.Count == 0)
+            {
+                continue;
+            }
 
-        foreach (QueueEntry entry in _entriesById.Values)
+            bool isP1 = laneIndex == (int)WorkPriorityLane.P1InFlightAndWarmForks;
+            if (TrySelectFromLaneLocked(
+                laneEntries,
+                isP1,
+                worker,
+                now,
+                ref alreadyCompleted,
+                out bestEntry,
+                out bestProvider,
+                out bestWasFailover))
+            {
+                break;
+            }
+        }
+
+        if (alreadyCompleted is not null)
+        {
+            foreach (QueueEntry completed in alreadyCompleted)
+            {
+                RemoveEntryLocked(completed);
+            }
+        }
+
+        return bestEntry is null
+            ? null
+            : IssueLeaseLocked(bestEntry, worker.WorkerId, bestProvider, bestWasFailover, now);
+    }
+
+    private bool TrySelectFromLaneLocked(
+        LinkedList<QueueEntry> laneEntries,
+        bool isP1,
+        WorkerCapabilityAdvertisement worker,
+        DateTimeOffset now,
+        ref List<QueueEntry>? alreadyCompleted,
+        out QueueEntry? bestEntry,
+        out AgentProviderId? bestProvider,
+        out bool bestWasFailover)
+    {
+        bestEntry = null;
+        bestProvider = null;
+        bestWasFailover = false;
+
+        foreach (QueueEntry entry in laneEntries)
         {
             if (entry.ActiveLease is not null || (entry.NotBeforeUtc is { } notBefore && notBefore > now))
             {
@@ -418,6 +471,15 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
                 continue;
             }
 
+            if (!isP1)
+            {
+                // Lanes are append-ordered by strictly increasing Sequence; first match wins.
+                bestEntry = entry;
+                bestProvider = assignedProvider;
+                bestWasFailover = wasFailover;
+                return true;
+            }
+
             if (bestEntry is null || ComparePriority(entry, bestEntry, now) < 0)
             {
                 bestEntry = entry;
@@ -426,20 +488,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
             }
         }
 
-        if (alreadyCompleted is not null)
-        {
-            foreach (QueueEntry completed in alreadyCompleted)
-            {
-                RemoveEntryLocked(completed);
-            }
-        }
-
-        if (bestEntry is null)
-        {
-            return null;
-        }
-
-        return IssueLeaseLocked(bestEntry, worker.WorkerId, bestProvider, bestWasFailover, now);
+        return bestEntry is not null;
     }
 
     private WorkLease IssueLeaseLocked(
@@ -465,6 +514,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
 
         entry.ActiveLease = lease;
         _activeLeases[leaseId] = entry;
+        _leaseExpirations.Enqueue(new LeaseExpiration(leaseId, lease.ExpiresAtUtc), lease.ExpiresAtUtc);
         return lease;
     }
 
@@ -603,9 +653,21 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         return false;
     }
 
-    private bool IsProviderCircuitOpen(AgentProviderId provider) =>
-        _options.CrashLoopBreaker is { } breaker
-        && breaker.GetState($"provider:{provider.Value}") == CircuitState.Open;
+    private bool IsProviderCircuitOpen(AgentProviderId provider)
+    {
+        if (_options.CrashLoopBreaker is not { } breaker)
+        {
+            return false;
+        }
+
+        if (!_providerCircuitKeys.TryGetValue(provider, out string? key))
+        {
+            key = string.Concat("provider:", provider.Value);
+            _providerCircuitKeys[provider] = key;
+        }
+
+        return breaker.GetState(key) == CircuitState.Open;
+    }
 
     private bool IsAccountThrottledLocked(AgentProviderId provider, AccountId? accountId, DateTimeOffset now)
     {
@@ -655,36 +717,26 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
     private List<DeadLetterAdvisory>? ReapExpiredLeasesLocked(DateTimeOffset now, out int releasedSlots)
     {
         releasedSlots = 0;
-        List<string>? expiredLeaseIds = null;
-        foreach ((string leaseId, QueueEntry entry) in _activeLeases)
-        {
-            if (entry.ActiveLease is { } lease && lease.ExpiresAtUtc <= now)
-            {
-                expiredLeaseIds ??= [];
-                expiredLeaseIds.Add(leaseId);
-            }
-        }
-
-        if (expiredLeaseIds is null)
-        {
-            return null;
-        }
-
         List<DeadLetterAdvisory>? advisories = null;
-        foreach (string leaseId in expiredLeaseIds)
+
+        while (_leaseExpirations.TryPeek(out LeaseExpiration head, out DateTimeOffset priority) && priority <= now)
         {
-            if (!_activeLeases.Remove(leaseId, out QueueEntry? entry))
+            _leaseExpirations.Dequeue();
+            if (!_activeLeases.TryGetValue(head.LeaseId, out QueueEntry? entry)
+                || entry.ActiveLease is not { } expiredLease
+                || expiredLease.ExpiresAtUtc != head.ExpiresAtUtc)
             {
+                // Stale heap entry from an already acked/nacked/reaped or extended lease.
                 continue;
             }
 
-            if (_leasesWithAdmissionSlot.Remove(leaseId))
+            _activeLeases.Remove(head.LeaseId);
+            if (_leasesWithAdmissionSlot.Remove(head.LeaseId))
             {
                 releasedSlots++;
             }
 
-            WorkLease? expiredLease = entry.ActiveLease;
-            WorkerId? lastWorker = expiredLease?.WorkerId;
+            WorkerId? lastWorker = expiredLease.WorkerId;
             entry.ActiveLease = null;
 
             if (entry.DeliveryCount >= entry.Item.MaxDeliver)
@@ -698,8 +750,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
             }
             else
             {
-                DateTimeOffset anchor = expiredLease?.ExpiresAtUtc ?? now;
-                entry.NotBeforeUtc = anchor + ComputeRedeliveryBackoff(entry.DeliveryCount);
+                entry.NotBeforeUtc = expiredLease.ExpiresAtUtc + ComputeRedeliveryBackoff(entry.DeliveryCount);
             }
         }
 
@@ -725,6 +776,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         }
 
         entry.ActiveLease = lease with { ExpiresAtUtc = candidateExpiry };
+        _leaseExpirations.Enqueue(new LeaseExpiration(lease.LeaseId, candidateExpiry), candidateExpiry);
         return true;
     }
 
@@ -826,10 +878,10 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
             Reason: reason,
             DeadLetteredAtUtc: now,
             LastWorkerId: lastWorkerId);
-        _deadLetters.Add(advisory);
+        _deadLetters.Enqueue(advisory);
         while (_options.MaxDeadLetters >= 0 && _deadLetters.Count > _options.MaxDeadLetters)
         {
-            _deadLetters.RemoveAt(0);
+            _deadLetters.Dequeue();
         }
 
         return advisory;
@@ -839,6 +891,19 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
     {
         _entriesById.Remove(entry.Item.Id);
         _entriesByIdempotencyKey.Remove(entry.Item.IdempotencyKey);
+        if (entry.LaneNode is { } node)
+        {
+            node.List?.Remove(node);
+            entry.LaneNode = null;
+        }
+    }
+
+    private LinkedList<QueueEntry> GetLaneList(WorkPriorityLane lane)
+    {
+        int index = (int)lane;
+        return index >= 0 && index < _entriesByLane.Length
+            ? _entriesByLane[index]
+            : _entriesByLane[^1];
     }
 
     private void InvokeDeadLetterCallbacks(List<DeadLetterAdvisory>? advisories)
@@ -920,11 +985,27 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         public WorkLease? ActiveLease { get; set; }
 
         public DateTimeOffset? NotBeforeUtc { get; set; }
+
+        public LinkedListNode<QueueEntry>? LaneNode { get; set; }
     }
 
     private sealed record CompletedEntry(WorkResult Result, DateTimeOffset? ExpiresAtUtc);
 
     private readonly record struct CompletedExpiration(string IdempotencyKey, DateTimeOffset ExpiresAtUtc);
 
-    private readonly record struct ProviderAccountKey(AgentProviderId Provider, AccountId AccountId);
+    private readonly record struct LeaseExpiration(string LeaseId, DateTimeOffset ExpiresAtUtc);
+
+    private readonly struct ProviderAccountKey(AgentProviderId provider, AccountId accountId) : IEquatable<ProviderAccountKey>
+    {
+        public AgentProviderId Provider { get; } = provider;
+
+        public AccountId AccountId { get; } = accountId;
+
+        public bool Equals(ProviderAccountKey other) =>
+            Provider == other.Provider && AccountId == other.AccountId;
+
+        public override bool Equals(object? obj) => obj is ProviderAccountKey other && Equals(other);
+
+        public override int GetHashCode() => HashCode.Combine(Provider, AccountId);
+    }
 }

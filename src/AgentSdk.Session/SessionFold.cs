@@ -34,7 +34,7 @@ public static class SessionFold
     /// <param name="evt">The event to apply.</param>
     /// <returns>The next immutable session snapshot.</returns>
     public static SessionSnapshot Apply(SessionSnapshot state, AgentEvent evt) =>
-        Apply(state, evt, treatProcessCostAsCumulative: false, DefaultMaxAdmittedSendKeys);
+        Apply(state, evt, treatProcessCostAsCumulative: false);
 
     /// <summary>
     /// Folds a single <see cref="AgentEvent"/> into the given <see cref="SessionSnapshot"/> without side effects.
@@ -68,182 +68,8 @@ public static class SessionFold
             return state;
         }
 
-        ulong lastSeq = evt.Sequence > state.LastSequence ? evt.Sequence : state.LastSequence;
-        string journalEpoch = string.IsNullOrEmpty(evt.JournalEpoch) ? state.JournalEpoch : evt.JournalEpoch;
-        ulong workerEpoch = evt.WorkerEpoch > state.WorkerEpoch ? evt.WorkerEpoch : state.WorkerEpoch;
-        ulong agentEpoch = evt.AgentEpoch > state.AgentEpoch ? evt.AgentEpoch : state.AgentEpoch;
-        decimal? lastCumulativeCost = evt.AgentEpoch > 0 && evt.AgentEpoch != state.AgentEpoch
-            ? null
-            : state.LastCumulativeProcessCostUsd;
-        ulong lastSourceLine = evt.AgentEpoch > state.AgentEpoch
-            ? evt.SourceLine
-            : evt.SourceLine > state.LastProcessedSourceLine
-                ? evt.SourceLine
-                : state.LastProcessedSourceLine;
-        DateTimeOffset updatedAt = evt.PublishedAtUtc != default
-            ? evt.PublishedAtUtc
-            : evt.SourceTimestampUtc != default
-                ? evt.SourceTimestampUtc
-                : state.UpdatedAtUtc;
-
-        SessionSnapshot updated = state with
-        {
-            LastSequence = lastSeq,
-            JournalEpoch = journalEpoch,
-            WorkerEpoch = workerEpoch,
-            AgentEpoch = agentEpoch,
-            LastCumulativeProcessCostUsd = lastCumulativeCost,
-            LastProcessedSourceLine = lastSourceLine,
-            UpdatedAtUtc = updatedAt,
-        };
-
-        return ApplyDurableEvent(updated, evt, updatedAt, treatProcessCostAsCumulative, maxAdmittedSendKeys);
-    }
-
-    private static SessionSnapshot ApplyDurableEvent(
-        SessionSnapshot updated,
-        AgentEvent evt,
-        DateTimeOffset updatedAt,
-        bool treatProcessCostAsCumulative,
-        int maxAdmittedSendKeys) =>
-        evt switch
-        {
-            SessionStateChangedEvent stateChanged => updated with
-            {
-                State = stateChanged.State,
-                LastDetail = stateChanged.Detail ?? updated.LastDetail,
-                SleepReason = stateChanged.SleepReason,
-                WakeAtUtc = stateChanged.WakeAtUtc,
-            },
-            TurnEvent turn when !turn.IsCompleted => updated with
-            {
-                ActiveTurnId = turn.TurnId,
-                State = SessionState.RunningTurn,
-                SleepReason = null,
-                WakeAtUtc = null,
-            },
-            TurnEvent turn => ApplyCompletedTurn(updated, turn),
-            UsageObservedEvent usage => ApplyUsage(updated, usage, treatProcessCostAsCumulative),
-            QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase) => updated with
-            {
-                State = SessionState.AsleepIdle,
-                SleepReason = "quota",
-                WakeAtUtc = quota.ResetsAtUtc,
-                LastDetail = quota.LimitingWindow is not null
-                    ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
-                    : "Quota rejected",
-            },
-            AgentProcessEvent proc => ApplyProcessEvent(updated, proc),
-            InteractionRequestedEvent requested => updated with
-            {
-                PendingInteractions = AddPendingInteraction(updated.PendingInteractions, requested, updatedAt),
-            },
-            InteractionResolvedEvent resolved => updated with
-            {
-                PendingInteractions = RemovePendingInteraction(updated.PendingInteractions, resolved.InteractionId),
-            },
-            SendAdmittedEvent admitted when !string.IsNullOrEmpty(admitted.SendKey) => updated with
-            {
-                AdmittedSendKeys = AddSendKey(updated.AdmittedSendKeys, admitted.SendKey, maxAdmittedSendKeys),
-            },
-            NoticeEvent notice => updated with { LastDetail = notice.Message },
-            UnknownAgentEvent => updated with { UnknownEventCount = updated.UnknownEventCount + 1 },
-            _ => updated,
-        };
-
-    private static SessionSnapshot ApplyProcessEvent(SessionSnapshot updated, AgentProcessEvent proc)
-    {
-        string? vendorSessionId = !string.IsNullOrEmpty(proc.VendorSessionId)
-            ? proc.VendorSessionId
-            : updated.VendorSessionId;
-
-        ProcessIdentity? resolvedIdentity = proc.ProcessIdentity
-            ?? (proc.ProcessId is long pid ? new ProcessIdentity(pid, 0) : updated.ActiveProcess);
-
-        if (string.Equals(proc.Phase, "spawned", StringComparison.OrdinalIgnoreCase))
-        {
-            return updated with
-            {
-                VendorSessionId = vendorSessionId,
-                ActiveProcess = resolvedIdentity,
-                LastCumulativeProcessCostUsd = null,
-            };
-        }
-
-        if (string.Equals(proc.Phase, "ready", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(proc.Phase, "reattached", StringComparison.OrdinalIgnoreCase))
-        {
-            return updated with
-            {
-                VendorSessionId = vendorSessionId,
-                ActiveProcess = resolvedIdentity,
-                ConsecutiveProcessFailures = 0,
-            };
-        }
-
-        if (string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase))
-        {
-            int failures = proc.ExitReason switch
-            {
-                ProcessExitReason.NonZeroExit
-                or ProcessExitReason.Crash
-                or ProcessExitReason.Oom
-                or ProcessExitReason.WatchdogKilled
-                or ProcessExitReason.LeaseExpired
-                or ProcessExitReason.HolderLost
-                or ProcessExitReason.MemoryLimitExceeded
-                or ProcessExitReason.OutputLimitExceeded => updated.ConsecutiveProcessFailures + 1,
-                ProcessExitReason.Normal or ProcessExitReason.Signaled => 0,
-                _ => updated.ConsecutiveProcessFailures,
-            };
-
-            return updated with
-            {
-                VendorSessionId = vendorSessionId,
-                ActiveProcess = null,
-                ConsecutiveProcessFailures = failures,
-                LastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")"),
-            };
-        }
-
-        return updated with { VendorSessionId = vendorSessionId };
-    }
-
-    private static SessionSnapshot ApplyUsage(
-        SessionSnapshot state,
-        UsageObservedEvent usage,
-        bool treatProcessCostAsCumulative)
-    {
-        decimal costDelta = 0m;
-        decimal? lastCumulative = state.LastCumulativeProcessCostUsd;
-
-        if (usage.EstimatedCostUsd is decimal reportedCost)
-        {
-            if (treatProcessCostAsCumulative && usage.IsTurnTotal)
-            {
-                costDelta = lastCumulative is decimal prev && reportedCost >= prev
-                    ? reportedCost - prev
-                    : reportedCost;
-                lastCumulative = reportedCost;
-            }
-            else
-            {
-                costDelta = reportedCost;
-            }
-        }
-
-        return state with
-        {
-            TotalInputTokens = state.TotalInputTokens + usage.InputTokens,
-            TotalOutputTokens = state.TotalOutputTokens + usage.OutputTokens,
-            TotalCacheReadTokens = state.TotalCacheReadTokens + usage.CacheReadTokens,
-            TotalCacheWrite5mTokens = state.TotalCacheWrite5mTokens + usage.CacheWrite5mTokens,
-            TotalCacheWrite1hTokens = state.TotalCacheWrite1hTokens + usage.CacheWrite1hTokens,
-            TotalCacheWriteTokens = state.TotalCacheWriteTokens + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens,
-            TotalSpentUsd = state.TotalSpentUsd + costDelta,
-            LastCumulativeProcessCostUsd = lastCumulative,
-            LastCacheReadRatio = usage.CacheReadRatio,
-        };
+        FoldMetadata meta = ComputeMetadata(state, evt);
+        return ApplyDurableEvent(state, evt, in meta, treatProcessCostAsCumulative, maxAdmittedSendKeys);
     }
 
     /// <summary>
@@ -253,7 +79,7 @@ public static class SessionFold
     /// <param name="events">The ordered events to apply.</param>
     /// <returns>The resulting immutable session snapshot.</returns>
     public static SessionSnapshot Replay(SessionSnapshot initial, IEnumerable<AgentEvent> events) =>
-        Replay(initial, events, treatProcessCostAsCumulative: false, DefaultMaxAdmittedSendKeys);
+        Replay(initial, events, treatProcessCostAsCumulative: false);
 
     /// <summary>
     /// Replays a sequence of events starting from <paramref name="initial"/>.
@@ -275,49 +101,127 @@ public static class SessionFold
         ArgumentNullException.ThrowIfNull(initial);
         ArgumentNullException.ThrowIfNull(events);
 
-        SessionSnapshot current = initial;
+        SessionFoldAccumulator accumulator = new(initial, treatProcessCostAsCumulative, maxAdmittedSendKeys);
         foreach (AgentEvent evt in events)
         {
-            current = Apply(current, evt, treatProcessCostAsCumulative, maxAdmittedSendKeys);
+            accumulator.Apply(evt);
         }
 
-        return current;
+        return accumulator.ToSnapshot();
     }
 
-    private static SessionSnapshot ApplyCompletedTurn(SessionSnapshot state, TurnEvent turn)
+    private static FoldMetadata ComputeMetadata(SessionSnapshot state, AgentEvent evt)
     {
+        ulong lastSeq = evt.Sequence > state.LastSequence ? evt.Sequence : state.LastSequence;
+        string journalEpoch = string.IsNullOrEmpty(evt.JournalEpoch) ? state.JournalEpoch : evt.JournalEpoch;
+        ulong workerEpoch = evt.WorkerEpoch > state.WorkerEpoch ? evt.WorkerEpoch : state.WorkerEpoch;
+        ulong agentEpoch = evt.AgentEpoch > state.AgentEpoch ? evt.AgentEpoch : state.AgentEpoch;
+        decimal? lastCumulativeCost = evt.AgentEpoch > 0 && evt.AgentEpoch != state.AgentEpoch
+            ? null
+            : state.LastCumulativeProcessCostUsd;
+        ulong lastSourceLine = evt.AgentEpoch > state.AgentEpoch
+            ? evt.SourceLine
+            : evt.SourceLine > state.LastProcessedSourceLine
+                ? evt.SourceLine
+                : state.LastProcessedSourceLine;
+        DateTimeOffset updatedAt = evt.PublishedAtUtc != default
+            ? evt.PublishedAtUtc
+            : evt.SourceTimestampUtc != default
+                ? evt.SourceTimestampUtc
+                : state.UpdatedAtUtc;
+
+        return new FoldMetadata(lastSeq, journalEpoch, workerEpoch, agentEpoch, lastCumulativeCost, lastSourceLine, updatedAt);
+    }
+
+    private static SessionSnapshot ApplyDurableEvent(
+        SessionSnapshot state,
+        AgentEvent evt,
+        in FoldMetadata meta,
+        bool treatProcessCostAsCumulative,
+        int maxAdmittedSendKeys) =>
+        evt switch
+        {
+            SessionStateChangedEvent stateChanged => ApplyStateChanged(state, stateChanged, in meta),
+            TurnEvent turn => ApplyTurnEvent(state, turn, in meta),
+            UsageObservedEvent usage => ApplyUsage(state, usage, in meta, treatProcessCostAsCumulative),
+            QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase) => ApplyQuotaRejected(state, quota, in meta),
+            AgentProcessEvent proc => ApplyProcessEvent(state, proc, in meta),
+            InteractionRequestedEvent requested => ApplyInteractionRequested(state, requested, in meta),
+            InteractionResolvedEvent resolved => ApplyInteractionResolved(state, resolved, in meta),
+            SendAdmittedEvent admitted when !string.IsNullOrEmpty(admitted.SendKey) => ApplySendAdmitted(state, admitted, in meta, maxAdmittedSendKeys),
+            NoticeEvent notice => ApplyNotice(state, notice, in meta),
+            UnknownAgentEvent => ApplyUnknown(state, in meta),
+            _ => ApplyMetadataOnly(state, in meta),
+        };
+
+    private static SessionSnapshot ApplyMetadataOnly(SessionSnapshot state, in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+        };
+
+    private static SessionSnapshot ApplyStateChanged(SessionSnapshot state, SessionStateChangedEvent evt, in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            State = evt.State,
+            LastDetail = evt.Detail ?? state.LastDetail,
+            SleepReason = evt.SleepReason,
+            WakeAtUtc = evt.WakeAtUtc,
+        };
+
+    private static SessionSnapshot ApplyTurnEvent(SessionSnapshot state, TurnEvent turn, in FoldMetadata meta)
+    {
+        if (!turn.IsCompleted)
+        {
+            return state with
+            {
+                LastSequence = meta.LastSequence,
+                JournalEpoch = meta.JournalEpoch,
+                WorkerEpoch = meta.WorkerEpoch,
+                AgentEpoch = meta.AgentEpoch,
+                LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+                LastProcessedSourceLine = meta.LastProcessedSourceLine,
+                UpdatedAtUtc = meta.UpdatedAtUtc,
+                ActiveTurnId = turn.TurnId,
+                State = SessionState.RunningTurn,
+                SleepReason = null,
+                WakeAtUtc = null,
+            };
+        }
+
         string? activeTurnId = string.Equals(state.ActiveTurnId, turn.TurnId, StringComparison.Ordinal)
             ? null
             : state.ActiveTurnId;
 
-        SessionState nextState = state.State;
-        string? sleepReason = state.SleepReason;
-        DateTimeOffset? wakeAtUtc = state.WakeAtUtc;
-
-        if (turn.Outcome == TurnOutcome.QuotaLimit)
-        {
-            nextState = SessionState.AsleepIdle;
-            sleepReason = "quota";
-            wakeAtUtc = turn.QuotaResetAtUtc ?? state.WakeAtUtc;
-        }
-        else if (turn.Outcome == TurnOutcome.Yielded)
-        {
-            if (state.PendingInteractions.Count > 0)
-            {
-                nextState = SessionState.WaitingExternal;
-            }
-        }
-        else if (state.State == SessionState.RunningTurn)
-        {
-            nextState = state.PendingInteractions.Count > 0
-                ? SessionState.WaitingExternal
-                : SessionState.WarmIdle;
-            sleepReason = null;
-            wakeAtUtc = null;
-        }
+        (SessionState nextState, string? sleepReason, DateTimeOffset? wakeAtUtc) = ComputeCompletedTurnTransition(
+            state.State,
+            state.SleepReason,
+            state.WakeAtUtc,
+            state.PendingInteractions.Count > 0,
+            turn);
 
         return state with
         {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
             ActiveTurnId = activeTurnId,
             CompletedTurns = state.CompletedTurns + 1,
             State = nextState,
@@ -325,6 +229,258 @@ public static class SessionFold
             WakeAtUtc = wakeAtUtc,
             LastDetail = turn.StopReason ?? state.LastDetail,
         };
+    }
+
+    private static SessionSnapshot ApplyQuotaRejected(SessionSnapshot state, QuotaObservedEvent quota, in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            State = SessionState.AsleepIdle,
+            SleepReason = "quota",
+            WakeAtUtc = quota.ResetsAtUtc,
+            LastDetail = quota.LimitingWindow is not null
+                ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
+                : "Quota rejected",
+        };
+
+    private static SessionSnapshot ApplyProcessEvent(SessionSnapshot state, AgentProcessEvent proc, in FoldMetadata meta)
+    {
+        string? vendorSessionId = !string.IsNullOrEmpty(proc.VendorSessionId) ? proc.VendorSessionId : state.VendorSessionId;
+        ProcessIdentity? resolvedIdentity = proc.ProcessIdentity
+            ?? (proc.ProcessId is { } pid ? new ProcessIdentity(pid, 0) : state.ActiveProcess);
+
+        return proc.Phase.ToLowerInvariant() switch
+        {
+            "spawned" => ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: true, resetFailures: false, detail: null),
+            "ready" or "reattached" => ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: false, resetFailures: true, detail: null),
+            "exited" => state with
+            {
+                LastSequence = meta.LastSequence,
+                JournalEpoch = meta.JournalEpoch,
+                WorkerEpoch = meta.WorkerEpoch,
+                AgentEpoch = meta.AgentEpoch,
+                LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+                LastProcessedSourceLine = meta.LastProcessedSourceLine,
+                UpdatedAtUtc = meta.UpdatedAtUtc,
+                VendorSessionId = vendorSessionId,
+                ActiveProcess = null,
+                ConsecutiveProcessFailures = ComputeExitFailures(state.ConsecutiveProcessFailures, proc.ExitReason),
+                LastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")"),
+            },
+            _ => state with
+            {
+                LastSequence = meta.LastSequence,
+                JournalEpoch = meta.JournalEpoch,
+                WorkerEpoch = meta.WorkerEpoch,
+                AgentEpoch = meta.AgentEpoch,
+                LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+                LastProcessedSourceLine = meta.LastProcessedSourceLine,
+                UpdatedAtUtc = meta.UpdatedAtUtc,
+                VendorSessionId = vendorSessionId,
+            },
+        };
+    }
+
+    private static SessionSnapshot ApplyMetadataWithProcess(
+        SessionSnapshot state,
+        in FoldMetadata meta,
+        string? vendorSessionId,
+        ProcessIdentity? activeProcess,
+        bool resetCumulativeCost,
+        bool resetFailures,
+        string? detail) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = resetCumulativeCost ? null : meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            VendorSessionId = vendorSessionId,
+            ActiveProcess = activeProcess,
+            ConsecutiveProcessFailures = resetFailures ? 0 : state.ConsecutiveProcessFailures,
+            LastDetail = detail ?? state.LastDetail,
+        };
+
+    private static SessionSnapshot ApplyUsage(
+        SessionSnapshot state,
+        UsageObservedEvent usage,
+        in FoldMetadata meta,
+        bool treatProcessCostAsCumulative)
+    {
+        (decimal costDelta, decimal? nextCumulative) = ComputeUsageCostDelta(
+            usage,
+            meta.LastCumulativeProcessCostUsd,
+            treatProcessCostAsCumulative);
+
+        return state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            TotalInputTokens = state.TotalInputTokens + usage.InputTokens,
+            TotalOutputTokens = state.TotalOutputTokens + usage.OutputTokens,
+            TotalCacheReadTokens = state.TotalCacheReadTokens + usage.CacheReadTokens,
+            TotalCacheWrite5mTokens = state.TotalCacheWrite5mTokens + usage.CacheWrite5mTokens,
+            TotalCacheWrite1hTokens = state.TotalCacheWrite1hTokens + usage.CacheWrite1hTokens,
+            TotalCacheWriteTokens = state.TotalCacheWriteTokens + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens,
+            TotalSpentUsd = state.TotalSpentUsd + costDelta,
+            LastCumulativeProcessCostUsd = nextCumulative,
+            LastCacheReadRatio = usage.CacheReadRatio,
+        };
+    }
+
+    private static SessionSnapshot ApplyInteractionRequested(
+        SessionSnapshot state,
+        InteractionRequestedEvent requested,
+        in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            PendingInteractions = AddPendingInteraction(state.PendingInteractions, requested, meta.UpdatedAtUtc),
+        };
+
+    private static SessionSnapshot ApplyInteractionResolved(
+        SessionSnapshot state,
+        InteractionResolvedEvent resolved,
+        in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            PendingInteractions = RemovePendingInteraction(state.PendingInteractions, resolved.InteractionId),
+        };
+
+    private static SessionSnapshot ApplySendAdmitted(
+        SessionSnapshot state,
+        SendAdmittedEvent admitted,
+        in FoldMetadata meta,
+        int maxAdmittedSendKeys) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            AdmittedSendKeys = AddSendKey(state.AdmittedSendKeys, admitted.SendKey, maxAdmittedSendKeys),
+        };
+
+    private static SessionSnapshot ApplyNotice(SessionSnapshot state, NoticeEvent notice, in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            LastDetail = notice.Message,
+        };
+
+    private static SessionSnapshot ApplyUnknown(SessionSnapshot state, in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            UnknownEventCount = state.UnknownEventCount + 1,
+        };
+
+    private static int ComputeExitFailures(int currentFailures, ProcessExitReason exitReason) =>
+        exitReason switch
+        {
+            ProcessExitReason.NonZeroExit
+            or ProcessExitReason.Crash
+            or ProcessExitReason.Oom
+            or ProcessExitReason.WatchdogKilled
+            or ProcessExitReason.LeaseExpired
+            or ProcessExitReason.HolderLost
+            or ProcessExitReason.MemoryLimitExceeded
+            or ProcessExitReason.OutputLimitExceeded => currentFailures + 1,
+            ProcessExitReason.Normal or ProcessExitReason.Signaled => 0,
+            _ => currentFailures,
+        };
+
+    private static (decimal CostDelta, decimal? NextCumulative) ComputeUsageCostDelta(
+        UsageObservedEvent usage,
+        decimal? lastCumulative,
+        bool treatProcessCostAsCumulative)
+    {
+        if (usage.EstimatedCostUsd is not { } reportedCost)
+        {
+            return (0m, lastCumulative);
+        }
+
+        if (treatProcessCostAsCumulative && usage.IsTurnTotal)
+        {
+            decimal delta = lastCumulative is { } prev && reportedCost >= prev
+                ? reportedCost - prev
+                : reportedCost;
+            return (delta, reportedCost);
+        }
+
+        return (reportedCost, lastCumulative);
+    }
+
+    private static (SessionState NextState, string? SleepReason, DateTimeOffset? WakeAtUtc) ComputeCompletedTurnTransition(
+        SessionState currentState,
+        string? currentSleepReason,
+        DateTimeOffset? currentWakeAtUtc,
+        bool hasPendingInteractions,
+        TurnEvent turn)
+    {
+        if (turn.Outcome == TurnOutcome.QuotaLimit)
+        {
+            return (SessionState.AsleepIdle, "quota", turn.QuotaResetAtUtc ?? currentWakeAtUtc);
+        }
+
+        if (turn.Outcome == TurnOutcome.Yielded)
+        {
+            return (
+                hasPendingInteractions ? SessionState.WaitingExternal : currentState,
+                currentSleepReason,
+                currentWakeAtUtc);
+        }
+
+        if (currentState == SessionState.RunningTurn)
+        {
+            return (
+                hasPendingInteractions ? SessionState.WaitingExternal : SessionState.WarmIdle,
+                null,
+                null);
+        }
+
+        return (currentState, currentSleepReason, currentWakeAtUtc);
     }
 
     private static Dictionary<string, PendingInteraction> AddPendingInteraction(
@@ -355,9 +511,8 @@ public static class SessionFold
     {
         if (!existing.ContainsKey(interactionId))
         {
-            return existing is Dictionary<string, PendingInteraction> dict
-                ? dict
-                : CopyDictionary(existing);
+            return existing as Dictionary<string, PendingInteraction>
+                ?? CopyDictionary(existing);
         }
 
         Dictionary<string, PendingInteraction> copy = new(Math.Max(0, existing.Count - 1), StringComparer.Ordinal);
@@ -419,5 +574,379 @@ public static class SessionFold
         }
 
         return copy;
+    }
+
+    private readonly record struct FoldMetadata(
+        ulong LastSequence,
+        string JournalEpoch,
+        ulong WorkerEpoch,
+        ulong AgentEpoch,
+        decimal? LastCumulativeProcessCostUsd,
+        ulong LastProcessedSourceLine,
+        DateTimeOffset UpdatedAtUtc);
+
+    internal sealed class SessionFoldAccumulator
+    {
+        private readonly SessionSnapshot _initial;
+        private readonly bool _treatProcessCostAsCumulative;
+        private readonly int _maxAdmittedSendKeys;
+        private Dictionary<string, PendingInteraction>? _pendingInteractions;
+        private HashSet<string>? _admittedSendKeys;
+        private Queue<string>? _admittedSendKeyOrder;
+        private bool _hasDurableMutation;
+
+        private string? _vendorSessionId;
+        private SessionState _state;
+        private string? _sleepReason;
+        private DateTimeOffset? _wakeAtUtc;
+        private string? _activeTurnId;
+        private ulong _lastSequence;
+        private string _journalEpoch;
+        private ulong _workerEpoch;
+        private ulong _agentEpoch;
+        private ulong _lastProcessedSourceLine;
+        private ProcessIdentity? _activeProcess;
+        private int _consecutiveProcessFailures;
+        private ulong _totalInputTokens;
+        private ulong _totalOutputTokens;
+        private ulong _totalCacheReadTokens;
+        private ulong _totalCacheWrite5mTokens;
+        private ulong _totalCacheWrite1hTokens;
+        private ulong _totalCacheWriteTokens;
+        private decimal _totalSpentUsd;
+        private decimal? _lastCumulativeProcessCostUsd;
+        private double _lastCacheReadRatio;
+        private int _completedTurns;
+        private int _unknownEventCount;
+        private string? _lastDetail;
+        private DateTimeOffset _updatedAtUtc;
+
+        public SessionFoldAccumulator(
+            SessionSnapshot initial,
+            bool treatProcessCostAsCumulative,
+            int maxAdmittedSendKeys)
+        {
+            _initial = initial;
+            _treatProcessCostAsCumulative = treatProcessCostAsCumulative;
+            _maxAdmittedSendKeys = maxAdmittedSendKeys > 0 ? maxAdmittedSendKeys : DefaultMaxAdmittedSendKeys;
+
+            _vendorSessionId = initial.VendorSessionId;
+            _state = initial.State;
+            _sleepReason = initial.SleepReason;
+            _wakeAtUtc = initial.WakeAtUtc;
+            _activeTurnId = initial.ActiveTurnId;
+            _lastSequence = initial.LastSequence;
+            _journalEpoch = initial.JournalEpoch;
+            _workerEpoch = initial.WorkerEpoch;
+            _agentEpoch = initial.AgentEpoch;
+            _lastProcessedSourceLine = initial.LastProcessedSourceLine;
+            _activeProcess = initial.ActiveProcess;
+            _consecutiveProcessFailures = initial.ConsecutiveProcessFailures;
+            _totalInputTokens = initial.TotalInputTokens;
+            _totalOutputTokens = initial.TotalOutputTokens;
+            _totalCacheReadTokens = initial.TotalCacheReadTokens;
+            _totalCacheWrite5mTokens = initial.TotalCacheWrite5mTokens;
+            _totalCacheWrite1hTokens = initial.TotalCacheWrite1hTokens;
+            _totalCacheWriteTokens = initial.TotalCacheWriteTokens;
+            _totalSpentUsd = initial.TotalSpentUsd;
+            _lastCumulativeProcessCostUsd = initial.LastCumulativeProcessCostUsd;
+            _lastCacheReadRatio = initial.LastCacheReadRatio;
+            _completedTurns = initial.CompletedTurns;
+            _unknownEventCount = initial.UnknownEventCount;
+            _lastDetail = initial.LastDetail;
+            _updatedAtUtc = initial.UpdatedAtUtc;
+        }
+
+        public void Apply(AgentEvent evt)
+        {
+            ArgumentNullException.ThrowIfNull(evt);
+
+            if (evt is ContentDeltaEvent or FlowControlEvent)
+            {
+                return;
+            }
+
+            if (evt.Sequence > 0 && evt.Sequence <= _lastSequence)
+            {
+                return;
+            }
+
+            _hasDurableMutation = true;
+            AdvanceMetadata(evt);
+            ApplyDurableEvent(evt);
+        }
+
+        public SessionSnapshot ToSnapshot() =>
+            !_hasDurableMutation
+                ? _initial
+                : _initial with
+                {
+                    VendorSessionId = _vendorSessionId,
+                    State = _state,
+                    SleepReason = _sleepReason,
+                    WakeAtUtc = _wakeAtUtc,
+                    ActiveTurnId = _activeTurnId,
+                    LastSequence = _lastSequence,
+                    JournalEpoch = _journalEpoch,
+                    WorkerEpoch = _workerEpoch,
+                    AgentEpoch = _agentEpoch,
+                    LastProcessedSourceLine = _lastProcessedSourceLine,
+                    ActiveProcess = _activeProcess,
+                    ConsecutiveProcessFailures = _consecutiveProcessFailures,
+                    TotalInputTokens = _totalInputTokens,
+                    TotalOutputTokens = _totalOutputTokens,
+                    TotalCacheReadTokens = _totalCacheReadTokens,
+                    TotalCacheWrite5mTokens = _totalCacheWrite5mTokens,
+                    TotalCacheWrite1hTokens = _totalCacheWrite1hTokens,
+                    TotalCacheWriteTokens = _totalCacheWriteTokens,
+                    TotalSpentUsd = _totalSpentUsd,
+                    LastCumulativeProcessCostUsd = _lastCumulativeProcessCostUsd,
+                    LastCacheReadRatio = _lastCacheReadRatio,
+                    CompletedTurns = _completedTurns,
+                    UnknownEventCount = _unknownEventCount,
+                    LastDetail = _lastDetail,
+                    UpdatedAtUtc = _updatedAtUtc,
+                    PendingInteractions = _pendingInteractions ?? _initial.PendingInteractions,
+                    AdmittedSendKeys = _admittedSendKeys ?? _initial.AdmittedSendKeys,
+                };
+
+        private Dictionary<string, PendingInteraction> EnsurePendingInteractions()
+        {
+            if (_pendingInteractions is not null)
+            {
+                return _pendingInteractions;
+            }
+
+            _pendingInteractions = new Dictionary<string, PendingInteraction>(_initial.PendingInteractions.Count + 1, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, PendingInteraction> kvp in _initial.PendingInteractions)
+            {
+                _pendingInteractions[kvp.Key] = kvp.Value;
+            }
+
+            return _pendingInteractions;
+        }
+
+        private (HashSet<string> Keys, Queue<string> Order) EnsureAdmittedSendKeys()
+        {
+            if (_admittedSendKeys is not null && _admittedSendKeyOrder is not null)
+            {
+                return (_admittedSendKeys, _admittedSendKeyOrder);
+            }
+
+            IReadOnlySet<string> initialKeys = _initial.AdmittedSendKeys;
+            int capacity = Math.Min(initialKeys.Count + 1, _maxAdmittedSendKeys);
+            HashSet<string> set = new(capacity, StringComparer.Ordinal);
+            Queue<string> order = new(capacity);
+            int skip = initialKeys.Count > _maxAdmittedSendKeys
+                ? initialKeys.Count - _maxAdmittedSendKeys
+                : 0;
+            int idx = 0;
+            foreach (string key in initialKeys)
+            {
+                if (idx++ >= skip && set.Add(key))
+                {
+                    order.Enqueue(key);
+                }
+            }
+
+            _admittedSendKeys = set;
+            _admittedSendKeyOrder = order;
+            return (set, order);
+        }
+
+        private void AdvanceMetadata(AgentEvent evt)
+        {
+            if (evt.Sequence > _lastSequence)
+            {
+                _lastSequence = evt.Sequence;
+            }
+
+            if (!string.IsNullOrEmpty(evt.JournalEpoch))
+            {
+                _journalEpoch = evt.JournalEpoch;
+            }
+
+            if (evt.WorkerEpoch > _workerEpoch)
+            {
+                _workerEpoch = evt.WorkerEpoch;
+            }
+
+            if (evt.AgentEpoch > 0 && evt.AgentEpoch != _agentEpoch)
+            {
+                _lastCumulativeProcessCostUsd = null;
+            }
+
+            if (evt.AgentEpoch > _agentEpoch)
+            {
+                _agentEpoch = evt.AgentEpoch;
+                _lastProcessedSourceLine = evt.SourceLine;
+            }
+            else if (evt.SourceLine > _lastProcessedSourceLine)
+            {
+                _lastProcessedSourceLine = evt.SourceLine;
+            }
+
+            if (evt.PublishedAtUtc != default)
+            {
+                _updatedAtUtc = evt.PublishedAtUtc;
+            }
+            else if (evt.SourceTimestampUtc != default)
+            {
+                _updatedAtUtc = evt.SourceTimestampUtc;
+            }
+        }
+
+        private void ApplyDurableEvent(AgentEvent evt)
+        {
+            switch (evt)
+            {
+                case SessionStateChangedEvent stateChanged:
+                    _state = stateChanged.State;
+                    _lastDetail = stateChanged.Detail ?? _lastDetail;
+                    _sleepReason = stateChanged.SleepReason;
+                    _wakeAtUtc = stateChanged.WakeAtUtc;
+                    break;
+                case TurnEvent turn:
+                    ApplyTurnEvent(turn);
+                    break;
+                case UsageObservedEvent usage:
+                    ApplyUsageEvent(usage);
+                    break;
+                case QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase):
+                    _state = SessionState.AsleepIdle;
+                    _sleepReason = "quota";
+                    _wakeAtUtc = quota.ResetsAtUtc;
+                    _lastDetail = quota.LimitingWindow is not null
+                        ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
+                        : "Quota rejected";
+                    break;
+                case AgentProcessEvent proc:
+                    ApplyProcessEvent(proc);
+                    break;
+                case InteractionRequestedEvent requested:
+                    EnsurePendingInteractions()[requested.InteractionId] = new PendingInteraction(
+                        requested.InteractionId,
+                        requested.Kind,
+                        requested.Title,
+                        requested.PayloadJson,
+                        requested.Options,
+                        _updatedAtUtc);
+                    break;
+                case InteractionResolvedEvent resolved:
+                    if (_pendingInteractions is not null)
+                    {
+                        _pendingInteractions.Remove(resolved.InteractionId);
+                    }
+                    else if (_initial.PendingInteractions.ContainsKey(resolved.InteractionId))
+                    {
+                        EnsurePendingInteractions().Remove(resolved.InteractionId);
+                    }
+
+                    break;
+                case SendAdmittedEvent admitted when !string.IsNullOrEmpty(admitted.SendKey):
+                    AddSendKey(admitted.SendKey);
+                    break;
+                case NoticeEvent notice:
+                    _lastDetail = notice.Message;
+                    break;
+                case UnknownAgentEvent:
+                    _unknownEventCount++;
+                    break;
+            }
+        }
+
+        private void ApplyTurnEvent(TurnEvent turn)
+        {
+            if (!turn.IsCompleted)
+            {
+                _activeTurnId = turn.TurnId;
+                _state = SessionState.RunningTurn;
+                _sleepReason = null;
+                _wakeAtUtc = null;
+                return;
+            }
+
+            if (string.Equals(_activeTurnId, turn.TurnId, StringComparison.Ordinal))
+            {
+                _activeTurnId = null;
+            }
+
+            int pendingCount = _pendingInteractions?.Count ?? _initial.PendingInteractions.Count;
+            (_state, _sleepReason, _wakeAtUtc) = ComputeCompletedTurnTransition(
+                _state,
+                _sleepReason,
+                _wakeAtUtc,
+                pendingCount > 0,
+                turn);
+            _completedTurns++;
+            _lastDetail = turn.StopReason ?? _lastDetail;
+        }
+
+        private void ApplyUsageEvent(UsageObservedEvent usage)
+        {
+            (decimal costDelta, decimal? nextCumulative) = ComputeUsageCostDelta(
+                usage,
+                _lastCumulativeProcessCostUsd,
+                _treatProcessCostAsCumulative);
+            _totalInputTokens += usage.InputTokens;
+            _totalOutputTokens += usage.OutputTokens;
+            _totalCacheReadTokens += usage.CacheReadTokens;
+            _totalCacheWrite5mTokens += usage.CacheWrite5mTokens;
+            _totalCacheWrite1hTokens += usage.CacheWrite1hTokens;
+            _totalCacheWriteTokens += usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
+            _totalSpentUsd += costDelta;
+            _lastCumulativeProcessCostUsd = nextCumulative;
+            _lastCacheReadRatio = usage.CacheReadRatio;
+        }
+
+        private void ApplyProcessEvent(AgentProcessEvent proc)
+        {
+            if (!string.IsNullOrEmpty(proc.VendorSessionId))
+            {
+                _vendorSessionId = proc.VendorSessionId;
+            }
+
+            ProcessIdentity? resolvedIdentity = proc.ProcessIdentity
+                ?? (proc.ProcessId is { } pid ? new ProcessIdentity(pid, 0) : _activeProcess);
+
+            if (string.Equals(proc.Phase, "spawned", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeProcess = resolvedIdentity;
+                _lastCumulativeProcessCostUsd = null;
+            }
+            else if (string.Equals(proc.Phase, "ready", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(proc.Phase, "reattached", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeProcess = resolvedIdentity;
+                _consecutiveProcessFailures = 0;
+            }
+            else if (string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase))
+            {
+                _activeProcess = null;
+                _consecutiveProcessFailures = ComputeExitFailures(_consecutiveProcessFailures, proc.ExitReason);
+                _lastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")");
+            }
+        }
+
+        private void AddSendKey(string sendKey)
+        {
+            if (_admittedSendKeys is null && _initial.AdmittedSendKeys.Contains(sendKey) && _initial.AdmittedSendKeys.Count <= _maxAdmittedSendKeys)
+            {
+                return;
+            }
+
+            (HashSet<string> keys, Queue<string> order) = EnsureAdmittedSendKeys();
+            if (!keys.Add(sendKey))
+            {
+                return;
+            }
+
+            order.Enqueue(sendKey);
+            while (keys.Count > _maxAdmittedSendKeys)
+            {
+                string oldest = order.Dequeue();
+                keys.Remove(oldest);
+            }
+        }
     }
 }
