@@ -293,12 +293,12 @@ internal static class ProtoPrimitives
         int size = 0;
         if (utcTicks != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeInt64Size(utcTicks);
+            size += 1 + CodedOutputStream.ComputeInt64Size(utcTicks);
         }
 
         if (offsetMinutes != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeInt32Size(offsetMinutes);
+            size += 1 + CodedOutputStream.ComputeInt32Size(offsetMinutes);
         }
 
         return size;
@@ -446,47 +446,47 @@ internal static class ProtoPrimitives
         int size = 0;
         if (value.SessionId.Value.Length != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeStringSize(value.SessionId.Value);
+            size += 1 + CodedOutputStream.ComputeStringSize(value.SessionId.Value);
         }
 
         if (value.Sequence != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeUInt64Size(value.Sequence);
+            size += 1 + CodedOutputStream.ComputeUInt64Size(value.Sequence);
         }
 
         if (value.JournalEpoch.Length != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeStringSize(value.JournalEpoch);
+            size += 1 + CodedOutputStream.ComputeStringSize(value.JournalEpoch);
         }
 
         if (value.WorkerEpoch != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeUInt64Size(value.WorkerEpoch);
+            size += 1 + CodedOutputStream.ComputeUInt64Size(value.WorkerEpoch);
         }
 
         if (value.AgentEpoch != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeUInt64Size(value.AgentEpoch);
+            size += 1 + CodedOutputStream.ComputeUInt64Size(value.AgentEpoch);
         }
 
         if (value.SourceLine != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeUInt64Size(value.SourceLine);
+            size += 1 + CodedOutputStream.ComputeUInt64Size(value.SourceLine);
         }
 
         int srcTsSize = ComputeTimestampSize(value.SourceTimestampUtc.UtcTicks, (int)value.SourceTimestampUtc.Offset.TotalMinutes);
-        size += 1 + Google.Protobuf.CodedOutputStream.ComputeLengthSize(srcTsSize) + srcTsSize;
+        size += 1 + CodedOutputStream.ComputeLengthSize(srcTsSize) + srcTsSize;
 
         int pubTsSize = ComputeTimestampSize(value.PublishedAtUtc.UtcTicks, (int)value.PublishedAtUtc.Offset.TotalMinutes);
-        size += 1 + Google.Protobuf.CodedOutputStream.ComputeLengthSize(pubTsSize) + pubTsSize;
+        size += 1 + CodedOutputStream.ComputeLengthSize(pubTsSize) + pubTsSize;
 
         if (value.EventId.Length != 0)
         {
-            size += 1 + Google.Protobuf.CodedOutputStream.ComputeStringSize(value.EventId);
+            size += 1 + CodedOutputStream.ComputeStringSize(value.EventId);
         }
 
         int payloadSize = ComputeContentDeltaPayloadSize(value);
-        size += 1 + Google.Protobuf.CodedOutputStream.ComputeLengthSize(payloadSize) + payloadSize;
+        size += 1 + CodedOutputStream.ComputeLengthSize(payloadSize) + payloadSize;
         return size;
     }
 }
