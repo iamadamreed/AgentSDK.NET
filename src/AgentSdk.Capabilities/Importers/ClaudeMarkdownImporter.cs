@@ -1,9 +1,9 @@
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Text;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;
-using VYaml.Parser;
 
 namespace AgentSdk.Capabilities.Importers;
 
@@ -14,6 +14,22 @@ namespace AgentSdk.Capabilities.Importers;
 public static class ClaudeMarkdownImporter
 {
     private const string ClaudeSkillsPrefix = ".claude/skills/";
+
+    private static readonly FrozenDictionary<string, ToolCapability> s_toolCapabilities =
+        new Dictionary<string, ToolCapability>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Read"] = ToolCapability.FileRead,
+            ["Grep"] = ToolCapability.FileSearch,
+            ["Glob"] = ToolCapability.FileSearch,
+            ["LS"] = ToolCapability.FileSearch,
+            ["Edit"] = ToolCapability.FileWrite,
+            ["Write"] = ToolCapability.FileWrite,
+            ["MultiEdit"] = ToolCapability.FileWrite,
+            ["NotebookEdit"] = ToolCapability.FileWrite,
+            ["Bash"] = ToolCapability.ShellExec,
+            ["WebFetch"] = ToolCapability.WebFetch,
+            ["WebSearch"] = ToolCapability.WebSearch,
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Parses a Claude agent Markdown document (<c>.claude/agents/*.md</c>) into an <see cref="AgentPackage"/>.
@@ -28,23 +44,24 @@ public static class ClaudeMarkdownImporter
         string version = "1.0.0")
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        FrontmatterData frontmatter = ParseFrontmatter(markdown);
+        YamlFrontmatterParser.FrontmatterData frontmatter = YamlFrontmatterParser.Parse(markdown);
         Dictionary<string, List<string>> fields = frontmatter.Fields;
 
-        string slug = FirstScalar(fields, "name")
+        string slug = YamlFrontmatterParser.FirstScalar(fields, "name")
             ?? fallbackSlug
             ?? throw new InvalidDataException("Agent markdown is missing a 'name' frontmatter field.");
-        string displayName = FirstScalar(fields, "displayName")
-            ?? FirstScalar(fields, "display-name")
+        string displayName = YamlFrontmatterParser.FirstScalar(fields, "displayName")
+            ?? YamlFrontmatterParser.FirstScalar(fields, "display-name")
             ?? slug;
-        string description = FirstScalar(fields, "description") ?? string.Empty;
-        string resolvedVersion = FirstScalar(fields, "version") ?? version;
+        string description = YamlFrontmatterParser.FirstScalar(fields, "description") ?? string.Empty;
+        string resolvedVersion = YamlFrontmatterParser.FirstScalar(fields, "version") ?? version;
 
         (List<ToolCapability> allowed, List<ToolCapability> denied, List<string> allowedShellPrefixes, List<string> deniedShellPatterns) =
             ParseAgentToolPolicy(frontmatter);
 
-        ModelTier tier = ParseModelTier(FirstScalar(fields, "model"));
-        string normalizedBody = RewriteClaudeSkillPaths(frontmatter.Body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')).Trim();
+        ModelTier tier = ParseModelTier(YamlFrontmatterParser.FirstScalar(fields, "model"));
+        // frontmatter.Body is already LF-normalized by YamlFrontmatterParser.Parse.
+        string normalizedBody = RewriteClaudeSkillPaths(frontmatter.Body).Trim();
 
         return new AgentPackage
         {
@@ -54,8 +71,8 @@ public static class ClaudeMarkdownImporter
             Description = description,
             SystemPrompt = normalizedBody,
             Model = new ModelIntent(tier),
-            Skills = [.. SortUnique(ExpandListField(frontmatter, "skills"))],
-            McpServers = [.. SortUnique(ExpandListField(frontmatter, "mcpServers").Concat(ExpandListField(frontmatter, "mcp-servers")))],
+            Skills = [.. SortUnique(YamlFrontmatterParser.ExpandListField(frontmatter, "skills"))],
+            McpServers = [.. SortUnique(YamlFrontmatterParser.ExpandListField(frontmatter, "mcpServers").Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "mcp-servers")))],
             Tools = new ToolPolicySpec
             {
                 Allowed = [.. SortCapabilities(allowed)],
@@ -64,20 +81,20 @@ public static class ClaudeMarkdownImporter
                 DeniedShellPatterns = [.. SortUnique(deniedShellPatterns)],
             },
             RequiredToolchains = ParseToolchainSpecs(
-                ExpandListField(frontmatter, "required-toolchains").Concat(ExpandListField(frontmatter, "toolchains"))),
-            PlacementTags = [.. SortUnique(ExpandListField(frontmatter, "placement-tags"))],
+                YamlFrontmatterParser.ExpandListField(frontmatter, "required-toolchains").Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "toolchains"))),
+            PlacementTags = [.. SortUnique(YamlFrontmatterParser.ExpandListField(frontmatter, "placement-tags"))],
         };
     }
 
     private static (List<ToolCapability> Allowed, List<ToolCapability> Denied, List<string> AllowedShellPrefixes, List<string> DeniedShellPatterns)
-        ParseAgentToolPolicy(FrontmatterData frontmatter)
+        ParseAgentToolPolicy(YamlFrontmatterParser.FrontmatterData frontmatter)
     {
         List<ToolCapability> allowed = [];
         List<ToolCapability> denied = [];
         List<string> allowedShellPrefixes = [];
         List<string> deniedShellPatterns = [];
 
-        foreach (string rawTool in ExpandListField(frontmatter, "tools").Concat(ExpandListField(frontmatter, "allowed-tools")))
+        foreach (string rawTool in YamlFrontmatterParser.ExpandListField(frontmatter, "tools").Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "allowed-tools")))
         {
             ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawTool);
             if (grant is null)
@@ -96,8 +113,8 @@ public static class ClaudeMarkdownImporter
             }
         }
 
-        foreach (string rawDeny in ExpandListField(frontmatter, "disallowedTools")
-                     .Concat(ExpandListField(frontmatter, "disallowed-tools")))
+        foreach (string rawDeny in YamlFrontmatterParser.ExpandListField(frontmatter, "disallowedTools")
+                     .Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "disallowed-tools")))
         {
             ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawDeny);
             if (grant is null)
@@ -153,18 +170,18 @@ public static class ClaudeMarkdownImporter
         string? bundleSha256 = null)
     {
         ArgumentNullException.ThrowIfNull(markdown);
-        FrontmatterData frontmatter = ParseFrontmatter(markdown);
+        YamlFrontmatterParser.FrontmatterData frontmatter = YamlFrontmatterParser.Parse(markdown);
         Dictionary<string, List<string>> fields = frontmatter.Fields;
 
-        string name = FirstScalar(fields, "name")
+        string name = YamlFrontmatterParser.FirstScalar(fields, "name")
             ?? fallbackName
             ?? throw new InvalidDataException("Skill markdown is missing a 'name' frontmatter field.");
-        string description = FirstScalar(fields, "description") ?? string.Empty;
-        string resolvedVersion = FirstScalar(fields, "version") ?? version;
+        string description = YamlFrontmatterParser.FirstScalar(fields, "description") ?? string.Empty;
+        string resolvedVersion = YamlFrontmatterParser.FirstScalar(fields, "version") ?? version;
 
         List<ToolCapabilityGrant> grants = [];
-        foreach (string rawEntry in ExpandListField(frontmatter, "allowed-tools")
-                     .Concat(ExpandListField(frontmatter, "allowedTools")))
+        foreach (string rawEntry in YamlFrontmatterParser.ExpandListField(frontmatter, "allowed-tools")
+                     .Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "allowedTools")))
         {
             ToolCapabilityGrant? grant = ParseAllowedToolEntry(rawEntry);
             if (grant is not null)
@@ -173,8 +190,8 @@ public static class ClaudeMarkdownImporter
             }
         }
 
-        string normalizedBody = frontmatter.Body.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        normalizedBody = RewriteClaudeSkillPaths(normalizedBody);
+        // frontmatter.Body is already LF-normalized by YamlFrontmatterParser.Parse.
+        string normalizedBody = RewriteClaudeSkillPaths(frontmatter.Body);
         (string cacheSafeBody, List<SkillStatusProbe> probes) = ExtractInlinePreprocessors(normalizedBody);
 
         return new SkillPackage
@@ -185,10 +202,10 @@ public static class ClaudeMarkdownImporter
             BodyMarkdown = cacheSafeBody.Trim(),
             RequiredToolGrants = grants,
             RequiredToolchains = ParseToolchainSpecs(
-                ExpandListField(frontmatter, "required-toolchains").Concat(ExpandListField(frontmatter, "toolchains"))),
+                YamlFrontmatterParser.ExpandListField(frontmatter, "required-toolchains").Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "toolchains"))),
             RequiredHostCapabilities = [.. SortUnique(
-                ExpandListField(frontmatter, "required-host-capabilities")
-                    .Concat(ExpandListField(frontmatter, "host-capabilities")))],
+                YamlFrontmatterParser.ExpandListField(frontmatter, "required-host-capabilities")
+                    .Concat(YamlFrontmatterParser.ExpandListField(frontmatter, "host-capabilities")))],
             StatusProbes = probes,
             Files = files ?? [],
             FileContents = fileContents ?? new Dictionary<string, ReadOnlyMemory<byte>>(StringComparer.Ordinal),
@@ -421,42 +438,9 @@ public static class ClaudeMarkdownImporter
             return ToolCapability.McpAccess;
         }
 
-        if (name.Equals("Read", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.FileRead;
-        }
-
-        if (name.Equals("Grep", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Glob", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("LS", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.FileSearch;
-        }
-
-        if (name.Equals("Edit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Write", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("MultiEdit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("NotebookEdit", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.FileWrite;
-        }
-
-        if (name.Equals("Bash", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.ShellExec;
-        }
-
-        if (name.Equals("WebFetch", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.WebFetch;
-        }
-
-        if (name.Equals("WebSearch", StringComparison.OrdinalIgnoreCase))
-        {
-            return ToolCapability.WebSearch;
-        }
-
-        return null;
+        return s_toolCapabilities.TryGetValue(name, out ToolCapability capability)
+            ? capability
+            : null;
     }
 
     private static ModelTier ParseModelTier(string? rawModel)
@@ -521,327 +505,6 @@ public static class ClaudeMarkdownImporter
         return specs;
     }
 
-    private static FrontmatterData ParseFrontmatter(string markdown)
-    {
-        Dictionary<string, List<string>> fields = new(StringComparer.OrdinalIgnoreCase);
-        HashSet<string> preParsedListKeys = new(StringComparer.OrdinalIgnoreCase);
-        string normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-
-        if (!normalized.StartsWith("---\n", StringComparison.Ordinal))
-        {
-            return new FrontmatterData(fields, preParsedListKeys, normalized);
-        }
-
-        int closingIndex = normalized.IndexOf("\n---\n", 4, StringComparison.Ordinal);
-        int bodyOffset;
-        if (closingIndex >= 0)
-        {
-            bodyOffset = closingIndex + 5;
-        }
-        else if (normalized.EndsWith("\n---", StringComparison.Ordinal))
-        {
-            closingIndex = normalized.Length - 4;
-            bodyOffset = normalized.Length;
-        }
-        else
-        {
-            return new FrontmatterData(fields, preParsedListKeys, normalized);
-        }
-
-        string header = normalized[4..closingIndex];
-        string body = bodyOffset <= normalized.Length ? normalized[bodyOffset..] : string.Empty;
-        ParseFrontmatterHeader(header, fields, preParsedListKeys);
-        return new FrontmatterData(fields, preParsedListKeys, body);
-    }
-
-    private static void ParseFrontmatterHeader(
-        string header,
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys)
-    {
-        if (string.IsNullOrWhiteSpace(header))
-        {
-            return;
-        }
-
-        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
-        YamlParser parser = YamlParser.FromBytes(headerBytes);
-        ReadTopLevelMapping(ref parser, headerBytes, fields, preParsedListKeys);
-    }
-
-    private static void ReadTopLevelMapping(
-        ref YamlParser parser,
-        ReadOnlySpan<byte> headerBytes,
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys)
-    {
-        while (!parser.End && parser.CurrentEventType is ParseEventType.Nothing or ParseEventType.StreamStart or ParseEventType.DocumentStart)
-        {
-            if (!parser.Read())
-            {
-                return;
-            }
-        }
-
-        if (parser.End || parser.CurrentEventType != ParseEventType.MappingStart || !parser.Read())
-        {
-            return;
-        }
-
-        while (!parser.End && parser.CurrentEventType != ParseEventType.MappingEnd)
-        {
-            if (parser.CurrentEventType != ParseEventType.Scalar)
-            {
-                SkipMappingEntry(ref parser);
-                continue;
-            }
-
-            string? key = parser.ReadScalarAsString();
-            if (parser.End || parser.CurrentEventType == ParseEventType.MappingEnd)
-            {
-                break;
-            }
-
-            if (string.IsNullOrWhiteSpace(key))
-            {
-                parser.SkipCurrentNode();
-                continue;
-            }
-
-            ReadMappingValue(ref parser, headerBytes, key.Trim(), fields, preParsedListKeys);
-        }
-    }
-
-    private static void SkipMappingEntry(ref YamlParser parser)
-    {
-        parser.SkipCurrentNode();
-        if (!parser.End && parser.CurrentEventType != ParseEventType.MappingEnd)
-        {
-            parser.SkipCurrentNode();
-        }
-    }
-
-    private static void ReadMappingValue(
-        ref YamlParser parser,
-        ReadOnlySpan<byte> headerBytes,
-        string key,
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys)
-    {
-        switch (parser.CurrentEventType)
-        {
-            case ParseEventType.SequenceStart:
-                fields[key] = ReadSequenceScalars(ref parser);
-                preParsedListKeys.Add(key);
-                break;
-
-            case ParseEventType.Scalar:
-                ReadScalarValue(ref parser, headerBytes, key, fields, preParsedListKeys);
-                break;
-
-            default:
-                parser.SkipCurrentNode();
-                break;
-        }
-    }
-
-    private static List<string> ReadSequenceScalars(ref YamlParser parser)
-    {
-        List<string> items = [];
-        if (!parser.Read())
-        {
-            return items;
-        }
-
-        while (!parser.End && parser.CurrentEventType != ParseEventType.SequenceEnd)
-        {
-            if (parser.CurrentEventType == ParseEventType.Scalar)
-            {
-                string? item = parser.IsNullScalar() ? null : parser.GetScalarAsString();
-                parser.Read();
-                if (!string.IsNullOrEmpty(item))
-                {
-                    items.Add(item);
-                }
-            }
-            else
-            {
-                parser.SkipCurrentNode();
-            }
-        }
-
-        if (!parser.End && parser.CurrentEventType == ParseEventType.SequenceEnd)
-        {
-            parser.Read();
-        }
-
-        return items;
-    }
-
-    private static void ReadScalarValue(
-        ref YamlParser parser,
-        ReadOnlySpan<byte> headerBytes,
-        string key,
-        Dictionary<string, List<string>> fields,
-        HashSet<string> preParsedListKeys)
-    {
-        bool isNull = parser.IsNullScalar();
-        bool isQuotedOrBlock = !isNull && IsQuotedOrBlockScalar(headerBytes, parser.CurrentEventStart, parser.CurrentEventEnd);
-        string? value = isNull ? null : parser.GetScalarAsString();
-        parser.Read();
-
-        if (value is null)
-        {
-            fields[key] = [];
-            preParsedListKeys.Remove(key);
-            return;
-        }
-
-        fields[key] = [value];
-        if (isQuotedOrBlock)
-        {
-            preParsedListKeys.Add(key);
-        }
-        else
-        {
-            preParsedListKeys.Remove(key);
-        }
-    }
-
-    private static bool IsQuotedOrBlockScalar(ReadOnlySpan<byte> utf8, Marker start, Marker end)
-    {
-        int startPos = Math.Clamp(start.Position, 0, utf8.Length);
-        int endPos = Math.Clamp(end.Position, startPos, utf8.Length);
-        for (int i = startPos; i < endPos; i++)
-        {
-            byte b = utf8[i];
-            if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
-            {
-                continue;
-            }
-
-            return b is (byte)'"' or (byte)'\'' or (byte)'|' or (byte)'>';
-        }
-
-        return false;
-    }
-
-    private static List<string> SplitYamlInlineList(string content)
-    {
-        List<string> items = [];
-        StringBuilder current = new();
-        char? quote = null;
-        int parenDepth = 0;
-
-        for (int i = 0; i < content.Length; i++)
-        {
-            char c = content[i];
-            if (quote.HasValue)
-            {
-                if (c == '\\' && i + 1 < content.Length)
-                {
-                    current.Append(content[++i]);
-                }
-                else if (c == quote.Value)
-                {
-                    quote = null;
-                }
-                else
-                {
-                    current.Append(c);
-                }
-
-                continue;
-            }
-
-            if (c is '"' or '\'')
-            {
-                quote = c;
-            }
-            else if (c == ',' && parenDepth == 0)
-            {
-                FlushTrimmedItem(items, current);
-            }
-            else
-            {
-                if (c == '(')
-                {
-                    parenDepth++;
-                }
-                else if (c == ')' && parenDepth > 0)
-                {
-                    parenDepth--;
-                }
-
-                current.Append(c);
-            }
-        }
-
-        FlushTrimmedItem(items, current);
-        return items;
-    }
-
-    private static void FlushTrimmedItem(List<string> items, StringBuilder current)
-    {
-        string item = current.ToString().Trim();
-        if (item.Length > 0)
-        {
-            items.Add(item);
-        }
-
-        current.Clear();
-    }
-
-    private static string? FirstScalar(Dictionary<string, List<string>> fields, string key)
-    {
-        if (fields.TryGetValue(key, out List<string>? values) && values.Count > 0)
-        {
-            string first = values[0].Trim();
-            return first.Length > 0 ? first : null;
-        }
-
-        return null;
-    }
-
-    private static IEnumerable<string> ExpandListField(FrontmatterData frontmatter, string key)
-    {
-        if (!frontmatter.Fields.TryGetValue(key, out List<string>? values))
-        {
-            yield break;
-        }
-
-        if (frontmatter.PreParsedListKeys.Contains(key))
-        {
-            foreach (string entry in values)
-            {
-                if (!string.IsNullOrWhiteSpace(entry))
-                {
-                    yield return entry.Trim();
-                }
-            }
-
-            yield break;
-        }
-
-        foreach (string entry in values)
-        {
-            if (entry.Contains(',', StringComparison.Ordinal))
-            {
-                foreach (string part in SplitYamlInlineList(entry))
-                {
-                    if (part.Length > 0)
-                    {
-                        yield return part;
-                    }
-                }
-            }
-            else if (!string.IsNullOrWhiteSpace(entry))
-            {
-                yield return entry.Trim();
-            }
-        }
-    }
-
     private static List<string> SplitCommandLine(string command)
     {
         List<string> tokens = [];
@@ -896,7 +559,7 @@ public static class ClaudeMarkdownImporter
 
     private static bool IsValidPathSegment(ReadOnlySpan<char> segment)
     {
-        if (segment.IsEmpty || segment.SequenceEqual(".") || segment.SequenceEqual(".."))
+        if (segment.IsEmpty || segment is "." or "..")
         {
             return false;
         }
@@ -935,9 +598,4 @@ public static class ClaudeMarkdownImporter
         list.Sort();
         return list;
     }
-
-    private readonly record struct FrontmatterData(
-        Dictionary<string, List<string>> Fields,
-        HashSet<string> PreParsedListKeys,
-        string Body);
 }

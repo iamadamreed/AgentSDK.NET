@@ -5,6 +5,7 @@ using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
+using AgentSdk.Testing;
 using AgentSdk.WorkQueue.Governance;
 using Microsoft.Extensions.Time.Testing;
 using TUnit.Assertions;
@@ -417,7 +418,7 @@ public sealed class MutationAndCoverageGapTests
     [Test]
     public async Task CrossModelReview_Enforces_Independence_TurnOutcome_Parse_And_Findings()
     {
-        StubAgentClient client = new();
+        FakeAgentClient client = new();
         CrossModelReviewStageGate gate = new("review", client, AgentProviderId.Antigravity);
 
         // Missing builder provider -> FailedTerminal
@@ -431,26 +432,26 @@ public sealed class MutationAndCoverageGapTests
         StageGateContext validCtx = new() { WorkingDirectory = "/w", BuilderProvider = AgentProviderId.Claude };
 
         // Non-success turn outcome -> FailedRetryable
-        client.NextTurn = MakeTurn(TurnOutcome.Error, "{}");
+        EnqueueTurn(client, TurnOutcome.Error, "{}");
         await Assert.That((await gate.EvaluateAsync(validCtx).ConfigureAwait(false)).Status).IsEqualTo(GateStatus.FailedRetryable);
 
         // Invalid JSON -> FailedRetryable
-        client.NextTurn = MakeTurn(TurnOutcome.Success, "not json");
+        EnqueueTurn(client, TurnOutcome.Success, "not json");
         GateVerdict badJson = await gate.EvaluateAsync(validCtx).ConfigureAwait(false);
         await Assert.That(badJson.Findings[0].Check).IsEqualTo("review.parse");
 
         // Approved=true overridden by error finding
-        client.NextTurn = MakeTurn(TurnOutcome.Success, """{"approved":true,"findings":[{"check":"sec","severity":"ERROR","message":"bug"}]}""");
+        EnqueueTurn(client, TurnOutcome.Success, """{"approved":true,"findings":[{"check":"sec","severity":"ERROR","message":"bug"}]}""");
         GateVerdict overridden = await gate.EvaluateAsync(validCtx).ConfigureAwait(false);
         await Assert.That(overridden.Status).IsEqualTo(GateStatus.FailedRetryable);
 
         // Approved=false with empty findings emits review.rejected
-        client.NextTurn = MakeTurn(TurnOutcome.Success, """{"approved":false,"summary":"nope"}""");
+        EnqueueTurn(client, TurnOutcome.Success, """{"approved":false,"summary":"nope"}""");
         GateVerdict rejected = await gate.EvaluateAsync(validCtx).ConfigureAwait(false);
         await Assert.That(rejected.Findings[0].Check).IsEqualTo("review.rejected");
 
         // Markdown-fenced JSON with Approved=true and warning finding passes
-        client.NextTurn = MakeTurn(TurnOutcome.Success, "```json\n{\"approved\":true,\"findings\":[{\"check\":\"style\",\"severity\":\"warning\",\"message\":\"nit\"}]}\n```");
+        EnqueueTurn(client, TurnOutcome.Success, "```json\n{\"approved\":true,\"findings\":[{\"check\":\"style\",\"severity\":\"warning\",\"message\":\"nit\"}]}\n```");
         GateVerdict passed = await gate.EvaluateAsync(validCtx).ConfigureAwait(false);
         await Assert.That(passed.Status).IsEqualTo(GateStatus.Passed);
     }
@@ -615,35 +616,13 @@ public sealed class MutationAndCoverageGapTests
             Budgets = new BudgetSpec { MaxCostUsd = maxCost },
         };
 
-    private sealed class StubAgentClient : IAgentClient
+    private static void EnqueueTurn(FakeAgentClient client, TurnOutcome outcome, string responseText)
     {
-        public TurnResult NextTurn { get; set; } = MakeTurn(TurnOutcome.Success, """{"approved":true}""");
-
-        public Task<AgentRunResult> RunAsync(AgentRunRequest request, CancellationToken ct = default) =>
-            Task.FromResult(new AgentRunResult(NextTurn, new SessionSnapshot
-            {
-                SessionId = NextTurn.SessionId,
-                Provider = request.Session.ProviderOverride ?? AgentProviderId.Antigravity,
-            }));
-
-        public Task<IAgentSession> CreateSessionAsync(AgentSessionOptions options, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> AttachSessionAsync(SessionId sessionId, SessionAttachOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> ForkSessionAsync(SessionId sourceSessionId, SessionForkOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public IAsyncEnumerable<AgentEvent> StreamRunAsync(AgentRunRequest request, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(SessionFilter? filter = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkerNodeInfo>> ListWorkersAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        TurnResult turn = MakeTurn(outcome, responseText);
+        client.EnqueueRunResult(new AgentRunResult(turn, new SessionSnapshot
+        {
+            SessionId = turn.SessionId,
+            Provider = AgentProviderId.Antigravity,
+        }));
     }
 }

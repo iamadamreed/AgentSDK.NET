@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace AgentSdk.StageGates;
 
@@ -8,7 +7,7 @@ namespace AgentSdk.StageGates;
 /// Provides streaming, allocation-light helpers for parsing unified git diff headers,
 /// quoted git paths, and hunk headers.
 /// </summary>
-internal static partial class UnifiedDiffScanner
+internal static class UnifiedDiffScanner
 {
     public static bool IsDeletedFileMode(ReadOnlySpan<char> line) =>
         line.StartsWith("deleted file mode ", StringComparison.Ordinal);
@@ -112,23 +111,66 @@ internal static partial class UnifiedDiffScanner
     public static bool TryParseHunkHeader(ReadOnlySpan<char> line, out int newStart)
     {
         newStart = 0;
-        if (!IsHunkHeader(line))
+        if (!line.StartsWith("@@ -", StringComparison.Ordinal))
         {
             return false;
         }
 
-        Match hunkMatch = HunkHeaderRegex().Match(line.ToString());
-        if (hunkMatch.Success && int.TryParse(
-                hunkMatch.Groups["newStart"].Value,
-                NumberStyles.Integer,
-                CultureInfo.InvariantCulture,
-                out int parsed))
+        int pos = 4;
+        if (!TryConsumeDigits(line, ref pos))
         {
-            newStart = parsed;
-            return true;
+            return false;
         }
 
-        return false;
+        if (pos < line.Length && line[pos] == ',')
+        {
+            pos++;
+            if (!TryConsumeDigits(line, ref pos))
+            {
+                return false;
+            }
+        }
+
+        if (pos + 2 > line.Length || line[pos] != ' ' || line[pos + 1] != '+')
+        {
+            return false;
+        }
+
+        pos += 2;
+        int newStartIndex = pos;
+        if (!TryConsumeDigits(line, ref pos))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> newStartSpan = line[newStartIndex..pos];
+
+        if (pos < line.Length && line[pos] == ',')
+        {
+            pos++;
+            if (!TryConsumeDigits(line, ref pos))
+            {
+                return false;
+            }
+        }
+
+        if (!line[pos..].StartsWith(" @@", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return int.TryParse(newStartSpan, NumberStyles.None, CultureInfo.InvariantCulture, out newStart);
+    }
+
+    private static bool TryConsumeDigits(ReadOnlySpan<char> line, ref int pos)
+    {
+        int start = pos;
+        while (pos < line.Length && char.IsAsciiDigit(line[pos]))
+        {
+            pos++;
+        }
+
+        return pos > start;
     }
 
     public static bool TryReadGitPath(ReadOnlySpan<char> input, out string path, out int consumed)
@@ -215,10 +257,4 @@ internal static partial class UnifiedDiffScanner
             ? normalized[prefix.Length..]
             : normalized;
     }
-
-    [GeneratedRegex(
-        @"^@@ -\d+(?:,\d+)? \+(?<newStart>\d+)(?:,\d+)? @@",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex HunkHeaderRegex();
 }

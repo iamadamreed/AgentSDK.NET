@@ -377,6 +377,63 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
         }
     }
 
+    [Test]
+    public async Task Usage_TurnId_Does_Not_Drift_After_Cancelled_Or_Exited_Turn()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        IHarnessConnection connection = await driver
+            .OpenConnectionAsync(
+                sandbox.CreateSpec(StartMode.New),
+                stdin,
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+            .ConfigureAwait(false);
+
+        try
+        {
+            Func<ulong> nextLine = CreateCounter();
+            _ = await CompleteHandshakeAsync(connection, stdin, nextLine, timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            // First turn fails with RPC error (no usage frame emitted).
+            await connection.SendPromptAsync(PromptInput.FromText("first"), "turn-alpha").ConfigureAwait(false);
+            long firstPromptId = ReadJsonRpcId(stdin.Frames[^1]);
+            string firstError = $$"""{"jsonrpc":"2.0","id":{{firstPromptId}},"error":{"code":-32603,"message":"boom"} }""";
+            _ = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(firstError), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            // Second turn emits _meta.antigravity.turnUsage without explicit turnId — must match turn-beta, not turn-alpha.
+            await connection.SendPromptAsync(PromptInput.FromText("second"), "turn-beta").ConfigureAwait(false);
+            long secondPromptId = ReadJsonRpcId(stdin.Frames[^1]);
+            string secondNotif = """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","_meta":{"antigravity":{"turnUsage":{"promptTokens":7,"completionTokens":3}}}}}}""";
+            IReadOnlyList<AgentEvent> notifEvents = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(secondNotif), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            UsageObservedEvent notifUsage = notifEvents.OfType<UsageObservedEvent>().Single();
+            await Assert.That(notifUsage.TurnId).IsEqualTo("turn-beta");
+            await Assert.That(notifUsage.InputTokens).IsEqualTo(7UL);
+            await Assert.That(notifUsage.OutputTokens).IsEqualTo(3UL);
+
+            string secondDone = $$"""{"jsonrpc":"2.0","id":{{secondPromptId}},"result":{"stopReason":"end_turn"} }""";
+            IReadOnlyList<AgentEvent> doneEvents = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(secondDone), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            await Assert.That(doneEvents.OfType<TurnEvent>().Single().TurnId).IsEqualTo("turn-beta");
+
+            // Process exit while a third turn is active clears active turn state cleanly.
+            await connection.SendPromptAsync(PromptInput.FromText("third"), "turn-gamma").ConfigureAwait(false);
+            IReadOnlyList<AgentEvent> exitEvents = connection.OnProcessExit(new ProcessExitInfo(137, ProcessExitReason.Signaled, string.Empty) { Signal = "SIGKILL" });
+            await Assert.That(exitEvents.OfType<TurnEvent>().Single().TurnId).IsEqualTo("turn-gamma");
+            await Assert.That(connection.IsQuiet).IsTrue();
+        }
+        finally
+        {
+            await connection.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static Func<ulong> CreateCounter()
+    {
+        ulong current = 0;
+        return () => ++current;
+    }
+
     private static async Task<(IReadOnlyList<AgentEvent> OpenEvents, int FramesBeforeOpen)> AdvanceToConfiguringSessionAsync(
         IHarnessConnection connection,
         RecordingLineWriter stdin,

@@ -24,7 +24,6 @@ namespace AgentSdk.Nats.Storage;
 /// </summary>
 public sealed class NatsSessionJournal : ISessionJournal
 {
-    private const int WrongLastSequenceErrCode = 10071;
     private const int StreamNotFoundHttpCode = 404;
     private const int MaxUncheckedAppendRetries = 8;
 
@@ -41,7 +40,7 @@ public sealed class NatsSessionJournal : ISessionJournal
     private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
     private readonly ConcurrentDictionary<string, CursorHint> _cursorHints = new(StringComparer.Ordinal);
-    private int _eventsStreamEnsured;
+    private Task<INatsJSStream>? _eventsStreamTask;
 
     /// <summary>
     /// Initializes a new instance of <see cref="NatsSessionJournal"/>.
@@ -150,7 +149,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         }
 
         INatsJSStream? stream = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
-        if (stream is null || stream.Info.State.LastSeq == 0)
+        if (stream is null)
         {
             return [];
         }
@@ -172,7 +171,7 @@ public sealed class NatsSessionJournal : ISessionJournal
     public async Task<ulong> GetLastSequenceAsync(SessionId sessionId, CancellationToken ct = default)
     {
         INatsJSStream? stream = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
-        if (stream is null || stream.Info.State.LastSeq == 0)
+        if (stream is null)
         {
             return 0;
         }
@@ -230,6 +229,21 @@ public sealed class NatsSessionJournal : ISessionJournal
         ulong expectedLastSequence,
         CancellationToken ct)
     {
+        if (_cursorHints.TryGetValue(evt.SessionId.Value, out CursorHint hint)
+            && hint.LogicalSeq == expectedLastSequence)
+        {
+            return await PublishSingleWithCasAsync(
+                stream,
+                subject,
+                evt,
+                msgId,
+                expectedLastSequence + 1,
+                expectedLastSequence,
+                hint.StreamSeq,
+                allowStaleHintRetry: true,
+                ct).ConfigureAwait(false);
+        }
+
         SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
         if (head.LogicalSeq != expectedLastSequence)
         {
@@ -240,12 +254,21 @@ public sealed class NatsSessionJournal : ISessionJournal
                 expectedLastSequence,
                 msgId,
                 $"subject head is at {head.LogicalSeq}",
+                allowStaleHintRetry: false,
                 ct).ConfigureAwait(false);
         }
 
         ulong nextLogicalSeq = expectedLastSequence + 1;
-        return await PublishSingleWithCasAsync(stream, subject, evt, msgId, nextLogicalSeq, expectedLastSequence, head.StreamSeq, ct)
-            .ConfigureAwait(false);
+        return await PublishSingleWithCasAsync(
+            stream,
+            subject,
+            evt,
+            msgId,
+            nextLogicalSeq,
+            expectedLastSequence,
+            head.StreamSeq,
+            allowStaleHintRetry: false,
+            ct).ConfigureAwait(false);
     }
 
     private async Task<AgentEvent> AppendUncheckedWithRetryAsync(
@@ -269,6 +292,7 @@ public sealed class NatsSessionJournal : ISessionJournal
                     nextLogicalSeq,
                     head.LogicalSeq,
                     head.StreamSeq,
+                    allowStaleHintRetry: false,
                     ct).ConfigureAwait(false);
             }
             catch (SessionConflictException) when (attempt + 1 < MaxUncheckedAppendRetries)
@@ -289,6 +313,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         ulong nextLogicalSeq,
         ulong expectedLogicalSeq,
         ulong expectedLastStreamSeq,
+        bool allowStaleHintRetry,
         CancellationToken ct)
     {
         DateTimeOffset timestamp = ResolveTimestamp(evt);
@@ -302,13 +327,30 @@ public sealed class NatsSessionJournal : ISessionJournal
 
         try
         {
-            return await PublishSingleRequestAsync(stream, subject, evt, msgId, stamped, nextLogicalSeq, expectedLogicalSeq, opts, headers, ct)
-                .ConfigureAwait(false);
+            return await PublishSingleRequestAsync(
+                stream,
+                subject,
+                evt,
+                msgId,
+                stamped,
+                nextLogicalSeq,
+                expectedLogicalSeq,
+                opts,
+                headers,
+                allowStaleHintRetry,
+                ct).ConfigureAwait(false);
         }
-        catch (NatsJSApiException ex) when (IsWrongLastSequence(ex.Error.ErrCode, ex.Message))
+        catch (NatsJSApiException ex) when (NatsKvCasHelper.IsWrongLastSequence(ex.Error.ErrCode, ex.Message))
         {
-            return await RecoverLostAckOrThrowAsync(stream, subject, evt, expectedLogicalSeq, msgId, ex.Message, ct)
-                .ConfigureAwait(false);
+            return await RecoverLostAckOrThrowAsync(
+                stream,
+                subject,
+                evt,
+                expectedLogicalSeq,
+                msgId,
+                ex.Message,
+                allowStaleHintRetry,
+                ct).ConfigureAwait(false);
         }
         catch (NatsJSApiException ex)
         {
@@ -328,16 +370,17 @@ public sealed class NatsSessionJournal : ISessionJournal
         ulong expectedLogicalSeq,
         NatsJSPubOpts opts,
         NatsHeaders headers,
+        bool allowStaleHintRetry,
         CancellationToken ct)
     {
-        byte[] payload = _serializer.Serialize(stamped).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(stamped);
         PubAckResponse ack = await _provisioner.JetStream
-            .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts, headers, ct)
+            .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts, headers, ct)
             .ConfigureAwait(false);
 
         if (ack.Error is not null)
         {
-            if (IsWrongLastSequence(ack.Error.ErrCode, ack.Error.Description))
+            if (NatsKvCasHelper.IsWrongLastSequence(ack.Error.ErrCode, ack.Error.Description))
             {
                 return await RecoverLostAckOrThrowAsync(
                     stream,
@@ -346,6 +389,7 @@ public sealed class NatsSessionJournal : ISessionJournal
                     expectedLogicalSeq,
                     msgId,
                     ack.Error.Description ?? "wrong last sequence",
+                    allowStaleHintRetry,
                     ct).ConfigureAwait(false);
             }
 
@@ -404,7 +448,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         {
             AgentEvent item = stamped[i];
             string msgId = BuildMessageId(item);
-            byte[] payload = _serializer.Serialize(item).ToArray();
+            ReadOnlyMemory<byte> payload = _serializer.Serialize(item);
             NatsHeaders headers = CreateEventHeaders(msgId, item.Sequence);
             headers[NatsBatchIdHeader] = batchId;
             headers[NatsBatchSeqHeader] = (i + 1).ToString(CultureInfo.InvariantCulture);
@@ -414,13 +458,13 @@ public sealed class NatsSessionJournal : ISessionJournal
             }
 
             await _connection
-                .PublishAsync(subject, payload, headers, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: ct)
+                .PublishAsync(subject, payload, headers, serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default, cancellationToken: ct)
                 .ConfigureAwait(false);
         }
 
         AgentEvent lastItem = stamped[^1];
         string lastMsgId = BuildMessageId(lastItem);
-        byte[] lastPayload = _serializer.Serialize(lastItem).ToArray();
+        ReadOnlyMemory<byte> lastPayload = _serializer.Serialize(lastItem);
         NatsHeaders lastHeaders = CreateEventHeaders(lastMsgId, lastItem.Sequence);
         lastHeaders[NatsBatchIdHeader] = batchId;
         lastHeaders[NatsBatchSeqHeader] = stamped.Count.ToString(CultureInfo.InvariantCulture);
@@ -433,7 +477,7 @@ public sealed class NatsSessionJournal : ISessionJournal
     private async Task CommitAtomicBatchMessageAsync(
         SessionId sessionId,
         string subject,
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         NatsHeaders headers,
         ulong finalLogicalSeq,
         CancellationToken ct)
@@ -441,13 +485,13 @@ public sealed class NatsSessionJournal : ISessionJournal
         try
         {
             PubAckResponse ack = await _provisioner.JetStream
-                .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts: null, headers, ct)
+                .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, headers, ct)
                 .ConfigureAwait(false);
 
             if (ack.Error is not null)
             {
                 string desc = ack.Error.Description ?? $"errCode {ack.Error.ErrCode}";
-                if (IsWrongLastSequence(ack.Error.ErrCode, desc)
+                if (NatsKvCasHelper.IsWrongLastSequence(ack.Error.ErrCode, desc)
                     || desc.Contains("batch", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new SessionConflictException(
@@ -464,7 +508,7 @@ public sealed class NatsSessionJournal : ISessionJournal
                 _cursorHints[sessionId.Value] = new CursorHint(finalLogicalSeq, ack.Seq);
             }
         }
-        catch (NatsJSApiException ex) when (IsWrongLastSequence(ex.Error.ErrCode, ex.Message)
+        catch (NatsJSApiException ex) when (NatsKvCasHelper.IsWrongLastSequence(ex.Error.ErrCode, ex.Message)
             || ex.Message.Contains("batch", StringComparison.OrdinalIgnoreCase))
         {
             throw new SessionConflictException(
@@ -490,9 +534,8 @@ public sealed class NatsSessionJournal : ISessionJournal
     {
         List<AgentEvent> results = [];
         ulong nextStreamSeq = startStreamSeq;
-        ulong lastStreamSeq = stream.Info.State.LastSeq;
 
-        while (results.Count < maxCount && nextStreamSeq <= lastStreamSeq)
+        while (results.Count < maxCount)
         {
             ct.ThrowIfCancellationRequested();
             NatsMsg<byte[]> msg = await stream.GetDirectAsync(
@@ -591,8 +634,7 @@ public sealed class NatsSessionJournal : ISessionJournal
 
         if (_cursorHints.TryGetValue(sessionId.Value, out CursorHint hint)
             && hint.LogicalSeq == afterSequence
-            && hint.StreamSeq >= firstStreamSeq
-            && hint.StreamSeq <= stream.Info.State.LastSeq)
+            && hint.StreamSeq >= firstStreamSeq)
         {
             NatsMsg<byte[]> probe = await stream.GetDirectAsync(
                 new StreamMsgGetRequest { Seq = hint.StreamSeq },
@@ -616,7 +658,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         ulong afterSequence,
         CancellationToken ct)
     {
-        if (afterSequence > 0 && stream.Info.Config.AllowDirect && stream.Info.State.LastSeq > 0)
+        if (afterSequence > 0 && stream.Info.Config.AllowDirect)
         {
             SubjectHead head = await GetLastSubjectEntryAsync(stream, subject, ct).ConfigureAwait(false);
             if (head.LogicalSeq == afterSequence && head.StreamSeq > 0)
@@ -642,11 +684,6 @@ public sealed class NatsSessionJournal : ISessionJournal
         string subject,
         CancellationToken ct)
     {
-        if (stream.Info.State.LastSeq == 0)
-        {
-            return SubjectHead.Empty;
-        }
-
         if (stream.Info.Config.AllowDirect)
         {
             NatsMsg<byte[]> msg = await stream.GetDirectAsync(
@@ -690,10 +727,6 @@ public sealed class NatsSessionJournal : ISessionJournal
             StreamMsgGetResponse response = await stream
                 .GetAsync(new StreamMsgGetRequest { LastBySubj = subject }, ct)
                 .ConfigureAwait(false);
-            if (response.Message is null)
-            {
-                return SubjectHead.Empty;
-            }
 
             ulong logicalSeq = ExtractHeaderUlong(response.Message.Hdrs, SessionSequenceHeader) ?? response.Message.Seq;
             string? msgId = ExtractHeaderValue(response.Message.Hdrs, NatsContentHeaders.MessageId);
@@ -712,6 +745,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         ulong expectedLastSequence,
         string msgId,
         string originalErrorMessage,
+        bool allowStaleHintRetry,
         CancellationToken ct)
     {
         ulong candidateLogicalSeq = expectedLastSequence + 1;
@@ -729,6 +763,21 @@ public sealed class NatsSessionJournal : ISessionJournal
             return evt with { Sequence = candidateLogicalSeq, PublishedAtUtc = ResolveTimestamp(evt) };
         }
 
+        if (allowStaleHintRetry && head.LogicalSeq == expectedLastSequence)
+        {
+            _cursorHints[evt.SessionId.Value] = new CursorHint(head.LogicalSeq, head.StreamSeq);
+            return await PublishSingleWithCasAsync(
+                stream,
+                subject,
+                evt,
+                msgId,
+                candidateLogicalSeq,
+                expectedLastSequence,
+                head.StreamSeq,
+                allowStaleHintRetry: false,
+                ct).ConfigureAwait(false);
+        }
+
         throw new SessionConflictException(
             evt.SessionId,
             $"Expected last sequence {expectedLastSequence} for session '{evt.SessionId.Value}', " +
@@ -743,9 +792,8 @@ public sealed class NatsSessionJournal : ISessionJournal
         CancellationToken ct)
     {
         ulong nextStreamSeq = Math.Max(1UL, stream.Info.State.FirstSeq);
-        ulong lastStreamSeq = stream.Info.State.LastSeq;
 
-        while (nextStreamSeq <= lastStreamSeq)
+        while (true)
         {
             NatsMsg<byte[]> msg = await stream.GetDirectAsync(
                 new StreamMsgGetRequest { Seq = nextStreamSeq, NextBySubj = subject },
@@ -773,32 +821,56 @@ public sealed class NatsSessionJournal : ISessionJournal
 
             nextStreamSeq = streamSeq + 1;
         }
-
-        return false;
     }
 
     private async Task<INatsJSStream> EnsureEventsStreamAsync(CancellationToken ct)
     {
-        if (Volatile.Read(ref _eventsStreamEnsured) != 0)
+        Task<INatsJSStream>? cached = Volatile.Read(ref _eventsStreamTask);
+        if (cached is not null)
         {
-            INatsJSStream? cached = await TryGetEventsStreamAsync(ct).ConfigureAwait(false);
-            if (cached is not null)
+            try
             {
-                return cached;
+                return await cached.WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                if (cached.IsFaulted || cached.IsCanceled)
+                {
+                    _ = Interlocked.CompareExchange(ref _eventsStreamTask, null, cached);
+                }
+
+                throw;
             }
         }
 
+        Task<INatsJSStream> createTask = CreateOrUpdateEventsStreamAsync(ct);
+        Task<INatsJSStream> winner = Interlocked.CompareExchange(ref _eventsStreamTask, createTask, null) ?? createTask;
+        try
+        {
+            return await winner.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (winner.IsFaulted || winner.IsCanceled)
+            {
+                _ = Interlocked.CompareExchange(ref _eventsStreamTask, null, winner);
+            }
+
+            throw;
+        }
+    }
+
+    private async Task<INatsJSStream> CreateOrUpdateEventsStreamAsync(CancellationToken ct)
+    {
         try
         {
             StreamConfig config = _provisioner.BuildEventsStreamSpec().ToStreamConfig() with
             {
                 AllowAtomicPublish = true,
             };
-            INatsJSStream stream = await _provisioner.JetStream
+            return await _provisioner.JetStream
                 .CreateOrUpdateStreamAsync(config, ct)
                 .ConfigureAwait(false);
-            Volatile.Write(ref _eventsStreamEnsured, 1);
-            return stream;
         }
         catch (NatsJSApiException ex)
         {
@@ -810,11 +882,19 @@ public sealed class NatsSessionJournal : ISessionJournal
 
     private async Task<INatsJSStream?> TryGetEventsStreamAsync(CancellationToken ct)
     {
+        Task<INatsJSStream>? cached = Volatile.Read(ref _eventsStreamTask);
+        if (cached is { IsCompletedSuccessfully: true })
+        {
+            return await cached.ConfigureAwait(false);
+        }
+
         try
         {
-            return await _provisioner.JetStream
+            INatsJSStream stream = await _provisioner.JetStream
                 .GetStreamAsync(_subjects.EventsStream, request: null, ct)
                 .ConfigureAwait(false);
+            _ = Interlocked.CompareExchange(ref _eventsStreamTask, Task.FromResult(stream), null);
+            return stream;
         }
         catch (NatsJSApiException ex) when (ex.Error.Code == StreamNotFoundHttpCode)
         {
@@ -881,10 +961,6 @@ public sealed class NatsSessionJournal : ISessionJournal
             // Best-effort ephemeral consumer cleanup.
         }
     }
-
-    private static bool IsWrongLastSequence(int? errCode, string? message) =>
-        errCode == WrongLastSequenceErrCode
-        || (message?.Contains("wrong last sequence", StringComparison.OrdinalIgnoreCase) == true);
 
     private static string BuildMessageId(AgentEvent evt) =>
         string.IsNullOrWhiteSpace(evt.EventId)

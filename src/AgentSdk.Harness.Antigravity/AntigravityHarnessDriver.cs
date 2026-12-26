@@ -78,10 +78,10 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         _candidatePaths = BuildCandidatePaths(Environment.GetEnvironmentVariable("HOME"));
     }
 
-    /// <inheritdoc />
+    /// <summary>Gets the provider identifier for Antigravity (<c>antigravity</c>).</summary>
     public override AgentProviderId ProviderId => AgentProviderId.Antigravity;
 
-    /// <inheritdoc />
+    /// <summary>Gets the baseline static capabilities supported by Antigravity.</summary>
     public override AgentCapabilities StaticCapabilities => Capabilities;
 
     /// <inheritdoc />
@@ -198,19 +198,6 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         }
     }
 
-    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
-        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
-            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
-            || vendorSessionId.Contains('/', StringComparison.Ordinal)
-            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
-            || vendorSessionId.Contains("..", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
-        }
-    }
-
     /// <inheritdoc />
     protected override bool SupportsStdioMcp => false;
 
@@ -220,7 +207,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
     /// <inheritdoc />
     protected override string? GetExecutableDirectory(HarnessStartSpec spec)
     {
-        string resolved = ResolveExecutablePath();
+        string resolved = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         return Path.GetDirectoryName(resolved);
     }
 
@@ -232,7 +219,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(cleanEnvironment);
 
-        string executablePath = ResolveExecutablePath();
+        string executablePath = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         string homeDir = Path.GetFullPath(Path.Combine(spec.ConfigDirectory, "home"));
 
         Dictionary<string, string> environment = new(cleanEnvironment, StringComparer.Ordinal)
@@ -241,7 +228,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
             [ForceFileTokenStorageEnvVar] = "1",
         };
 
-        ScrubAuthEnvironment(environment);
+        ScrubEnvironmentVariables(environment, s_authEnvVars);
 
         Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
         List<CredentialBinding> credentials = [];
@@ -290,32 +277,6 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         IRuntimePermissionCallback permissionCallback) =>
         new AntigravityHarnessConnection(spec, rpc, permissionCallback, TimeProvider);
 
-    private string ResolveExecutablePath()
-    {
-        if (_executablePathOverride is not null)
-        {
-            return ExecutableResolver.Resolve(
-                ProviderId,
-                _executablePathOverride,
-                candidatePaths: null,
-                searchPath: _hostSearchPath);
-        }
-
-        return ExecutableResolver.Resolve(
-            ProviderId,
-            DefaultExecutableName,
-            candidatePaths: _candidatePaths,
-            searchPath: _hostSearchPath);
-    }
-
-    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
-    {
-        foreach (string key in s_authEnvVars)
-        {
-            environment.Remove(key);
-        }
-    }
-
     private static string ApplyAccountAuth(
         AccountAuthMaterial auth,
         string homeDir,
@@ -352,14 +313,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
                 throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Antigravity harness.", nameof(auth));
         }
 
-        if (auth.ExtraEnvironment is { Count: > 0 } extraEnvironment)
-        {
-            foreach (KeyValuePair<string, string> kvp in extraEnvironment)
-            {
-                environment[kvp.Key] = kvp.Value;
-            }
-        }
-
+        ApplyExtraAuthEnvironment(auth, environment);
         return effectiveHomeDir;
     }
 
@@ -397,21 +351,6 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         {
             return false;
         }
-    }
-
-    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
-    {
-        if (string.IsNullOrWhiteSpace(profileDirectory))
-        {
-            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
-        }
-
-        if (!Path.IsPathRooted(profileDirectory))
-        {
-            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
-        }
-
-        return Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
     }
 
     private static string[] BuildCandidatePaths(string? hostHome)

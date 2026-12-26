@@ -72,10 +72,10 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         _candidatePaths = BuildCandidatePaths(Environment.GetEnvironmentVariable("HOME"));
     }
 
-    /// <inheritdoc />
+    /// <summary>Gets the provider identifier for Grok (<c>grok</c>).</summary>
     public override AgentProviderId ProviderId => AgentProviderId.Grok;
 
-    /// <inheritdoc />
+    /// <summary>Gets the baseline static capabilities supported by Grok.</summary>
     public override AgentCapabilities StaticCapabilities => Capabilities;
 
     /// <inheritdoc />
@@ -121,7 +121,10 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
             }
 
             string targetSessionDir = Path.Combine(targetSessionsDir, Path.GetFileName(cwdDir), vendorSessionId);
-            CopySessionDirectoryWithoutLocks(sourceSessionDir, targetSessionDir);
+            CopyDirectoryRecursive(
+                sourceSessionDir,
+                targetSessionDir,
+                static filePath => !Path.GetFileName(filePath).EndsWith(".lock", StringComparison.OrdinalIgnoreCase));
         }
     }
 
@@ -131,7 +134,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
     /// <inheritdoc />
     protected override string? GetExecutableDirectory(HarnessStartSpec spec)
     {
-        string resolved = ResolveExecutablePath();
+        string resolved = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         return Path.GetDirectoryName(resolved);
     }
 
@@ -143,7 +146,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(cleanEnvironment);
 
-        string executablePath = ResolveExecutablePath();
+        string executablePath = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         string homeDir = Path.Combine(spec.ConfigDirectory, "home");
         string grokHomeDir = Path.Combine(spec.ConfigDirectory, "grok-home");
 
@@ -154,7 +157,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
             ["GROK_HOME"] = grokHomeDir,
         };
 
-        ScrubAuthEnvironment(environment);
+        ScrubEnvironmentVariables(environment, s_authEnvVars);
 
         Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
         List<CredentialBinding> credentials = [];
@@ -191,32 +194,6 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         IRuntimePermissionCallback permissionCallback)
     {
         return new GrokHarnessConnection(spec, rpc, permissionCallback, Capabilities, TimeProvider);
-    }
-
-    private string ResolveExecutablePath()
-    {
-        if (_executablePathOverride is not null)
-        {
-            return ExecutableResolver.Resolve(
-                ProviderId,
-                _executablePathOverride,
-                candidatePaths: null,
-                searchPath: _hostSearchPath);
-        }
-
-        return ExecutableResolver.Resolve(
-            ProviderId,
-            DefaultExecutableName,
-            candidatePaths: _candidatePaths,
-            searchPath: _hostSearchPath);
-    }
-
-    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
-    {
-        foreach (string key in s_authEnvVars)
-        {
-            environment.Remove(key);
-        }
     }
 
     private static void ApplyAccountAuth(
@@ -256,21 +233,8 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
             default:
                 throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Grok harness.", nameof(auth));
         }
-    }
 
-    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
-    {
-        if (string.IsNullOrWhiteSpace(profileDirectory))
-        {
-            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
-        }
-
-        if (!Path.IsPathRooted(profileDirectory))
-        {
-            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
-        }
-
-        return Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        ApplyExtraAuthEnvironment(auth, environment);
     }
 
     private static byte[] SerializeAuthConfigToml(string authCommand)
@@ -383,7 +347,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         if (spec.Effort is { } effort)
         {
             args.Add("--reasoning-effort");
-            args.Add(GrokHarnessConnection.MapReasoningEffort(effort));
+            args.Add(FormatReasoningEffort(effort));
         }
 
         if (!string.IsNullOrWhiteSpace(spec.Bundle?.PluginDirectory))
@@ -394,39 +358,6 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 
         args.Add("stdio");
         return args;
-    }
-
-    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
-        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
-            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
-            || vendorSessionId.Contains('/', StringComparison.Ordinal)
-            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
-            || vendorSessionId.Contains("..", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
-        }
-    }
-
-    private static void CopySessionDirectoryWithoutLocks(string sourceDir, string targetDir)
-    {
-        Directory.CreateDirectory(targetDir);
-        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
-        {
-            string fileName = Path.GetFileName(filePath);
-            if (fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            File.Copy(filePath, Path.Combine(targetDir, fileName), overwrite: true);
-        }
-
-        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
-        {
-            CopySessionDirectoryWithoutLocks(subDir, Path.Combine(targetDir, Path.GetFileName(subDir)));
-        }
     }
 
     private static bool IsWebSearchDisallowed(IReadOnlyList<string> disallowedTools)

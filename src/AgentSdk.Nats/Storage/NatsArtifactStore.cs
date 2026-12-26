@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AgentSdk.Abstractions.Artifacts;
@@ -31,7 +32,6 @@ public sealed class NatsArtifactStore : IArtifactStore
     private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
-    private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
@@ -57,7 +57,7 @@ public sealed class NatsArtifactStore : IArtifactStore
         _connection = connection;
         _provisioner = provisioner;
         _subjects = subjects;
-        _serializer = serializer;
+        Serializer = serializer;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
@@ -90,11 +90,11 @@ public sealed class NatsArtifactStore : IArtifactStore
             CreatedAtUtc: _timeProvider.GetUtcNow());
 
         NatsArtifactEnvelope envelope = new(metadata, content);
-        byte[] envelopeBytes = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> envelopeBytes = Serializer.Serialize(envelope);
         string key = BuildArtifactKey(scope, name);
 
         INatsObjStore objectStore = await _provisioner.GetObjectStoreAsync(_subjects.ArtifactsBucket, ct).ConfigureAwait(false);
-        await objectStore.PutAsync(key, envelopeBytes, ct).ConfigureAwait(false);
+        await PutMemoryObjectAsync(objectStore, key, description: null, envelopeBytes, ct).ConfigureAwait(false);
 
         await SaveMetadataAsync(key, metadata, ct).ConfigureAwait(false);
         return metadata;
@@ -133,7 +133,7 @@ public sealed class NatsArtifactStore : IArtifactStore
             return null;
         }
 
-        NatsArtifactEnvelope envelope = _serializer.Deserialize<NatsArtifactEnvelope>(envelopeBytes);
+        NatsArtifactEnvelope envelope = Serializer.Deserialize<NatsArtifactEnvelope>(envelopeBytes);
         string actualSha256 = ComputeSha256Hex(Encoding.UTF8.GetBytes(envelope.Content));
         if (!string.Equals(actualSha256, envelope.Metadata.Sha256, StringComparison.OrdinalIgnoreCase))
         {
@@ -179,17 +179,23 @@ public sealed class NatsArtifactStore : IArtifactStore
         };
 
         INatsObjStore objectStore = await _provisioner.GetObjectStoreAsync(_subjects.ArtifactsBucket, ct).ConfigureAwait(false);
-        using HashingReadStream hashingStream = new(contentStream);
-        await objectStore.PutAsync(objMeta, hashingStream, leaveOpen: true, ct).ConfigureAwait(false);
+        string sha256Hex;
+        long bytesRead;
+        HashingReadStream hashingStream = new(contentStream);
+        await using (hashingStream.ConfigureAwait(false))
+        {
+            await objectStore.PutAsync(objMeta, hashingStream, leaveOpen: true, ct).ConfigureAwait(false);
+            sha256Hex = hashingStream.GetFinalSha256Hex();
+            bytesRead = hashingStream.BytesRead;
+        }
 
-        string sha256Hex = hashingStream.GetFinalSha256Hex();
         ArtifactMetadata metadata = new(
             ArtifactId: $"{scope}:{name}:{sha256Hex[..12]}",
             Scope: scope,
             Name: name,
             ContentType: contentType,
             Sha256: sha256Hex,
-            Bytes: hashingStream.BytesRead,
+            Bytes: bytesRead,
             CreatedBy: createdBy,
             CreatedAtUtc: _timeProvider.GetUtcNow());
 
@@ -257,34 +263,14 @@ public sealed class NatsArtifactStore : IArtifactStore
 
         string prefix = $"art.{SubjectRegistry.SanitizeToken(scope)}.";
         INatsKVStore metaStore = await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        List<ArtifactMetadata> items = [];
+        List<(string Key, ulong Revision, ArtifactMetadata Value)> entries = await NatsKvScanHelper
+            .ReadAllAsync<ArtifactMetadata>(metaStore, Serializer, [$"{prefix}>"], ct)
+            .ConfigureAwait(false);
 
-        try
+        List<ArtifactMetadata> items = new(entries.Count);
+        foreach ((_, _, ArtifactMetadata metadata) in entries)
         {
-            await foreach (string key in metaStore.GetKeysAsync([$"{prefix}>"], cancellationToken: ct).ConfigureAwait(false))
-            {
-                try
-                {
-                    NatsKVEntry<byte[]> entry = await metaStore
-                        .GetEntryAsync(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                        .ConfigureAwait(false);
-                    if (entry.Operation == NatsKVOperation.Put && entry.Value is not null)
-                    {
-                        ArtifactMetadata metadata = _serializer.Deserialize<ArtifactMetadata>(entry.Value);
-                        items.Add(metadata);
-                    }
-                }
-                catch (NatsKVKeyNotFoundException)
-                {
-                }
-                catch (NatsKVKeyDeletedException)
-                {
-                }
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return [];
+            items.Add(metadata);
         }
 
         items.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
@@ -342,10 +328,12 @@ public sealed class NatsArtifactStore : IArtifactStore
         };
 
         INatsObjStore objectStore = await _provisioner.GetObjectStoreAsync(_subjects.ArtifactsBucket, ct).ConfigureAwait(false);
-        using HashingReadStream hashingStream = new(source);
-        await objectStore.PutAsync(objMeta, hashingStream, leaveOpen: true, ct).ConfigureAwait(false);
-
-        return (objectKey, hashingStream.GetFinalSha256Hex(), hashingStream.BytesRead);
+        HashingReadStream hashingStream = new(source);
+        await using (hashingStream.ConfigureAwait(false))
+        {
+            await objectStore.PutAsync(objMeta, hashingStream, leaveOpen: true, ct).ConfigureAwait(false);
+            return (objectKey, hashingStream.GetFinalSha256Hex(), hashingStream.BytesRead);
+        }
     }
 
     /// <summary>
@@ -421,19 +409,11 @@ public sealed class NatsArtifactStore : IArtifactStore
         string? description = null,
         CancellationToken ct = default)
     {
-        byte[] bytes = archiveBytes.ToArray();
-        string sha256Hex = ComputeSha256Hex(bytes);
+        string sha256Hex = ComputeSha256Hex(archiveBytes.Span);
         string key = BuildArchiveKey(sha256Hex);
 
         INatsObjStore objectStore = await _provisioner.GetObjectStoreAsync(_subjects.ArtifactsBucket, ct).ConfigureAwait(false);
-        ObjectMetadata meta = new()
-        {
-            Name = key,
-            Description = description,
-            Options = new MetaDataOptions { MaxChunkSize = DefaultMaxChunkSizeBytes },
-        };
-        using MemoryStream stream = new(bytes, writable: false);
-        await objectStore.PutAsync(meta, stream, leaveOpen: false, ct).ConfigureAwait(false);
+        await PutMemoryObjectAsync(objectStore, key, description, archiveBytes, ct).ConfigureAwait(false);
 
         return sha256Hex;
     }
@@ -466,9 +446,13 @@ public sealed class NatsArtifactStore : IArtifactStore
                 useAsync: true);
             await using (writeStream.ConfigureAwait(false))
             {
-                using HashingWriteStream hashingWriter = new(writeStream);
-                await archiveStream.CopyToAsync(hashingWriter, 81920, ct).ConfigureAwait(false);
-                sha256Hex = hashingWriter.GetFinalSha256Hex();
+                HashingWriteStream hashingWriter = new(writeStream);
+                await using (hashingWriter.ConfigureAwait(false))
+                {
+                    await archiveStream.CopyToAsync(hashingWriter, 81920, ct).ConfigureAwait(false);
+                    sha256Hex = hashingWriter.GetFinalSha256Hex();
+                }
+
                 writeStream.Position = 0;
 
                 string key = BuildArchiveKey(sha256Hex);
@@ -570,7 +554,7 @@ public sealed class NatsArtifactStore : IArtifactStore
     internal SubjectRegistry Subjects => _subjects;
 
     /// <summary>Gets the serializer associated with this store.</summary>
-    internal IAgentSerializer Serializer => _serializer;
+    internal IAgentSerializer Serializer { get; }
 
     /// <summary>Gets the time provider associated with this store.</summary>
     internal TimeProvider TimeProvider => _timeProvider;
@@ -599,47 +583,70 @@ public sealed class NatsArtifactStore : IArtifactStore
             return null;
         }
 
-        string content = Encoding.UTF8.GetString(ms.ToArray());
-        ArtifactMetadata finalMeta = metadata ?? new ArtifactMetadata(
-            ArtifactId: $"{scope}:{name}:{ComputeSha256Hex(ms.ToArray())[..12]}",
-            Scope: scope,
-            Name: name,
-            ContentType: "application/octet-stream",
-            Sha256: ComputeSha256Hex(ms.ToArray()),
-            Bytes: ms.Length,
-            CreatedBy: null,
-            CreatedAtUtc: _timeProvider.GetUtcNow());
+        ReadOnlySpan<byte> payloadSpan = ms.TryGetBuffer(out ArraySegment<byte> segment)
+            ? segment.AsSpan()
+            : ms.ToArray();
+        string content = Encoding.UTF8.GetString(payloadSpan);
+        ArtifactMetadata finalMeta;
+        if (metadata is not null)
+        {
+            finalMeta = metadata;
+        }
+        else
+        {
+            string sha256Hex = ComputeSha256Hex(payloadSpan);
+            finalMeta = new ArtifactMetadata(
+                ArtifactId: $"{scope}:{name}:{sha256Hex[..12]}",
+                Scope: scope,
+                Name: name,
+                ContentType: "application/octet-stream",
+                Sha256: sha256Hex,
+                Bytes: payloadSpan.Length,
+                CreatedBy: null,
+                CreatedAtUtc: _timeProvider.GetUtcNow());
+        }
+
         return new ArtifactEntry(finalMeta, content);
     }
 
     private async Task SaveMetadataAsync(string key, ArtifactMetadata metadata, CancellationToken ct)
     {
         INatsKVStore metaStore = await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        byte[] metaBytes = _serializer.Serialize(metadata).ToArray();
-        await metaStore.PutAsync(key, metaBytes, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        ReadOnlyMemory<byte> metaBytes = Serializer.Serialize(metadata);
+        await metaStore.PutAsync(key, metaBytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
     }
 
     private async Task<ArtifactMetadata?> TryGetMetadataAsync(string key, CancellationToken ct)
     {
         INatsKVStore metaStore = await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        try
+        (ArtifactMetadata? metadata, _, _) = await NatsKvCasHelper
+            .TryReadEntryAsync<ArtifactMetadata>(metaStore, key, Serializer, ct)
+            .ConfigureAwait(false);
+        return metadata;
+    }
+
+    private static async Task PutMemoryObjectAsync(
+        INatsObjStore objectStore,
+        string key,
+        string? description,
+        ReadOnlyMemory<byte> data,
+        CancellationToken ct)
+    {
+        ObjectMetadata meta = new()
         {
-            NatsKVEntry<byte[]> entry = await metaStore
-                .GetEntryAsync(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-            if (entry.Operation == NatsKVOperation.Put && entry.Value is not null)
-            {
-                return _serializer.Deserialize<ArtifactMetadata>(entry.Value);
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
+            Name = key,
+            Description = description,
+            Options = new MetaDataOptions { MaxChunkSize = DefaultMaxChunkSizeBytes },
+        };
+        if (MemoryMarshal.TryGetArray(data, out ArraySegment<byte> segment) && segment.Array is not null)
         {
-        }
-        catch (NatsKVKeyDeletedException)
-        {
+            using MemoryStream stream = new(segment.Array, segment.Offset, segment.Count, writable: false);
+            await objectStore.PutAsync(meta, stream, leaveOpen: false, ct).ConfigureAwait(false);
+            return;
         }
 
-        return null;
+        using MemoryStream copyStream = new(data.ToArray(), writable: false);
+        await objectStore.PutAsync(meta, copyStream, leaveOpen: false, ct).ConfigureAwait(false);
     }
 
     private static async Task<ObjectMetadata> DownloadObjectWithVerificationAsync(
@@ -660,12 +667,16 @@ public sealed class NatsArtifactStore : IArtifactStore
                 $"Object '{objectKey}' size ({resolvedInfo.Size} bytes) exceeds limit ({maxSizeBytes.Value} bytes).");
         }
 
-        using HashingWriteStream hashingStream = new(destination);
-        ObjectMetadata fetchedMeta = await objectStore
-            .GetAsync(objectKey, hashingStream, leaveOpen: true, ct)
-            .ConfigureAwait(false);
-
-        string actualSha256 = hashingStream.GetFinalSha256Hex();
+        HashingWriteStream hashingStream = new(destination);
+        ObjectMetadata fetchedMeta;
+        string actualSha256;
+        await using (hashingStream.ConfigureAwait(false))
+        {
+            fetchedMeta = await objectStore
+                .GetAsync(objectKey, hashingStream, leaveOpen: true, ct)
+                .ConfigureAwait(false);
+            actualSha256 = hashingStream.GetFinalSha256Hex();
+        }
         if (!string.IsNullOrWhiteSpace(expectedSha256)
             && !string.Equals(actualSha256, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
         {
@@ -746,152 +757,6 @@ public sealed class NatsArtifactStore : IArtifactStore
         }
         catch (UnauthorizedAccessException)
         {
-        }
-    }
-
-    private sealed class HashingReadStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly IncrementalHash _hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        private string? _finalHash;
-
-        public HashingReadStream(Stream inner)
-        {
-            _inner = inner;
-        }
-
-        public long BytesRead { get; private set; }
-
-        public string GetFinalSha256Hex() =>
-            _finalHash ??= Convert.ToHexStringLower(_hasher.GetHashAndReset());
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            int read = _inner.Read(buffer, offset, count);
-            if (read > 0)
-            {
-                _hasher.AppendData(buffer, offset, read);
-                BytesRead += read;
-            }
-
-            return read;
-        }
-
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            int read = await _inner.ReadAsync(buffer, cancellationToken).ConfigureAwait(false);
-            if (read > 0)
-            {
-                _hasher.AppendData(buffer.Span[..read]);
-                BytesRead += read;
-            }
-
-            return read;
-        }
-
-        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override void Flush() => _inner.Flush();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _hasher.Dispose();
-            }
-
-            base.Dispose(disposing);
-        }
-    }
-
-    private sealed class HashingWriteStream : Stream
-    {
-        private readonly Stream _inner;
-        private readonly IncrementalHash _hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        private string? _finalHash;
-
-        public HashingWriteStream(Stream inner)
-        {
-            _inner = inner;
-        }
-
-        public string GetFinalSha256Hex() =>
-            _finalHash ??= Convert.ToHexStringLower(_hasher.GetHashAndReset());
-
-        public override bool CanRead => false;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => true;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override void Write(byte[] buffer, int offset, int count)
-        {
-            _hasher.AppendData(buffer, offset, count);
-            _inner.Write(buffer, offset, count);
-        }
-
-        public override void Write(ReadOnlySpan<byte> buffer)
-        {
-            _hasher.AppendData(buffer);
-            _inner.Write(buffer);
-        }
-
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            _hasher.AppendData(buffer.Span);
-            return _inner.WriteAsync(buffer, cancellationToken);
-        }
-
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
-            WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
-
-        public override void Flush() => _inner.Flush();
-
-        public override Task FlushAsync(CancellationToken cancellationToken) => _inner.FlushAsync(cancellationToken);
-
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _hasher.Dispose();
-            }
-
-            base.Dispose(disposing);
         }
     }
 }

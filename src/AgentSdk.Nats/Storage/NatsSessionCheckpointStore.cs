@@ -18,7 +18,7 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
 {
     private const int UnixFileTypeMask = 0xF000;
     private const int UnixSymlinkFileType = 0xA000;
-    private static readonly byte[] s_sqliteMagicHeader = Encoding.ASCII.GetBytes("SQLite format 3\0");
+    private static ReadOnlySpan<byte> SqliteMagicHeader => "SQLite format 3\0"u8;
 
     private readonly NatsArtifactStore _artifactStore;
     private readonly TimeProvider _timeProvider;
@@ -78,8 +78,8 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
             INatsKVStore metaStore = await _artifactStore.Provisioner
                 .GetKvStoreAsync(_artifactStore.Subjects.MetaBucket, ct)
                 .ConfigureAwait(false);
-            byte[] metaBytes = _artifactStore.Serializer.Serialize(finalized).ToArray();
-            await metaStore.PutAsync(latestLinkKey, metaBytes, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+            ReadOnlyMemory<byte> metaBytes = _artifactStore.Serializer.Serialize(finalized);
+            await metaStore.PutAsync(latestLinkKey, metaBytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
 
             return finalized;
         }
@@ -312,29 +312,32 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
         FileStream zipStream = new(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
         await using (zipStream.ConfigureAwait(false))
         {
-            using ZipArchive archive = new(zipStream, ZipArchiveMode.Create, leaveOpen: true);
-            if (provider == AgentProviderId.Antigravity)
+            ZipArchive archive = new(zipStream, ZipArchiveMode.Create, leaveOpen: true);
+            await using (archive.ConfigureAwait(false))
             {
-                await AddAntigravityConversationDbAsync(archive, fullConfigDir, effectiveSessionId, ct)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            foreach (string filePath in Directory.EnumerateFiles(fullConfigDir, "*", SearchOption.AllDirectories))
-            {
-                ct.ThrowIfCancellationRequested();
-                if (IsSymlinkOrReparsePoint(filePath))
+                if (provider == AgentProviderId.Antigravity)
                 {
-                    continue;
+                    await AddAntigravityConversationDbAsync(archive, fullConfigDir, effectiveSessionId, ct)
+                        .ConfigureAwait(false);
+                    return;
                 }
 
-                string relativePath = Path.GetRelativePath(fullConfigDir, filePath).Replace('\\', '/');
-                if (ShouldExcludeCheckpointPath(relativePath))
+                foreach (string filePath in Directory.EnumerateFiles(fullConfigDir, "*", SearchOption.AllDirectories))
                 {
-                    continue;
-                }
+                    ct.ThrowIfCancellationRequested();
+                    if (IsSymlinkOrReparsePoint(filePath))
+                    {
+                        continue;
+                    }
 
-                await AddFileToZipAsync(archive, filePath, relativePath, ct).ConfigureAwait(false);
+                    string relativePath = Path.GetRelativePath(fullConfigDir, filePath).Replace('\\', '/');
+                    if (ShouldExcludeCheckpointPath(relativePath))
+                    {
+                        continue;
+                    }
+
+                    await AddFileToZipAsync(archive, filePath, relativePath, ct).ConfigureAwait(false);
+                }
             }
         }
     }
@@ -378,19 +381,22 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
         FileStream zipStream = new(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
         await using (zipStream.ConfigureAwait(false))
         {
-            using ZipArchive archive = new(zipStream, ZipArchiveMode.Read, leaveOpen: true);
-            List<(ZipArchiveEntry Entry, string RemappedPath)> plan = BuildValidatedRestorePlan(
-                archive,
-                targetFullDir,
-                targetPrefix,
-                provider,
-                sourceEncodedCwd,
-                targetEncodedCwd);
-
-            foreach ((ZipArchiveEntry entry, string remappedPath) in plan)
+            ZipArchive archive = new(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+            await using (archive.ConfigureAwait(false))
             {
-                ct.ThrowIfCancellationRequested();
-                await ExtractPlannedEntryAsync(entry, remappedPath, targetFullDir, provider, ct).ConfigureAwait(false);
+                List<(ZipArchiveEntry Entry, string RemappedPath)> plan = BuildValidatedRestorePlan(
+                    archive,
+                    targetFullDir,
+                    targetPrefix,
+                    provider,
+                    sourceEncodedCwd,
+                    targetEncodedCwd);
+
+                foreach ((ZipArchiveEntry entry, string remappedPath) in plan)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    await ExtractPlannedEntryAsync(entry, remappedPath, targetFullDir, provider, ct).ConfigureAwait(false);
+                }
             }
         }
     }
@@ -535,12 +541,12 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
 
     private static async Task VerifySqliteMagicHeaderAsync(string dbPath, CancellationToken ct)
     {
-        byte[] header = new byte[s_sqliteMagicHeader.Length];
+        byte[] header = new byte[SqliteMagicHeader.Length];
         FileStream stream = new(dbPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, bufferSize: 64, useAsync: true);
         await using (stream.ConfigureAwait(false))
         {
             int read = await stream.ReadAsync(header, ct).ConfigureAwait(false);
-            if (read < s_sqliteMagicHeader.Length || !header.AsSpan().SequenceEqual(s_sqliteMagicHeader))
+            if (read < SqliteMagicHeader.Length || !header.AsSpan().SequenceEqual(SqliteMagicHeader))
             {
                 throw new InvalidDataException($"File '{dbPath}' is not a valid SQLite 3 database snapshot.");
             }

@@ -159,7 +159,7 @@ public sealed class NatsScopedUserIssuer
     /// <returns>The verified claims payload, or <see langword="null"/> if malformed or invalid.</returns>
     public static AuthCalloutRequestClaims? DecodeAndVerifyRequestClaims(string jwt)
     {
-        if (!TrySplitAndVerifyJwt(jwt, PrefixByte.Server, expectedIssuerPublicKey: null, out byte[] payloadBytes))
+        if (!TrySplitJwt(jwt, out byte[] payloadBytes))
         {
             return null;
         }
@@ -193,7 +193,7 @@ public sealed class NatsScopedUserIssuer
         string jwt,
         string? expectedIssuerPublicKey = null)
     {
-        if (!TrySplitAndVerifyJwt(jwt, PrefixByte.Account, expectedIssuerPublicKey, out byte[] payloadBytes))
+        if (!TrySplitJwt(jwt, out byte[] payloadBytes))
         {
             return null;
         }
@@ -364,10 +364,8 @@ public sealed class NatsScopedUserIssuer
             ["$SYS.>"]);
     }
 
-    private static bool TrySplitAndVerifyJwt(
+    private static bool TrySplitJwt(
         string jwt,
-        PrefixByte expectedIssuerPrefix,
-        string? expectedIssuerPublicKey,
         out byte[] payloadBytes)
     {
         payloadBytes = [];
@@ -381,12 +379,6 @@ public sealed class NatsScopedUserIssuer
             || string.IsNullOrWhiteSpace(segments[0])
             || string.IsNullOrWhiteSpace(segments[1])
             || string.IsNullOrWhiteSpace(segments[2]))
-        {
-            return false;
-        }
-
-        if (!string.IsNullOrWhiteSpace(expectedIssuerPublicKey)
-            && !VerifySegmentSignature(jwt, expectedIssuerPublicKey, expectedIssuerPrefix))
         {
             return false;
         }

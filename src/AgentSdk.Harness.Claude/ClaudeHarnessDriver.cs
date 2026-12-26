@@ -94,10 +94,10 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
 
-    /// <inheritdoc />
+    /// <summary>Gets the provider identifier for Claude (<c>claude</c>).</summary>
     public override AgentProviderId ProviderId => AgentProviderId.Claude;
 
-    /// <inheritdoc />
+    /// <summary>Gets the baseline static capabilities supported by Claude.</summary>
     public override AgentCapabilities StaticCapabilities => Capabilities;
 
     /// <inheritdoc />
@@ -156,7 +156,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         }
     }
 
-    /// <inheritdoc />
+    /// <summary>Opens a Claude <c>stream-json</c> connection and sends the initial control handshake.</summary>
     public override async Task<IHarnessConnection> OpenConnectionAsync(
         HarnessStartSpec spec,
         ILineWriter stdin,
@@ -186,7 +186,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
     /// <inheritdoc />
     protected override string? GetExecutableDirectory(HarnessStartSpec spec)
     {
-        string resolved = ResolveExecutablePath();
+        string resolved = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         return Path.GetDirectoryName(resolved);
     }
 
@@ -198,7 +198,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         ArgumentNullException.ThrowIfNull(spec);
         ArgumentNullException.ThrowIfNull(cleanEnvironment);
 
-        string executablePath = ResolveExecutablePath();
+        string executablePath = ResolveExecutablePath(_executablePathOverride, DefaultExecutableName, _candidatePaths, _hostSearchPath);
         string homeDir = Path.Combine(spec.ConfigDirectory, "home");
         // Canonicalize to avoid macOS Keychain path-hash drift from trailing separators.
         string claudeConfigDir = CanonicalizeDirectoryPath(Path.Combine(spec.ConfigDirectory, "claude"));
@@ -221,11 +221,11 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             environment["CLAUDE_CODE_DISABLE_BACKGROUND_TASKS"] = "1";
         }
 
-        ScrubAuthEnvironment(environment);
+        ScrubEnvironmentVariables(environment, s_authEnvVars);
 
         Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal)
         {
-            [systemPromptPath] = Encoding.UTF8.GetBytes(spec.SystemPromptSnapshot ?? string.Empty),
+            [systemPromptPath] = Encoding.UTF8.GetBytes(spec.SystemPromptSnapshot),
             [mcpConfigPath] = SerializeMcpConfig(spec.McpServers),
         };
 
@@ -249,66 +249,8 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         };
     }
 
-    private string ResolveExecutablePath()
-    {
-        if (_executablePathOverride is not null)
-        {
-            return ExecutableResolver.Resolve(
-                ProviderId,
-                _executablePathOverride,
-                candidatePaths: null,
-                searchPath: _hostSearchPath);
-        }
-
-        return ExecutableResolver.Resolve(
-            ProviderId,
-            DefaultExecutableName,
-            candidatePaths: _candidatePaths,
-            searchPath: _hostSearchPath);
-    }
-
-    private static string[] BuildCandidatePaths(string? hostHome)
-    {
-        List<string> candidates = [];
-        if (!string.IsNullOrWhiteSpace(hostHome))
-        {
-            candidates.Add(Path.Combine(hostHome, ".local", "bin", DefaultExecutableName));
-        }
-
-        if (!OperatingSystem.IsWindows())
-        {
-            candidates.Add("/opt/homebrew/bin/claude");
-            candidates.Add("/usr/local/bin/claude");
-        }
-
-        return [.. candidates];
-    }
-
     private static string CanonicalizeDirectoryPath(string path) =>
         Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-    private static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
-    {
-        if (string.IsNullOrWhiteSpace(profileDirectory))
-        {
-            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
-        }
-
-        if (!Path.IsPathRooted(profileDirectory))
-        {
-            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
-        }
-
-        return CanonicalizeDirectoryPath(profileDirectory);
-    }
-
-    private static void ScrubAuthEnvironment(Dictionary<string, string> environment)
-    {
-        foreach (string key in s_authEnvVars)
-        {
-            environment.Remove(key);
-        }
-    }
 
     private static void ApplyAccountAuth(
         AccountAuthMaterial auth,
@@ -356,13 +298,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                 throw new ArgumentException($"Unsupported AccountAuthKind '{auth.Kind}' for Claude harness.", nameof(auth));
         }
 
-        if (auth.ExtraEnvironment is { Count: > 0 } extraEnvironment)
-        {
-            foreach (KeyValuePair<string, string> kvp in extraEnvironment)
-            {
-                environment[kvp.Key] = kvp.Value;
-            }
-        }
+        ApplyExtraAuthEnvironment(auth, environment);
     }
 
     private static void ApplyApiKeyAuth(AccountAuthMaterial auth, List<CredentialBinding> credentials)
@@ -465,31 +401,21 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         }
     }
 
-    private static void ValidateSessionIdentifierSegment(string vendorSessionId)
+    private static string[] BuildCandidatePaths(string? hostHome)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
-        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
-            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
-            || vendorSessionId.Contains('/', StringComparison.Ordinal)
-            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
-            || vendorSessionId.Contains("..", StringComparison.Ordinal))
+        List<string> candidates = [];
+        if (!string.IsNullOrWhiteSpace(hostHome))
         {
-            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
-        }
-    }
-
-    private static void CopyDirectoryRecursive(string sourceDir, string targetDir)
-    {
-        Directory.CreateDirectory(targetDir);
-        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
-        {
-            File.Copy(filePath, Path.Combine(targetDir, Path.GetFileName(filePath)), overwrite: true);
+            candidates.Add(Path.Combine(hostHome, ".local", "bin", DefaultExecutableName));
         }
 
-        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        if (!OperatingSystem.IsWindows())
         {
-            CopyDirectoryRecursive(subDir, Path.Combine(targetDir, Path.GetFileName(subDir)));
+            candidates.Add("/opt/homebrew/bin/claude");
+            candidates.Add("/usr/local/bin/claude");
         }
+
+        return [.. candidates];
     }
 
     private static List<string> BuildArguments(
@@ -523,7 +449,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         if (spec.Effort is { } effort)
         {
             args.Add("--effort");
-            args.Add(MapEffort(effort));
+            args.Add(FormatReasoningEffort(effort));
         }
 
         if (!string.IsNullOrWhiteSpace(spec.OutputJsonSchema))
@@ -589,15 +515,6 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             args.Add(string.Join(',', normalized));
         }
     }
-
-    private static string MapEffort(ReasoningEffort effort) => effort switch
-    {
-        ReasoningEffort.Low => "low",
-        ReasoningEffort.Medium => "medium",
-        ReasoningEffort.High => "high",
-        ReasoningEffort.ExtraHigh => "xhigh",
-        _ => throw new ArgumentOutOfRangeException(nameof(effort), effort, "Unsupported reasoning effort level."),
-    };
 
     private static ReadOnlyMemory<byte> SerializeMcpConfig(IReadOnlyList<McpServerConfig> mcpServers)
     {

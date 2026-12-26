@@ -107,7 +107,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             {
                 string subject = _subjects.McpRequestSubject(_gatewayId, pair.Key);
                 INatsSub<byte[]> sub = await _connection
-                    .SubscribeCoreAsync<byte[]>(
+                    .SubscribeCoreAsync(
                         subject,
                         queueGroup: null,
                         serializer: NatsRawSerializer<byte[]>.Default,
@@ -300,6 +300,14 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         return true;
     }
 
+    private static HttpMethod ResolveHttpMethodSingleton(string httpMethod) => httpMethod.ToUpperInvariant() switch
+    {
+        "POST" => HttpMethod.Post,
+        "GET" => HttpMethod.Get,
+        "DELETE" => HttpMethod.Delete,
+        var other => new HttpMethod(other),
+    };
+
     private static string ResolveHttpMethod(NatsHeaders? headers) =>
         NatsMcpStreamChunkHeaders.TryGetStringHeader(headers, NatsMcpStreamChunkHeaders.HttpMethod, out string? method)
         && !string.IsNullOrWhiteSpace(method)
@@ -314,7 +322,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         McpGatewayUpstream upstream,
         CancellationToken ct)
     {
-        HttpMethod method = new(httpMethod.ToUpperInvariant());
+        HttpMethod method = ResolveHttpMethodSingleton(httpMethod);
         HttpRequestMessage outbound = new(method, targetUri);
 
         if (string.Equals(httpMethod, "POST", StringComparison.OrdinalIgnoreCase))
@@ -456,37 +464,40 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         CancellationToken ct)
     {
         int seq = 0;
-        using Stream stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkLimit);
-        long totalRead = 0;
-        try
+        Stream stream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
         {
-            while (true)
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(chunkLimit);
+            long totalRead = 0;
+            try
             {
-                int read = await stream.ReadAsync(buffer.AsMemory(0, chunkLimit), ct).ConfigureAwait(false);
-                if (read == 0)
+                while (true)
                 {
-                    break;
-                }
+                    int read = await stream.ReadAsync(buffer.AsMemory(0, chunkLimit), ct).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        break;
+                    }
 
-                totalRead += read;
-                if (totalRead > _gatewayOptions.MaxRequestBodyBytes)
-                {
-                    await SendErrorReplyAsync(msg, isStreaming: true, 413, -32600, "Payload exceeds maximum allowed size.", ct)
+                    totalRead += read;
+                    if (totalRead > _gatewayOptions.MaxRequestBodyBytes)
+                    {
+                        await SendErrorReplyAsync(msg, isStreaming: true, 413, -32600, "Payload exceeds maximum allowed size.", ct)
+                            .ConfigureAwait(false);
+                        return;
+                    }
+
+                    ReadOnlyMemory<byte> chunk = buffer.AsMemory(0, read);
+                    NatsHeaders chunkHeaders = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameChunk, seq++, statusCode, contentType);
+                    await _connection
+                        .PublishAsync(msg.ReplyTo!, chunk, chunkHeaders, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
                         .ConfigureAwait(false);
-                    return;
                 }
-
-                byte[] chunk = buffer.AsSpan(0, read).ToArray();
-                NatsHeaders chunkHeaders = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameChunk, seq++, statusCode, contentType);
-                await _connection
-                    .PublishAsync(msg.ReplyTo!, chunk, chunkHeaders, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
-                    .ConfigureAwait(false);
             }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
 
         await PublishEofAsync(msg.ReplyTo!, statusCode, contentType, seq, ct).ConfigureAwait(false);
@@ -506,10 +517,10 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         while (offset < payload.Length)
         {
             int count = Math.Min(chunkLimit, payload.Length - offset);
-            byte[] slice = payload.AsSpan(offset, count).ToArray();
+            ReadOnlyMemory<byte> slice = payload.AsMemory(offset, count);
             NatsHeaders chunkHeaders = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameChunk, seq++, statusCode, contentType);
             await _connection
-                .PublishAsync(replyTo, slice, chunkHeaders, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+                .PublishAsync(replyTo, slice, chunkHeaders, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
                 .ConfigureAwait(false);
             offset += count;
         }
@@ -736,32 +747,38 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             return null;
         }
 
-        using Stream stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-        try
+        Stream stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
         {
-            ArrayBufferWriter<byte> writer = new();
-            long total = 0;
-            while (true)
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
+            try
             {
-                int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
-                if (read == 0)
+                int initialCapacity = content.Headers.ContentLength is > 0 and <= int.MaxValue
+                    ? (int)Math.Min(content.Headers.ContentLength.Value, maxBytes)
+                    : 0;
+                ArrayBufferWriter<byte> writer = initialCapacity > 0 ? new(initialCapacity) : new();
+                long total = 0;
+                while (true)
                 {
-                    return writer.WrittenSpan.ToArray();
-                }
+                    int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        return writer.WrittenSpan.ToArray();
+                    }
 
-                total += read;
-                if (total > maxBytes)
-                {
-                    return null;
-                }
+                    total += read;
+                    if (total > maxBytes)
+                    {
+                        return null;
+                    }
 
-                writer.Write(buffer.AsSpan(0, read));
+                    writer.Write(buffer.AsSpan(0, read));
+                }
             }
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
     }
 

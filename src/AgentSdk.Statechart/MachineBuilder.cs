@@ -133,7 +133,6 @@ public sealed class MachineBuilder
         string? requiredStageGate = null) =>
         AddState(
             id,
-            StateNodeKind.Atomic,
             parentId: parentId,
             description: description,
             agentSlug: agentSlug,

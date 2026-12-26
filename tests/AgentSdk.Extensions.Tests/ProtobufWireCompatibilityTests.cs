@@ -242,6 +242,116 @@ public sealed class ProtobufWireCompatibilityTests
         await AssertProtoSchemaFileAsync(Path.Combine(repoRoot, EffectProtoRelativePath), "package agentsdk.effect.v1;").ConfigureAwait(false);
     }
 
+    [Test]
+    public async Task Serialize_To_BufferWriter_Matches_Serialize_Byte_For_Byte_Across_All_Types()
+    {
+        System.Buffers.ArrayBufferWriter<byte> writer = new();
+
+        void AssertSame<T>(T value)
+        {
+            writer.Clear();
+            Serializer.Serialize(value, writer);
+            ReadOnlyMemory<byte> fromMemory = Serializer.Serialize(value);
+            if (!writer.WrittenSpan.SequenceEqual(fromMemory.Span))
+            {
+                throw new InvalidOperationException($"BufferWriter output differed from ReadOnlyMemory output for {typeof(T).Name}.");
+            }
+        }
+
+        AssertSame<AgentEvent>(CreateAllTwelveEvents()[3]); // ContentDeltaEvent fast path
+        AssertSame(CreateAllTwelveEvents()[3]);
+        AssertSame<AgentEvent>(CreateTurnEvent());
+        AssertSame(CreateSessionSnapshot());
+        SessionSummary summary = CreateSummary("sess-bw", AgentProviderId.Claude, SessionState.WarmIdle, 1.25m, NegSixOffset);
+        AssertSame(summary);
+        AssertSame<IReadOnlyList<SessionSummary>>([summary]);
+        AssertSame(new SessionFilter { Provider = AgentProviderId.Claude, State = SessionState.WarmIdle });
+        TurnUsage usage = new() { InputTokens = 10, OutputTokens = 20, EstimatedCostUsd = 0.01m };
+        AssertSame(usage);
+        AssertSame(CreateTurnResult(usage));
+        AssertSame(CreatePendingInteraction());
+        AssertSame(new InteractionResolution { InteractionId = "i1", Outcome = "ok" });
+        AssertSame(CreateWorkerNodeInfo());
+        AssertSame(CreateAllSixEffectEnvelopes()[0]);
+        AssertSame(new EffectWireResult { EffectId = "e1", IdempotencyKey = "k1", Succeeded = true, CompletedAtUtc = PosFiveThirtyOffset });
+
+        await Assert.That(() => Serializer.Serialize<AgentEvent>(null!, writer)).Throws<ArgumentNullException>();
+        await Assert.That(() => Serializer.Serialize<AgentEvent>(CreateTurnEvent(), null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => Serializer.Serialize("unsupported", writer)).Throws<NotSupportedException>();
+    }
+
+    [Test]
+    public async Task ContentDelta_FastPath_Handles_Defaults_Unicode_NegativeOffset_And_UnknownTags()
+    {
+        ContentDeltaEvent empty = new()
+        {
+            SessionId = new SessionId("s"),
+            Sequence = 0,
+            JournalEpoch = string.Empty,
+            WorkerEpoch = 0,
+            AgentEpoch = 0,
+            SourceLine = 0,
+            SourceTimestampUtc = DateTimeOffset.UnixEpoch,
+            PublishedAtUtc = DateTimeOffset.UnixEpoch,
+            EventId = string.Empty,
+            ItemId = string.Empty,
+            ByteOffset = 0,
+            DeltaText = string.Empty,
+        };
+
+        ReadOnlyMemory<byte> emptyBytes = Serializer.Serialize<AgentEvent>(empty);
+        ContentDeltaEvent rtEmpty = (ContentDeltaEvent)Serializer.Deserialize<AgentEvent>(emptyBytes.Span);
+        await Assert.That(rtEmpty).IsEqualTo(empty);
+
+        ContentDeltaEvent unicode = new()
+        {
+            SessionId = TestSessionId,
+            Sequence = 42,
+            JournalEpoch = "j-utf8",
+            WorkerEpoch = 3,
+            AgentEpoch = 9,
+            SourceLine = 1001,
+            SourceTimestampUtc = NegSixOffset,
+            PublishedAtUtc = PosFiveThirtyOffset,
+            EventId = "evt-utf8",
+            ItemId = "item-🚀",
+            ByteOffset = 987_654_321UL,
+            DeltaText = "héllo 世界 🎉",
+        };
+
+        ReadOnlyMemory<byte> unicodeBytes = Serializer.Serialize(unicode);
+        byte[] withUnknowns = AppendUnknownFutureFields(unicodeBytes.Span, 555UL, "future-v2");
+        ContentDeltaEvent rtUnicode = Serializer.Deserialize<ContentDeltaEvent>(withUnknowns);
+        await Assert.That(rtUnicode).IsEqualTo(unicode);
+        await AssertTimestampOffsetAsync(rtUnicode.SourceTimestampUtc, NegSixOffset).ConfigureAwait(false);
+        await AssertTimestampOffsetAsync(rtUnicode.PublishedAtUtc, PosFiveThirtyOffset).ConfigureAwait(false);
+    }
+
+    [Test]
+    public async Task Unknown_Envelope_Field_Returns_UnknownAgentEvent_With_Field_Discriminator()
+    {
+        byte[] unknownOnly;
+        using (MemoryStream ms = new())
+        {
+            using (CodedOutputStream output = new(ms, leaveOpen: true))
+            {
+                output.WriteTag(1, WireFormat.WireType.LengthDelimited);
+                output.WriteString("sess-future");
+                output.WriteTag(90, WireFormat.WireType.LengthDelimited);
+                output.WriteString("future-payload");
+                output.Flush();
+            }
+
+            unknownOnly = ms.ToArray();
+        }
+
+        AgentEvent decoded = Serializer.Deserialize<AgentEvent>(unknownOnly);
+        await Assert.That(decoded).IsTypeOf<UnknownAgentEvent>();
+        UnknownAgentEvent unknown = (UnknownAgentEvent)decoded;
+        await Assert.That(unknown.RawDiscriminator).IsEqualTo("protobuf:field_90");
+        await Assert.That(unknown.SessionId).IsEqualTo(new SessionId("sess-future"));
+    }
+
     private static async Task<TEvent> VerifyEventRoundTripAsync<TEvent>(TEvent expected)
         where TEvent : AgentEvent
     {

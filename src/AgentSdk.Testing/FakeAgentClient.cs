@@ -133,7 +133,7 @@ public sealed class FakeAgentClient : IAgentClient
     public void EnqueueStreamEvents(params AgentEvent[] events)
     {
         ArgumentNullException.ThrowIfNull(events);
-        _streamScripts.Enqueue([.. events]);
+        _streamScripts.Enqueue(events.Length == 0 ? [] : events);
     }
 
     /// <inheritdoc />

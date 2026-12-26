@@ -36,8 +36,7 @@ public static class SemVerRangeMatcher
         }
 
         string normalizedRange = NormalizeRangeTokens(range);
-        if (!SemVersionRange.TryParseNpm(normalizedRange, includeAllPrerelease: true, out SemVersionRange? semRange)
-            || semRange is null)
+        if (!SemVersionRange.TryParseNpm(normalizedRange, includeAllPrerelease: true, out SemVersionRange? semRange))
         {
             return false;
         }
@@ -206,7 +205,7 @@ public static class SemVerRangeMatcher
 
         foreach (string segment in segments)
         {
-            if (!TryParseNonNegativeInt(segment, out _))
+            if (!IsNonNegativeInt(segment))
             {
                 return false;
             }
@@ -223,16 +222,8 @@ public static class SemVerRangeMatcher
         return true;
     }
 
-    private static bool TryParseNonNegativeInt(string text, out int value)
-    {
-        if (int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value) && value >= 0)
-        {
-            return true;
-        }
-
-        value = 0;
-        return false;
-    }
+    private static bool IsNonNegativeInt(string text) =>
+        int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out int value) && value >= 0;
 
     private static string NormalizeRangeTokens(string range)
     {

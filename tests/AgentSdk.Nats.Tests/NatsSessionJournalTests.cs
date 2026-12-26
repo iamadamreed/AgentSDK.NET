@@ -115,6 +115,42 @@ public sealed class NatsSessionJournalTests
         }
     }
 
+    [Test]
+    public async Task AppendChecked_Falls_Back_To_Server_Head_When_CursorHint_Is_Stale()
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        NatsConnection conn1 = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+        await using (conn1.ConfigureAwait(false))
+        {
+            (NatsFabricOptions options, SubjectRegistry subjects, NatsFabricProvisioner provisioner1) = NatsBrokerFixture.CreateIsolatedFabric(conn1);
+            IAgentSerializer serializer = NatsSerializerFactory.CreateDefault();
+            NatsSessionJournal journal1 = new(conn1, provisioner1, subjects, serializer);
+
+            SessionId sid = new($"stale-{Guid.NewGuid():N}"[..14]);
+            AgentEvent e1 = await journal1.AppendAsync(CreateTurnEvent(sid, "s1", completed: false), expectedLastSequence: 0).ConfigureAwait(false);
+            await Assert.That(e1.Sequence).IsEqualTo(1UL);
+
+            // Second writer advances the head behind journal1's back so journal1's cached cursor hint (1 -> s1) is stale.
+            NatsConnection conn2 = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+            await using (conn2.ConfigureAwait(false))
+            {
+                NatsFabricProvisioner provisioner2 = new(conn2, options, subjects);
+                NatsSessionJournal journal2 = new(conn2, provisioner2, subjects, serializer);
+
+                AgentEvent e2 = await journal2.AppendAsync(CreateTurnEvent(sid, "s2", completed: false), expectedLastSequence: 1).ConfigureAwait(false);
+                await Assert.That(e2.Sequence).IsEqualTo(2UL);
+            }
+
+            // Speculative 1-RTT append with stale expectedLastSequence=1 must fall back to GetLastSubjectEntryAsync and throw SessionConflictException.
+            await Assert.That(async () => await journal1.AppendAsync(CreateTurnEvent(sid, "s3", completed: false), expectedLastSequence: 1).ConfigureAwait(false))
+                .Throws<SessionConflictException>();
+
+            // Same eventId retry at expectedLastSequence=2 succeeds cleanly after refreshing hint.
+            AgentEvent e3 = await journal1.AppendAsync(CreateTurnEvent(sid, "s3", completed: false), expectedLastSequence: 2).ConfigureAwait(false);
+            await Assert.That(e3.Sequence).IsEqualTo(3UL);
+        }
+    }
+
     private static TurnEvent CreateTurnEvent(SessionId sessionId, string eventId, bool completed) => new()
     {
         SessionId = sessionId,

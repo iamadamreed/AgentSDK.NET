@@ -121,7 +121,7 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
             sentAt,
             _defaultRunId?.Value);
 
-        byte[] payload = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(envelope);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, messageId);
         string subject = _subjects.InboxSubject(targetSessionId, lane);
 
@@ -129,7 +129,7 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
             .PublishAsync(
                 subject,
                 payload,
-                NatsRawSerializer<byte[]>.Default,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = messageId },
                 headers,
                 ct)
@@ -173,7 +173,7 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
         };
 
         await foreach (NatsJSMsg<byte[]> msg in consumer
-            .FetchNoWaitAsync<byte[]>(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
+            .FetchNoWaitAsync(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
             .ConfigureAwait(false))
         {
             if (msg.Data is not { Length: > 0 } bytes)
@@ -310,14 +310,14 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
         RunId runId = _defaultRunId ?? new RunId(sessionId.Value);
         DateTimeOffset publishedAt = _timeProvider.GetUtcNow();
         NatsStatusBroadcast broadcast = new(sessionId.Value, runId.Value, status, summary, progressPct, publishedAt);
-        byte[] payload = _serializer.Serialize(broadcast).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(broadcast);
         string subject = _subjects.AgentStatusSubject(runId, sessionId);
 
         await _connection
             .PublishAsync(
                 subject,
                 payload,
-                serializer: NatsRawSerializer<byte[]>.Default,
+                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 cancellationToken: ct)
             .ConfigureAwait(false);
 
@@ -334,7 +334,7 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
     {
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(CursorKey(sessionId), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+            .TryGetEntryAsync(CursorKey(sessionId), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
             .ConfigureAwait(false);
 
         if (!entry.Success

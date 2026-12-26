@@ -96,21 +96,21 @@ public sealed class InMemoryCapabilityRegistry : ICapabilityRegistry
     public AgentPackage? GetAgent(string slug)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(slug);
-        return _agents.TryGetValue(slug, out AgentPackage? agent) ? agent : null;
+        return _agents.GetValueOrDefault(slug);
     }
 
     /// <inheritdoc />
     public SkillPackage? GetSkill(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return _skills.TryGetValue(name, out SkillPackage? skill) ? skill : null;
+        return _skills.GetValueOrDefault(name);
     }
 
     /// <inheritdoc />
     public CanonicalMcpServer? GetMcpServer(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        return _mcpServers.TryGetValue(name, out CanonicalMcpServer? server) ? server : null;
+        return _mcpServers.GetValueOrDefault(name);
     }
 
     /// <inheritdoc />

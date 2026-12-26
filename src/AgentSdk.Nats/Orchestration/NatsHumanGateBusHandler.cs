@@ -372,14 +372,14 @@ public sealed class NatsHumanGateBusHandler : IHumanGateBusHandler
         CancellationToken ct)
     {
         string subject = _subjects.GateSubject(runId, record.InteractionId);
-        byte[] payload = _serializer.Serialize(record).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, msgId);
 
         PubAckResponse ack = await _provisioner.JetStream
             .PublishAsync(
                 subject,
                 payload,
-                NatsRawSerializer<byte[]>.Default,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = msgId },
                 headers,
                 ct)
@@ -463,20 +463,18 @@ public sealed class NatsHumanGateBusHandler : IHumanGateBusHandler
         bool resetHopCount)
     {
         using MemoryStream ms = new();
-        using (Utf8JsonWriter writer = new(ms))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("runId"u8, runId.Value);
-            writer.WriteString("sessionId"u8, sessionId.Value);
-            writer.WriteString("interactionId"u8, resolution.InteractionId);
-            writer.WriteString("outcome"u8, resolution.Outcome);
-            writer.WriteString("optionId"u8, resolution.OptionId);
-            writer.WriteString("resolvedBy"u8, resolution.ResolvedBy);
-            writer.WriteString("feedbackJson"u8, resolution.FeedbackJson);
-            writer.WriteBoolean("resetHopCount"u8, resetHopCount);
-            writer.WriteEndObject();
-            writer.Flush();
-            return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
-        }
+        using Utf8JsonWriter writer = new(ms);
+        writer.WriteStartObject();
+        writer.WriteString("runId"u8, runId.Value);
+        writer.WriteString("sessionId"u8, sessionId.Value);
+        writer.WriteString("interactionId"u8, resolution.InteractionId);
+        writer.WriteString("outcome"u8, resolution.Outcome);
+        writer.WriteString("optionId"u8, resolution.OptionId);
+        writer.WriteString("resolvedBy"u8, resolution.ResolvedBy);
+        writer.WriteString("feedbackJson"u8, resolution.FeedbackJson);
+        writer.WriteBoolean("resetHopCount"u8, resetHopCount);
+        writer.WriteEndObject();
+        writer.Flush();
+        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 }

@@ -166,7 +166,7 @@ public sealed partial class CommandStageGate : IStageGate
                 Name,
                 GateStatus.FailedRetryable,
                 [new GateFinding("command.timeout", "error", null, null, message)],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 message);
         }
     }
@@ -208,7 +208,7 @@ public sealed partial class CommandStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 findings,
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 $"Command '{_executablePath}' exited with code 0.");
         }
 
@@ -247,7 +247,7 @@ public sealed partial class CommandStageGate : IStageGate
             Name,
             GateStatus.FailedRetryable,
             findings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             summary);
     }
 
@@ -409,7 +409,10 @@ public sealed partial class CommandStageGate : IStageGate
         await foreach (TimestampedLine line in handle.ReadLinesAsync(0, ct).ConfigureAwait(false))
         {
             // Keep draining even after truncation so the child process pipe never blocks.
-            buffer.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+            if (!buffer.Truncated)
+            {
+                buffer.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+            }
         }
     }
 
@@ -477,11 +480,6 @@ public sealed partial class CommandStageGate : IStageGate
                 findings.Add(new GateFinding(code, severity, path, null, message));
             }
         }
-    }
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 
     private sealed class BoundedOutputBuffer(int maxBytes)

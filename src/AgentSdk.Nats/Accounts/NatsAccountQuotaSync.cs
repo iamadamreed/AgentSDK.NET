@@ -4,6 +4,7 @@ using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
+using AgentSdk.Nats.Storage;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
@@ -17,7 +18,6 @@ namespace AgentSdk.Nats.Accounts;
 /// </summary>
 public sealed class NatsAccountQuotaSync : IAsyncDisposable
 {
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxCasAttempts = 5;
     private const string QuotaWildcard = "quota.>";
 
@@ -26,7 +26,7 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
     private readonly IAccountPool _accountPool;
     private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, ulong> _lastRevisions = new(StringComparer.Ordinal);
+    private readonly RevisionTracker _revisions = new();
 
     private readonly Lock _watchGate = new();
     private CancellationTokenSource? _watchCts;
@@ -94,7 +94,7 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = QuotaKey(provider, accountId);
         NatsQuotaRecord next = new(provider.Value, accountId.Value, resetsAtUtc, now);
-        byte[] payload = _serializer.Serialize(next).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(next);
 
         (bool updated, ulong revision) = await TryCasQuotaRecordAsync(store, key, payload, resetsAtUtc, ct)
             .ConfigureAwait(false);
@@ -119,12 +119,12 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
         string key = QuotaKey(provider, accountId);
         await store.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
 
-        NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        NatsResult<NatsKVEntry<ReadOnlyMemory<byte>>> entry = await NatsKvCasHelper
+            .TryReadRawEntryAsync(store, key, ct)
             .ConfigureAwait(false);
         if (entry.Success && entry.Value.Revision > 0)
         {
-            _ = TryAdvanceRevision(key, entry.Value.Revision);
+            _ = _revisions.TryAdvance(key, entry.Value.Revision);
         }
     }
 
@@ -134,23 +134,9 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
     public async Task LoadAllAsync(CancellationToken ct = default)
     {
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await foreach (string key in store.GetKeysAsync([QuotaWildcard], cancellationToken: ct).ConfigureAwait(false))
-            {
-                NatsResult<NatsKVEntry<byte[]>> entry = await store
-                    .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                    .ConfigureAwait(false);
-                if (entry.Success)
-                {
-                    ApplyEntry(entry.Value);
-                }
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            // No quota records exist yet.
-        }
+        await NatsKvScanHelper
+            .ScanAsync(store, ApplyEntry, [QuotaWildcard], ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -214,30 +200,31 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
     private async Task<(bool Updated, ulong Revision)> TryCasQuotaRecordAsync(
         INatsKVStore store,
         string key,
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         DateTimeOffset candidateResetsAtUtc,
         CancellationToken ct)
     {
         ulong lastRevision = 0;
         for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
         {
-            NatsResult<NatsKVEntry<byte[]>> existing = await store
-                .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+            (NatsQuotaRecord? current, ulong revision, bool found) = await NatsKvCasHelper
+                .TryReadEntryAsync<NatsQuotaRecord>(store, key, _serializer, ct)
                 .ConfigureAwait(false);
-            ulong expectedRevision = existing.Success ? existing.Value.Revision : 0;
-            lastRevision = expectedRevision;
+            ulong expectedRevision = found ? revision : 0;
+            lastRevision = revision;
 
-            if (IsExistingNotOlder(existing, candidateResetsAtUtc))
+            if (found && current is not null && current.ResetsAtUtc >= candidateResetsAtUtc)
             {
-                _ = TryAdvanceRevision(key, expectedRevision);
-                return (false, expectedRevision);
+                _ = _revisions.TryAdvance(key, revision);
+                return (false, revision);
             }
 
-            (bool saved, ulong newRevision) = await TryWriteCasAsync(store, key, payload, expectedRevision, ct)
+            (bool saved, ulong newRevision) = await NatsKvCasHelper
+                .TryWriteCasAsync(store, key, payload, expectedRevision, ct)
                 .ConfigureAwait(false);
             if (saved)
             {
-                _ = TryAdvanceRevision(key, newRevision);
+                _ = _revisions.TryAdvance(key, newRevision);
                 return (true, newRevision);
             }
         }
@@ -245,82 +232,31 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
         return (false, lastRevision);
     }
 
-    private bool IsExistingNotOlder(NatsResult<NatsKVEntry<byte[]>> existing, DateTimeOffset candidateResetsAtUtc)
-    {
-        if (!existing.Success
-            || existing.Value.Operation != NatsKVOperation.Put
-            || existing.Value.Value is not { Length: > 0 } bytes)
-        {
-            return false;
-        }
-
-        NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(bytes);
-        return current.ResetsAtUtc >= candidateResetsAtUtc;
-    }
-
-    private static async Task<(bool Saved, ulong Revision)> TryWriteCasAsync(
-        INatsKVStore store,
-        string key,
-        byte[] payload,
-        ulong expectedRevision,
-        CancellationToken ct)
-    {
-        try
-        {
-            ulong revision = expectedRevision == 0
-                ? await store.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
-                : await store.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-            return (true, revision);
-        }
-        catch (NatsKVCreateException)
-        {
-            return (false, 0);
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return (false, 0);
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return (false, 0);
-        }
-    }
-
-    private async Task RunWatchLoopAsync(INatsKVStore store, CancellationToken ct)
-    {
-        // Returning false from OnNoData is mandatory so the watch continues after the initial snapshot.
-        NatsKVWatchOpts opts = new()
-        {
-            OnNoData = static _ => ValueTask.FromResult(false),
-        };
-
-        try
-        {
-            await foreach (NatsKVEntry<byte[]> entry in store
-                .WatchAsync(QuotaWildcard, NatsRawSerializer<byte[]>.Default, opts, ct)
-                .ConfigureAwait(false))
+    private Task RunWatchLoopAsync(INatsKVStore store, CancellationToken ct) =>
+        NatsKvWatchRunner.RunAsync(
+            store,
+            (entry, _) =>
             {
                 ApplyEntry(entry);
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-    }
+                return ValueTask.CompletedTask;
+            },
+            [QuotaWildcard],
+            onRehydrate: LoadAllAsync,
+            ct);
 
-    private void ApplyEntry(NatsKVEntry<byte[]> entry)
+    private void ApplyEntry(NatsKVEntry<ReadOnlyMemory<byte>> entry)
     {
-        if (!TryAdvanceRevision(entry.Key, entry.Revision))
+        if (!_revisions.TryAdvance(entry.Key, entry.Revision))
         {
             return;
         }
 
-        if (entry.Operation != NatsKVOperation.Put || entry.Value is not { Length: > 0 } bytes)
+        if (entry.Operation != NatsKVOperation.Put || entry.Value.IsEmpty)
         {
             return;
         }
 
-        NatsQuotaRecord record = _serializer.Deserialize<NatsQuotaRecord>(bytes);
+        NatsQuotaRecord record = _serializer.Deserialize<NatsQuotaRecord>(entry.Value.Span);
         ApplyCooldownIfMonotonic(
             new AgentProviderId(record.Provider),
             new AccountId(record.AccountId),
@@ -361,33 +297,5 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
         }
 
         return null;
-    }
-
-    private bool TryAdvanceRevision(string key, ulong revision)
-    {
-        if (revision == 0)
-        {
-            return false;
-        }
-
-        while (true)
-        {
-            if (_lastRevisions.TryGetValue(key, out ulong existing))
-            {
-                if (revision <= existing)
-                {
-                    return false;
-                }
-
-                if (_lastRevisions.TryUpdate(key, revision, existing))
-                {
-                    return true;
-                }
-            }
-            else if (_lastRevisions.TryAdd(key, revision))
-            {
-                return true;
-            }
-        }
     }
 }

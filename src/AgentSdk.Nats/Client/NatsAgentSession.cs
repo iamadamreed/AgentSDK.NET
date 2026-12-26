@@ -141,7 +141,15 @@ public sealed class NatsAgentSession : IAgentSession
             throw new FabricUnavailableException($"Worker returned an empty send response for session '{Id}'.");
         }
 
-        await RefreshSnapshotBestEffortAsync(ct).ConfigureAwait(false);
+        if (response.Snapshot is not null)
+        {
+            ApplySnapshotIfPresent(response.Snapshot);
+        }
+        else
+        {
+            await RefreshSnapshotBestEffortAsync(ct).ConfigureAwait(false);
+        }
+
         return response.Result;
     }
 
@@ -156,7 +164,7 @@ public sealed class NatsAgentSession : IAgentSession
 
         ulong cursor = CurrentSnapshot.LastSequence;
         INatsSub<byte[]> liveSub = await _connection
-            .SubscribeCoreAsync<byte[]>(
+            .SubscribeCoreAsync(
                 _subjects.ClientLiveSubject(_clientId),
                 serializer: NatsRawSerializer<byte[]>.Default,
                 cancellationToken: ct)
@@ -217,7 +225,7 @@ public sealed class NatsAgentSession : IAgentSession
         });
 
         INatsSub<byte[]> liveSub = await _connection
-            .SubscribeCoreAsync<byte[]>(
+            .SubscribeCoreAsync(
                 _subjects.ClientLiveSubject(_clientId),
                 serializer: NatsRawSerializer<byte[]>.Default,
                 cancellationToken: ct)
@@ -384,7 +392,7 @@ public sealed class NatsAgentSession : IAgentSession
         TimeSpan timeout,
         CancellationToken ct)
     {
-        byte[] bytes = payload is byte[] raw ? raw : _serializer.Serialize(payload).ToArray();
+        ReadOnlyMemory<byte> bytes = payload as byte[] ?? _serializer.Serialize(payload);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         NatsTracePropagator.InjectCurrent(headers);
 
@@ -394,11 +402,11 @@ public sealed class NatsAgentSession : IAgentSession
         try
         {
             NatsMsg<byte[]> reply = await _connection
-                .RequestAsync<byte[], byte[]>(
+                .RequestAsync(
                     subject,
                     bytes,
                     headers,
-                    requestSerializer: NatsRawSerializer<byte[]>.Default,
+                    requestSerializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                     replySerializer: NatsRawSerializer<byte[]>.Default,
                     cancellationToken: timeoutCts.Token)
                 .ConfigureAwait(false);
@@ -511,11 +519,28 @@ public sealed class NatsAgentSession : IAgentSession
             return false;
         }
 
-        NatsClientLiveEnvelope envelope = _serializer.Deserialize<NatsClientLiveEnvelope>(raw);
-        if (!string.Equals(envelope.SessionId, Id.Value, StringComparison.Ordinal)
-            || envelope.Payload.Length == 0)
+        ReadOnlySpan<byte> eventPayload;
+        if (msg.Headers is not null
+            && msg.Headers.TryGetLastValue("X-AgentSdk-Session-Id", out string? headerSessionId)
+            && !string.IsNullOrEmpty(headerSessionId))
         {
-            return false;
+            if (!string.Equals(headerSessionId, Id.Value, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            eventPayload = raw;
+        }
+        else
+        {
+            NatsClientLiveEnvelope envelope = _serializer.Deserialize<NatsClientLiveEnvelope>(raw);
+            if (!string.Equals(envelope.SessionId, Id.Value, StringComparison.Ordinal)
+                || envelope.Payload.Length == 0)
+            {
+                return false;
+            }
+
+            eventPayload = envelope.Payload;
         }
 
         string? msgId = null;
@@ -530,7 +555,7 @@ public sealed class NatsAgentSession : IAgentSession
             }
         }
 
-        AgentEvent decoded = _serializer.Deserialize<AgentEvent>(envelope.Payload);
+        AgentEvent decoded = _serializer.Deserialize<AgentEvent>(eventPayload);
         if (decoded.Sequence > 0 && !TryAdvanceLiveSequence(decoded.Sequence))
         {
             return false;

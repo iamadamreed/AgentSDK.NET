@@ -238,7 +238,7 @@ public sealed class HierarchicalTriageClassifier
         foreach (string entry in promptHistory)
         {
             string redacted = SecretRedactor.Redact(entry);
-            if (!string.Equals(redacted, entry ?? string.Empty, StringComparison.Ordinal))
+            if (!string.Equals(redacted, entry, StringComparison.Ordinal))
             {
                 redactedCount++;
             }

@@ -1,5 +1,7 @@
+using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
+using AgentSdk.Capabilities.Internal;
 
 namespace AgentSdk.Capabilities.Skills;
 
@@ -26,7 +28,9 @@ public static class SkillMaterializer
     /// </summary>
     public const string SkillBinDirectoryName = "skill-bin";
 
-    private static readonly HashSet<string> ReservedBinaryNames = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly UTF8Encoding s_utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+
+    private static readonly FrozenSet<string> s_reservedBinaryNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "sh",
         "bash",
@@ -40,7 +44,7 @@ public static class SkillMaterializer
         "python3",
         "node",
         "dotnet",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Stages a single skill under <c>&lt;targetSkillsDir&gt;/&lt;skill.Name&gt;/</c> and links any
@@ -55,17 +59,17 @@ public static class SkillMaterializer
         ArgumentNullException.ThrowIfNull(skill);
         ArgumentException.ThrowIfNullOrWhiteSpace(targetSkillsDir);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionConfigDir);
-        ValidateSkillName(skill.Name);
+        PathSafety.ValidateSafeSegment(skill.Name, "skill name", nameof(skill));
 
         string skillsRoot = Path.GetFullPath(targetSkillsDir);
-        string skillDir = EnsureChildPath(skillsRoot, skill.Name);
-        EnsureNoSymlink(skillDir);
+        string skillDir = PathSafety.EnsureChildPath(skillsRoot, skill.Name);
+        PathSafety.EnsureNoSymlink(skillDir);
         Directory.CreateDirectory(skillDir);
 
-        string skillMarkdownPath = EnsureChildPath(skillDir, "SKILL.md");
-        EnsureNoSymlink(skillMarkdownPath);
+        string skillMarkdownPath = PathSafety.EnsureChildPath(skillDir, "SKILL.md");
+        PathSafety.EnsureNoSymlink(skillMarkdownPath);
         string markdown = RenderSkillMarkdown(skill);
-        File.WriteAllText(skillMarkdownPath, markdown, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        File.WriteAllText(skillMarkdownPath, markdown, s_utf8NoBom);
 
         List<string> binTargets = StageSupportingFiles(skill, skillDir);
         if (binTargets.Count > 0)
@@ -121,7 +125,7 @@ public static class SkillMaterializer
             return null;
         }
 
-        byte[] bytes = content.ToArray();
+        ReadOnlySpan<byte> bytes = content.Span;
         VerifyFileIntegrity(skillName, relativePath, bytes, fileEntries);
 
         bool isBinWrapper = relativePath.StartsWith("bin/", StringComparison.Ordinal)
@@ -131,8 +135,8 @@ public static class SkillMaterializer
             ValidateSafeBinName(skillName, relativePath[4..]);
         }
 
-        string targetPath = EnsureChildPath(skillDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
-        EnsureNoSymlinkInChain(skillDir, targetPath);
+        string targetPath = PathSafety.EnsureChildPath(skillDir, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        PathSafety.EnsureNoSymlinkInChain(skillDir, targetPath);
 
         string? parentDir = Path.GetDirectoryName(targetPath);
         if (!string.IsNullOrEmpty(parentDir))
@@ -152,7 +156,7 @@ public static class SkillMaterializer
     private static void VerifyFileIntegrity(
         string skillName,
         string relativePath,
-        byte[] bytes,
+        ReadOnlySpan<byte> bytes,
         Dictionary<string, SkillFileEntry> fileEntries)
     {
         if (!fileEntries.TryGetValue(relativePath, out SkillFileEntry? entry))
@@ -160,13 +164,15 @@ public static class SkillMaterializer
             return;
         }
 
-        if (entry.SizeBytes != bytes.LongLength)
+        if (entry.SizeBytes != bytes.Length)
         {
             throw new InvalidOperationException(
-                $"Integrity check failed for '{relativePath}' in skill '{skillName}': expected size {entry.SizeBytes} bytes, got {bytes.LongLength} bytes.");
+                $"Integrity check failed for '{relativePath}' in skill '{skillName}': expected size {entry.SizeBytes} bytes, got {bytes.Length} bytes.");
         }
 
-        string actualSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(bytes, hash);
+        string actualSha256 = Convert.ToHexStringLower(hash);
         if (string.IsNullOrWhiteSpace(entry.Sha256)
             || !string.Equals(actualSha256, entry.Sha256, StringComparison.OrdinalIgnoreCase))
         {
@@ -177,14 +183,12 @@ public static class SkillMaterializer
 
     private static void ValidateSafeBinName(string skillName, string fileName)
     {
-        if (string.IsNullOrWhiteSpace(fileName)
-            || string.Equals(fileName, ".", StringComparison.Ordinal)
-            || string.Equals(fileName, "..", StringComparison.Ordinal))
+        if (string.IsNullOrWhiteSpace(fileName) || fileName is "." or "..")
         {
             throw new ArgumentException($"Invalid executable name '{fileName}' in skill '{skillName}'.", nameof(fileName));
         }
 
-        if (ReservedBinaryNames.Contains(fileName))
+        if (s_reservedBinaryNames.Contains(fileName))
         {
             throw new InvalidOperationException(
                 $"Skill '{skillName}' cannot stage reserved binary name '{fileName}' into '{SkillBinDirectoryName}'.");
@@ -194,14 +198,14 @@ public static class SkillMaterializer
     private static void CreateSkillBinSymlinks(string sessionConfigDir, List<string> binTargets)
     {
         string configRoot = Path.GetFullPath(sessionConfigDir);
-        string skillBinDir = EnsureChildPath(configRoot, SkillBinDirectoryName);
-        EnsureNoSymlink(skillBinDir);
+        string skillBinDir = PathSafety.EnsureChildPath(configRoot, SkillBinDirectoryName);
+        PathSafety.EnsureNoSymlink(skillBinDir);
         Directory.CreateDirectory(skillBinDir);
 
         foreach (string target in binTargets)
         {
             string fileName = Path.GetFileName(target);
-            string linkPath = EnsureChildPath(skillBinDir, fileName);
+            string linkPath = PathSafety.EnsureChildPath(skillBinDir, fileName);
             // Check LinkTarget too so broken symlinks (where File.Exists is false) are replaced cleanly.
             FileInfo linkInfo = new(linkPath);
             if (File.Exists(linkPath) || Directory.Exists(linkPath) || linkInfo.LinkTarget is not null)
@@ -260,19 +264,6 @@ public static class SkillMaterializer
         }
     }
 
-    private static void ValidateSkillName(string name)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (name.Contains('/', StringComparison.Ordinal)
-            || name.Contains('\\', StringComparison.Ordinal)
-            || string.Equals(name, ".", StringComparison.Ordinal)
-            || string.Equals(name, "..", StringComparison.Ordinal)
-            || name.Contains("..", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Invalid skill name '{name}'.", nameof(name));
-        }
-    }
-
     private static string NormalizeRelativePath(string relativePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(relativePath);
@@ -286,67 +277,12 @@ public static class SkillMaterializer
         string[] parts = normalized.Split('/');
         foreach (string part in parts)
         {
-            if (part.Length == 0 || string.Equals(part, ".", StringComparison.Ordinal) || string.Equals(part, "..", StringComparison.Ordinal))
+            if (part.Length == 0 || part is "." or "..")
             {
                 throw new ArgumentException($"Invalid segment in skill file path: '{relativePath}'.", nameof(relativePath));
             }
         }
 
         return normalized;
-    }
-
-    private static string EnsureChildPath(string rootDirectory, string childRelativePath)
-    {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
-        string combined = Path.GetFullPath(Path.Combine(fullRoot, childRelativePath));
-        string rootWithSeparator = string.Concat(fullRoot, Path.DirectorySeparatorChar);
-        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!combined.StartsWith(rootWithSeparator, comparison))
-        {
-            throw new ArgumentException($"Resolved path escapes root directory: '{childRelativePath}'.", nameof(childRelativePath));
-        }
-
-        return combined;
-    }
-
-    private static void EnsureNoSymlinkInChain(string rootDirectory, string targetPath)
-    {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(rootDirectory));
-        string current = Path.GetFullPath(targetPath);
-        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        while (!string.Equals(current, fullRoot, comparison))
-        {
-            EnsureNoSymlink(current);
-            string? parent = Path.GetDirectoryName(current);
-            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.Ordinal))
-            {
-                break;
-            }
-
-            current = Path.TrimEndingDirectorySeparator(parent);
-        }
-    }
-
-    private static void EnsureNoSymlink(string path)
-    {
-        FileInfo fileInfo = new(path);
-        if (fileInfo.LinkTarget is not null
-            || (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-        {
-            throw new InvalidOperationException($"Refusing to write through symlink path '{path}'.");
-        }
-
-        DirectoryInfo dirInfo = new(path);
-        if (dirInfo.LinkTarget is not null
-            || (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-        {
-            throw new InvalidOperationException($"Refusing to write through symlink directory '{path}'.");
-        }
     }
 }

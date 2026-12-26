@@ -1,6 +1,7 @@
 using System.Globalization;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
 using AgentSdk.StageGates;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -30,7 +31,6 @@ public sealed class NatsScheduleStore
     public const string PayloadSha256Header = "X-AgentSdk-Payload-Sha256";
 
     private const int StreamNotFoundHttpCode = 404;
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxCasAttempts = 12;
 
     private readonly NatsFabricProvisioner _provisioner;
@@ -154,17 +154,17 @@ public sealed class NatsScheduleStore
         };
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        byte[] metaBytes = _serializer.Serialize(record).ToArray();
+        ReadOnlyMemory<byte> metaBytes = _serializer.Serialize(record);
         _ = await meta
-            .PutAsync(UndoWindowMetaKey(spec.ScheduleId), metaBytes, NatsRawSerializer<byte[]>.Default, ct)
+            .PutAsync(UndoWindowMetaKey(spec.ScheduleId), metaBytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
             .ConfigureAwait(false);
 
         NatsHeaders headers = BuildScheduleHeaders(record, spec.Ttl);
         PubAckResponse ack = await _provisioner.JetStream
             .PublishAsync(
                 ScheduleSubject(spec.ScheduleId),
-                spec.Payload.ToArray(),
-                NatsRawSerializer<byte[]>.Default,
+                spec.Payload,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = $"sched:{spec.ScheduleId}" },
                 headers,
                 ct)
@@ -185,7 +185,8 @@ public sealed class NatsScheduleStore
         ArgumentException.ThrowIfNullOrWhiteSpace(scheduleId);
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        (UndoWindowRecord? record, _) = await ReadMetaEntryAsync(meta, UndoWindowMetaKey(scheduleId), ct)
+        (UndoWindowRecord? record, _, _) = await NatsKvCasHelper
+            .TryReadEntryAsync<UndoWindowRecord>(meta, UndoWindowMetaKey(scheduleId), _serializer, ct)
             .ConfigureAwait(false);
         return record;
     }
@@ -204,24 +205,15 @@ public sealed class NatsScheduleStore
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = UndoWindowMetaKey(scheduleId);
 
-        bool markedCancelled = false;
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (UndoWindowRecord? existing, ulong revision) = await ReadMetaEntryAsync(meta, key, ct)
-                .ConfigureAwait(false);
-            if (existing is null || existing.Cancelled)
-            {
-                return false;
-            }
-
-            UndoWindowRecord cancelled = existing with { Cancelled = true };
-            byte[] payload = _serializer.Serialize(cancelled).ToArray();
-            if (await TryUpdateMetaCasAsync(meta, key, payload, revision, ct).ConfigureAwait(false))
-            {
-                markedCancelled = true;
-                break;
-            }
-        }
+        (bool markedCancelled, _, _) = await NatsKvCasHelper
+            .UpdateCasAsync<UndoWindowRecord>(
+                meta,
+                key,
+                _serializer,
+                MaxCasAttempts,
+                (existing, _) => existing is null || existing.Cancelled ? null : existing with { Cancelled = true },
+                ct)
+            .ConfigureAwait(false);
 
         if (!markedCancelled)
         {
@@ -266,8 +258,8 @@ public sealed class NatsScheduleStore
         PubAckResponse ack = await _provisioner.JetStream
             .PublishAsync(
                 record.TargetSubject,
-                payload.ToArray(),
-                NatsRawSerializer<byte[]>.Default,
+                payload,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = $"sched-release:{record.ScheduleId}" },
                 headers,
                 ct)
@@ -310,50 +302,6 @@ public sealed class NatsScheduleStore
         }
     }
 
-    private async Task<(UndoWindowRecord? Record, ulong Revision)> ReadMetaEntryAsync(
-        INatsKVStore meta,
-        string key,
-        CancellationToken ct)
-    {
-        NatsResult<NatsKVEntry<byte[]>> entry = await meta
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return (null, 0);
-        }
-
-        UndoWindowRecord record = _serializer.Deserialize<UndoWindowRecord>(bytes);
-        return (record, entry.Value.Revision);
-    }
-
-    private static async Task<bool> TryUpdateMetaCasAsync(
-        INatsKVStore meta,
-        string key,
-        byte[] payload,
-        ulong expectedRevision,
-        CancellationToken ct)
-    {
-        try
-        {
-            _ = await meta
-                .UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-            return true;
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return false;
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return false;
-        }
-    }
-
-    private async Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
-        await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
+    private Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct);
 }

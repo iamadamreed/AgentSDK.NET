@@ -8,10 +8,10 @@ using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Serialization;
-using AgentSdk.Capabilities.Tools;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Registries;
 using AgentSdk.Nats.Serialization;
+using AgentSdk.Nats.Storage;
 using AgentSdk.Nats.Telemetry;
 using AgentSdk.WorkQueue;
 using NATS.Client.Core;
@@ -32,8 +32,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private const int ServerMaxDeliver = 10;
     private const int FetchBatchSize = 16;
     private const int MaxQuotaCasAttempts = 8;
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxPriorityGroupLength = 16;
+    private const string QuotaWildcard = "quota.>";
     private static readonly TimeSpan MinQuotaTtl = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan FetchExpires = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan MinHeartbeatInterval = TimeSpan.FromMilliseconds(25);
@@ -44,7 +44,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         WorkPriorityLane.P2BatchFactory,
     ];
 
-    private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly NatsWorkerRegistry _workerRegistry;
@@ -53,15 +52,17 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private readonly Action<DeadLetterAdvisory>? _onDeadLetter;
     private readonly NatsFabricOptions _options;
     private readonly IHostAdmissionController? _admissionController;
-    private readonly ICrashLoopBreaker? _crashLoopBreaker;
+    private readonly WorkItemMatcher _matcher;
+    private readonly WorkQueueAdvisoryListener _advisoryListener;
     private readonly SemaphoreSlim _consumerGate = new(1, 1);
     private readonly ConcurrentDictionary<string, ActiveLeaseState> _leases = new(StringComparer.Ordinal);
-
     private readonly ConcurrentDictionary<WorkPriorityLane, INatsJSConsumer> _laneConsumers = new();
-    private INatsKVStore? _metaStore;
-    private CancellationTokenSource? _advisoryCts;
-    private Task? _advisoryTask;
-    private int _advisoryStarted;
+    private readonly ConcurrentDictionary<WorkItemMatcher.ProviderAccountKey, DateTimeOffset> _quotaCache = new();
+    private readonly Lock _quotaWatchGate = new();
+
+    private CancellationTokenSource? _quotaWatchCts;
+    private Task? _quotaWatchTask;
+    private int _quotaCacheHydrated;
     private int _disposed;
 
     /// <summary>
@@ -95,7 +96,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         ArgumentNullException.ThrowIfNull(workerRegistry);
         ArgumentNullException.ThrowIfNull(serializer);
 
-        _connection = connection;
         _provisioner = provisioner;
         _subjects = subjects;
         _workerRegistry = workerRegistry;
@@ -104,7 +104,16 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         _onDeadLetter = onDeadLetter;
         _options = options ?? new NatsFabricOptions();
         _admissionController = admissionController;
-        _crashLoopBreaker = crashLoopBreaker;
+        _matcher = new WorkItemMatcher(workerRegistry, crashLoopBreaker);
+        _advisoryListener = new WorkQueueAdvisoryListener(
+            connection,
+            provisioner,
+            subjects,
+            serializer,
+            _timeProvider,
+            onDeadLetter,
+            GetMetaStoreAsync,
+            ItemMetaKey);
     }
 
     /// <summary>
@@ -112,28 +121,10 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     /// are recorded, deleted from <c>&lt;P&gt;_FX</c>, and escalated without stalling the stream ack floor.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
-    public async Task StartAdvisoryListenerAsync(CancellationToken ct = default)
+    public Task StartAdvisoryListenerAsync(CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        ct.ThrowIfCancellationRequested();
-
-        if (Interlocked.CompareExchange(ref _advisoryStarted, 1, 0) != 0)
-        {
-            return;
-        }
-
-        _advisoryCts = new CancellationTokenSource();
-        CancellationToken loopCt = _advisoryCts.Token;
-
-        INatsSub<byte[]> sub = await _connection
-            .SubscribeCoreAsync<byte[]>(
-                _subjects.MaxDeliveriesAdvisorySubject(),
-                serializer: NatsRawSerializer<byte[]>.Default,
-                cancellationToken: ct)
-            .ConfigureAwait(false);
-        await _connection.PingAsync(ct).ConfigureAwait(false);
-
-        _advisoryTask = Task.Run(() => RunAdvisoryLoopAsync(sub, loopCt), CancellationToken.None);
+        return _advisoryListener.StartAsync(ct);
     }
 
     /// <inheritdoc />
@@ -160,7 +151,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             originalPreferredWorkerId,
             now);
 
-        byte[] payload = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(envelope);
         string msgId = string.Concat("fx:", item.IdempotencyKey);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, msgId);
         NatsTracePropagator.InjectCurrent(headers);
@@ -169,7 +160,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             .PublishAsync(
                 targetSubject,
                 payload,
-                NatsRawSerializer<byte[]>.Default,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = msgId },
                 headers,
                 ct)
@@ -182,8 +173,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         ack.EnsureSuccess();
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        byte[] itemBytes = _serializer.Serialize(item).ToArray();
-        await meta.PutAsync(ItemMetaKey(ack.Seq), itemBytes, NatsRawSerializer<byte[]>.Default, ct)
+        ReadOnlyMemory<byte> itemBytes = _serializer.Serialize(item);
+        await meta.PutAsync(ItemMetaKey(ack.Seq), itemBytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
             .ConfigureAwait(false);
 
         return null;
@@ -264,8 +255,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                 : result;
 
             INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-            byte[] bytes = _serializer.Serialize(stored).ToArray();
-            await meta.PutAsync(MemoKey(state.Lease.Item.IdempotencyKey), bytes, NatsRawSerializer<byte[]>.Default, ct)
+            ReadOnlyMemory<byte> bytes = _serializer.Serialize(stored);
+            await meta.PutAsync(MemoKey(state.Lease.Item.IdempotencyKey), bytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
                 .ConfigureAwait(false);
 
             await state.Message.AckAsync(new AckOpts { DoubleAck = true }, cancellationToken: ct).ConfigureAwait(false);
@@ -380,24 +371,28 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = QuotaKey(provider.Value, accountId.Value);
+        WorkItemMatcher.ProviderAccountKey cacheKey = new(provider.Value, accountId.Value);
 
         for (int attempt = 0; attempt < MaxQuotaCasAttempts; attempt++)
         {
             DateTimeOffset now = _timeProvider.GetUtcNow();
-            (bool done, ulong expectedRevision) = await EvaluateExistingQuotaAsync(meta, key, resetsAtUtc, now, ct)
+            (bool done, ulong expectedRevision) = await EvaluateExistingQuotaAsync(meta, key, cacheKey, resetsAtUtc, now, ct)
                 .ConfigureAwait(false);
             if (done)
             {
                 return;
             }
 
-            TimeSpan clampedTtl = ClampQuotaTtl(resetsAtUtc - now);
+            _ = ClampQuotaTtl(resetsAtUtc - now);
             NatsQuotaRecord record = new(provider.Value, accountId.Value, resetsAtUtc, now);
-            byte[] payload = _serializer.Serialize(record).ToArray();
+            ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
 
-            if (await TryCompareAndSwapQuotaAsync(meta, key, payload, expectedRevision, clampedTtl, ct)
-                .ConfigureAwait(false))
+            (bool saved, _) = await NatsKvCasHelper
+                .TryWriteCasAsync(meta, key, payload, expectedRevision, ct)
+                .ConfigureAwait(false);
+            if (saved)
             {
+                _quotaCache[cacheKey] = resetsAtUtc;
                 return;
             }
         }
@@ -412,78 +407,40 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private async Task<(bool Done, ulong ExpectedRevision)> EvaluateExistingQuotaAsync(
         INatsKVStore meta,
         string key,
+        WorkItemMatcher.ProviderAccountKey cacheKey,
         DateTimeOffset resetsAtUtc,
         DateTimeOffset now,
         CancellationToken ct)
     {
-        NatsResult<NatsKVEntry<byte[]>> existing = await meta
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (NatsQuotaRecord? current, ulong revision, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsQuotaRecord>(meta, key, _serializer, ct)
             .ConfigureAwait(false);
 
         if (resetsAtUtc <= now)
         {
-            if (existing.Success
-                && existing.Value.Operation == NatsKVOperation.Put
-                && existing.Value.Value is { Length: > 0 } staleBytes)
+            if (found && current is not null && current.ResetsAtUtc > now)
             {
-                NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(staleBytes);
-                if (current.ResetsAtUtc > now)
-                {
-                    return (true, existing.Value.Revision);
-                }
+                _quotaCache[cacheKey] = current.ResetsAtUtc;
+                return (true, revision);
             }
 
             await meta.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
+            _quotaCache.TryRemove(cacheKey, out _);
             return (true, 0);
         }
 
-        if (!existing.Success)
+        if (!found)
         {
             return (false, 0);
         }
 
-        ulong revision = existing.Value.Revision;
-        if (existing.Value.Operation == NatsKVOperation.Put
-            && existing.Value.Value is { Length: > 0 } existingBytes)
+        if (current is not null && current.ResetsAtUtc >= resetsAtUtc)
         {
-            NatsQuotaRecord current = _serializer.Deserialize<NatsQuotaRecord>(existingBytes);
-            if (current.ResetsAtUtc >= resetsAtUtc)
-            {
-                return (true, revision);
-            }
+            _quotaCache[cacheKey] = current.ResetsAtUtc;
+            return (true, revision);
         }
 
         return (false, revision);
-    }
-
-    private static async Task<bool> TryCompareAndSwapQuotaAsync(
-        INatsKVStore meta,
-        string key,
-        byte[] payload,
-        ulong expectedRevision,
-        TimeSpan clampedTtl,
-        CancellationToken ct)
-    {
-        _ = clampedTtl;
-        try
-        {
-            _ = expectedRevision == 0
-                ? await meta.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
-                : await meta.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-            return true;
-        }
-        catch (NatsKVCreateException)
-        {
-            return false;
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return false;
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return false;
-        }
     }
 
     /// <inheritdoc />
@@ -493,18 +450,10 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        NatsResult<NatsKVEntry<byte[]>> entry = await meta
-            .TryGetEntryAsync<byte[]>(MemoKey(idempotencyKey), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (WorkResult? result, _, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<WorkResult>(meta, MemoKey(idempotencyKey), _serializer, ct)
             .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return null;
-        }
-
-        return _serializer.Deserialize<WorkResult>(bytes);
+        return found ? result : null;
     }
 
     /// <inheritdoc />
@@ -513,26 +462,14 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        List<DeadLetterAdvisory> result = [];
+        List<(string Key, ulong Revision, DeadLetterAdvisory Value)> entries = await NatsKvScanHelper
+            .ReadAllAsync<DeadLetterAdvisory>(meta, _serializer, ["dlq.>"], ct)
+            .ConfigureAwait(false);
 
-        try
+        List<DeadLetterAdvisory> result = new(entries.Count);
+        foreach ((_, _, DeadLetterAdvisory advisory) in entries)
         {
-            await foreach (string key in meta.GetKeysAsync(["dlq.>"], cancellationToken: ct).ConfigureAwait(false))
-            {
-                NatsResult<NatsKVEntry<byte[]>> entry = await meta
-                    .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                    .ConfigureAwait(false);
-                if (entry.Success
-                    && entry.Value.Operation == NatsKVOperation.Put
-                    && entry.Value.Value is { Length: > 0 } bytes)
-                {
-                    result.Add(_serializer.Deserialize<DeadLetterAdvisory>(bytes));
-                }
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return [];
+            result.Add(advisory);
         }
 
         result.Sort(static (left, right) => left.DeadLetteredAtUtc.CompareTo(right.DeadLetteredAtUtc));
@@ -547,17 +484,29 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             return;
         }
 
-        if (_advisoryCts is not null)
+        await _advisoryListener.DisposeAsync().ConfigureAwait(false);
+
+        CancellationTokenSource? quotaCts;
+        Task? quotaTask;
+        using (_quotaWatchGate.EnterScope())
         {
-            await _advisoryCts.CancelAsync().ConfigureAwait(false);
+            quotaCts = _quotaWatchCts;
+            quotaTask = _quotaWatchTask;
+            _quotaWatchCts = null;
+            _quotaWatchTask = null;
         }
 
-        if (_advisoryTask is not null)
+        if (quotaCts is not null)
+        {
+            await quotaCts.CancelAsync().ConfigureAwait(false);
+        }
+
+        if (quotaTask is not null)
         {
             try
             {
-#pragma warning disable VSTHRD003 // Awaiting our own background advisory listener task during shutdown.
-                await _advisoryTask.ConfigureAwait(false);
+#pragma warning disable VSTHRD003 // Awaiting our own background quota watch task during shutdown.
+                await quotaTask.ConfigureAwait(false);
 #pragma warning restore VSTHRD003
             }
             catch (OperationCanceledException)
@@ -566,7 +515,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             }
         }
 
-        _advisoryCts?.Dispose();
+        quotaCts?.Dispose();
 
         foreach (KeyValuePair<string, ActiveLeaseState> pair in _leases)
         {
@@ -587,11 +536,11 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         bool hasAdmissionSlot,
         CancellationToken ct)
     {
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas = await LoadActiveQuotasAsync(now, ct).ConfigureAwait(false);
+        await EnsureQuotaCacheStartedAsync(ct).ConfigureAwait(false);
 
         foreach (WorkPriorityLane lane in PriorityLanes)
         {
-            WorkLease? lease = await TryFetchFromLaneAsync(lane, worker, quotas, now, hasAdmissionSlot, ct)
+            WorkLease? lease = await TryFetchFromLaneAsync(lane, worker, now, hasAdmissionSlot, ct)
                 .ConfigureAwait(false);
             if (lease is not null)
             {
@@ -602,10 +551,107 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         return null;
     }
 
+    private async Task EnsureQuotaCacheStartedAsync(CancellationToken ct)
+    {
+        if (Volatile.Read(ref _quotaCacheHydrated) != 0)
+        {
+            return;
+        }
+
+        INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
+        await HydrateQuotaCacheAsync(meta, ct).ConfigureAwait(false);
+
+        using (_quotaWatchGate.EnterScope())
+        {
+            if (_quotaWatchTask is not null || Volatile.Read(ref _disposed) != 0)
+            {
+                Volatile.Write(ref _quotaCacheHydrated, 1);
+                return;
+            }
+
+            _quotaWatchCts = new CancellationTokenSource();
+            CancellationToken watchCt = _quotaWatchCts.Token;
+            _quotaWatchTask = Task.Run(
+                () => NatsKvWatchRunner.RunAsync(
+                    meta,
+                    (entry, _) =>
+                    {
+                        ApplyQuotaWatchEntry(entry);
+                        return ValueTask.CompletedTask;
+                    },
+                    [QuotaWildcard],
+                    onRehydrate: rehydrateCt => HydrateQuotaCacheAsync(meta, rehydrateCt),
+                    watchCt),
+                CancellationToken.None);
+            Volatile.Write(ref _quotaCacheHydrated, 1);
+        }
+    }
+
+    private async Task HydrateQuotaCacheAsync(INatsKVStore meta, CancellationToken ct)
+    {
+        DateTimeOffset now = _timeProvider.GetUtcNow();
+        List<(string Key, ulong Revision, NatsQuotaRecord Value)> records = await NatsKvScanHelper
+            .ReadAllAsync<NatsQuotaRecord>(meta, _serializer, [QuotaWildcard], ct)
+            .ConfigureAwait(false);
+
+        foreach ((_, _, NatsQuotaRecord record) in records)
+        {
+            WorkItemMatcher.ProviderAccountKey key = new(record.Provider, record.AccountId);
+            if (record.ResetsAtUtc > now)
+            {
+                _quotaCache[key] = record.ResetsAtUtc;
+            }
+            else
+            {
+                _quotaCache.TryRemove(key, out _);
+            }
+        }
+    }
+
+    private void ApplyQuotaWatchEntry(NatsKVEntry<ReadOnlyMemory<byte>> entry)
+    {
+        if (entry.Operation == NatsKVOperation.Put && !entry.Value.IsEmpty)
+        {
+            NatsQuotaRecord record = _serializer.Deserialize<NatsQuotaRecord>(entry.Value.Span);
+            WorkItemMatcher.ProviderAccountKey key = new(record.Provider, record.AccountId);
+            if (record.ResetsAtUtc > _timeProvider.GetUtcNow())
+            {
+                _quotaCache[key] = record.ResetsAtUtc;
+            }
+            else
+            {
+                _quotaCache.TryRemove(key, out _);
+            }
+        }
+        else if (entry.Operation is NatsKVOperation.Del or NatsKVOperation.Purge)
+        {
+            if (TryParseQuotaKey(entry.Key, out WorkItemMatcher.ProviderAccountKey key))
+            {
+                _quotaCache.TryRemove(key, out _);
+            }
+        }
+    }
+
+    private static bool TryParseQuotaKey(string key, out WorkItemMatcher.ProviderAccountKey parsed)
+    {
+        const string prefix = "quota.";
+        if (key.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            int dot = key.IndexOf('.', prefix.Length);
+            if (dot > prefix.Length && dot + 1 < key.Length)
+            {
+                parsed = new WorkItemMatcher.ProviderAccountKey(key[prefix.Length..dot], key[(dot + 1)..]);
+                return true;
+            }
+        }
+
+        parsed = default;
+        return false;
+    }
+
     private async Task<WorkLease?> TryFetchFromLaneAsync(
         WorkPriorityLane lane,
         WorkerCapabilityAdvertisement worker,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
         DateTimeOffset now,
         bool hasAdmissionSlot,
         CancellationToken ct)
@@ -621,10 +667,10 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         };
 
         await foreach (NatsJSMsg<byte[]> msg in consumer
-            .FetchNoWaitAsync<byte[]>(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
+            .FetchNoWaitAsync(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
             .ConfigureAwait(false))
         {
-            await ClassifyFetchedMessageAsync(msg, worker, quotas, now, eligible, toNak, ct).ConfigureAwait(false);
+            await ClassifyFetchedMessageAsync(msg, worker, now, eligible, toNak, ct).ConfigureAwait(false);
         }
 
         CandidateMessage? selected = SelectBestCandidate(eligible, now);
@@ -636,13 +682,16 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             }
         }
 
-        foreach (INatsJSMsg<byte[]> msg in toNak)
-        {
-            await msg.NakAsync(new AckOpts { NakDelay = TimeSpan.Zero }, cancellationToken: ct).ConfigureAwait(false);
-        }
-
         if (toNak.Count > 0)
         {
+            AckOpts nakOpts = new() { NakDelay = TimeSpan.Zero };
+            Task[] nakTasks = new Task[toNak.Count];
+            for (int i = 0; i < toNak.Count; i++)
+            {
+                nakTasks[i] = toNak[i].NakAsync(nakOpts, cancellationToken: ct).AsTask();
+            }
+
+            await Task.WhenAll(nakTasks).ConfigureAwait(false);
             // Synchronize with the JetStream consumer actor so immediate pulls see NAK'd items.
             await consumer.RefreshAsync(ct).ConfigureAwait(false);
         }
@@ -664,7 +713,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private async Task ClassifyFetchedMessageAsync(
         NatsJSMsg<byte[]> msg,
         WorkerCapabilityAdvertisement worker,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
         DateTimeOffset now,
         List<CandidateMessage> eligible,
         List<INatsJSMsg<byte[]>> toNak,
@@ -673,6 +721,16 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         NatsWorkItemEnvelope? envelope = await TryDeserializeEnvelopeAsync(msg, ct).ConfigureAwait(false);
         if (envelope is null)
         {
+            return;
+        }
+
+        // Check worker match locally before performing a KV round-trip for lease attempt count.
+        WorkItemMatcher.WorkMatchResult matchResult = await _matcher
+            .TryMatchWorkerAsync(envelope, worker, _quotaCache, now, ct)
+            .ConfigureAwait(false);
+        if (!matchResult.Matched)
+        {
+            toNak.Add(msg);
             return;
         }
 
@@ -690,13 +748,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                 "Maximum delivery attempts exhausted.",
                 lastWorkerId: null,
                 ct).ConfigureAwait(false);
-            return;
-        }
-
-        MatchResult matchResult = await TryMatchWorkerAsync(envelope, worker, quotas, now, ct).ConfigureAwait(false);
-        if (!matchResult.Matched)
-        {
-            toNak.Add(msg);
             return;
         }
 
@@ -731,119 +782,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             return null;
         }
     }
-
-    private async Task<MatchResult> TryMatchWorkerAsync(
-        NatsWorkItemEnvelope envelope,
-        WorkerCapabilityAdvertisement worker,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
-        DateTimeOffset now,
-        CancellationToken ct)
-    {
-        WorkItem item = envelope.Item;
-        bool wasAffinityFailover = envelope.OriginalPreferredWorkerId is not null;
-
-        if (item.RoutingMode == RoutingMode.HostAffinity && item.PreferredWorkerId is { } preferredWorkerId)
-        {
-            if (preferredWorkerId != worker.WorkerId)
-            {
-                NatsWorkerHeartbeatRecord? preferred = await _workerRegistry
-                    .GetWorkerAsync(preferredWorkerId, ct)
-                    .ConfigureAwait(false);
-                if (preferred is not null && preferred.Advertisement.HeartbeatExpiresAtUtc > now)
-                {
-                    return MatchResult.NoMatch;
-                }
-
-                wasAffinityFailover = true;
-            }
-        }
-
-        if (!ContainsAllOrdinal(worker.PlacementTags, item.PlacementTags)
-            || !ContainsAllOrdinal(worker.HostCapabilities, item.RequiredHostCapabilities))
-        {
-            return MatchResult.NoMatch;
-        }
-
-        if (item.RequiredToolchains.Count > 0
-            && !WorkerToolchainProbe.SatisfiesAll(worker.InstalledToolchains, item.RequiredToolchains))
-        {
-            return MatchResult.NoMatch;
-        }
-
-        if (!TryMatchProvider(item, worker, quotas, now, out AgentProviderId? assignedProvider))
-        {
-            return MatchResult.NoMatch;
-        }
-
-        return new MatchResult(Matched: true, assignedProvider, wasAffinityFailover);
-    }
-
-    private bool TryMatchProvider(
-        WorkItem item,
-        WorkerCapabilityAdvertisement worker,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
-        DateTimeOffset now,
-        out AgentProviderId? assignedProvider)
-    {
-        assignedProvider = null;
-
-        AccountId? pinnedAccount = item.PreferredAccountId;
-        if (pinnedAccount is { } acct && worker.ThrottledAccounts.Contains(acct))
-        {
-            return false;
-        }
-
-        bool hasExplicitConstraint = item.RequiredProvider is not null || item.FallbackProviders.Count > 0;
-        if (hasExplicitConstraint)
-        {
-            if (item.RequiredProvider is { } required && CanRunProvider(required, pinnedAccount, worker, quotas, now))
-            {
-                assignedProvider = required;
-                return true;
-            }
-
-            foreach (AgentProviderId fallback in item.FallbackProviders)
-            {
-                if (CanRunProvider(fallback, pinnedAccount, worker, quotas, now))
-                {
-                    assignedProvider = fallback;
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        if (worker.SupportedProviders.Count == 0)
-        {
-            return pinnedAccount is null || !IsAccountThrottledForAnyProvider(pinnedAccount.Value, quotas, now);
-        }
-
-        foreach (AgentProviderId supported in worker.SupportedProviders)
-        {
-            if (!IsAccountThrottled(supported, pinnedAccount, quotas, now) && !IsProviderCircuitOpen(supported))
-            {
-                assignedProvider = supported;
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private bool CanRunProvider(
-        AgentProviderId provider,
-        AccountId? pinnedAccount,
-        WorkerCapabilityAdvertisement worker,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
-        DateTimeOffset now) =>
-        worker.SupportedProviders.Contains(provider)
-        && !IsAccountThrottled(provider, pinnedAccount, quotas, now)
-        && !IsProviderCircuitOpen(provider);
-
-    private bool IsProviderCircuitOpen(AgentProviderId provider) =>
-        _crashLoopBreaker is not null
-        && _crashLoopBreaker.GetState(string.Concat("provider:", provider.Value)) == CircuitState.Open;
 
     private WorkLease CreateActiveLease(
         CandidateMessage selected,
@@ -914,96 +852,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         return (poolSubject, false, null);
     }
 
-    private async Task RunAdvisoryLoopAsync(INatsSub<byte[]> sub, CancellationToken ct)
-    {
-        try
-        {
-            await using (sub.ConfigureAwait(false))
-            {
-                await foreach (NatsMsg<byte[]> msg in sub.Msgs.ReadAllAsync(ct).ConfigureAwait(false))
-                {
-                    await HandleAdvisoryAsync(msg, ct).ConfigureAwait(false);
-                }
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            // Normal shutdown.
-        }
-    }
-
-    private async Task HandleAdvisoryAsync(NatsMsg<byte[]> msg, CancellationToken ct)
-    {
-        if (msg.Data is not { Length: > 0 } payload)
-        {
-            return;
-        }
-
-        NatsJsMaxDeliverAdvisory advisory;
-        try
-        {
-            advisory = _serializer.Deserialize<NatsJsMaxDeliverAdvisory>(payload);
-        }
-        catch (Exception)
-        {
-            return;
-        }
-
-        WorkItem item = await LoadItemMetadataOrFallbackAsync(advisory.StreamSeq, ct).ConfigureAwait(false);
-        DeadLetterAdvisory dlq = new(
-            item,
-            Math.Max(1, advisory.Deliveries),
-            "Maximum delivery attempts exhausted (JetStream advisory).",
-            advisory.Timestamp ?? _timeProvider.GetUtcNow());
-
-        await RecordDeadLetterAsync(dlq, advisory.StreamSeq, ct).ConfigureAwait(false);
-
-        if (advisory.StreamSeq > 0)
-        {
-            try
-            {
-                await _provisioner.JetStream
-                    .DeleteMessageAsync(
-                        _subjects.WorkQueueStream,
-                        new StreamMsgDeleteRequest { Seq = advisory.StreamSeq },
-                        ct)
-                    .ConfigureAwait(false);
-            }
-            catch (NatsJSApiException ex) when (ex.Error.Code == 404)
-            {
-                // Already deleted or purged.
-            }
-        }
-
-        _onDeadLetter?.Invoke(dlq);
-    }
-
-    private async Task<WorkItem> LoadItemMetadataOrFallbackAsync(ulong streamSeq, CancellationToken ct)
-    {
-        if (streamSeq > 0)
-        {
-            INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-            NatsResult<NatsKVEntry<byte[]>> entry = await meta
-                .TryGetEntryAsync<byte[]>(ItemMetaKey(streamSeq), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-            if (entry.Success
-                && entry.Value.Operation == NatsKVOperation.Put
-                && entry.Value.Value is { Length: > 0 } bytes)
-            {
-                return _serializer.Deserialize<WorkItem>(bytes);
-            }
-        }
-
-        return new WorkItem
-        {
-            Id = $"unknown-seq-{streamSeq}",
-            IdempotencyKey = $"unknown-seq-{streamSeq}",
-            RootRunId = new RunId("unknown"),
-            PayloadType = "unknown",
-            PayloadJson = "{}",
-        };
-    }
-
     private async Task TerminateAndDeadLetterAsync(
         INatsJSMsg<byte[]> msg,
         WorkItem item,
@@ -1014,54 +862,10 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     {
         ulong streamSeq = msg.Metadata?.Sequence.Stream ?? 0UL;
         DeadLetterAdvisory dlq = new(item, attempts, reason, _timeProvider.GetUtcNow(), lastWorkerId);
-        await RecordDeadLetterAsync(dlq, streamSeq, ct).ConfigureAwait(false);
+        await _advisoryListener.RecordDeadLetterAsync(dlq, streamSeq, ct).ConfigureAwait(false);
         await msg.AckTerminateAsync(new AckOpts { TerminateReason = reason }, cancellationToken: ct)
             .ConfigureAwait(false);
         _onDeadLetter?.Invoke(dlq);
-    }
-
-    private async Task RecordDeadLetterAsync(DeadLetterAdvisory advisory, ulong streamSeq, CancellationToken ct)
-    {
-        INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = string.Concat("dlq.", SubjectRegistry.SanitizeToken(advisory.Item.Id), "-", streamSeq);
-        byte[] bytes = _serializer.Serialize(advisory).ToArray();
-        await meta.PutAsync(key, bytes, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-    }
-
-    private async Task<Dictionary<ProviderAccountKey, DateTimeOffset>> LoadActiveQuotasAsync(
-        DateTimeOffset now,
-        CancellationToken ct)
-    {
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas = [];
-        INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-
-        try
-        {
-            await foreach (string key in meta.GetKeysAsync(["quota.>"], cancellationToken: ct).ConfigureAwait(false))
-            {
-                NatsResult<NatsKVEntry<byte[]>> entry = await meta
-                    .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                    .ConfigureAwait(false);
-                if (!entry.Success
-                    || entry.Value.Operation != NatsKVOperation.Put
-                    || entry.Value.Value is not { Length: > 0 } bytes)
-                {
-                    continue;
-                }
-
-                NatsQuotaRecord record = _serializer.Deserialize<NatsQuotaRecord>(bytes);
-                if (record.ResetsAtUtc > now)
-                {
-                    quotas[new ProviderAccountKey(record.Provider, record.AccountId)] = record.ResetsAtUtc;
-                }
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            // No quota records exist yet.
-        }
-
-        return quotas;
     }
 
     private async Task<INatsJSConsumer> GetLaneConsumerAsync(WorkPriorityLane lane, CancellationToken ct)
@@ -1151,18 +955,18 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private async Task<int> GetLeaseAttemptCountAsync(ulong streamSeq, CancellationToken ct)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        NatsResult<NatsKVEntry<byte[]>> entry = await meta
-            .TryGetEntryAsync<byte[]>(LeaseAttemptKey(streamSeq), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        NatsResult<NatsKVEntry<ReadOnlyMemory<byte>>> entry = await NatsKvCasHelper
+            .TryReadRawEntryAsync(meta, LeaseAttemptKey(streamSeq), ct)
             .ConfigureAwait(false);
 
         if (!entry.Success
             || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: >= 4 } bytes)
+            || entry.Value.Value.Length < 4)
         {
             return 0;
         }
 
-        return BinaryPrimitives.ReadInt32LittleEndian(bytes);
+        return BinaryPrimitives.ReadInt32LittleEndian(entry.Value.Value.Span);
     }
 
     private async Task RecordLeaseAttemptCountAsync(ulong streamSeq, int attempt, CancellationToken ct)
@@ -1170,20 +974,12 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         byte[] buffer = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(buffer, attempt);
-        await meta.PutAsync(LeaseAttemptKey(streamSeq), buffer, NatsRawSerializer<byte[]>.Default, ct)
+        await meta.PutAsync(LeaseAttemptKey(streamSeq), (ReadOnlyMemory<byte>)buffer, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
             .ConfigureAwait(false);
     }
 
-    private async Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct)
-    {
-        if (_metaStore is not null)
-        {
-            return _metaStore;
-        }
-
-        _metaStore = await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        return _metaStore;
-    }
+    private Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct);
 
     private void ReleaseAdmissionSlot(ActiveLeaseState state)
     {
@@ -1238,55 +1034,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         return left.StreamSequence.CompareTo(right.StreamSequence);
     }
 
-    private static bool IsAccountThrottled(
-        AgentProviderId provider,
-        AccountId? accountId,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
-        DateTimeOffset now) =>
-        accountId is { } acct
-        && quotas.TryGetValue(new ProviderAccountKey(provider.Value, acct.Value), out DateTimeOffset resetUtc)
-        && resetUtc > now;
-
-    private static bool IsAccountThrottledForAnyProvider(
-        AccountId accountId,
-        Dictionary<ProviderAccountKey, DateTimeOffset> quotas,
-        DateTimeOffset now)
-    {
-        foreach (KeyValuePair<ProviderAccountKey, DateTimeOffset> entry in quotas)
-        {
-            if (string.Equals(entry.Key.AccountId, accountId.Value, StringComparison.Ordinal) && entry.Value > now)
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool ContainsAllOrdinal(IReadOnlyList<string> available, IReadOnlyList<string> required)
-    {
-        for (int i = 0; i < required.Count; i++)
-        {
-            string target = required[i];
-            bool found = false;
-            for (int j = 0; j < available.Count; j++)
-            {
-                if (string.Equals(available[j], target, StringComparison.Ordinal))
-                {
-                    found = true;
-                    break;
-                }
-            }
-
-            if (!found)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     private static void ValidateWorkItem(WorkItem item)
     {
         if (string.IsNullOrWhiteSpace(item.Id))
@@ -1332,13 +1079,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private static string QuotaKey(string provider, string accountId) =>
         string.Concat("quota.", SubjectRegistry.SanitizeToken(provider), ".", SubjectRegistry.SanitizeToken(accountId));
 
-    private readonly record struct ProviderAccountKey(string Provider, string AccountId);
-
-    private readonly record struct MatchResult(bool Matched, AgentProviderId? AssignedProvider, bool WasAffinityFailover)
-    {
-        public static MatchResult NoMatch => new(false, null, false);
-    }
-
     private sealed record CandidateMessage(
         INatsJSMsg<byte[]> Message,
         NatsWorkItemEnvelope Envelope,
@@ -1346,88 +1086,4 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         int DeliveryAttempt,
         AgentProviderId? AssignedProvider,
         bool WasAffinityFailover);
-
-    private sealed class ActiveLeaseState(
-        WorkLease lease,
-        INatsJSMsg<byte[]> message,
-        Activity? activity,
-        bool hasAdmissionSlot)
-    {
-        private ITimer? _heartbeatTimer;
-        private int _stopped;
-        private int _inFlightTick;
-        private int _admissionHeld = hasAdmissionSlot ? 1 : 0;
-
-        public WorkLease Lease { get; } = lease;
-
-        public INatsJSMsg<byte[]> Message { get; } = message;
-
-        public void StartHeartbeat(TimeProvider timeProvider, TimeSpan interval)
-        {
-            _heartbeatTimer = timeProvider.CreateTimer(OnTick, state: null, interval, interval);
-        }
-
-        public void StopHeartbeat()
-        {
-            if (Interlocked.Exchange(ref _stopped, 1) == 0)
-            {
-                _heartbeatTimer?.Dispose();
-                _heartbeatTimer = null;
-            }
-        }
-
-        public bool TryReleaseAdmissionSlot() => Interlocked.Exchange(ref _admissionHeld, 0) != 0;
-
-        public void CompleteActivity(bool succeeded, string? error)
-        {
-            if (activity is null)
-            {
-                return;
-            }
-
-            if (!succeeded)
-            {
-                activity.SetStatus(ActivityStatusCode.Error, error);
-                if (!string.IsNullOrWhiteSpace(error))
-                {
-                    activity.SetTag(AgentSdkDiagnostics.ErrorTypeTag, error);
-                }
-            }
-            else
-            {
-                activity.SetStatus(ActivityStatusCode.Ok);
-            }
-
-            activity.Dispose();
-        }
-
-        private void OnTick(object? state)
-        {
-            if (Volatile.Read(ref _stopped) != 0 || Interlocked.CompareExchange(ref _inFlightTick, 1, 0) != 0)
-            {
-                return;
-            }
-
-            _ = SendProgressAsync();
-        }
-
-        private async Task SendProgressAsync()
-        {
-            try
-            {
-                if (Volatile.Read(ref _stopped) == 0)
-                {
-                    await Message.AckProgressAsync().ConfigureAwait(false);
-                }
-            }
-            catch (Exception)
-            {
-                // Transient disconnect or already acknowledged; next tick or terminal Ack/Nack handles cleanup.
-            }
-            finally
-            {
-                Volatile.Write(ref _inFlightTick, 0);
-            }
-        }
-    }
 }

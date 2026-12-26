@@ -68,9 +68,9 @@ internal static partial class DiffTestIntegrityAnalyzer
         return fileName.Equals(".gitattributes", StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool ContainsSkipMarker(string content, string? path)
+    public static bool ContainsSkipMarker(ReadOnlySpan<char> content, string? path)
     {
-        string trimmed = content.TrimStart();
+        ReadOnlySpan<char> trimmed = content.TrimStart();
         if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith('*'))
         {
             return false;

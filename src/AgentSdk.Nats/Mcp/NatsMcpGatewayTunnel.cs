@@ -87,11 +87,11 @@ public sealed class NatsMcpGatewayTunnel : IMcpUpstreamTunnel
         };
 
         NatsMsg<byte[]> reply = await _connection
-            .RequestAsync<byte[], byte[]>(
+            .RequestAsync(
                 subject,
-                request.Body.IsEmpty ? [] : request.Body.ToArray(),
+                request.Body,
                 headers,
-                NatsRawSerializer<byte[]>.Default,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 NatsRawSerializer<byte[]>.Default,
                 requestOpts: null,
                 replyOpts: replyOpts,
@@ -128,7 +128,7 @@ public sealed class NatsMcpGatewayTunnel : IMcpUpstreamTunnel
         };
 
         INatsSub<byte[]> sub = await _connection
-            .SubscribeCoreAsync<byte[]>(
+            .SubscribeCoreAsync(
                 inbox,
                 queueGroup: null,
                 serializer: NatsRawSerializer<byte[]>.Default,
@@ -144,10 +144,10 @@ public sealed class NatsMcpGatewayTunnel : IMcpUpstreamTunnel
             await _connection
                 .PublishAsync(
                     subject,
-                    request.Body.IsEmpty ? [] : request.Body.ToArray(),
+                    request.Body,
                     headers,
                     replyTo: inbox,
-                    serializer: NatsRawSerializer<byte[]>.Default,
+                    serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                     opts: null,
                     cancellationToken: ct)
                 .ConfigureAwait(false);

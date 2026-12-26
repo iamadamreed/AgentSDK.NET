@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
@@ -20,13 +21,14 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
     private const int UnixSymlinkFileType = 0xA000;
     private const int DefaultMaxCachedBundles = 64;
     private const long DefaultMaxTotalCachedBytes = 1024L * 1024L * 1024L;
+    private const int StripeCount = 64;
+    private const int StripeMask = StripeCount - 1;
     private static readonly TimeSpan DefaultEntryTtl = TimeSpan.FromHours(24);
 
     private readonly NatsArtifactStore _artifactStore;
     private readonly string _cacheRootDirectory;
-    private readonly NatsCapabilityRegistry? _capabilityRegistry;
     private readonly TimeProvider _timeProvider;
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _downloadGates = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim[] _downloadGates = CreateStripedGates();
     private readonly ConcurrentDictionary<string, CacheEntryState> _entryStates = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _evictionGate = new(1, 1);
 
@@ -48,13 +50,13 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
 
         _artifactStore = artifactStore;
         _cacheRootDirectory = Path.GetFullPath(cacheRootDirectory);
-        _capabilityRegistry = capabilityRegistry;
+        CapabilityRegistry = capabilityRegistry;
         _timeProvider = timeProvider ?? TimeProvider.System;
         Directory.CreateDirectory(_cacheRootDirectory);
     }
 
     /// <summary>Gets the optional capability registry associated with this cache.</summary>
-    public NatsCapabilityRegistry? CapabilityRegistry => _capabilityRegistry;
+    public NatsCapabilityRegistry? CapabilityRegistry { get; }
 
     /// <summary>Gets or sets the maximum number of extracted bundles retained in the local cache.</summary>
     public int MaxCachedBundles { get; set; } = DefaultMaxCachedBundles;
@@ -104,7 +106,7 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
             return targetDirectory;
         }
 
-        SemaphoreSlim gate = _downloadGates.GetOrAdd(normalized, static _ => new SemaphoreSlim(1, 1));
+        SemaphoreSlim gate = _downloadGates[GetStripeIndex(normalized)];
         await gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -119,12 +121,7 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
                 _entryStates.TryRemove(normalized, out _);
             }
 
-            byte[] archiveBytes = await _artifactStore.GetArchiveAsync(normalized, ct).ConfigureAwait(false)
-                ?? throw new FileNotFoundException(
-                    $"Bundle archive '{normalized}' was not found in artifact store.",
-                    normalized);
-
-            long extractedBytes = await ExtractAtomicallyAsync(archiveBytes, normalized, targetDirectory, ct)
+            long extractedBytes = await DownloadAndExtractAtomicallyAsync(normalized, targetDirectory, ct)
                 .ConfigureAwait(false);
             _entryStates[normalized] = new CacheEntryState(extractedBytes, _timeProvider.GetUtcNow());
         }
@@ -322,8 +319,7 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
         return now - lastAccessed > EntryTtl;
     }
 
-    private async Task<long> ExtractAtomicallyAsync(
-        byte[] archiveBytes,
+    private async Task<long> DownloadAndExtractAtomicallyAsync(
         string sha256Hex,
         string targetDirectory,
         CancellationToken ct)
@@ -333,29 +329,55 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
 
         string stagingDirectory = Path.Combine(stagingRoot, $"{sha256Hex}-{Guid.NewGuid():N}");
         Directory.CreateDirectory(stagingDirectory);
+        string stagingZipPath = Path.Combine(stagingRoot, $"{sha256Hex}-{Guid.NewGuid():N}.zip");
 
         try
         {
-            (Dictionary<string, string> manifest, long totalBytes) =
-                await ExtractZipSafelyAsync(archiveBytes, stagingDirectory, ct).ConfigureAwait(false);
-            await VerifyExtractedManifestAsync(stagingDirectory, manifest, ct).ConfigureAwait(false);
-            await File.WriteAllTextAsync(
-                Path.Combine(stagingDirectory, ExtractedMarkerFileName),
-                FormatMarkerContent(sha256Hex, manifest),
-                ct).ConfigureAwait(false);
+            FileStream zipWrite = new(
+                stagingZipPath,
+                FileMode.CreateNew,
+                FileAccess.ReadWrite,
+                FileShare.None,
+                bufferSize: 81920,
+                useAsync: true);
+            await using (zipWrite.ConfigureAwait(false))
+            {
+                bool found = await _artifactStore
+                    .DownloadArchiveStreamAsync(sha256Hex, zipWrite, maxSizeBytes: null, ct)
+                    .ConfigureAwait(false);
+                if (!found)
+                {
+                    throw new FileNotFoundException(
+                        $"Bundle archive '{sha256Hex}' was not found in artifact store.",
+                        sha256Hex);
+                }
 
-            CommitStagingDirectory(stagingDirectory, targetDirectory);
-            return totalBytes;
+                zipWrite.Position = 0;
+                (Dictionary<string, string> manifest, long totalBytes) =
+                    await ExtractZipSafelyAsync(zipWrite, stagingDirectory, ct).ConfigureAwait(false);
+                await VerifyExtractedManifestAsync(stagingDirectory, manifest, ct).ConfigureAwait(false);
+                await File.WriteAllTextAsync(
+                    Path.Combine(stagingDirectory, ExtractedMarkerFileName),
+                    FormatMarkerContent(sha256Hex, manifest),
+                    ct).ConfigureAwait(false);
+
+                CommitStagingDirectory(stagingDirectory, targetDirectory);
+                return totalBytes;
+            }
         }
         catch
         {
             TryDeleteDirectory(stagingDirectory);
             throw;
         }
+        finally
+        {
+            TryDeleteFile(stagingZipPath);
+        }
     }
 
     private static async Task<(Dictionary<string, string> Manifest, long TotalBytes)> ExtractZipSafelyAsync(
-        byte[] archiveBytes,
+        Stream archiveStream,
         string stagingDirectory,
         CancellationToken ct)
     {
@@ -367,27 +389,28 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
             ? StringComparison.OrdinalIgnoreCase
             : StringComparison.Ordinal;
 
-        using MemoryStream memory = new(archiveBytes, writable: false);
-        using ZipArchive archive = new(memory, ZipArchiveMode.Read, leaveOpen: false);
-
-        ValidateNoCaseInsensitiveCollisions(archive);
-
-        Dictionary<string, string> manifest = new(StringComparer.Ordinal);
-        long totalBytes = 0;
-        foreach (ZipArchiveEntry entry in archive.Entries)
+        ZipArchive archive = new(archiveStream, ZipArchiveMode.Read, leaveOpen: true);
+        await using (archive.ConfigureAwait(false))
         {
-            ct.ThrowIfCancellationRequested();
-            (string? relativeKey, string? fileSha256, long writtenBytes) =
-                await ExtractEntrySafelyAsync(entry, stagingFullPath, stagingPrefix, pathComparison, ct)
-                    .ConfigureAwait(false);
-            if (relativeKey is not null && fileSha256 is not null)
-            {
-                manifest[relativeKey] = fileSha256;
-                totalBytes += writtenBytes;
-            }
-        }
+            ValidateNoCaseInsensitiveCollisions(archive);
 
-        return (manifest, totalBytes);
+            Dictionary<string, string> manifest = new(StringComparer.Ordinal);
+            long totalBytes = 0;
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                ct.ThrowIfCancellationRequested();
+                (string? relativeKey, string? fileSha256, long writtenBytes) =
+                    await ExtractEntrySafelyAsync(entry, stagingFullPath, stagingPrefix, pathComparison, ct)
+                        .ConfigureAwait(false);
+                if (relativeKey is not null && fileSha256 is not null)
+                {
+                    manifest[relativeKey] = fileSha256;
+                    totalBytes += writtenBytes;
+                }
+            }
+
+            return (manifest, totalBytes);
+        }
     }
 
     private static void ValidateNoCaseInsensitiveCollisions(ZipArchive archive)
@@ -447,29 +470,36 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
         CancellationToken ct)
     {
         using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[81920];
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(81920);
         long totalBytes = 0;
 
-        Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
-        await using (source.ConfigureAwait(false))
+        try
         {
-            FileStream destination = new(
-                destinationPath,
-                FileMode.Create,
-                FileAccess.Write,
-                FileShare.None,
-                bufferSize: buffer.Length,
-                useAsync: true);
-            await using (destination.ConfigureAwait(false))
+            Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
+            await using (source.ConfigureAwait(false))
             {
-                int read;
-                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                FileStream destination = new(
+                    destinationPath,
+                    FileMode.Create,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 81920,
+                    useAsync: true);
+                await using (destination.ConfigureAwait(false))
                 {
-                    hasher.AppendData(buffer.AsSpan(0, read));
-                    await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                    totalBytes += read;
+                    int read;
+                    while ((read = await source.ReadAsync(buffer.AsMemory(0, 81920), ct).ConfigureAwait(false)) > 0)
+                    {
+                        hasher.AppendData(buffer.AsSpan(0, read));
+                        await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        totalBytes += read;
+                    }
                 }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return (Convert.ToHexStringLower(hasher.GetHashAndReset()), totalBytes);
@@ -679,16 +709,53 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
         }
     }
 
+    private static SemaphoreSlim[] CreateStripedGates()
+    {
+        SemaphoreSlim[] gates = new SemaphoreSlim[StripeCount];
+        for (int i = 0; i < gates.Length; i++)
+        {
+            gates[i] = new SemaphoreSlim(1, 1);
+        }
+
+        return gates;
+    }
+
+    private static int GetStripeIndex(string normalizedSha256)
+    {
+        uint hash = 2166136261u;
+        for (int i = 0; i < normalizedSha256.Length; i++)
+        {
+            hash = (hash ^ normalizedSha256[i]) * 16777619u;
+        }
+
+        return (int)(hash & StripeMask);
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+
     /// <summary>Releases internal synchronization handles owned by this cache instance.</summary>
     public void Dispose()
     {
         _evictionGate.Dispose();
-        foreach (SemaphoreSlim gate in _downloadGates.Values)
+        foreach (SemaphoreSlim gate in _downloadGates)
         {
             gate.Dispose();
         }
-
-        _downloadGates.Clear();
     }
 
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]

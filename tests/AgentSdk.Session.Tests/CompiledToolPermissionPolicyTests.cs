@@ -204,6 +204,53 @@ public sealed class CompiledToolPermissionPolicyTests
         }
     }
 
+    [Test]
+    public async Task EvaluateAsync_Enforces_NonBacktracking_And_Fallback_Shell_Patterns()
+    {
+        string workspace = CreateWorkspace();
+        try
+        {
+            CompiledToolPermissionPolicy policy = new(
+                new ToolPolicySpec
+                {
+                    Allowed = [ToolCapability.ShellExec],
+                    DeniedShellPatterns =
+                    [
+                        @"\brm\s+-rf\b",
+                        @"\b(?<word>foo|bar)\s+\k<word>\b",
+                        @"\bgit\s+(?!status\b)\w+",
+                    ],
+                },
+                workspace);
+
+            ToolPermissionDecision nonBacktrackingDenied = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r1", "Bash", CanonicalToolKind.ShellExec, """{"command":"rm -rf build"}"""))
+                .ConfigureAwait(false);
+            ToolPermissionDecision backrefDenied = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r2", "Bash", CanonicalToolKind.ShellExec, """{"command":"echo foo foo"}"""))
+                .ConfigureAwait(false);
+            ToolPermissionDecision lookaheadDenied = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r3", "Bash", CanonicalToolKind.ShellExec, """{"command":"git push origin main"}"""))
+                .ConfigureAwait(false);
+            ToolPermissionDecision allowedStatus = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r4", "Bash", CanonicalToolKind.ShellExec, """{"command":"git status"}"""))
+                .ConfigureAwait(false);
+            ToolPermissionDecision allowedNonDup = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r5", "Bash", CanonicalToolKind.ShellExec, """{"command":"echo foo bar"}"""))
+                .ConfigureAwait(false);
+
+            await Assert.That(nonBacktrackingDenied.Allowed).IsFalse();
+            await Assert.That(backrefDenied.Allowed).IsFalse();
+            await Assert.That(lookaheadDenied.Allowed).IsFalse();
+            await Assert.That(allowedStatus.Allowed).IsTrue();
+            await Assert.That(allowedNonDup.Allowed).IsTrue();
+        }
+        finally
+        {
+            DeleteSafe(workspace);
+        }
+    }
+
     private static string CreateWorkspace()
     {
         string dir = Path.Combine(Path.GetTempPath(), $"agentsdk-perm-{Guid.NewGuid():N}");

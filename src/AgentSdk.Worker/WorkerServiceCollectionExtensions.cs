@@ -25,6 +25,8 @@ namespace AgentSdk.Worker;
 /// </summary>
 public static class WorkerServiceCollectionExtensions
 {
+    private static readonly object InnerProcessHostKey = new();
+
     /// <summary>
     /// Registers <see cref="AgentWorkerOptions"/>, <see cref="OnDemandBundleArchiveCache"/>,
     /// <see cref="AgentWorkerService"/> (as singleton and <see cref="IHostedService"/>), and
@@ -42,7 +44,7 @@ public static class WorkerServiceCollectionExtensions
         AgentWorkerOptions options = new();
         configure?.Invoke(options);
 
-        services.AddSingleton(options);
+        services.Replace(ServiceDescriptor.Singleton(options));
         RegisterDecoratedProcessHostIfConfigured(services, options);
 
         services.TryAddSingleton<OnDemandBundleArchiveCache>(static sp =>
@@ -55,7 +57,7 @@ public static class WorkerServiceCollectionExtensions
                 sp.GetService<NatsCapabilityRegistry>());
         });
 
-        services.AddSingleton<AgentWorkerService>(static sp => new AgentWorkerService(
+        services.TryAddSingleton<AgentWorkerService>(static sp => new AgentWorkerService(
             sp.GetRequiredService<AgentWorkerOptions>(),
             sp.GetRequiredService<INatsConnection>(),
             sp.GetRequiredService<NatsFabricProvisioner>(),
@@ -79,9 +81,18 @@ public static class WorkerServiceCollectionExtensions
             sp.GetService<IAccountCredentialStore>(),
             sp.GetService<IAccountPool>()));
 
-        services.AddSingleton<IHostedService>(static sp => sp.GetRequiredService<AgentWorkerService>());
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IHostedService, AgentWorkerService>(
+                static sp => sp.GetRequiredService<AgentWorkerService>()));
         return services;
     }
+
+    internal static string ResolveWorkerTempPath(AgentWorkerOptions options, string subdirectory) =>
+        Path.Combine(
+            Path.GetTempPath(),
+            "agentsdk-workers",
+            SubjectRegistry.SanitizeToken(options.WorkerId.Value),
+            subdirectory);
 
     private static void RegisterDecoratedProcessHostIfConfigured(
         IServiceCollection services,
@@ -92,34 +103,71 @@ public static class WorkerServiceCollectionExtensions
             return;
         }
 
-        ServiceDescriptor? existingDescriptor = services.LastOrDefault(
-            static descriptor => descriptor.ServiceType == typeof(IProcessHost));
+        if (!options.EnableHolderSupervision)
+        {
+            ServiceDescriptor? existingDescriptor = services.LastOrDefault(
+                static descriptor => descriptor.ServiceType == typeof(IProcessHost)
+                    && !descriptor.IsKeyedService);
+            bool alreadyKeyed = services.Any(static d =>
+                d.ServiceType == typeof(IProcessHost) && ReferenceEquals(d.ServiceKey, InnerProcessHostKey));
+            if (existingDescriptor is not null && !alreadyKeyed)
+            {
+                ServiceDescriptor keyedInner = CreateKeyedDescriptor(existingDescriptor);
+                services.Replace(keyedInner);
+            }
+        }
+
+        bool hasKeyedInner = services.Any(static d =>
+            d.ServiceType == typeof(IProcessHost) && ReferenceEquals(d.ServiceKey, InnerProcessHostKey));
 
         services.Replace(ServiceDescriptor.Singleton<IProcessHost>(sp =>
         {
             AgentWorkerOptions workerOptions = sp.GetRequiredService<AgentWorkerOptions>();
             TimeProvider? timeProvider = sp.GetService<TimeProvider>();
 
-            IProcessHost innerHost = CreateInnerProcessHost(sp, workerOptions, existingDescriptor, timeProvider);
+            IProcessHost innerHost = CreateInnerProcessHost(sp, workerOptions, hasKeyedInner, timeProvider);
             return workerOptions.SandboxPolicy is null
                 ? innerHost
                 : new SandboxedProcessHost(innerHost, workerOptions.SandboxPolicy, timeProvider);
         }));
     }
 
+    private static ServiceDescriptor CreateKeyedDescriptor(ServiceDescriptor existing)
+    {
+        if (existing.ImplementationInstance is { } instance)
+        {
+            return ServiceDescriptor.KeyedSingleton(typeof(IProcessHost), InnerProcessHostKey, instance);
+        }
+
+        if (existing.ImplementationFactory is { } factory)
+        {
+            return ServiceDescriptor.KeyedSingleton(
+                typeof(IProcessHost),
+                InnerProcessHostKey,
+                (sp, _) => factory(sp));
+        }
+
+        if (existing.ImplementationType is { } implementationType)
+        {
+            return new ServiceDescriptor(
+                typeof(IProcessHost),
+                InnerProcessHostKey,
+                implementationType,
+                existing.Lifetime);
+        }
+
+        throw new InvalidOperationException("Unsupported IProcessHost ServiceDescriptor registration.");
+    }
+
     private static IProcessHost CreateInnerProcessHost(
         IServiceProvider sp,
         AgentWorkerOptions workerOptions,
-        ServiceDescriptor? existingDescriptor,
+        bool hasKeyedInner,
         TimeProvider? timeProvider)
     {
         if (workerOptions.EnableHolderSupervision)
         {
-            string holderRoot = Path.Combine(
-                Path.GetTempPath(),
-                "agentsdk-workers",
-                SubjectRegistry.SanitizeToken(workerOptions.WorkerId.Value),
-                "holders");
+            string holderRoot = ResolveWorkerTempPath(workerOptions, "holders");
 
             string? holderExecutablePath = workerOptions.HolderExecutablePath;
             if (string.IsNullOrWhiteSpace(holderExecutablePath) && workerOptions.RequireOutOfProcessHolder)
@@ -142,14 +190,9 @@ public static class WorkerServiceCollectionExtensions
                 sp.GetService<ILogger<HolderProcessHost>>());
         }
 
-        if (existingDescriptor?.ImplementationInstance is IProcessHost instance)
+        if (hasKeyedInner)
         {
-            return instance;
-        }
-
-        if (existingDescriptor?.ImplementationFactory is { } factory)
-        {
-            return (IProcessHost)factory(sp);
+            return sp.GetRequiredKeyedService<IProcessHost>(InnerProcessHostKey);
         }
 
         return new LocalProcessHost(timeProvider, sp.GetService<ILogger<LocalProcessHost>>());
@@ -157,10 +200,6 @@ public static class WorkerServiceCollectionExtensions
 
     private static string ResolveBundleCacheRoot(AgentWorkerOptions options) =>
         string.IsNullOrWhiteSpace(options.BundleCacheRootDirectory)
-            ? Path.Combine(
-                Path.GetTempPath(),
-                "agentsdk-workers",
-                SubjectRegistry.SanitizeToken(options.WorkerId.Value),
-                "bundles")
+            ? ResolveWorkerTempPath(options, "bundles")
             : Path.GetFullPath(options.BundleCacheRootDirectory);
 }

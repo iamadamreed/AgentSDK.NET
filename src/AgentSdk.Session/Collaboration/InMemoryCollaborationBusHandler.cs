@@ -55,7 +55,7 @@ public sealed class InMemoryCollaborationBusHandler : ICollaborationBusHandler
         int hopRemaining = Math.Max(0, _maxHops - hopCount);
 
         InboxMessageItem item = new(messageId, fromSession.Value, sentAt, hopCount, content);
-        StoredMessage stored = new(item, recipient, urgent);
+        StoredMessage stored = new(item, urgent);
 
         lock (_gate)
         {
@@ -170,7 +170,7 @@ public sealed class InMemoryCollaborationBusHandler : ICollaborationBusHandler
     /// <param name="sessionId">Target session identifier.</param>
     /// <returns>Pending wake count.</returns>
     public int GetPendingWakeCount(SessionId sessionId) =>
-        _pendingWakes.TryGetValue(sessionId.Value, out int count) ? count : 0;
+        _pendingWakes.GetValueOrDefault(sessionId.Value);
 
     private static void DrainQueue(
         Dictionary<string, Queue<StoredMessage>> map,
@@ -206,7 +206,7 @@ public sealed class InMemoryCollaborationBusHandler : ICollaborationBusHandler
         }
     }
 
-    private sealed record StoredMessage(InboxMessageItem Item, string Recipient, bool Urgent);
+    private sealed record StoredMessage(InboxMessageItem Item, bool Urgent);
 
     private sealed record StoredStatus(string Status, string Summary, int? ProgressPct, DateTimeOffset PublishedAtUtc);
 }

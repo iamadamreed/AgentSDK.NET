@@ -9,4 +9,8 @@ namespace AgentSdk.Nats.Serialization;
 /// <param name="Error">Optional structured error on failure.</param>
 public sealed record NatsSessionSendResponse(
     TurnResult? Result,
-    NatsRpcError? Error);
+    NatsRpcError? Error)
+{
+    /// <summary>Gets the optional updated session snapshot after executing the turn.</summary>
+    public SessionSnapshot? Snapshot { get; init; }
+}

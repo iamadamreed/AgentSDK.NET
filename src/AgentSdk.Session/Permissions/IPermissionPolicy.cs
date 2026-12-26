@@ -5,6 +5,4 @@ namespace AgentSdk.Session.Permissions;
 /// <summary>
 /// Runtime tool-permission policy evaluated consistently across all harness drivers.
 /// </summary>
-public interface IPermissionPolicy : IRuntimePermissionCallback
-{
-}
+public interface IPermissionPolicy : IRuntimePermissionCallback;

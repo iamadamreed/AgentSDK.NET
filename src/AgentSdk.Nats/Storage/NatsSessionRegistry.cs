@@ -16,10 +16,8 @@ namespace AgentSdk.Nats.Storage;
 /// </summary>
 public sealed class NatsSessionRegistry : ISessionRegistry
 {
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxEpochFenceCasAttempts = 5;
 
-    private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
@@ -42,10 +40,10 @@ public sealed class NatsSessionRegistry : ISessionRegistry
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentNullException.ThrowIfNull(serializer);
 
-        _connection = connection;
         _provisioner = provisioner;
         _subjects = subjects;
         _serializer = serializer;
+        Connection = connection;
     }
 
     /// <inheritdoc />
@@ -158,27 +156,8 @@ public sealed class NatsSessionRegistry : ISessionRegistry
         ArgumentNullException.ThrowIfNull(snapshot);
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = SubjectRegistry.SanitizeToken(snapshot.SessionId.Value);
-        byte[] payload = _serializer.Serialize(snapshot).ToArray();
-
-        try
-        {
-            ulong revision = expectedRevision == 0
-                ? await store.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
-                : await store.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-            return (true, revision);
-        }
-        catch (NatsKVCreateException)
-        {
-            return (false, 0);
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return (false, 0);
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return (false, 0);
-        }
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(snapshot);
+        return await NatsKvCasHelper.TryWriteCasAsync(store, key, payload, expectedRevision, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -209,24 +188,17 @@ public sealed class NatsSessionRegistry : ISessionRegistry
         CancellationToken ct = default)
     {
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
+        List<(string Key, ulong Revision, SessionSnapshot Value)> entries = await NatsKvScanHelper
+            .ReadAllAsync<SessionSnapshot>(store, _serializer, filters: null, ct)
+            .ConfigureAwait(false);
+
         List<SessionSummary> results = [];
-
-        try
+        foreach ((_, _, SessionSnapshot snapshot) in entries)
         {
-            await foreach (string key in store.GetKeysAsync(cancellationToken: ct).ConfigureAwait(false))
+            if (MatchesFilter(snapshot, filter))
             {
-                (SessionSnapshot? snapshot, _) = await ReadKeyEntryAsync(store, key, ct).ConfigureAwait(false);
-                if (snapshot is null || !MatchesFilter(snapshot, filter))
-                {
-                    continue;
-                }
-
                 results.Add(ToSummary(snapshot));
             }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return [];
         }
 
         results.Sort(static (a, b) =>
@@ -256,38 +228,20 @@ public sealed class NatsSessionRegistry : ISessionRegistry
     }
 
     /// <summary>Gets the underlying NATS connection associated with this registry.</summary>
-    internal INatsConnection Connection => _connection;
+    internal INatsConnection Connection { get; }
 
-    private async Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
-        await _provisioner.GetKvStoreAsync(_subjects.SessionsBucket, ct).ConfigureAwait(false);
+    private Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.SessionsBucket, ct);
 
     private async Task<(SessionSnapshot? Snapshot, ulong Revision)> ReadKeyEntryAsync(
         INatsKVStore store,
         string key,
         CancellationToken ct)
     {
-        try
-        {
-            NatsKVEntry<byte[]> entry = await store
-                .GetEntryAsync(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-
-            if (entry.Operation != NatsKVOperation.Put || entry.Value is null)
-            {
-                return (null, 0);
-            }
-
-            SessionSnapshot snapshot = _serializer.Deserialize<SessionSnapshot>(entry.Value);
-            return (snapshot, entry.Revision);
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return (null, 0);
-        }
-        catch (NatsKVKeyDeletedException)
-        {
-            return (null, 0);
-        }
+        (SessionSnapshot? snapshot, ulong revision, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<SessionSnapshot>(store, key, _serializer, ct)
+            .ConfigureAwait(false);
+        return found ? (snapshot, revision) : (null, 0);
     }
 
     private static bool MatchesFilter(SessionSnapshot snapshot, SessionFilter? filter)

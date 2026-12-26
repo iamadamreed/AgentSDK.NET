@@ -3,6 +3,7 @@ using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Pricing;
+using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Session.Permissions;
@@ -58,7 +59,7 @@ public sealed record SessionRuntimeOptions
     public string? Model { get; init; }
 
     /// <summary>Gets the optional reasoning effort value.</summary>
-    public AgentSdk.Abstractions.Prompts.ReasoningEffort? Effort { get; init; }
+    public ReasoningEffort? Effort { get; init; }
 
     /// <summary>Gets the optional sticky account identifier.</summary>
     public AccountId? AccountId { get; init; }

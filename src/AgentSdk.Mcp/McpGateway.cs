@@ -3,11 +3,11 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.ServerSentEvents;
 using System.Net.Sockets;
-using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Security;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 
 namespace AgentSdk.Mcp;
 
@@ -121,7 +121,7 @@ public sealed class McpGateway
         if (_upstreamTunnel is null && !IsAllowedScheme(upstream.Endpoint))
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Upstream endpoint scheme must be http or https.", ct)
+            await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32600, "Upstream endpoint scheme must be http or https.", ct)
                 .ConfigureAwait(false);
             return;
         }
@@ -130,7 +130,8 @@ public sealed class McpGateway
         {
             if (_upstreamTunnel is not null)
             {
-                await HandleViaTunnelAsync(context, upstream, _upstreamTunnel, ct).ConfigureAwait(false);
+                await McpGatewayTunnelHandler.HandleAsync(context, upstream, _upstreamTunnel, _options.MaxRequestBodyBytes, ct)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -147,7 +148,7 @@ public sealed class McpGateway
             }
 
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Unsupported MCP gateway transport.", ct)
+            await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32600, "Unsupported MCP gateway transport.", ct)
                 .ConfigureAwait(false);
         }
         catch (PayloadTooLargeException)
@@ -155,7 +156,7 @@ public sealed class McpGateway
             if (!context.Response.HasStarted)
             {
                 context.Response.StatusCode = StatusCodes.Status413PayloadTooLarge;
-                await WriteJsonRpcErrorAsync(context.Response, null, -32600, "Payload exceeds maximum allowed size.", ct)
+                await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32600, "Payload exceeds maximum allowed size.", ct)
                     .ConfigureAwait(false);
             }
         }
@@ -164,225 +165,10 @@ public sealed class McpGateway
             if (!context.Response.HasStarted)
             {
                 context.Response.StatusCode = StatusCodes.Status502BadGateway;
-                await WriteJsonRpcErrorAsync(context.Response, null, -32603, SecretRedactor.Redact(ex.Message), ct)
+                await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32603, SecretRedactor.Redact(ex.Message), ct)
                     .ConfigureAwait(false);
             }
         }
-    }
-
-    private async Task HandleViaTunnelAsync(
-        HttpContext context,
-        McpGatewayUpstream upstream,
-        IMcpUpstreamTunnel tunnel,
-        CancellationToken ct)
-    {
-        byte[] requestBytes = [];
-        ParsedRpcRequest rpc = new(true, null, null, null);
-
-        if (HttpMethods.IsPost(context.Request.Method))
-        {
-            requestBytes = await ReadBoundedRequestBytesAsync(context.Request, ct).ConfigureAwait(false);
-            rpc = ParseRpcRequest(requestBytes);
-            if (!rpc.IsValid)
-            {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
-                await WriteJsonRpcErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
-                return;
-            }
-
-            if (await TryRejectBlockedToolCallAsync(context.Response, rpc, upstream.ToolFilter, ct).ConfigureAwait(false))
-            {
-                return;
-            }
-        }
-
-        // Never copy loopback capability tokens or request paths into McpTunnelRequest.
-        string? accept = context.Request.Headers.Accept.ToString();
-        McpTunnelRequest tunnelRequest = new()
-        {
-            ServerName = upstream.Name,
-            HttpMethod = context.Request.Method,
-            QueryString = context.Request.QueryString.HasValue ? context.Request.QueryString.Value : null,
-            ContentType = context.Request.ContentType,
-            Accept = string.IsNullOrEmpty(accept) ? null : accept,
-            Body = requestBytes,
-            ToolFilter = upstream.ToolFilter,
-        };
-
-        if (HttpMethods.IsGet(context.Request.Method) || WantsEventStream(tunnelRequest.Accept))
-        {
-            await WriteTunneledStreamResponseAsync(context.Response, tunnel, tunnelRequest, rpc.IsToolsList, upstream.ToolFilter, ct)
-                .ConfigureAwait(false);
-            return;
-        }
-
-        await WriteTunneledUnaryResponseAsync(context.Response, tunnel, tunnelRequest, rpc.IsToolsList, upstream.ToolFilter, ct)
-            .ConfigureAwait(false);
-    }
-
-    private async Task WriteTunneledUnaryResponseAsync(
-        HttpResponse response,
-        IMcpUpstreamTunnel tunnel,
-        McpTunnelRequest request,
-        bool isToolsList,
-        McpGatewayFilter? filter,
-        CancellationToken ct)
-    {
-        McpTunnelResponse tunnelResponse = await tunnel.SendUnaryAsync(request, ct).ConfigureAwait(false);
-        if (tunnelResponse.Body.Length > _options.MaxRequestBodyBytes)
-        {
-            throw new PayloadTooLargeException();
-        }
-
-        response.StatusCode = tunnelResponse.StatusCode;
-        if (tunnelResponse.StatusCode is StatusCodes.Status204NoContent or StatusCodes.Status202Accepted
-            || tunnelResponse.Body.IsEmpty)
-        {
-            return;
-        }
-
-        byte[] bodyBytes = tunnelResponse.Body.ToArray();
-        string? mediaType = ExtractMediaType(tunnelResponse.ContentType);
-
-        if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
-        {
-            response.ContentType = "text/event-stream";
-            await RewriteSseBytesAsync(bodyBytes, response, isToolsList, filter, ct).ConfigureAwait(false);
-            return;
-        }
-
-        bool isSuccess = tunnelResponse.StatusCode is >= 200 and <= 299;
-        bool looksLikeJson = string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
-            || (mediaType is not null && mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
-            || bodyBytes[0] is (byte)'{' or (byte)'[';
-
-        if (looksLikeJson && isSuccess)
-        {
-            byte[] transformed = TransformJsonPayload(bodyBytes, isToolsList, filter);
-            response.ContentType = "application/json";
-            await response.Body.WriteAsync(transformed, ct).ConfigureAwait(false);
-            return;
-        }
-
-        if (!string.IsNullOrWhiteSpace(tunnelResponse.ContentType))
-        {
-            response.ContentType = tunnelResponse.ContentType;
-        }
-
-        await response.Body.WriteAsync(bodyBytes, ct).ConfigureAwait(false);
-    }
-
-    private async Task WriteTunneledStreamResponseAsync(
-        HttpResponse response,
-        IMcpUpstreamTunnel tunnel,
-        McpTunnelRequest request,
-        bool isToolsList,
-        McpGatewayFilter? filter,
-        CancellationToken ct)
-    {
-        bool headerWritten = false;
-        string? contentType = null;
-        long totalBytes = 0;
-        ArrayBufferWriter<byte>? filterBuffer = isToolsList && filter is not null ? new ArrayBufferWriter<byte>() : null;
-
-        await foreach (McpTunnelResponse frame in tunnel.SendStreamingAsync(request, ct).ConfigureAwait(false))
-        {
-            if (!headerWritten)
-            {
-                response.StatusCode = frame.StatusCode;
-                contentType = frame.ContentType;
-                if (!string.IsNullOrWhiteSpace(contentType))
-                {
-                    response.ContentType = contentType;
-                }
-
-                headerWritten = true;
-            }
-
-            if (frame.Body.IsEmpty)
-            {
-                continue;
-            }
-
-            totalBytes += frame.Body.Length;
-            if (totalBytes > _options.MaxRequestBodyBytes)
-            {
-                throw new PayloadTooLargeException();
-            }
-
-            if (filterBuffer is not null)
-            {
-                filterBuffer.Write(frame.Body.Span);
-                continue;
-            }
-
-            await response.Body.WriteAsync(frame.Body, ct).ConfigureAwait(false);
-            await response.Body.FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        if (filterBuffer is not null && filterBuffer.WrittenCount > 0)
-        {
-            await WriteFilteredBufferedStreamResponseAsync(response, filterBuffer.WrittenSpan.ToArray(), contentType, filter, ct)
-                .ConfigureAwait(false);
-        }
-    }
-
-    private async Task WriteFilteredBufferedStreamResponseAsync(
-        HttpResponse response,
-        byte[] bytes,
-        string? contentType,
-        McpGatewayFilter? filter,
-        CancellationToken ct)
-    {
-        string? mediaType = ExtractMediaType(contentType);
-        if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
-        {
-            await RewriteSseBytesAsync(bytes, response, isToolsList: true, filter, ct).ConfigureAwait(false);
-            return;
-        }
-
-        byte[] transformed = TransformJsonPayload(bytes, isToolsList: true, filter);
-        await response.Body.WriteAsync(transformed, ct).ConfigureAwait(false);
-        await response.Body.FlushAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task RewriteSseBytesAsync(
-        byte[] sseBytes,
-        HttpResponse response,
-        bool isToolsList,
-        McpGatewayFilter? filter,
-        CancellationToken ct)
-    {
-        using MemoryStream stream = new(sseBytes, writable: false);
-        using BoundedSseStream bounded = new(stream, _options.MaxRequestBodyBytes);
-        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-        try
-        {
-            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
-            {
-                await WriteRewrittenSseItemAsync(response, enumerator.Current, isToolsList, filter, ct)
-                    .ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
-    private static bool WantsEventStream(string? accept) =>
-        !string.IsNullOrWhiteSpace(accept)
-        && accept.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
-
-    private static string? ExtractMediaType(string? contentType)
-    {
-        if (string.IsNullOrWhiteSpace(contentType))
-        {
-            return null;
-        }
-
-        int separator = contentType.IndexOf(';', StringComparison.Ordinal);
-        return (separator >= 0 ? contentType[..separator] : contentType).Trim();
     }
 
     private async Task HandleStreamableHttpAsync(
@@ -396,13 +182,14 @@ public sealed class McpGateway
             return;
         }
 
-        byte[] requestBytes = await ReadBoundedRequestBytesAsync(context.Request, ct).ConfigureAwait(false);
+        byte[] requestBytes = await ReadBoundedRequestBytesAsync(context.Request, _options.MaxRequestBodyBytes, ct)
+            .ConfigureAwait(false);
         ParsedRpcRequest rpc = ParseRpcRequest(requestBytes);
 
         if (!rpc.IsValid)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await WriteJsonRpcErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
+            await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
             return;
         }
 
@@ -449,8 +236,11 @@ public sealed class McpGateway
 
         if (upstreamResponse.StatusCode is not HttpStatusCode.NoContent and not HttpStatusCode.Accepted)
         {
-            using Stream body = await upstreamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            await CopyBoundedStreamAsync(body, context.Response.Body, _options.MaxRequestBodyBytes, ct).ConfigureAwait(false);
+            Stream body = await upstreamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            await using (body.ConfigureAwait(false))
+            {
+                await CopyBoundedStreamAsync(body, context.Response.Body, _options.MaxRequestBodyBytes, ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -472,13 +262,14 @@ public sealed class McpGateway
             return;
         }
 
-        byte[] requestBytes = await ReadBoundedRequestBytesAsync(context.Request, ct).ConfigureAwait(false);
+        byte[] requestBytes = await ReadBoundedRequestBytesAsync(context.Request, _options.MaxRequestBodyBytes, ct)
+            .ConfigureAwait(false);
         ParsedRpcRequest rpc = ParseRpcRequest(requestBytes);
 
         if (!rpc.IsValid)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
-            await WriteJsonRpcErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
+            await McpJsonRpcWriter.WriteErrorAsync(context.Response, null, -32700, "Parse error.", ct).ConfigureAwait(false);
             return;
         }
 
@@ -501,74 +292,16 @@ public sealed class McpGateway
             return;
         }
 
-        await BridgeLegacySseStreamAsync(context.Response, sseResponse, upstream, requestBytes, rpc, ct)
-            .ConfigureAwait(false);
-    }
-
-    private async Task BridgeLegacySseStreamAsync(
-        HttpResponse response,
-        HttpResponseMessage sseResponse,
-        McpGatewayUpstream upstream,
-        byte[] requestBytes,
-        ParsedRpcRequest rpc,
-        CancellationToken ct)
-    {
-        using Stream sseStream = await sseResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using BoundedSseStream bounded = new(sseStream, _options.MaxRequestBodyBytes);
-        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-        try
-        {
-            Uri? messageEndpoint = await ReadEndpointEventAsync(enumerator, upstream.Endpoint, ct).ConfigureAwait(false);
-            if (messageEndpoint is null)
-            {
-                response.StatusCode = StatusCodes.Status502BadGateway;
-                await WriteJsonRpcErrorAsync(
-                    response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending an endpoint event.", ct)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            using HttpRequestMessage postRequest = BuildJsonPostRequest(messageEndpoint, requestBytes);
-            await ApplyOutboundHeadersAsync(postRequest, upstream, ct).ConfigureAwait(false);
-            using HttpResponseMessage postResponse = await _httpClient
-                .SendAsync(postRequest, HttpCompletionOption.ResponseHeadersRead, ct)
-                .ConfigureAwait(false);
-
-            if (!postResponse.IsSuccessStatusCode)
-            {
-                response.StatusCode = (int)postResponse.StatusCode;
-                return;
-            }
-
-            if (rpc.IdRawJson is null)
-            {
-                response.StatusCode = StatusCodes.Status202Accepted;
-                return;
-            }
-
-            byte[]? inlinePayload = await TryReadMatchingInlineResponseAsync(postResponse, rpc.IdRawJson, ct)
-                .ConfigureAwait(false);
-            byte[]? matchedPayload = inlinePayload
-                ?? await ReadMatchingSseMessageAsync(enumerator, rpc.IdRawJson, ct).ConfigureAwait(false);
-
-            if (matchedPayload is null)
-            {
-                response.StatusCode = StatusCodes.Status502BadGateway;
-                await WriteJsonRpcErrorAsync(
-                    response, rpc.IdRawJson, -32603, "Upstream SSE stream closed before sending a matching response.", ct)
-                    .ConfigureAwait(false);
-                return;
-            }
-
-            byte[] output = TransformJsonPayload(matchedPayload, rpc.IsToolsList, upstream.ToolFilter);
-            response.StatusCode = StatusCodes.Status200OK;
-            response.ContentType = "application/json";
-            await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
-        }
-        finally
-        {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
-        }
+        await McpGatewayLegacySseBridge.BridgeAsync(
+            context.Response,
+            sseResponse,
+            _httpClient,
+            upstream,
+            requestBytes,
+            rpc,
+            _options.MaxRequestBodyBytes,
+            ApplyOutboundHeadersAsync,
+            ct).ConfigureAwait(false);
     }
 
     private async Task ApplyOutboundHeadersAsync(
@@ -638,9 +371,12 @@ public sealed class McpGateway
 
         if (looksLikeJson && upstreamResponse.IsSuccessStatusCode)
         {
-            byte[] transformed = TransformJsonPayload(bytes, isToolsList, filter);
+            ArrayBufferWriter<byte> transformed = new(bytes.Length);
+            ReadOnlyMemory<byte> output = TryTransformJsonPayload(bytes, isToolsList, filter, transformed)
+                ? transformed.WrittenMemory
+                : bytes;
             response.ContentType = "application/json";
-            await response.Body.WriteAsync(transformed, ct).ConfigureAwait(false);
+            await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
             return;
         }
 
@@ -659,83 +395,33 @@ public sealed class McpGateway
         McpGatewayFilter? filter,
         CancellationToken ct)
     {
-        using Stream stream = await upstreamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        using BoundedSseStream bounded = new(stream, _options.MaxRequestBodyBytes);
-        IAsyncEnumerator<SseItem<string>> enumerator = SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-        try
+        Stream stream = await upstreamResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
         {
-            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            BoundedSseStream bounded = new(stream, _options.MaxRequestBodyBytes);
+            await using (bounded.ConfigureAwait(false))
             {
-                await WriteRewrittenSseItemAsync(response, enumerator.Current, isToolsList, filter, ct)
-                    .ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
-        }
-    }
-
-    private static async Task WriteRewrittenSseItemAsync(
-        HttpResponse response,
-        SseItem<string> item,
-        bool isToolsList,
-        McpGatewayFilter? filter,
-        CancellationToken ct)
-    {
-        if (!string.IsNullOrEmpty(item.EventType) &&
-            !string.Equals(item.EventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
-        {
-            await response.WriteAsync($"event: {item.EventType}\n", ct).ConfigureAwait(false);
-        }
-
-        if (!string.IsNullOrEmpty(item.EventId))
-        {
-            await response.WriteAsync($"id: {item.EventId}\n", ct).ConfigureAwait(false);
-        }
-
-        string data = item.Data;
-        if (!string.IsNullOrWhiteSpace(data) && (data[0] is '{' or '['))
-        {
-            byte[] transformed = TransformJsonPayload(Encoding.UTF8.GetBytes(data), isToolsList, filter);
-            data = Encoding.UTF8.GetString(transformed);
-        }
-
-        await WriteSseDataLinesAsync(response, data, ct).ConfigureAwait(false);
-        await response.WriteAsync("\n", ct).ConfigureAwait(false);
-        await response.Body.FlushAsync(ct).ConfigureAwait(false);
-    }
-
-    private static async Task WriteSseDataLinesAsync(HttpResponse response, string data, CancellationToken ct)
-    {
-        int start = 0;
-        while (true)
-        {
-            int newline = data.IndexOf('\n', start);
-            if (newline < 0)
-            {
-                string tail = data[start..];
-                if (tail.EndsWith('\r'))
+                IAsyncEnumerator<SseItem<string>> enumerator =
+                    SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
+                await using (enumerator.ConfigureAwait(false))
                 {
-                    tail = tail[..^1];
+                    ArrayBufferWriter<byte> itemBuffer = new();
+                    while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        itemBuffer.Clear();
+                        McpJsonRpcWriter.AppendSseItemUtf8(
+                            itemBuffer,
+                            enumerator.Current,
+                            (json, dest) => TryTransformJsonPayload(json, isToolsList, filter, dest));
+                        await response.Body.WriteAsync(itemBuffer.WrittenMemory, ct).ConfigureAwait(false);
+                        await response.Body.FlushAsync(ct).ConfigureAwait(false);
+                    }
                 }
-
-                await response.WriteAsync($"data: {tail}\n", ct).ConfigureAwait(false);
-                return;
             }
-
-            string line = data[start..newline];
-            if (line.EndsWith('\r'))
-            {
-                line = line[..^1];
-            }
-
-            await response.WriteAsync($"data: {line}\n", ct).ConfigureAwait(false);
-            start = newline + 1;
         }
     }
 
-    private static async Task<bool> TryRejectBlockedToolCallAsync(
+    internal static async Task<bool> TryRejectBlockedToolCallAsync(
         HttpResponse response,
         ParsedRpcRequest rpc,
         McpGatewayFilter? filter,
@@ -748,79 +434,13 @@ public sealed class McpGateway
 
         response.StatusCode = StatusCodes.Status200OK;
         string displayName = string.IsNullOrWhiteSpace(rpc.ToolName) ? "<missing>" : rpc.ToolName;
-        await WriteJsonRpcErrorAsync(
+        await McpJsonRpcWriter.WriteErrorAsync(
             response,
             rpc.IdRawJson,
             -32601,
             $"Tool '{displayName}' is not permitted by gateway policy.",
             ct).ConfigureAwait(false);
         return true;
-    }
-
-    private static async Task<Uri?> ReadEndpointEventAsync(
-        IAsyncEnumerator<SseItem<string>> enumerator,
-        Uri baseEndpoint,
-        CancellationToken ct)
-    {
-        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!string.Equals(enumerator.Current.EventType, "endpoint", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            string candidate = enumerator.Current.Data.Trim();
-            // Require same scheme and authority as baseEndpoint to block cross-origin SSRF redirects.
-            if (Uri.TryCreate(baseEndpoint, candidate, out Uri? resolved) &&
-                IsAllowedScheme(resolved) &&
-                string.Equals(resolved.Authority, baseEndpoint.Authority, StringComparison.OrdinalIgnoreCase))
-            {
-                return resolved;
-            }
-
-            return null;
-        }
-
-        return null;
-    }
-
-    private async Task<byte[]?> TryReadMatchingInlineResponseAsync(
-        HttpResponseMessage postResponse,
-        string expectedIdRawJson,
-        CancellationToken ct)
-    {
-        byte[] bytes = await ReadBoundedContentBytesAsync(postResponse.Content, _options.MaxRequestBodyBytes, ct)
-            .ConfigureAwait(false);
-        if (bytes.Length == 0 || bytes[0] != (byte)'{')
-        {
-            return null;
-        }
-
-        return JsonMatchesId(bytes, expectedIdRawJson) ? bytes : null;
-    }
-
-    private static async Task<byte[]?> ReadMatchingSseMessageAsync(
-        IAsyncEnumerator<SseItem<string>> enumerator,
-        string expectedIdRawJson,
-        CancellationToken ct)
-    {
-        while (await enumerator.MoveNextAsync().ConfigureAwait(false))
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!string.Equals(enumerator.Current.EventType, SseParser.EventTypeDefault, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            byte[] payload = Encoding.UTF8.GetBytes(enumerator.Current.Data);
-            if (JsonMatchesId(payload, expectedIdRawJson))
-            {
-                return payload;
-            }
-        }
-
-        return null;
     }
 
     private static async ValueTask<Stream> ConnectValidatedAsync(
@@ -877,17 +497,17 @@ public sealed class McpGateway
             allowLoopback: allowLoopbackUpstreams,
             includeLocalInterfaces: true);
 
-    private Task<byte[]> ReadBoundedRequestBytesAsync(HttpRequest request, CancellationToken ct)
+    internal static Task<byte[]> ReadBoundedRequestBytesAsync(HttpRequest request, int maxBytes, CancellationToken ct)
     {
-        if (request.ContentLength.HasValue && request.ContentLength.Value > _options.MaxRequestBodyBytes)
+        if (request.ContentLength.HasValue && request.ContentLength.Value > maxBytes)
         {
             throw new PayloadTooLargeException();
         }
 
-        return ReadBoundedStreamBytesAsync(request.Body, _options.MaxRequestBodyBytes, ct);
+        return ReadBoundedStreamBytesAsync(request.Body, maxBytes, ct);
     }
 
-    private static Task<byte[]> ReadBoundedContentBytesAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    internal static Task<byte[]> ReadBoundedContentBytesAsync(HttpContent content, int maxBytes, CancellationToken ct)
     {
         if (content.Headers.ContentLength.HasValue && content.Headers.ContentLength.Value > maxBytes)
         {
@@ -899,8 +519,11 @@ public sealed class McpGateway
 
     private static async Task<byte[]> ReadBoundedContentStreamAsync(HttpContent content, int maxBytes, CancellationToken ct)
     {
-        using Stream stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-        return await ReadBoundedStreamBytesAsync(stream, maxBytes, ct).ConfigureAwait(false);
+        Stream stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            return await ReadBoundedStreamBytesAsync(stream, maxBytes, ct).ConfigureAwait(false);
+        }
     }
 
     internal static async Task<byte[]> ReadBoundedStreamBytesAsync(Stream stream, int maxBytes, CancellationToken ct)
@@ -962,12 +585,12 @@ public sealed class McpGateway
         }
     }
 
-    private static bool IsAllowedScheme(Uri uri) =>
+    internal static bool IsAllowedScheme(Uri uri) =>
         uri.IsAbsoluteUri
         && (string.Equals(uri.Scheme, Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase)
             || string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase));
 
-    private static HttpRequestMessage BuildJsonPostRequest(Uri endpoint, byte[] requestBytes)
+    internal static HttpRequestMessage BuildJsonPostRequest(Uri endpoint, byte[] requestBytes)
     {
         HttpRequestMessage outbound = new(HttpMethod.Post, endpoint)
         {
@@ -978,18 +601,17 @@ public sealed class McpGateway
         return outbound;
     }
 
-    private static bool JsonMatchesId(byte[] utf8Json, string expectedIdRawJson)
+    internal static bool TryTransformJsonPayload(
+        ReadOnlyMemory<byte> utf8Json,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        ArrayBufferWriter<byte> destination)
     {
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(utf8Json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-                !doc.RootElement.TryGetProperty("id", out JsonElement idElement))
-            {
-                return false;
-            }
-
-            return string.Equals(idElement.GetRawText(), expectedIdRawJson, StringComparison.Ordinal);
+            Func<string, bool>? toolFilter = isToolsList && filter is not null ? filter.IsAllowed : null;
+            DeterministicSchemaWriter.WriteCanonicalUtf8(utf8Json, destination, toolFilter);
+            return true;
         }
         catch (JsonException)
         {
@@ -997,90 +619,7 @@ public sealed class McpGateway
         }
     }
 
-    private static byte[] TransformJsonPayload(byte[] utf8Json, bool isToolsList, McpGatewayFilter? filter)
-    {
-        try
-        {
-            if (isToolsList && filter is not null)
-            {
-                byte[] filtered = FilterToolsList(utf8Json, filter);
-                return DeterministicSchemaWriter.CanonicalizeUtf8(filtered);
-            }
-
-            return DeterministicSchemaWriter.CanonicalizeUtf8(utf8Json);
-        }
-        catch (JsonException)
-        {
-            return utf8Json;
-        }
-    }
-
-    private static byte[] FilterToolsList(byte[] utf8Json, McpGatewayFilter filter)
-    {
-        using JsonDocument doc = JsonDocument.Parse(utf8Json);
-        if (doc.RootElement.ValueKind != JsonValueKind.Object ||
-            !doc.RootElement.TryGetProperty("result", out JsonElement result) ||
-            result.ValueKind != JsonValueKind.Object ||
-            !result.TryGetProperty("tools", out JsonElement tools) ||
-            tools.ValueKind != JsonValueKind.Array)
-        {
-            return utf8Json;
-        }
-
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            foreach (JsonProperty rootProp in doc.RootElement.EnumerateObject())
-            {
-                writer.WritePropertyName(rootProp.Name);
-                if (!string.Equals(rootProp.Name, "result", StringComparison.Ordinal))
-                {
-                    rootProp.Value.WriteTo(writer);
-                    continue;
-                }
-
-                WriteFilteredResult(writer, result, filter);
-            }
-
-            writer.WriteEndObject();
-        }
-
-        return buffer.WrittenSpan.ToArray();
-    }
-
-    private static void WriteFilteredResult(Utf8JsonWriter writer, JsonElement result, McpGatewayFilter filter)
-    {
-        writer.WriteStartObject();
-        foreach (JsonProperty resultProp in result.EnumerateObject())
-        {
-            writer.WritePropertyName(resultProp.Name);
-            if (!string.Equals(resultProp.Name, "tools", StringComparison.Ordinal))
-            {
-                resultProp.Value.WriteTo(writer);
-                continue;
-            }
-
-            writer.WriteStartArray();
-            foreach (JsonElement tool in resultProp.Value.EnumerateArray())
-            {
-                if (tool.ValueKind == JsonValueKind.Object &&
-                    tool.TryGetProperty("name", out JsonElement nameElement) &&
-                    nameElement.ValueKind == JsonValueKind.String &&
-                    nameElement.GetString() is { } toolName &&
-                    filter.IsAllowed(toolName))
-                {
-                    tool.WriteTo(writer);
-                }
-            }
-
-            writer.WriteEndArray();
-        }
-
-        writer.WriteEndObject();
-    }
-
-    private static ParsedRpcRequest ParseRpcRequest(byte[] utf8Json)
+    internal static ParsedRpcRequest ParseRpcRequest(byte[] utf8Json)
     {
         try
         {
@@ -1090,21 +629,21 @@ public sealed class McpGateway
                 return ParsedRpcRequest.Invalid;
             }
 
-            string? idRawJson = doc.RootElement.TryGetProperty("id", out JsonElement idProp)
+            string? idRawJson = doc.RootElement.TryGetProperty("id"u8, out JsonElement idProp)
                 ? idProp.GetRawText()
                 : null;
 
-            string? method = doc.RootElement.TryGetProperty("method", out JsonElement methodProp) &&
-                             methodProp.ValueKind == JsonValueKind.String
+            string? method = doc.RootElement.TryGetProperty("method"u8, out JsonElement methodProp)
+                && methodProp.ValueKind == JsonValueKind.String
                 ? methodProp.GetString()
                 : null;
 
             string? toolName = null;
-            if (string.Equals(method, "tools/call", StringComparison.Ordinal) &&
-                doc.RootElement.TryGetProperty("params", out JsonElement paramsProp) &&
-                paramsProp.ValueKind == JsonValueKind.Object &&
-                paramsProp.TryGetProperty("name", out JsonElement nameProp) &&
-                nameProp.ValueKind == JsonValueKind.String)
+            if (string.Equals(method, "tools/call", StringComparison.Ordinal)
+                && doc.RootElement.TryGetProperty("params"u8, out JsonElement paramsProp)
+                && paramsProp.ValueKind == JsonValueKind.Object
+                && paramsProp.TryGetProperty("name"u8, out JsonElement nameProp)
+                && nameProp.ValueKind == JsonValueKind.String)
             {
                 toolName = nameProp.GetString();
             }
@@ -1118,51 +657,23 @@ public sealed class McpGateway
     }
 
     private static bool IsBlockedToolCall(ParsedRpcRequest rpc, McpGatewayFilter? filter) =>
-        filter is not null &&
-        string.Equals(rpc.Method, "tools/call", StringComparison.Ordinal) &&
-        (string.IsNullOrWhiteSpace(rpc.ToolName) || !filter.IsAllowed(rpc.ToolName));
+        filter is not null
+        && string.Equals(rpc.Method, "tools/call", StringComparison.Ordinal)
+        && (string.IsNullOrWhiteSpace(rpc.ToolName) || !filter.IsAllowed(rpc.ToolName));
 
     private static void ForwardOptionalHeader(HttpRequest incoming, HttpRequestMessage outbound, string headerName)
     {
-        if (incoming.Headers.TryGetValue(headerName, out Microsoft.Extensions.Primitives.StringValues values) &&
-            values.Count > 0)
+        if (incoming.Headers.TryGetValue(headerName, out StringValues values) && values.Count > 0)
         {
-            outbound.Headers.TryAddWithoutValidation(headerName, values.ToArray());
-        }
-    }
-
-    private static async Task WriteJsonRpcErrorAsync(
-        HttpResponse response,
-        string? idRawJson,
-        int code,
-        string message,
-        CancellationToken ct)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("error");
-            writer.WriteStartObject();
-            writer.WriteNumber("code", code);
-            writer.WriteString("message", message);
-            writer.WriteEndObject();
-            writer.WritePropertyName("id");
-            if (idRawJson is not null)
+            if (values.Count == 1)
             {
-                writer.WriteRawValue(idRawJson);
+                outbound.Headers.TryAddWithoutValidation(headerName, values[0]);
             }
             else
             {
-                writer.WriteNullValue();
+                outbound.Headers.TryAddWithoutValidation(headerName, (IEnumerable<string?>)values);
             }
-
-            writer.WriteString("jsonrpc", "2.0");
-            writer.WriteEndObject();
         }
-
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
     }
 
     internal sealed class PayloadTooLargeException : Exception
@@ -1173,7 +684,7 @@ public sealed class McpGateway
         }
     }
 
-    private sealed class BoundedSseStream(Stream inner, int maxBytes) : Stream
+    internal sealed class BoundedSseStream(Stream inner, int maxBytes) : Stream
     {
         private long _totalRead;
 
@@ -1227,7 +738,7 @@ public sealed class McpGateway
         }
     }
 
-    private readonly record struct ParsedRpcRequest(
+    internal readonly record struct ParsedRpcRequest(
         bool IsValid,
         string? Method,
         string? IdRawJson,

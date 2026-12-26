@@ -6,6 +6,7 @@ using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
+using AgentSdk.Nats.Storage;
 using AgentSdk.Statechart;
 using AgentSdk.WorkQueue;
 using NATS.Client.Core;
@@ -23,7 +24,6 @@ namespace AgentSdk.Nats.Orchestration;
 /// </summary>
 public sealed class NatsStatechartRunCoordinator
 {
-    private const int WrongLastSequenceErrCode = 10071;
     private const int StreamNotFoundHttpCode = 404;
     private const int DefaultMaxOccAttempts = 8;
     private const int MaxSnapshotCasAttempts = 6;
@@ -154,7 +154,7 @@ public sealed class NatsStatechartRunCoordinator
             SubmittedAtUtc = _timeProvider.GetUtcNow(),
         };
 
-        byte[] payload = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(envelope);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, msgId);
         NatsJSPubOpts opts = new()
         {
@@ -334,7 +334,7 @@ public sealed class NatsStatechartRunCoordinator
             StateJson = MachineJsonSerializer.SerializeState(state),
             UpdatedAtUtc = _timeProvider.GetUtcNow(),
         };
-        byte[] payload = _serializer.Serialize(record).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
 
         for (int attempt = 0; attempt < MaxSnapshotCasAttempts; attempt++)
         {
@@ -345,7 +345,9 @@ public sealed class NatsStatechartRunCoordinator
                 return false;
             }
 
-            if (await TryPutSnapshotCasAsync(meta, key, payload, rev, ct).ConfigureAwait(false))
+            (bool saved, _) = await NatsKvCasHelper.TryWriteCasAsync(meta, key, payload, rev, ct)
+                .ConfigureAwait(false);
+            if (saved)
             {
                 return true;
             }
@@ -430,7 +432,7 @@ public sealed class NatsStatechartRunCoordinator
     private async Task<ulong> PublishWithLostAckRecoveryAsync(
         RunId runId,
         string subject,
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         NatsJSPubOpts opts,
         NatsHeaders headers,
         string msgId,
@@ -439,7 +441,7 @@ public sealed class NatsStatechartRunCoordinator
         try
         {
             PubAckResponse ack = await _provisioner.JetStream
-                .PublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts, headers, ct)
+                .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts, headers, ct)
                 .ConfigureAwait(false);
 
             if (ack.Error is not null)
@@ -575,46 +577,10 @@ public sealed class NatsStatechartRunCoordinator
         CancellationToken ct)
     {
         INatsKVStore meta = await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        NatsResult<NatsKVEntry<byte[]>> entry = await meta
-            .TryGetEntryAsync<byte[]>(SnapshotKey(runId), revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (NatsStatechartSnapshotRecord? record, ulong revision, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsStatechartSnapshotRecord>(meta, SnapshotKey(runId), _serializer, ct)
             .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return (null, 0);
-        }
-
-        return (_serializer.Deserialize<NatsStatechartSnapshotRecord>(bytes), entry.Value.Revision);
-    }
-
-    private static async Task<bool> TryPutSnapshotCasAsync(
-        INatsKVStore meta,
-        string key,
-        byte[] payload,
-        ulong expectedRevision,
-        CancellationToken ct)
-    {
-        try
-        {
-            _ = expectedRevision == 0
-                ? await meta.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
-                : await meta.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-            return true;
-        }
-        catch (NatsKVCreateException)
-        {
-            return false;
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return false;
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return false;
-        }
+        return found ? (record, revision) : (null, 0);
     }
 
     private static (string PayloadType, string PayloadJson, WorkPriorityLane Lane) EncodeEffect(
@@ -624,17 +590,15 @@ public sealed class NatsStatechartRunCoordinator
         MachineEffect effect)
     {
         using MemoryStream ms = new();
-        using (Utf8JsonWriter writer = new(ms))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("runId"u8, runId.Value);
-            writer.WriteNumber("sequence"u8, sequence);
-            writer.WriteNumber("effectIndex"u8, index);
-            WriteEffectFields(writer, effect, out string payloadType, out WorkPriorityLane lane);
-            writer.WriteEndObject();
-            writer.Flush();
-            return (payloadType, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length), lane);
-        }
+        using Utf8JsonWriter writer = new(ms);
+        writer.WriteStartObject();
+        writer.WriteString("runId"u8, runId.Value);
+        writer.WriteNumber("sequence"u8, sequence);
+        writer.WriteNumber("effectIndex"u8, index);
+        WriteEffectFields(writer, effect, out string payloadType, out WorkPriorityLane lane);
+        writer.WriteEndObject();
+        writer.Flush();
+        return (payloadType, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length), lane);
     }
 
     private static void WriteEffectFields(
@@ -693,8 +657,7 @@ public sealed class NatsStatechartRunCoordinator
         $"run.snap.{SubjectRegistry.SanitizeToken(runId.Value)}";
 
     private static bool IsWrongLastSequence(int? errCode, string? message) =>
-        errCode == WrongLastSequenceErrCode
-        || (message?.Contains("wrong last sequence", StringComparison.OrdinalIgnoreCase) == true);
+        NatsKvCasHelper.IsWrongLastSequence(errCode, message);
 
     private static ulong? TryReadSequenceHeader(NatsHeaders? headers)
     {

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.CompilerServices;
 using System.Text;
 using AgentSdk.Abstractions.Hosting;
@@ -45,11 +46,32 @@ internal sealed class ProcessHostCommandProbeRunner : ICommandProbeRunner
         await using ConfiguredAsyncDisposable _ = handle.ConfigureAwait(false);
 
         StringBuilder stdoutBuilder = new();
-        Task stdoutTask = DrainStdoutAsync(handle, stdoutBuilder, ct);
-        Task stderrTask = DrainStderrAsync(handle, ct);
+        using CancellationTokenSource drainCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task stdoutTask = DrainStdoutAsync(handle, stdoutBuilder, drainCts.Token);
+        Task stderrTask = DrainStderrAsync(handle, drainCts.Token);
 
-        ProcessExitInfo exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
-        await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+        bool exited = false;
+        ProcessExitInfo exitInfo;
+        try
+        {
+            exitInfo = await handle.WaitForExitAsync(ct).ConfigureAwait(false);
+            exited = true;
+        }
+        finally
+        {
+            if (!exited)
+            {
+                await drainCts.CancelAsync().ConfigureAwait(false);
+            }
+
+            try
+            {
+                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!exited)
+            {
+            }
+        }
 
         return (exitInfo.ExitCode ?? -1, stdoutBuilder.ToString());
     }
@@ -84,7 +106,36 @@ internal sealed class ProcessHostCommandProbeRunner : ICommandProbeRunner
     {
         await foreach (TimestampedLine line in handle.ReadLinesAsync(0, ct).ConfigureAwait(false))
         {
-            builder.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+            AppendUtf8Line(builder, line.Payload.Span);
+        }
+    }
+
+    private static void AppendUtf8Line(StringBuilder builder, ReadOnlySpan<byte> utf8Bytes)
+    {
+        if (utf8Bytes.IsEmpty)
+        {
+            builder.AppendLine();
+            return;
+        }
+
+        int maxChars = Encoding.UTF8.GetMaxCharCount(utf8Bytes.Length);
+        if (maxChars <= 256)
+        {
+            Span<char> buffer = stackalloc char[256];
+            int written = Encoding.UTF8.GetChars(utf8Bytes, buffer);
+            builder.Append(buffer[..written]).AppendLine();
+            return;
+        }
+
+        char[] rented = ArrayPool<char>.Shared.Rent(maxChars);
+        try
+        {
+            int written = Encoding.UTF8.GetChars(utf8Bytes, rented);
+            builder.Append(rented, 0, written).AppendLine();
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(rented);
         }
     }
 

@@ -36,14 +36,37 @@ public static class DeterministicSchemaWriter
     /// <returns>Canonicalized UTF-8 JSON bytes.</returns>
     public static byte[] CanonicalizeUtf8(ReadOnlySpan<byte> utf8Json)
     {
-        using JsonDocument document = JsonDocument.Parse(utf8Json.ToArray());
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Json.Length);
+        try
         {
-            WriteCanonicalElement(writer, document.RootElement);
+            utf8Json.CopyTo(rented);
+            ArrayBufferWriter<byte> buffer = new(utf8Json.Length);
+            WriteCanonicalUtf8(rented.AsMemory(0, utf8Json.Length), buffer);
+            return buffer.WrittenSpan.ToArray();
         }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
 
-        return buffer.WrittenSpan.ToArray();
+    /// <summary>
+    /// Canonicalizes UTF-8 JSON bytes directly into <paramref name="destination"/>, optionally filtering
+    /// <c>result.tools</c> entries in a single pass before sorting.
+    /// </summary>
+    /// <param name="utf8Json">Source UTF-8 JSON bytes.</param>
+    /// <param name="destination">Target buffer writer receiving compact canonical UTF-8 JSON.</param>
+    /// <param name="toolFilter">Optional predicate allowing named tools inside <c>result.tools</c>.</param>
+    internal static void WriteCanonicalUtf8(
+        ReadOnlyMemory<byte> utf8Json,
+        IBufferWriter<byte> destination,
+        Func<string, bool>? toolFilter = null)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+
+        using JsonDocument document = JsonDocument.Parse(utf8Json);
+        using Utf8JsonWriter writer = new(destination);
+        WriteCanonicalElementCore(writer, document.RootElement, currentPropertyName: null, depth: 0, inResult: false, toolFilter);
     }
 
     /// <summary>
@@ -59,15 +82,25 @@ public static class DeterministicSchemaWriter
         string? currentPropertyName = null)
     {
         ArgumentNullException.ThrowIfNull(writer);
+        WriteCanonicalElementCore(writer, element, currentPropertyName, depth: 0, inResult: false, toolFilter: null);
+    }
 
+    private static void WriteCanonicalElementCore(
+        Utf8JsonWriter writer,
+        JsonElement element,
+        string? currentPropertyName,
+        int depth,
+        bool inResult,
+        Func<string, bool>? toolFilter)
+    {
         switch (element.ValueKind)
         {
             case JsonValueKind.Object:
-                WriteCanonicalObject(writer, element);
+                WriteCanonicalObject(writer, element, depth, inResult, toolFilter);
                 break;
 
             case JsonValueKind.Array:
-                WriteCanonicalArray(writer, element, currentPropertyName);
+                WriteCanonicalArray(writer, element, currentPropertyName, depth, inResult, toolFilter);
                 break;
 
             default:
@@ -76,7 +109,12 @@ public static class DeterministicSchemaWriter
         }
     }
 
-    private static void WriteCanonicalObject(Utf8JsonWriter writer, JsonElement obj)
+    private static void WriteCanonicalObject(
+        Utf8JsonWriter writer,
+        JsonElement obj,
+        int depth,
+        bool inResult,
+        Func<string, bool>? toolFilter)
     {
         List<JsonProperty> properties = [];
         foreach (JsonProperty property in obj.EnumerateObject())
@@ -89,8 +127,12 @@ public static class DeterministicSchemaWriter
         writer.WriteStartObject();
         foreach (JsonProperty property in properties)
         {
+            bool childInResult = depth == 0
+                ? string.Equals(property.Name, "result", StringComparison.Ordinal)
+                : inResult && depth == 1 && string.Equals(property.Name, "tools", StringComparison.Ordinal);
+
             writer.WritePropertyName(property.Name);
-            WriteCanonicalElement(writer, property.Value, property.Name);
+            WriteCanonicalElementCore(writer, property.Value, property.Name, depth + 1, childInResult, toolFilter);
         }
 
         writer.WriteEndObject();
@@ -99,21 +141,37 @@ public static class DeterministicSchemaWriter
     private static void WriteCanonicalArray(
         Utf8JsonWriter writer,
         JsonElement array,
-        string? currentPropertyName)
+        string? currentPropertyName,
+        int depth,
+        bool inResult,
+        Func<string, bool>? toolFilter)
     {
         writer.WriteStartArray();
 
         if (string.Equals(currentPropertyName, "tools", StringComparison.Ordinal))
         {
+            bool applyFilter = toolFilter is not null && inResult && depth == 2;
             List<JsonElement> items = [];
             bool allNamedObjects = true;
 
             foreach (JsonElement item in array.EnumerateArray())
             {
+                if (applyFilter)
+                {
+                    if (item.ValueKind != JsonValueKind.Object
+                        || !item.TryGetProperty("name", out JsonElement filterNameProp)
+                        || filterNameProp.ValueKind != JsonValueKind.String
+                        || filterNameProp.GetString() is not { } toolName
+                        || !toolFilter!(toolName))
+                    {
+                        continue;
+                    }
+                }
+
                 items.Add(item);
-                if (item.ValueKind != JsonValueKind.Object ||
-                    !item.TryGetProperty("name", out JsonElement nameProp) ||
-                    nameProp.ValueKind != JsonValueKind.String)
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty("name", out JsonElement nameProp)
+                    || nameProp.ValueKind != JsonValueKind.String)
                 {
                     allNamedObjects = false;
                 }
@@ -128,14 +186,14 @@ public static class DeterministicSchemaWriter
 
             foreach (JsonElement item in items)
             {
-                WriteCanonicalElement(writer, item);
+                WriteCanonicalElementCore(writer, item, currentPropertyName: null, depth + 1, inResult: false, toolFilter: null);
             }
         }
         else
         {
             foreach (JsonElement item in array.EnumerateArray())
             {
-                WriteCanonicalElement(writer, item);
+                WriteCanonicalElementCore(writer, item, currentPropertyName: null, depth + 1, inResult: false, toolFilter: null);
             }
         }
 

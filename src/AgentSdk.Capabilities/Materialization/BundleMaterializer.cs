@@ -4,6 +4,7 @@ using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Internal;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;
@@ -280,8 +281,8 @@ public sealed class BundleMaterializer : IBundleMaterializer
             foreach (AgentPackage subagent in sortedSubagents)
             {
                 ct.ThrowIfCancellationRequested();
-                ValidateSafeFileName(subagent.Slug);
-                string agentPath = EnsureSafeChildWritePath(agentsDir, string.Concat(subagent.Slug, ".md"));
+                PathSafety.ValidateSafeSegment(subagent.Slug, "agent slug", nameof(subagent.Slug));
+                string agentPath = PathSafety.EnsureSafeChildWritePath(agentsDir, string.Concat(subagent.Slug, ".md"));
                 string agentMarkdown = RenderAgentMarkdown(subagent, toolPolicyCompiler);
                 await File.WriteAllTextAsync(agentPath, agentMarkdown, Utf8NoBom, ct).ConfigureAwait(false);
             }
@@ -661,49 +662,5 @@ public sealed class BundleMaterializer : IBundleMaterializer
     {
         string skillBinDir = Path.Combine(configRoot, SkillMaterializer.SkillBinDirectoryName);
         return Directory.Exists(skillBinDir) ? skillBinDir : null;
-    }
-
-    private static void ValidateSafeFileName(string name)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (string.Equals(name, ".", StringComparison.Ordinal)
-            || string.Equals(name, "..", StringComparison.Ordinal)
-            || name.Contains('/', StringComparison.Ordinal)
-            || name.Contains('\\', StringComparison.Ordinal)
-            || name.Contains("..", StringComparison.Ordinal))
-        {
-            throw new ArgumentException($"Invalid agent slug '{name}'.", nameof(name));
-        }
-    }
-
-    private static string EnsureSafeChildWritePath(string baseDirectory, string childName)
-    {
-        string fullBase = Path.TrimEndingDirectorySeparator(Path.GetFullPath(baseDirectory));
-        string targetPath = Path.GetFullPath(Path.Combine(fullBase, childName));
-        string baseWithSeparator = string.Concat(fullBase, Path.DirectorySeparatorChar);
-        StringComparison comparison = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-
-        if (!targetPath.StartsWith(baseWithSeparator, comparison))
-        {
-            throw new ArgumentException($"Resolved path escapes base directory: '{childName}'.", nameof(childName));
-        }
-
-        FileInfo fileInfo = new(targetPath);
-        if (fileInfo.LinkTarget is not null
-            || (fileInfo.Exists && fileInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-        {
-            throw new InvalidOperationException($"Refusing to write through symlink path '{targetPath}'.");
-        }
-
-        DirectoryInfo dirInfo = new(targetPath);
-        if (dirInfo.LinkTarget is not null
-            || (dirInfo.Exists && dirInfo.Attributes.HasFlag(FileAttributes.ReparsePoint)))
-        {
-            throw new InvalidOperationException($"Refusing to write through symlink directory '{targetPath}'.");
-        }
-
-        return targetPath;
     }
 }

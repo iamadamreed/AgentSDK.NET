@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
@@ -343,6 +344,31 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         {
             await conn.CloseAsync().ConfigureAwait(false);
         }
+    }
+
+    [Test]
+    public async Task PlanLaunch_Propagates_AccountAuth_ExtraEnvironment()
+    {
+        using TempSandbox sandbox = new();
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
+        AccountAuthMaterial auth = new()
+        {
+            Provider = AgentProviderId.Grok,
+            AccountId = new AccountId("grok-test-account"),
+            Kind = AccountAuthKind.ApiKey,
+            SecretBytes = Encoding.UTF8.GetBytes("xai-test-key"),
+            ExtraEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["XAI_API_BASE"] = "https://proxy.example.invalid/v1",
+                ["GROK_CUSTOM_FLAG"] = "1",
+            },
+        };
+
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with { AccountAuth = auth };
+        AgentLaunchPlan plan = driver.PlanLaunch(spec);
+
+        await Assert.That(plan.Environment.GetValueOrDefault("XAI_API_BASE")).IsEqualTo("https://proxy.example.invalid/v1");
+        await Assert.That(plan.Environment.GetValueOrDefault("GROK_CUSTOM_FLAG")).IsEqualTo("1");
     }
 
     private static Func<ulong> CreateCounter()

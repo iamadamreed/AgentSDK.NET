@@ -64,7 +64,7 @@ public sealed class ArtifactSchemaStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 [],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "No artifact schema rules configured.");
         }
 
@@ -81,7 +81,7 @@ public sealed class ArtifactSchemaStageGate : IStageGate
                 Name,
                 GateStatus.FailedTerminal,
                 [finding],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Artifact store or scope missing.");
         }
 
@@ -97,7 +97,7 @@ public sealed class ArtifactSchemaStageGate : IStageGate
             ? string.Create(CultureInfo.InvariantCulture, $"All {_rules.Length} artifact rule(s) passed.")
             : string.Create(CultureInfo.InvariantCulture, $"Artifact validation reported {findings.Count} finding(s).");
 
-        return new GateVerdict(Name, status, findings, GetElapsedMs(startTimestamp), summary);
+        return new GateVerdict(Name, status, findings, _timeProvider.GetElapsedMs(startTimestamp), summary);
     }
 
     private static async Task EvaluateRuleAsync(
@@ -193,7 +193,7 @@ public sealed class ArtifactSchemaStageGate : IStageGate
     {
         try
         {
-            using System.Text.Json.JsonDocument _ = System.Text.Json.JsonDocument.Parse(json);
+            using JsonDocument _ = JsonDocument.Parse(json);
             errorMessage = null;
             return true;
         }
@@ -327,9 +327,4 @@ public sealed class ArtifactSchemaStageGate : IStageGate
         string.Equals(check, "artifact.schema_additional_properties", StringComparison.Ordinal)
             ? "Additional property is not allowed."
             : "Value does not satisfy JSON Schema.";
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-    }
 }

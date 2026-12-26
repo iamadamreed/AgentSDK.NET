@@ -1,0 +1,251 @@
+using AgentSdk.Abstractions.Diagnostics;
+using AgentSdk.Abstractions.Harness;
+using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
+
+namespace AgentSdk.Session.Runtime;
+
+/// <summary>
+/// Manages session idle, stall, turn-timeout, process-uptime, and session-lifetime watchdog timers,
+/// deferral while waiting for human input, and graceful-to-hard termination escalation.
+/// </summary>
+internal sealed class SessionWatchdogController(
+    SessionRuntimeOptions options,
+    AgentProviderId provider,
+    TimeProvider timeProvider,
+    Action onIdleFired,
+    Action<ulong, SessionWatchdogController.WatchdogReason, string?> onWatchdogExpired)
+{
+    internal enum WatchdogReason
+    {
+        TurnStall = 0,
+        TurnTimeout = 1,
+        MaxProcessUptime = 2,
+        MaxSessionLifetime = 3,
+    }
+
+    private static readonly TimeSpan KillGracePeriod = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan TerminateGracePeriod = TimeSpan.FromSeconds(2);
+
+    private ITimer? _idleTimer;
+    private ITimer? _stallTimer;
+    private ITimer? _turnTimeoutTimer;
+    private ITimer? _processUptimeTimer;
+    private ITimer? _sessionLifetimeTimer;
+    private bool _sessionLifetimeDeferred;
+    private bool _stallCheckDeferred;
+    private bool _turnTimeoutDeferred;
+
+    public void ArmIdleTimer(bool closed, bool hasProcess)
+    {
+        DisposeIdleTimer();
+
+        if (options.IdleSleepTimeout is not { } timeout
+            || timeout <= TimeSpan.Zero
+            || timeout == Timeout.InfiniteTimeSpan
+            || closed
+            || !hasProcess)
+        {
+            return;
+        }
+
+        _idleTimer = timeProvider.CreateTimer(_ => onIdleFired(), state: null, timeout, Timeout.InfiniteTimeSpan);
+    }
+
+    public void ArmTurnWatchdogs(ulong epoch, string turnId, TimeSpan turnTimeout)
+    {
+        DisposeTurnWatchdogs();
+
+        if (options.TurnStallTimeout > TimeSpan.Zero && options.TurnStallTimeout != Timeout.InfiniteTimeSpan)
+        {
+            _stallTimer = timeProvider.CreateTimer(
+                _ => onWatchdogExpired(epoch, WatchdogReason.TurnStall, turnId),
+                state: null,
+                options.TurnStallTimeout,
+                Timeout.InfiniteTimeSpan);
+        }
+
+        if (turnTimeout > TimeSpan.Zero && turnTimeout != Timeout.InfiniteTimeSpan)
+        {
+            _turnTimeoutTimer = timeProvider.CreateTimer(
+                _ => onWatchdogExpired(epoch, WatchdogReason.TurnTimeout, turnId),
+                state: null,
+                turnTimeout,
+                Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void ArmProcessUptimeTimer(ulong epoch)
+    {
+        DisposeProcessUptimeTimer();
+        if (options.MaxProcessUptime is { } maxUptime
+            && maxUptime > TimeSpan.Zero
+            && maxUptime != Timeout.InfiniteTimeSpan)
+        {
+            _processUptimeTimer = timeProvider.CreateTimer(
+                _ => onWatchdogExpired(epoch, WatchdogReason.MaxProcessUptime, null),
+                state: null,
+                maxUptime,
+                Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void ArmSessionLifetimeTimer()
+    {
+        if (options.MaxSessionLifetime is { } maxLife
+            && maxLife > TimeSpan.Zero
+            && maxLife != Timeout.InfiniteTimeSpan)
+        {
+            _sessionLifetimeTimer = timeProvider.CreateTimer(
+                _ => onWatchdogExpired(0, WatchdogReason.MaxSessionLifetime, null),
+                state: null,
+                maxLife,
+                Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    public void RearmStallTimer(ulong epoch, string turnId, TimeSpan delay)
+    {
+        Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
+        TimeSpan safeDelay = delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(50);
+        _stallTimer = timeProvider.CreateTimer(
+            _ => onWatchdogExpired(epoch, WatchdogReason.TurnStall, turnId),
+            state: null,
+            safeDelay,
+            Timeout.InfiniteTimeSpan);
+    }
+
+    public void DeferTurnTimeout()
+    {
+        _turnTimeoutDeferred = true;
+        Interlocked.Exchange(ref _turnTimeoutTimer, null)?.Dispose();
+    }
+
+    public void DeferStallCheck()
+    {
+        _stallCheckDeferred = true;
+        Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
+    }
+
+    public void DeferSessionLifetime()
+    {
+        _sessionLifetimeDeferred = true;
+        Interlocked.Exchange(ref _sessionLifetimeTimer, null)?.Dispose();
+    }
+
+    public bool TryConsumeDeferredSessionLifetime()
+    {
+        if (!_sessionLifetimeDeferred)
+        {
+            return false;
+        }
+
+        _sessionLifetimeDeferred = false;
+        return true;
+    }
+
+    public bool TryConsumeDeferredTurnWatchdogs()
+    {
+        if (!_stallCheckDeferred && !_turnTimeoutDeferred)
+        {
+            return false;
+        }
+
+        _stallCheckDeferred = false;
+        _turnTimeoutDeferred = false;
+        return true;
+    }
+
+    public void DisposeIdleTimer()
+    {
+        Interlocked.Exchange(ref _idleTimer, null)?.Dispose();
+    }
+
+    public void DisposeTurnWatchdogs()
+    {
+        Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
+        Interlocked.Exchange(ref _turnTimeoutTimer, null)?.Dispose();
+    }
+
+    public void DisposeProcessUptimeTimer()
+    {
+        Interlocked.Exchange(ref _processUptimeTimer, null)?.Dispose();
+    }
+
+    public void DisposeAllTimers()
+    {
+        DisposeIdleTimer();
+        DisposeTurnWatchdogs();
+        DisposeProcessUptimeTimer();
+        Interlocked.Exchange(ref _sessionLifetimeTimer, null)?.Dispose();
+    }
+
+    public async Task TerminateWithEscalationAsync(
+        IHarnessConnection? conn,
+        IProcessHandle? handle,
+        CancellationToken ct)
+    {
+        if (conn is not null)
+        {
+            try
+            {
+                await conn.CancelTurnAsync(ct).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException or TimeoutException)
+            {
+            }
+        }
+
+        if (handle is null)
+        {
+            return;
+        }
+
+        if (await WaitForProcessExitOrDelayAsync(handle, KillGracePeriod, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await SendSignalQuietlyAsync(handle, ProcessSignal.Terminate, ct).ConfigureAwait(false);
+        if (await WaitForProcessExitOrDelayAsync(handle, TerminateGracePeriod, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await SendSignalQuietlyAsync(handle, ProcessSignal.Kill, ct).ConfigureAwait(false);
+    }
+
+    public void RecordWatchdogKill(string reasonTag)
+    {
+        AgentSdkDiagnostics.ProcessWatchdogKills.Add(
+            1,
+            new KeyValuePair<string, object?>(AgentSdkDiagnostics.ProviderNameTag, provider.Value),
+            new KeyValuePair<string, object?>(AgentSdkDiagnostics.WatchdogReasonTag, reasonTag));
+    }
+
+    private async Task<bool> WaitForProcessExitOrDelayAsync(IProcessHandle handle, TimeSpan delay, CancellationToken ct)
+    {
+        try
+        {
+            Task<ProcessExitInfo> exitTask = handle.WaitForExitAsync(ct);
+            Task delayTask = Task.Delay(delay, timeProvider, ct);
+            Task finished = await Task.WhenAny(exitTask, delayTask).ConfigureAwait(false);
+            return ReferenceEquals(finished, exitTask);
+        }
+        catch (OperationCanceledException)
+        {
+            return true;
+        }
+    }
+
+    private static async Task SendSignalQuietlyAsync(IProcessHandle handle, ProcessSignal signal, CancellationToken ct)
+    {
+        try
+        {
+            await handle.SignalAsync(signal, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException or TimeoutException)
+        {
+        }
+    }
+}

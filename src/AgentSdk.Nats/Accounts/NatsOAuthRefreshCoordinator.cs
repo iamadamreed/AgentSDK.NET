@@ -3,6 +3,7 @@ using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
 using NATS.Client.Core;
 using NATS.Client.KeyValueStore;
 
@@ -281,18 +282,10 @@ public sealed class NatsOAuthRefreshCoordinator : IOAuthRefreshCoordinator
     private async Task<string?> TryGetUnknownLatchAsync(string latchKey, CancellationToken ct)
     {
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(latchKey, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (NatsOAuthUnknownLatchRecord? record, _, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsOAuthUnknownLatchRecord>(store, latchKey, _serializer, ct)
             .ConfigureAwait(false);
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return null;
-        }
-
-        NatsOAuthUnknownLatchRecord record = _serializer.Deserialize<NatsOAuthUnknownLatchRecord>(bytes);
-        return record.Reason;
+        return found ? record?.Reason : null;
     }
 
     private async Task PersistUnknownLatchAsync(
@@ -309,8 +302,8 @@ public sealed class NatsOAuthRefreshCoordinator : IOAuthRefreshCoordinator
             _ownerId,
             _timeProvider.GetUtcNow());
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        byte[] payload = _serializer.Serialize(record).ToArray();
-        await store.PutAsync(latchKey, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
+        await store.PutAsync(latchKey, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
     }
 
     private async Task FlushPendingResetAsync(string latchKey, CancellationToken ct)
@@ -338,20 +331,17 @@ public sealed class NatsOAuthRefreshCoordinator : IOAuthRefreshCoordinator
         try
         {
             INatsKVStore store = await GetMetaStoreAsync(CancellationToken.None).ConfigureAwait(false);
-            NatsResult<NatsKVEntry<byte[]>> entry = await store
-                .TryGetEntryAsync<byte[]>(latchKey, revision: 0, NatsRawSerializer<byte[]>.Default, CancellationToken.None)
+            (NatsOAuthUnknownLatchRecord? record, ulong revision, bool found) = await NatsKvCasHelper
+                .TryReadEntryAsync<NatsOAuthUnknownLatchRecord>(store, latchKey, _serializer, CancellationToken.None)
                 .ConfigureAwait(false);
-            if (!entry.Success
-                || entry.Value.Operation != NatsKVOperation.Put
-                || entry.Value.Value is not { Length: > 0 } bytes)
+            if (!found || record is null)
             {
                 return;
             }
 
-            NatsOAuthUnknownLatchRecord record = _serializer.Deserialize<NatsOAuthUnknownLatchRecord>(bytes);
             if (record.LatchedAtUtc <= resetAtUtc)
             {
-                await store.DeleteAsync(latchKey, new NatsKVDeleteOpts { Revision = entry.Value.Revision }, CancellationToken.None)
+                await store.DeleteAsync(latchKey, new NatsKVDeleteOpts { Revision = revision }, CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }

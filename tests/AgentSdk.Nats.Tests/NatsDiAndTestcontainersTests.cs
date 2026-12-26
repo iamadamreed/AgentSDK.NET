@@ -1,15 +1,19 @@
 using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
+using AgentSdk.Hosting.Processes.Sandbox;
 using AgentSdk.Nats.Client;
 using AgentSdk.Nats.DependencyInjection;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
 using AgentSdk.Session.Storage;
+using AgentSdk.Worker;
 using AgentSdk.WorkQueue;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using NATS.Client.Core;
 using Testcontainers.Nats;
 using TUnit.Assertions;
@@ -89,5 +93,81 @@ public sealed class NatsDiAndTestcontainersTests
                 await Assert.That(await journal.GetLastSequenceAsync(sid).ConfigureAwait(false)).IsEqualTo(1UL);
             }
         }
+    }
+
+    [Test]
+    public async Task AddAgentWorker_Preserves_Custom_ImplementationType_When_Decorated_With_Sandbox()
+    {
+        ServiceCollection services = new();
+        services.AddSingleton<IProcessHost, FakeProcessHost>();
+        services.AddAgentNats(opts =>
+        {
+            opts.Url = "nats://127.0.0.1:4222";
+            opts.SubjectPrefix = "di-worker-impl";
+            opts.Storage = StreamStorage.Memory;
+        });
+        services.AddAgentWorker(opts =>
+        {
+            opts.WorkerId = new WorkerId("w-impl");
+            opts.SandboxPolicy = new SandboxPolicy();
+        });
+
+        ServiceProvider provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            FakeProcessHost.CreatedCount = 0;
+            IProcessHost resolved = provider.GetRequiredService<IProcessHost>();
+            await Assert.That(resolved).IsTypeOf<SandboxedProcessHost>();
+            await Assert.That(FakeProcessHost.CreatedCount).IsEqualTo(1);
+        }
+    }
+
+    [Test]
+    public async Task AddAgentWorker_DoubleRegistration_Is_Idempotent()
+    {
+        ServiceCollection services = new();
+        services.AddSingleton<IProcessHost, FakeProcessHost>();
+        services.AddAgentNats(opts =>
+        {
+            opts.Url = "nats://127.0.0.1:4222";
+            opts.SubjectPrefix = "di-worker-idemp";
+            opts.Storage = StreamStorage.Memory;
+        });
+        services.AddAgentWorker(opts =>
+        {
+            opts.WorkerId = new WorkerId("w-idemp");
+            opts.SandboxPolicy = new SandboxPolicy();
+        });
+        services.AddAgentWorker(opts =>
+        {
+            opts.WorkerId = new WorkerId("w-idemp");
+            opts.SandboxPolicy = new SandboxPolicy();
+        });
+
+        ServiceProvider provider = services.BuildServiceProvider();
+        await using (provider.ConfigureAwait(false))
+        {
+            List<IHostedService> hostedServices = [.. provider.GetServices<IHostedService>()];
+            await Assert.That(hostedServices.Count(static s => s is AgentWorkerService)).IsEqualTo(1);
+
+            IProcessHost resolved = provider.GetRequiredService<IProcessHost>();
+            await Assert.That(resolved).IsTypeOf<SandboxedProcessHost>();
+        }
+    }
+
+    private sealed class FakeProcessHost : IProcessHost
+    {
+        public static int CreatedCount { get; set; }
+
+        public FakeProcessHost()
+        {
+            CreatedCount++;
+        }
+
+        public Task<IProcessHandle> LaunchAsync(ProcessLaunchRequest request, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
+        public Task<IProcessHandle?> TryReattachAsync(SessionId sessionId, ulong agentEpoch, CancellationToken ct = default) =>
+            throw new NotSupportedException();
     }
 }

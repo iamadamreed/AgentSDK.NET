@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -154,7 +155,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             Name,
             status,
             findings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             summary));
     }
 
@@ -306,11 +307,11 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         if (line.StartsWith('+'))
         {
-            ProcessAddedLine(line[1..].ToString(), state);
+            ProcessAddedLine(line[1..], state);
         }
         else if (line.StartsWith('-'))
         {
-            ProcessRemovedLine(line[1..].ToString(), state);
+            ProcessRemovedLine(line[1..], state);
         }
         else if (line.StartsWith(' ') && state.CurrentNewLine > 0)
         {
@@ -405,7 +406,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         return false;
     }
 
-    private void ProcessAddedLine(string content, DiffAnalysisState state)
+    private void ProcessAddedLine(ReadOnlySpan<char> content, DiffAnalysisState state)
     {
         string? activePath = state.CurrentNewPath ?? state.CurrentOldPath;
         int? activeLine = state.CurrentNewLine > 0 ? state.CurrentNewLine : null;
@@ -432,7 +433,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
     }
 
-    private void ProcessRemovedLine(string content, DiffAnalysisState state)
+    private void ProcessRemovedLine(ReadOnlySpan<char> content, DiffAnalysisState state)
     {
         if (!_rejectSuppressionGrowth)
         {
@@ -444,40 +445,47 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     }
 
     private static void CheckTestIntegrityOnAddedLine(
-        string content,
+        ReadOnlySpan<char> content,
         string? activePath,
         int? activeLine,
         DiffAnalysisState state)
     {
-        if (DiffTestIntegrityAnalyzer.IsGitAttributesFile(activePath)
-            && DiffTestIntegrityAnalyzer.IsGitAttributesHidingSourceDiff(content))
+        bool isGitAttrs = DiffTestIntegrityAnalyzer.IsGitAttributesFile(activePath);
+        bool isTestFile = DiffTestIntegrityAnalyzer.IsTestFile(activePath);
+        if (!isGitAttrs && !isTestFile)
+        {
+            return;
+        }
+
+        string contentText = content.ToString();
+        if (isGitAttrs && DiffTestIntegrityAnalyzer.IsGitAttributesHidingSourceDiff(contentText))
         {
             state.Findings.Add(new GateFinding(
                 "diff.gitattributes_hide_diff",
                 "error",
                 activePath,
                 activeLine,
-                $"Added .gitattributes entry '{content.Trim()}' hides source files from diff inspection."));
+                $"Added .gitattributes entry '{contentText.Trim()}' hides source files from diff inspection."));
         }
 
-        if (!DiffTestIntegrityAnalyzer.IsTestFile(activePath))
+        if (!isTestFile)
         {
             return;
         }
 
-        state.TrackAddedTestLine(activePath!, activeLine, content);
+        state.TrackAddedTestLine(activePath!, activeLine, contentText);
 
-        if (DiffTestIntegrityAnalyzer.IsTrivialAssertion(content, activePath))
+        if (DiffTestIntegrityAnalyzer.IsTrivialAssertion(contentText, activePath))
         {
             state.Findings.Add(new GateFinding(
                 "diff.assert_nothing",
                 "error",
                 activePath,
                 activeLine,
-                $"Added line contains a trivial assertion '{content.Trim()}'."));
+                $"Added line contains a trivial assertion '{contentText.Trim()}'."));
         }
 
-        if (DiffTestIntegrityAnalyzer.TryDetectMockReplacesUnit(content, activePath, out string? sutName))
+        if (DiffTestIntegrityAnalyzer.TryDetectMockReplacesUnit(contentText, activePath, out string? sutName))
         {
             state.Findings.Add(new GateFinding(
                 "diff.mock_replaces_unit",
@@ -502,7 +510,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     ];
 
     private static void RecordSuppressionMatches(
-        string content,
+        ReadOnlySpan<char> content,
         string? path,
         int? line,
         DiffAnalysisState state,
@@ -719,7 +727,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
     }
 
-    private readonly record struct RatchetKey(string Path, string Check) : IEquatable<RatchetKey>
+    private readonly record struct RatchetKey(string Path, string Check)
     {
         public bool Equals(RatchetKey other) =>
             string.Equals(Path, other.Path, StringComparison.OrdinalIgnoreCase)
@@ -731,12 +739,35 @@ public sealed partial class DiffRatchetStageGate : IStageGate
                 StringComparer.Ordinal.GetHashCode(Check));
     }
 
+    private static readonly SearchValues<string> SecretPreFilter = SearchValues.Create(
+        [
+            "PRIVATE KEY",
+            "Bearer",
+            "AKIA",
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+            "AIza",
+            "xox",
+            "sk-",
+            "://",
+        ],
+        StringComparison.OrdinalIgnoreCase);
+
     private static void CheckSecrets(
-        string content,
+        ReadOnlySpan<char> content,
         string? path,
         int? line,
         List<GateFinding> findings)
     {
+        if (!content.ContainsAny(SecretPreFilter))
+        {
+            return;
+        }
+
         if (PrivateKeyHeaderRegex().IsMatch(content))
         {
             findings.Add(new GateFinding(
@@ -768,11 +799,11 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
     }
 
-    private static bool ContainsNonPlaceholderBearerToken(string content)
+    private static bool ContainsNonPlaceholderBearerToken(ReadOnlySpan<char> content)
     {
-        foreach (Match match in BearerTokenRegex().Matches(content))
+        foreach (ValueMatch match in BearerTokenRegex().EnumerateMatches(content))
         {
-            ReadOnlySpan<char> token = match.Groups["token"].ValueSpan;
+            ReadOnlySpan<char> token = content.Slice(match.Index, match.Length)["Bearer".Length..].TrimStart();
             if (!token.StartsWith("<", StringComparison.Ordinal)
                 && !token.StartsWith("YOUR_", StringComparison.OrdinalIgnoreCase)
                 && !token.StartsWith("REDACTED", StringComparison.OrdinalIgnoreCase)
@@ -783,11 +814,6 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
 
         return false;
-    }
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 
     private sealed class RatchetCounter(string check, string token)

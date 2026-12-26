@@ -8,6 +8,7 @@ using AgentSdk.Capabilities.Tools;
 using AgentSdk.Hosting.Processes.Testing;
 using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
+using AgentSdk.Testing;
 using Microsoft.Extensions.Time.Testing;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
@@ -347,7 +348,7 @@ public sealed class M10StageGatesAndStatechartHardeningTests
     {
         FakeTimeProvider time = new(BaseTime);
         InMemoryArtifactStore store = new(time);
-        StubAgentClient client = new();
+        FakeAgentClient client = new();
 
         CrossModelReviewStageGate strictGate = new(
             "strict-review",
@@ -367,7 +368,7 @@ public sealed class M10StageGatesAndStatechartHardeningTests
 
         await Assert.That(missingInputs.Status).IsEqualTo(GateStatus.FailedRetryable);
         await Assert.That(missingInputs.Findings.Count).IsEqualTo(3);
-        await Assert.That(client.CallCount).IsEqualTo(0);
+        await Assert.That(client.RunRequests.Count).IsEqualTo(0);
 
         CrossModelReviewStageGate writablePolicyGate = new(
             "write-review",
@@ -385,7 +386,7 @@ public sealed class M10StageGatesAndStatechartHardeningTests
 
         await Assert.That(writePolicyVerdict.Status).IsEqualTo(GateStatus.FailedTerminal);
         await Assert.That(writePolicyVerdict.Findings[0].Check).IsEqualTo("review.read_only_violation");
-        await Assert.That(client.CallCount).IsEqualTo(0);
+        await Assert.That(client.RunRequests.Count).IsEqualTo(0);
 
         GateVerdict metadataViolation = await strictGate.EvaluateAsync(new StageGateContext
         {
@@ -399,7 +400,7 @@ public sealed class M10StageGatesAndStatechartHardeningTests
 
         await Assert.That(metadataViolation.Status).IsEqualTo(GateStatus.FailedTerminal);
         await Assert.That(metadataViolation.Findings[0].Check).IsEqualTo("review.read_only_violation");
-        await Assert.That(client.CallCount).IsEqualTo(0);
+        await Assert.That(client.RunRequests.Count).IsEqualTo(0);
     }
 
     // -------------------------------------------------------------------------
@@ -531,50 +532,6 @@ public sealed class M10StageGatesAndStatechartHardeningTests
         ExitReason = ProcessExitReason.Normal,
         ExitAfterInitialOutput = true,
     };
-
-    private sealed class StubAgentClient : IAgentClient
-    {
-        public int CallCount { get; private set; }
-
-        public Task<AgentRunResult> RunAsync(AgentRunRequest request, CancellationToken ct = default)
-        {
-            CallCount++;
-            TurnResult turn = new()
-            {
-                SessionId = new SessionId("stub-rev"),
-                TurnId = "t1",
-                SendKey = "k1",
-                Outcome = TurnOutcome.Success,
-                ResponseText = """{"approved":true,"summary":"ok","findings":[]}""",
-            };
-
-            return Task.FromResult(new AgentRunResult(turn, new SessionSnapshot
-            {
-                SessionId = turn.SessionId,
-                Provider = request.Session.ProviderOverride ?? AgentProviderId.Antigravity,
-            }));
-        }
-
-        public Task<IAgentSession> CreateSessionAsync(AgentSessionOptions options, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> AttachSessionAsync(SessionId sessionId, SessionAttachOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> ForkSessionAsync(SessionId sourceSessionId, SessionForkOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public IAsyncEnumerable<AgentEvent> StreamRunAsync(AgentRunRequest request, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(SessionFilter? filter = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkerNodeInfo>> ListWorkersAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-    }
 
     private static string CreateTempDirectory()
     {

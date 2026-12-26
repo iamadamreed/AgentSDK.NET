@@ -14,23 +14,6 @@ namespace AgentSdk.Nats.Serialization;
 /// </summary>
 internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
 {
-    private static readonly HashSet<string> KnownDiscriminators = new(StringComparer.Ordinal)
-    {
-        "state",
-        "turn",
-        "item",
-        "delta",
-        "interaction_requested",
-        "interaction_resolved",
-        "send_admitted",
-        "usage",
-        "quota",
-        "agent_proc",
-        "notice",
-        "flow",
-        "unknown",
-    };
-
     private readonly IAgentSerializer _inner;
 
     public NatsLenientAgentEventSerializer(IAgentSerializer inner)
@@ -58,8 +41,8 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
     internal static AgentEvent DeserializeAgentEventLenient(ReadOnlySpan<byte> payload, IAgentSerializer inner)
     {
         IAgentSerializer target = inner is NatsLenientAgentEventSerializer lenient ? lenient._inner : inner;
-        string? discriminator = TryReadTopLevelDiscriminator(payload);
-        if (discriminator is null || KnownDiscriminators.Contains(discriminator))
+        string? unknownDiscriminator = TryReadUnknownTopLevelDiscriminator(payload);
+        if (unknownDiscriminator is null)
         {
             return target.Deserialize<AgentEvent>(payload);
         }
@@ -68,7 +51,7 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
         AgentSdkDiagnostics.UnknownEvents.Add(
             1,
             new KeyValuePair<string, object?>("wire.format", "json"),
-            new KeyValuePair<string, object?>("wire.discriminator", discriminator));
+            new KeyValuePair<string, object?>("wire.discriminator", unknownDiscriminator));
 
         using JsonDocument doc = JsonDocument.Parse(rawJson);
         JsonElement root = doc.RootElement;
@@ -84,12 +67,12 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
             SourceTimestampUtc = ReadDateTimeOffset(root, "sourceTimestampUtc"),
             PublishedAtUtc = ReadDateTimeOffset(root, "publishedAtUtc"),
             EventId = ReadRequiredString(root, "eventId", "unknown"),
-            RawDiscriminator = discriminator,
+            RawDiscriminator = unknownDiscriminator,
             RawPayloadJson = rawJson,
         };
     }
 
-    private static string? TryReadTopLevelDiscriminator(ReadOnlySpan<byte> payload)
+    private static string? TryReadUnknownTopLevelDiscriminator(ReadOnlySpan<byte> payload)
     {
         Utf8JsonReader reader = new(payload);
         if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
@@ -117,7 +100,12 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
 
             if (isType)
             {
-                return reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+                if (reader.TokenType != JsonTokenType.String || IsKnownDiscriminator(ref reader))
+                {
+                    return null;
+                }
+
+                return reader.GetString();
             }
 
             reader.Skip();
@@ -125,6 +113,21 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
 
         return null;
     }
+
+    private static bool IsKnownDiscriminator(ref Utf8JsonReader reader) =>
+        reader.ValueTextEquals("state"u8)
+        || reader.ValueTextEquals("turn"u8)
+        || reader.ValueTextEquals("item"u8)
+        || reader.ValueTextEquals("delta"u8)
+        || reader.ValueTextEquals("interaction_requested"u8)
+        || reader.ValueTextEquals("interaction_resolved"u8)
+        || reader.ValueTextEquals("send_admitted"u8)
+        || reader.ValueTextEquals("usage"u8)
+        || reader.ValueTextEquals("quota"u8)
+        || reader.ValueTextEquals("agent_proc"u8)
+        || reader.ValueTextEquals("notice"u8)
+        || reader.ValueTextEquals("flow"u8)
+        || reader.ValueTextEquals("unknown"u8);
 
     private static bool TryGetPropertyIgnoreCase(JsonElement root, string name, out JsonElement value)
     {

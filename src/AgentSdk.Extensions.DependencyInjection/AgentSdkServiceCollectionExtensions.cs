@@ -76,18 +76,23 @@ public static class AgentSdkServiceCollectionExtensions
         AgentSdkOptions options = new();
         configure?.Invoke(options);
 
+        int countBefore = services.Count;
         services.TryAddSingleton(options);
+        bool optionsAdded = services.Count > countBefore;
         services.TryAddSingleton(TimeProvider.System);
 
-        RegisterHostingAndCapabilities(services, options);
+        RegisterHostingAndCapabilities(services, options, optionsAdded);
         RegisterSessionAndOrchestration(services);
 
         return services;
     }
 
-    private static void RegisterHostingAndCapabilities(IServiceCollection services, AgentSdkOptions options)
+    private static void RegisterHostingAndCapabilities(
+        IServiceCollection services,
+        AgentSdkOptions options,
+        bool optionsAdded)
     {
-        if (options.RegisterLocalProcessHost)
+        if (optionsAdded && options.RegisterLocalProcessHost)
         {
             services.TryAddSingleton<IProcessHost>(static sp =>
                 new LocalProcessHost(

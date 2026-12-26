@@ -173,7 +173,7 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(spec);
 
-        if (spec.Effort is not ReasoningEffort effort)
+        if (spec.Effort is not { } effort)
         {
             return;
         }

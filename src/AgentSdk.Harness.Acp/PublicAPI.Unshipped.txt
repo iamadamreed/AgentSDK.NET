@@ -33,6 +33,7 @@ virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.GetInitialSessionConfigOpt
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.MapCanonicalToolKind(string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.NegotiateCapabilities(System.Text.Json.JsonElement initializeResult) -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.RequiresPostForkSessionLoad.get -> bool
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ResolveUsageElement(System.Text.Json.JsonElement container) -> System.Text.Json.JsonElement
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.TryExtractProviderEvents(string! method, System.Text.Json.JsonElement parameters, ulong sourceLine, System.DateTimeOffset readAtUtc, System.Collections.Generic.IList<AgentSdk.Abstractions.Events.AgentEvent!>! events) -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteForkSessionParams(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteSessionOpenMeta(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void

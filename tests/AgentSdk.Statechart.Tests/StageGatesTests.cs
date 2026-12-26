@@ -14,6 +14,7 @@ using AgentSdk.Hosting.Processes.Testing;
 using AgentSdk.Session;
 using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
+using AgentSdk.Testing;
 using Microsoft.Extensions.Time.Testing;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
@@ -501,7 +502,21 @@ public sealed class StageGatesTests
     public async Task CrossModelReviewStageGate_Exports_Valid_Draft202012_ReviewVerdict_Schema()
     {
         FakeTimeProvider time = new(BaseTime);
-        CapturingAgentClient client = new();
+        FakeAgentClient client = new();
+        client.EnqueueRunResult(new AgentRunResult(
+            new TurnResult
+            {
+                SessionId = new SessionId("cap-1"),
+                TurnId = "t1",
+                SendKey = "k1",
+                Outcome = TurnOutcome.Success,
+                ResponseText = """{"approved":true,"summary":"ok","findings":[]}""",
+            },
+            new SessionSnapshot
+            {
+                SessionId = new SessionId("cap-1"),
+                Provider = AgentProviderId.Antigravity,
+            }));
         CrossModelReviewStageGate reviewGate = new("cross-review", client, AgentProviderId.Antigravity, timeProvider: time);
 
         GateVerdict reviewVerdict = await reviewGate.EvaluateAsync(new StageGateContext
@@ -512,7 +527,7 @@ public sealed class StageGatesTests
         }).ConfigureAwait(false);
 
         await Assert.That(reviewVerdict.Status).IsEqualTo(GateStatus.Passed);
-        string? exportedSchema = client.CapturedOutputJsonSchema;
+        string? exportedSchema = client.RunRequests[0].Session.OutputJsonSchema;
         await Assert.That(string.IsNullOrWhiteSpace(exportedSchema)).IsFalse();
 
         InMemoryArtifactStore store = new(time);
@@ -580,50 +595,6 @@ public sealed class StageGatesTests
         await Assert.That(verdict.Findings.Any(static f =>
             string.Equals(f.Check, "risk.line_count", StringComparison.Ordinal)
             && f.Message.Contains("4 line(s)", StringComparison.Ordinal))).IsTrue();
-    }
-
-    private sealed class CapturingAgentClient : IAgentClient
-    {
-        public string? CapturedOutputJsonSchema { get; private set; }
-
-        public Task<AgentRunResult> RunAsync(AgentRunRequest request, CancellationToken ct = default)
-        {
-            CapturedOutputJsonSchema = request.Session.OutputJsonSchema;
-            TurnResult turn = new()
-            {
-                SessionId = new SessionId("cap-1"),
-                TurnId = "t1",
-                SendKey = "k1",
-                Outcome = TurnOutcome.Success,
-                ResponseText = """{"approved":true,"summary":"ok","findings":[]}""",
-            };
-
-            return Task.FromResult(new AgentRunResult(turn, new SessionSnapshot
-            {
-                SessionId = turn.SessionId,
-                Provider = request.Session.ProviderOverride ?? AgentProviderId.Antigravity,
-            }));
-        }
-
-        public Task<IAgentSession> CreateSessionAsync(AgentSessionOptions options, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> AttachSessionAsync(SessionId sessionId, SessionAttachOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IAgentSession> ForkSessionAsync(SessionId sourceSessionId, SessionForkOptions? options = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public IAsyncEnumerable<AgentEvent> StreamRunAsync(AgentRunRequest request, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SessionSummary>> ListSessionsAsync(SessionFilter? filter = null, CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkerNodeInfo>> ListWorkersAsync(CancellationToken ct = default) =>
-            throw new NotSupportedException();
-
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }
 
     private static DirectAgentClient CreateReviewClient(
