@@ -1186,6 +1186,8 @@ AgentSdk.Abstractions.Security.ICredentialResolver
 AgentSdk.Abstractions.Security.ICredentialResolver.ResolveSecretAsync(string! key, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 AgentSdk.Abstractions.Security.SecretRedactor
 AgentSdk.Abstractions.Security.SsrfAddressClassifier
+AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter
+AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.AgentProviderIdStringJsonConverter() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext(System.Text.Json.JsonSerializerOptions! options) -> void
@@ -1194,11 +1196,15 @@ AgentSdk.Abstractions.Serialization.IAgentSerializer.ContentType.get -> string!
 AgentSdk.Abstractions.Serialization.IAgentSerializer.Deserialize<T>(System.ReadOnlySpan<byte> payload) -> T
 AgentSdk.Abstractions.Serialization.IAgentSerializer.SchemaVersion.get -> string!
 AgentSdk.Abstractions.Serialization.IAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+AgentSdk.Abstractions.Serialization.IAgentSerializer.Serialize<T>(T value, System.Buffers.IBufferWriter<byte>! writer) -> void
+AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter
+AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.ReadOnlySetStringJsonConverter() -> void
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.ContentType.get -> string!
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.Deserialize<T>(System.ReadOnlySpan<byte> payload) -> T
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SchemaVersion.get -> string!
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.Serialize<T>(T value, System.Buffers.IBufferWriter<byte>! writer) -> void
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SystemTextJsonAgentSerializer(System.Text.Json.JsonSerializerOptions! options) -> void
 AgentSdk.Abstractions.Serialization.SystemTextJsonAgentSerializer.SystemTextJsonAgentSerializer(params System.Text.Json.Serialization.Metadata.IJsonTypeInfoResolver![]! additionalResolvers) -> void
 AgentSdk.Abstractions.Sessions.AgentRunRequest
@@ -1792,6 +1798,12 @@ override AgentSdk.Abstractions.Sessions.TurnResult.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Sessions.TurnResult.GetHashCode() -> int
 override AgentSdk.Abstractions.Sessions.TurnResult.ToString() -> string!
 override AgentSdk.Abstractions.Sessions.TurnUsage.Equals(object? obj) -> bool
+override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Identifiers.AgentProviderId value, System.Text.Json.JsonSerializerOptions! options) -> void
+override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Identifiers.AgentProviderId value, System.Text.Json.JsonSerializerOptions! options) -> void
+override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Collections.Generic.IReadOnlySet<string!>!
+override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, System.Collections.Generic.IReadOnlySet<string!>! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override AgentSdk.Abstractions.Sessions.TurnUsage.GetHashCode() -> int
 override AgentSdk.Abstractions.Sessions.TurnUsage.ToString() -> string!
 override AgentSdk.Abstractions.Sessions.WorkerNodeInfo.Equals(object? obj) -> bool
