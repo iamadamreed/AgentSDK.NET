@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Holder;
 
@@ -76,10 +77,11 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
             AllowSynchronousContinuations = false,
         });
 
-        _readerTask = Task.Run(PumpIncomingAsync);
+        _readerTask = BackgroundTaskRunner.RunDetached(PumpIncomingAsync);
         if (_options.LeaseRenewInterval > TimeSpan.Zero)
         {
-            _renewTimer = _timeProvider.CreateTimer(
+            _renewTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                _timeProvider,
                 static state => ((HolderProcessHandle)state!).TriggerBackgroundRenew(),
                 this,
                 _options.LeaseRenewInterval,
@@ -435,21 +437,23 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
             return;
         }
 
-        _ = Task.Run(async () =>
+        _ = RenewLeaseBestEffortAsync();
+    }
+
+    private async Task RenewLeaseBestEffortAsync()
+    {
+        try
         {
-            try
-            {
-                _ = await RenewLeaseAsync(ct: _readerCts.Token).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or TimeoutException)
-            {
-                // Best-effort periodic renewal.
-            }
-            finally
-            {
-                Interlocked.Exchange(ref _renewing, 0);
-            }
-        });
+            _ = await RenewLeaseAsync(ct: _readerCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or OperationCanceledException or TimeoutException)
+        {
+            // Best-effort periodic renewal.
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _renewing, 0);
+        }
     }
 
     private Task SendCommandAsync(HolderIpcCommand command, CancellationToken ct)

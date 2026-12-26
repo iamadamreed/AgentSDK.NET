@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Hosting;
@@ -18,8 +19,10 @@ public sealed partial class HolderServer : IAsyncDisposable
     internal const string LockFileName = "holder.lock";
 
     private const int DefaultStdoutDrainMs = 1500;
+    private const int MaxConcurrentClients = 16;
     private static readonly TimeSpan s_minTimerInterval = TimeSpan.FromMilliseconds(100);
     private static readonly TimeSpan s_maxTimerInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan s_drainWait = TimeSpan.FromSeconds(2);
 
     private readonly string _stateDirectory;
     private readonly ProcessLaunchRequest _request;
@@ -28,6 +31,8 @@ public sealed partial class HolderServer : IAsyncDisposable
     private readonly ILogger<HolderServer>? _logger;
     private readonly CancellationTokenSource _serverCts = new();
     private readonly SemaphoreSlim _dispatchGate = new(1, 1);
+    private readonly SemaphoreSlim _clientSlots = new(MaxConcurrentClients, MaxConcurrentClients);
+    private readonly ConcurrentDictionary<Task, byte> _activeClients = new();
     private readonly TaskCompletionSource _completionTcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly Lock _leaseGate = new();
     private readonly Lock _clientGate = new();
@@ -153,7 +158,7 @@ public sealed partial class HolderServer : IAsyncDisposable
         DisconnectActiveClient();
 
         await TerminateChildIfRunningAsync().ConfigureAwait(false);
-        await AwaitBackgroundTasksAsync().ConfigureAwait(false);
+        bool allClientsDrained = await AwaitBackgroundTasksAsync().ConfigureAwait(false);
 
         if (_childHandle is not null)
         {
@@ -169,6 +174,11 @@ public sealed partial class HolderServer : IAsyncDisposable
         if (_lockFile is not null)
         {
             await _lockFile.DisposeAsync().ConfigureAwait(false);
+        }
+
+        if (allClientsDrained)
+        {
+            _clientSlots.Dispose();
         }
 
         _serverCts.Dispose();
@@ -213,17 +223,18 @@ public sealed partial class HolderServer : IAsyncDisposable
 
     private void StartBackgroundLoops()
     {
-        _stdoutTask = Task.Run(PumpStdoutAsync);
-        _stderrTask = Task.Run(PumpStderrAsync);
-        _exitTask = Task.Run(MonitorChildExitAsync);
-        _acceptTask = Task.Run(AcceptClientsLoopAsync);
+        _stdoutTask = BackgroundTaskRunner.RunDetached(PumpStdoutAsync);
+        _stderrTask = BackgroundTaskRunner.RunDetached(PumpStderrAsync);
+        _exitTask = BackgroundTaskRunner.RunDetached(MonitorChildExitAsync);
+        _acceptTask = BackgroundTaskRunner.RunDetached(AcceptClientsLoopAsync);
 
         TimeSpan quarterTtl = TimeSpan.FromTicks(_parentLeaseTtl.Ticks / 4);
         TimeSpan interval = quarterTtl < s_minTimerInterval
             ? s_minTimerInterval
             : (quarterTtl > s_maxTimerInterval ? s_maxTimerInterval : quarterTtl);
 
-        _leaseTimer = _timeProvider.CreateTimer(
+        _leaseTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            _timeProvider,
             static state => ((HolderServer)state!).CheckLeaseExpiration(),
             this,
             interval,
@@ -420,7 +431,48 @@ public sealed partial class HolderServer : IAsyncDisposable
                 break;
             }
 
-            _ = Task.Run(() => ServeClientAsync(stream));
+#pragma warning disable VSTHRD103 // Timeout of 0ms is a non-blocking try-acquire.
+            if (_serverCts.IsCancellationRequested || Volatile.Read(ref _disposed) != 0 || !_clientSlots.Wait(0, CancellationToken.None))
+#pragma warning restore VSTHRD103
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+                continue;
+            }
+
+            Task clientTask;
+            try
+            {
+                clientTask = BackgroundTaskRunner.RunDetached(() => ServeClientWithSlotAsync(stream));
+            }
+            catch
+            {
+                _clientSlots.Release();
+                await stream.DisposeAsync().ConfigureAwait(false);
+                throw;
+            }
+
+            if (!clientTask.IsCompleted)
+            {
+                _activeClients.TryAdd(clientTask, 0);
+                _ = clientTask.ContinueWith(
+                    static (completed, state) => ((ConcurrentDictionary<Task, byte>)state!).TryRemove(completed, out _),
+                    _activeClients,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+    }
+
+    private async Task ServeClientWithSlotAsync(Stream stream)
+    {
+        try
+        {
+            await ServeClientAsync(stream).ConfigureAwait(false);
+        }
+        finally
+        {
+            _clientSlots.Release();
         }
     }
 
@@ -624,17 +676,27 @@ public sealed partial class HolderServer : IAsyncDisposable
             return;
         }
 
-        _ = Task.Run(TerminateForLeaseExpiryAsync);
+        _ = TerminateForLeaseExpiryAsync();
     }
 
     private async Task TerminateForLeaseExpiryAsync()
     {
-        if (_logger is not null)
+        try
         {
-            LogLeaseExpired(_logger, _request.SessionId.Value, _request.AgentEpoch);
-        }
+            if (_logger is not null)
+            {
+                LogLeaseExpired(_logger, _request.SessionId.Value, _request.AgentEpoch);
+            }
 
-        await TerminateChildIfRunningAsync().ConfigureAwait(false);
+            await TerminateChildIfRunningAsync().ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (_logger is not null)
+            {
+                LogLeaseExpiryTerminationFailed(_logger, ex, _request.SessionId.Value, _request.AgentEpoch);
+            }
+        }
     }
 
     [LoggerMessage(
@@ -642,6 +704,12 @@ public sealed partial class HolderServer : IAsyncDisposable
         Level = LogLevel.Warning,
         Message = "Parent lease expired for session {SessionId} epoch {AgentEpoch}; terminating child process.")]
     private static partial void LogLeaseExpired(ILogger logger, string sessionId, ulong agentEpoch);
+
+    [LoggerMessage(
+        EventId = 2003,
+        Level = LogLevel.Warning,
+        Message = "Failed to terminate child process after lease expiration for session {SessionId} epoch {AgentEpoch}.")]
+    private static partial void LogLeaseExpiryTerminationFailed(ILogger logger, Exception ex, string sessionId, ulong agentEpoch);
 
     private async Task TerminateChildIfRunningAsync()
     {
@@ -660,9 +728,8 @@ public sealed partial class HolderServer : IAsyncDisposable
         }
     }
 
-    private async Task AwaitBackgroundTasksAsync()
+    private async Task<bool> AwaitBackgroundTasksAsync()
     {
-        TimeSpan wait = TimeSpan.FromSeconds(2);
 #pragma warning disable VSTHRD003
         Task?[] tasks = [_stdoutTask, _stderrTask, _exitTask, _acceptTask];
         for (int i = 0; i < tasks.Length; i++)
@@ -670,8 +737,28 @@ public sealed partial class HolderServer : IAsyncDisposable
             Task? task = tasks[i];
             if (task is not null)
             {
-                await task.WaitAsync(wait).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await task.WaitAsync(s_drainWait).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             }
+        }
+
+        Task[] activeSnapshot = [.. _activeClients.Keys];
+        if (activeSnapshot.Length == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+            await Task.WhenAll(activeSnapshot).WaitAsync(s_drainWait).ConfigureAwait(false);
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or IOException)
+        {
+            return true;
         }
 #pragma warning restore VSTHRD003
     }

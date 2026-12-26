@@ -110,36 +110,22 @@ internal static class AccountProbeHelpers
         CancellationToken callerCt)
     {
         StringBuilder stdout = new();
-        int totalBytes = 0;
-        bool truncated = false;
 
         Task stderrTask = DrainStderrAsync(handle, linkedCt);
-        Task stdoutTask = Task.Run(async () =>
-        {
-            await foreach (TimestampedLine line in handle.ReadLinesAsync(afterLine: 0, linkedCt).ConfigureAwait(false))
-            {
-                int addedBytes = line.Payload.Length + 1;
-                if (totalBytes + addedBytes > MaxStdoutBytes)
-                {
-                    truncated = true;
-                    break;
-                }
-
-                totalBytes += addedBytes;
-                stdout.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
-            }
-        }, linkedCt);
+        Task<bool> stdoutTask = DrainStdoutAsync(handle, stdout, linkedCt);
 
         try
         {
             ProcessExitInfo exitInfo = await handle.WaitForExitAsync(linkedCt).ConfigureAwait(false);
             await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            bool truncated = stdoutTask.IsCompletedSuccessfully && stdoutTask.Result;
             return (exitInfo, stdout.ToString(), TimedOut: false, truncated, Error: null);
         }
         catch (OperationCanceledException) when (!callerCt.IsCancellationRequested)
         {
             await TryKillQuietlyAsync(handle).ConfigureAwait(false);
             await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            bool truncated = stdoutTask.IsCompletedSuccessfully && stdoutTask.Result;
             return (null, stdout.ToString(), TimedOut: true, truncated, "Probe timed out.");
         }
         catch (OperationCanceledException)
@@ -147,6 +133,24 @@ internal static class AccountProbeHelpers
             await TryKillQuietlyAsync(handle).ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static async Task<bool> DrainStdoutAsync(IProcessHandle handle, StringBuilder stdout, CancellationToken ct)
+    {
+        int totalBytes = 0;
+        await foreach (TimestampedLine line in handle.ReadLinesAsync(afterLine: 0, ct).ConfigureAwait(false))
+        {
+            int addedBytes = line.Payload.Length + 1;
+            if (totalBytes + addedBytes > MaxStdoutBytes)
+            {
+                return true;
+            }
+
+            totalBytes += addedBytes;
+            stdout.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+        }
+
+        return false;
     }
 
     private static async Task DrainStderrAsync(IProcessHandle handle, CancellationToken ct)

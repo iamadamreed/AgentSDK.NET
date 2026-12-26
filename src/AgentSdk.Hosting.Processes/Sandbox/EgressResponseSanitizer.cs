@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.Text;
 using AgentSdk.Abstractions.Security;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -40,7 +41,7 @@ internal static class EgressResponseSanitizer
         List<string> secrets,
         CancellationToken ct)
     {
-        ArrayBufferWriter<byte> rawBuffer = new(4096);
+        using PooledBufferWriter rawBuffer = new(4096);
         int readLength = await ReadBoundedIntoAsync(upstream, rawBuffer, maxResponseBytes, ct).ConfigureAwait(false);
         ReadOnlyMemory<byte> raw = rawBuffer.WrittenMemory;
 
@@ -64,10 +65,10 @@ internal static class EgressResponseSanitizer
         ReadOnlyMemory<byte> rawBody = raw[headerEnd..];
         string sanitizedHeaders = BuildSanitizedResponseHeaders(lines, secrets, out bool isChunked, out bool isTextBody);
 
+        using PooledBufferWriter? decodedChunked = isChunked ? new PooledBufferWriter(Math.Max(1, rawBody.Length)) : null;
         ReadOnlyMemory<byte> body = rawBody;
-        if (isChunked)
+        if (decodedChunked is not null)
         {
-            ArrayBufferWriter<byte> decodedChunked = new(rawBody.Length);
             DecodeChunkedBody(rawBody.Span, decodedChunked);
             body = decodedChunked.WrittenMemory;
         }
@@ -209,7 +210,7 @@ internal static class EgressResponseSanitizer
 
     private static byte[] ReplaceAllBytes(ReadOnlySpan<byte> source, ReadOnlySpan<byte> needle, ReadOnlySpan<byte> replacement)
     {
-        ArrayBufferWriter<byte> writer = new(source.Length);
+        using PooledBufferWriter writer = new(Math.Max(1, source.Length));
         ReadOnlySpan<byte> remaining = source;
         while (true)
         {
@@ -228,7 +229,7 @@ internal static class EgressResponseSanitizer
         return writer.WrittenMemory.ToArray();
     }
 
-    private static void DecodeChunkedBody(ReadOnlySpan<byte> chunked, ArrayBufferWriter<byte> output)
+    private static void DecodeChunkedBody(ReadOnlySpan<byte> chunked, PooledBufferWriter output)
     {
         int offset = 0;
 
@@ -266,7 +267,7 @@ internal static class EgressResponseSanitizer
 
     private static async Task<int> ReadBoundedIntoAsync(
         Stream stream,
-        ArrayBufferWriter<byte> output,
+        PooledBufferWriter output,
         int maxBytes,
         CancellationToken ct)
     {
