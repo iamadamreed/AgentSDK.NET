@@ -31,6 +31,7 @@ public class SerializationBenchmarks
     private byte[] _turnJson = [];
     private byte[] _snapshotProto = [];
     private byte[] _snapshotJson = [];
+    private byte[] _snapshotLenientJson = [];
     private byte[] _effectProto = [];
 
     private ArrayBufferWriter<byte> _writer = null!;
@@ -55,6 +56,7 @@ public class SerializationBenchmarks
         _turnJson = _stj.Serialize<AgentEvent>(_turn).ToArray();
         _snapshotProto = _protobuf.Serialize(_snapshot).ToArray();
         _snapshotJson = _stj.Serialize(_snapshot).ToArray();
+        _snapshotLenientJson = _lenient.Serialize(_snapshot).ToArray();
         _effectProto = _protobuf.Serialize(_effect).ToArray();
     }
 
@@ -106,7 +108,7 @@ public class SerializationBenchmarks
     public SessionSnapshot ProtobufDeserializeSnapshot() => _protobuf.Deserialize<SessionSnapshot>(_snapshotProto);
 
     [Benchmark]
-    public SessionSnapshot StjDeserializeSnapshot() => _stj.Deserialize<SessionSnapshot>(_snapshotJson);
+    public SessionSnapshot StjDeserializeSnapshot() => _lenient.Deserialize<SessionSnapshot>(_snapshotLenientJson);
 
     [Benchmark]
     public ReadOnlyMemory<byte> ProtobufSerializeEffectEnvelope() => _protobuf.Serialize(_effect);

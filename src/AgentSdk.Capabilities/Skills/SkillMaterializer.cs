@@ -1,7 +1,7 @@
 using System.Collections.Frozen;
 using System.Security.Cryptography;
 using System.Text;
-using AgentSdk.Capabilities.Internal;
+using AgentSdk.Capabilities.Utilities;
 
 namespace AgentSdk.Capabilities.Skills;
 

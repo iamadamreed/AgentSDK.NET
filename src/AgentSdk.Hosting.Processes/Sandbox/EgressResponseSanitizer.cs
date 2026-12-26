@@ -64,11 +64,10 @@ internal static class EgressResponseSanitizer
         ReadOnlyMemory<byte> rawBody = raw[headerEnd..];
         string sanitizedHeaders = BuildSanitizedResponseHeaders(lines, secrets, out bool isChunked, out bool isTextBody);
 
-        ArrayBufferWriter<byte>? decodedChunked = null;
         ReadOnlyMemory<byte> body = rawBody;
         if (isChunked)
         {
-            decodedChunked = new ArrayBufferWriter<byte>(rawBody.Length);
+            ArrayBufferWriter<byte> decodedChunked = new(rawBody.Length);
             DecodeChunkedBody(rawBody.Span, decodedChunked);
             body = decodedChunked.WrittenMemory;
         }

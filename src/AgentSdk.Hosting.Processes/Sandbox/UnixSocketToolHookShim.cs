@@ -336,7 +336,7 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
                 }
             }
 
-            return allowed is bool isAllowed
+            return allowed is { } isAllowed
                 ? new ToolHookVerdict(isAllowed, reason, tampered)
                 : ToolHookVerdict.Deny("Malformed hook verdict payload.");
         }

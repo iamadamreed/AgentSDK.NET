@@ -4,7 +4,7 @@ using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Capabilities.Agents;
-using AgentSdk.Capabilities.Internal;
+using AgentSdk.Capabilities.Utilities;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Capabilities.Tools;

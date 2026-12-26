@@ -230,47 +230,7 @@ public sealed class SessionFoldTests
             AdmittedSendKeys = new HashSet<string>(["k0"], StringComparer.Ordinal),
         };
 
-        AgentEvent[] events =
-        [
-            new SendAdmittedEvent
-            {
-                SessionId = TestSessionId, Sequence = 1, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "s1", SendKey = "k1", Verb = "prompt",
-            },
-            new SendAdmittedEvent
-            {
-                SessionId = TestSessionId, Sequence = 2, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "s2", SendKey = "k2", Verb = "prompt",
-            },
-            new SendAdmittedEvent
-            {
-                SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "s3", SendKey = "k3", Verb = "prompt",
-            },
-            new SendAdmittedEvent
-            {
-                SessionId = TestSessionId, Sequence = 4, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "s4", SendKey = "k2", Verb = "prompt",
-            },
-            new UsageObservedEvent
-            {
-                SessionId = TestSessionId, Sequence = 5, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "u1", TurnId = "t1", Model = "m", InputTokens = 10,
-                EstimatedCostUsd = 1.25m, IsTurnTotal = true,
-            },
-            new UsageObservedEvent
-            {
-                SessionId = TestSessionId, Sequence = 6, JournalEpoch = "j1", AgentEpoch = 1,
-                EventId = "u2", TurnId = "t2", Model = "m", InputTokens = 20,
-                EstimatedCostUsd = 2.00m, IsTurnTotal = true,
-            },
-            new UsageObservedEvent
-            {
-                SessionId = TestSessionId, Sequence = 7, JournalEpoch = "j1", AgentEpoch = 2,
-                EventId = "u3", TurnId = "t3", Model = "m", InputTokens = 30,
-                EstimatedCostUsd = 0.50m, IsTurnTotal = true,
-            },
-        ];
+        AgentEvent[] events = BuildBoundedSendKeysAndCostEvents();
 
         SessionSnapshot replayed = SessionFold.Replay(initial, events, treatProcessCostAsCumulative: true, maxAdmittedSendKeys: 2);
         SessionSnapshot folded = initial;
@@ -288,4 +248,46 @@ public sealed class SessionFoldTests
         await Assert.That(replayed.LastCumulativeProcessCostUsd).IsEqualTo(folded.LastCumulativeProcessCostUsd);
         await Assert.That(replayed.AgentEpoch).IsEqualTo(2UL);
     }
+
+    private static AgentEvent[] BuildBoundedSendKeysAndCostEvents() =>
+    [
+        new SendAdmittedEvent
+        {
+            SessionId = TestSessionId, Sequence = 1, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "s1", SendKey = "k1", Verb = "prompt",
+        },
+        new SendAdmittedEvent
+        {
+            SessionId = TestSessionId, Sequence = 2, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "s2", SendKey = "k2", Verb = "prompt",
+        },
+        new SendAdmittedEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "s3", SendKey = "k3", Verb = "prompt",
+        },
+        new SendAdmittedEvent
+        {
+            SessionId = TestSessionId, Sequence = 4, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "s4", SendKey = "k2", Verb = "prompt",
+        },
+        new UsageObservedEvent
+        {
+            SessionId = TestSessionId, Sequence = 5, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "u1", TurnId = "t1", Model = "m", InputTokens = 10,
+            EstimatedCostUsd = 1.25m, IsTurnTotal = true,
+        },
+        new UsageObservedEvent
+        {
+            SessionId = TestSessionId, Sequence = 6, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "u2", TurnId = "t2", Model = "m", InputTokens = 20,
+            EstimatedCostUsd = 2.00m, IsTurnTotal = true,
+        },
+        new UsageObservedEvent
+        {
+            SessionId = TestSessionId, Sequence = 7, JournalEpoch = "j1", AgentEpoch = 2,
+            EventId = "u3", TurnId = "t3", Model = "m", InputTokens = 30,
+            EstimatedCostUsd = 0.50m, IsTurnTotal = true,
+        },
+    ];
 }

@@ -19,7 +19,7 @@ public class SecretRedactorBenchmarks
             '\n',
             "env ANTHROPIC_API_KEY=sk-ant-api03-1234567890abcdefghijklmnopqrstuvwxyz",
             "header Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.abc.def",
-            "dsn postgres://svc_user:s3cr3tPassw0rd!@db.internal:5432/prod",
+            "dsn postgres://svc_user:s3cr3tPassw0rd!@db.example:5432/prod",
             "clean trailing line without any sensitive values at all");
     }
 
