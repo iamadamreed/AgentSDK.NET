@@ -36,7 +36,6 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
     private readonly IWorkItemExecutor? _workItemExecutor;
     private readonly IProcessHost? _processHost;
     private readonly ICrashLoopBreaker? _crashLoopBreaker;
-    private readonly IHostAdmissionController? _admissionController;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentWorkerService>? _logger;
     private readonly List<AgentProviderId> _supportedProviders;
@@ -48,6 +47,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
     private CancellationTokenSource? _pullCts;
     private Task? _pullTask;
     private int _activeWorkItemCount;
+    private int _heartbeatInFlight;
     private int _draining;
     private int _disposed;
 
@@ -102,17 +102,12 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         _workItemExecutor = workItemExecutor;
         _processHost = processHost;
         _crashLoopBreaker = crashLoopBreaker;
-        _admissionController = admissionController;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _supportedProviders = CollectSupportedProviders(driverList);
 
         string cacheRoot = string.IsNullOrWhiteSpace(options.BundleCacheRootDirectory)
-            ? Path.Combine(
-                Path.GetTempPath(),
-                "agentsdk-workers",
-                SubjectRegistry.SanitizeToken(options.WorkerId.Value),
-                "bundles")
+            ? WorkerServiceCollectionExtensions.ResolveWorkerTempPath(options, "bundles")
             : Path.GetFullPath(options.BundleCacheRootDirectory);
 
         BundleCache = new OnDemandBundleArchiveCache(artifactStore, cacheRoot, capabilityRegistry);
@@ -356,7 +351,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         {
             try
             {
-                if (!await CanPollWorkQueueAsync(ct).ConfigureAwait(false))
+                if (!CanPollWorkQueue())
                 {
                     await Task.Delay(_options.PollInterval, _timeProvider, ct).ConfigureAwait(false);
                     continue;
@@ -390,36 +385,9 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         }
     }
 
-    private async Task<bool> CanPollWorkQueueAsync(CancellationToken ct)
-    {
-        if (ActiveSlots >= _options.MaxConcurrency)
-        {
-            return false;
-        }
-
-        if (AreAllSupportedProvidersCircuitOpen())
-        {
-            return false;
-        }
-
-        if (_admissionController is not null)
-        {
-            string probeDir = string.IsNullOrWhiteSpace(_options.WorkingDirectoryRoot)
-                ? Environment.CurrentDirectory
-                : _options.WorkingDirectoryRoot;
-            AdmissionDecision decision = await _admissionController
-                .TryAdmitProcessAsync(probeDir, tempDirectory: null, ct)
-                .ConfigureAwait(false);
-            if (!decision.Admitted)
-            {
-                return false;
-            }
-
-            _admissionController.ReleaseProcessSlot();
-        }
-
-        return true;
-    }
+    private bool CanPollWorkQueue() =>
+        ActiveSlots < _options.MaxConcurrency
+        && !AreAllSupportedProvidersCircuitOpen();
 
     private bool AreAllSupportedProvidersCircuitOpen()
     {
@@ -482,13 +450,14 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
 
     private void OnHeartbeatTimerTick()
     {
-        if (Volatile.Read(ref _disposed) != 0)
+        if (Volatile.Read(ref _disposed) != 0
+            || Interlocked.CompareExchange(ref _heartbeatInFlight, 1, 0) != 0)
         {
             return;
         }
 
         int maxConcurrency = IsDraining ? 0 : _options.MaxConcurrency;
-        _ = Task.Run(() => PublishHeartbeatBestEffortAsync(maxConcurrency), CancellationToken.None);
+        _ = PublishHeartbeatBestEffortAsync(maxConcurrency);
     }
 
     private async Task PublishHeartbeatBestEffortAsync(int maxConcurrency)
@@ -503,6 +472,10 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
             {
                 LogHeartbeatError(_logger, ex);
             }
+        }
+        finally
+        {
+            Volatile.Write(ref _heartbeatInFlight, 0);
         }
     }
 

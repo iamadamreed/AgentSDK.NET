@@ -11,13 +11,15 @@ namespace AgentSdk.Nats.Serialization;
 /// </summary>
 public static class NatsSerializerFactory
 {
+    private static readonly SystemTextJsonAgentSerializer InnerSerializer = CreateInnerSerializer();
+    private static readonly NatsLenientAgentEventSerializer DefaultSerializer = new(InnerSerializer);
+
     /// <summary>
     /// Creates an AOT-safe serializer backed by <see cref="NatsJsonContext"/> combined with
     /// <see cref="AgentSdkJsonContext.Default"/> and lenient <see cref="AgentEvent"/> discriminator decoding.
     /// </summary>
     /// <returns>The default AOT-safe serializer.</returns>
-    public static IAgentSerializer CreateDefault() =>
-        new NatsLenientAgentEventSerializer(CreateInnerSerializer());
+    public static IAgentSerializer CreateDefault() => DefaultSerializer;
 
     /// <summary>
     /// Decodes an <see cref="AgentEvent"/> JSON payload leniently, converting unrecognized polymorphic
@@ -29,27 +31,21 @@ public static class NatsSerializerFactory
     public static AgentEvent DeserializeAgentEventLenient(
         ReadOnlySpan<byte> payload,
         IAgentSerializer? serializer = null) =>
-        NatsLenientAgentEventSerializer.DeserializeAgentEventLenient(payload, serializer ?? CreateInnerSerializer());
+        NatsLenientAgentEventSerializer.DeserializeAgentEventLenient(payload, serializer ?? InnerSerializer);
 
     private static SystemTextJsonAgentSerializer CreateInnerSerializer()
     {
-        JsonSerializerOptions converterOptions = CreateBaseOptions();
-        NatsJsonContext natsContext = new(converterOptions);
-
-        JsonSerializerOptions rootOptions = CreateBaseOptions();
-        rootOptions.TypeInfoResolver = JsonTypeInfoResolver.Combine(natsContext, AgentSdkJsonContext.Default);
-        return new SystemTextJsonAgentSerializer(rootOptions);
-    }
-
-    private static JsonSerializerOptions CreateBaseOptions() =>
-        new(JsonSerializerDefaults.Web)
+        JsonSerializerOptions rootOptions = new(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            TypeInfoResolver = JsonTypeInfoResolver.Combine(NatsJsonContext.Default, AgentSdkJsonContext.Default),
             Converters =
             {
-                new NatsAgentProviderIdJsonConverter(),
-                new NatsReadOnlySetStringJsonConverter(),
+                new AgentProviderIdStringJsonConverter(),
+                new ReadOnlySetStringJsonConverter(),
                 new NatsReadOnlySetAccountIdJsonConverter(),
             },
         };
+        return new SystemTextJsonAgentSerializer(rootOptions);
+    }
 }

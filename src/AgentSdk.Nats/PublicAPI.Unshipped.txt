@@ -1010,6 +1010,8 @@ AgentSdk.Nats.Serialization.NatsSessionSendResponse.Error.init -> void
 AgentSdk.Nats.Serialization.NatsSessionSendResponse.NatsSessionSendResponse(AgentSdk.Abstractions.Sessions.TurnResult? Result, AgentSdk.Nats.Serialization.NatsRpcError? Error) -> void
 AgentSdk.Nats.Serialization.NatsSessionSendResponse.Result.get -> AgentSdk.Abstractions.Sessions.TurnResult?
 AgentSdk.Nats.Serialization.NatsSessionSendResponse.Result.init -> void
+AgentSdk.Nats.Serialization.NatsSessionSendResponse.Snapshot.get -> AgentSdk.Abstractions.Sessions.SessionSnapshot?
+AgentSdk.Nats.Serialization.NatsSessionSendResponse.Snapshot.init -> void
 AgentSdk.Nats.Serialization.NatsSessionSnapshotResponse
 AgentSdk.Nats.Serialization.NatsSessionSnapshotResponse.<Clone>$() -> AgentSdk.Nats.Serialization.NatsSessionSnapshotResponse!
 AgentSdk.Nats.Serialization.NatsSessionSnapshotResponse.Deconstruct(out AgentSdk.Abstractions.Sessions.SessionSnapshot? Snapshot, out AgentSdk.Nats.Serialization.NatsRpcError? Error) -> void

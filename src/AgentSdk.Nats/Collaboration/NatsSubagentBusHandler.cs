@@ -261,14 +261,14 @@ public sealed class NatsSubagentBusHandler : ISubagentBusHandler
             OriginalPreferredWorkerId: null,
             EnqueuedAtUtc: now);
 
-        byte[] payload = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(envelope);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, wakeMsgId);
 
         PubAckResponse ack = await _provisioner.JetStream
             .PublishAsync(
                 targetSubject,
                 payload,
-                NatsRawSerializer<byte[]>.Default,
+                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 new NatsJSPubOpts { MsgId = wakeMsgId },
                 headers,
                 ct)

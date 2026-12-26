@@ -42,7 +42,6 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     private readonly DirectAgentClient _directClient;
     private readonly ICrashLoopBreaker? _crashLoopBreaker;
     private readonly IHostAdmissionController? _admissionController;
-    private readonly TimeProvider _timeProvider;
     private readonly string _defaultWorkingDirectory;
 
     private readonly ConcurrentDictionary<string, OwnedSessionEntry> _ownedSessions = new(StringComparer.Ordinal);
@@ -95,16 +94,12 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         _workerOptions = workerOptions;
         _crashLoopBreaker = crashLoopBreaker;
         _admissionController = admissionController;
-        _timeProvider = timeProvider ?? TimeProvider.System;
+        TimeProvider effectiveTimeProvider = timeProvider ?? TimeProvider.System;
         _defaultWorkingDirectory = string.IsNullOrWhiteSpace(workerOptions.WorkingDirectoryRoot)
             ? Environment.CurrentDirectory
             : Path.GetFullPath(workerOptions.WorkingDirectoryRoot);
 
-        string sessionStateRoot = Path.Combine(
-            Path.GetTempPath(),
-            "agentsdk-workers",
-            SubjectRegistry.SanitizeToken(workerOptions.WorkerId.Value),
-            "sessions");
+        string sessionStateRoot = WorkerServiceCollectionExtensions.ResolveWorkerTempPath(workerOptions, "sessions");
 
         _directClient = new DirectAgentClient(new DirectAgentClientOptions
         {
@@ -117,7 +112,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             McpServer = mcpServer,
             CrashLoopBreaker = crashLoopBreaker,
             AdmissionController = admissionController,
-            TimeProvider = _timeProvider,
+            TimeProvider = effectiveTimeProvider,
             DefaultWorkingDirectory = _defaultWorkingDirectory,
             DefaultIdleSleepTimeout = workerOptions.DefaultIdleSleepTimeout,
             SessionStateRootDirectory = sessionStateRoot,
@@ -327,45 +322,45 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     private async Task RegisterOwnedSessionAsync(IAgentSession session, CancellationToken ct)
     {
         CancellationToken pumpCt = GetLifetimeToken();
-        List<SubscriptionPump> pumps = new(5)
-        {
-            await StartSubscriptionAsync(
-                _subjects.SessionOperationSubject(session.Id, "send"),
-                queueGroup: null,
-                (m, token) => HandleSendMessageAsync(session, m, token),
-                pumpCt,
-                ct).ConfigureAwait(false),
-            await StartSubscriptionAsync(
-                _subjects.SessionOperationSubject(session.Id, "control"),
-                queueGroup: null,
-                (m, token) => HandleControlMessageAsync(session, m, token),
-                pumpCt,
-                ct).ConfigureAwait(false),
-            await StartSubscriptionAsync(
-                _subjects.SessionOperationSubject(session.Id, "snapshot"),
-                queueGroup: null,
-                (m, token) => HandleSnapshotMessageAsync(session, m, token),
-                pumpCt,
-                ct).ConfigureAwait(false),
-            await StartSubscriptionAsync(
-                _subjects.SessionOperationSubject(session.Id, "fork"),
-                queueGroup: null,
-                (m, token) => HandleControlMessageAsync(session, m, token),
-                pumpCt,
-                ct).ConfigureAwait(false),
-            await StartSubscriptionAsync(
-                _subjects.SessionOperationSubject(session.Id, "close"),
-                queueGroup: null,
-                (m, token) => HandleControlMessageAsync(session, m, token),
-                pumpCt,
-                ct).ConfigureAwait(false),
-        };
+        string wildcardSubject = $"{_subjects.SubjectPrefix}.session.{SubjectRegistry.SanitizeToken(session.Id.Value)}.*";
+        SubscriptionPump pump = await StartSubscriptionAsync(
+            wildcardSubject,
+            queueGroup: null,
+            (m, token) => DispatchSessionOperationAsync(session, m, token),
+            pumpCt,
+            ct).ConfigureAwait(false);
 
-        OwnedSessionEntry entry = new(session, pumps);
+        OwnedSessionEntry entry = new(pump);
         if (!_ownedSessions.TryAdd(session.Id.Value, entry))
         {
             await entry.DisposeSubscriptionsAsync().ConfigureAwait(false);
         }
+    }
+
+    private Task DispatchSessionOperationAsync(IAgentSession session, NatsMsg<byte[]> msg, CancellationToken ct)
+    {
+        ReadOnlySpan<char> subject = msg.Subject.AsSpan();
+        int lastDot = subject.LastIndexOf('.');
+        ReadOnlySpan<char> op = lastDot >= 0 ? subject[(lastDot + 1)..] : subject;
+
+        if (op.Equals("send", StringComparison.Ordinal))
+        {
+            return HandleSendMessageAsync(session, msg, ct);
+        }
+
+        if (op.Equals("snapshot", StringComparison.Ordinal))
+        {
+            return HandleSnapshotMessageAsync(session, msg, ct);
+        }
+
+        if (op.Equals("control", StringComparison.Ordinal)
+            || op.Equals("fork", StringComparison.Ordinal)
+            || op.Equals("close", StringComparison.Ordinal))
+        {
+            return HandleControlMessageAsync(session, msg, ct);
+        }
+
+        return Task.CompletedTask;
     }
 
     private async Task HandleSendMessageAsync(IAgentSession session, NatsMsg<byte[]> msg, CancellationToken ct)
@@ -434,7 +429,10 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
 
             NatsSessionSendRequest request = _serializer.Deserialize<NatsSessionSendRequest>(raw);
             TurnResult result = await ExecuteTurnAsync(session, request, ct).ConfigureAwait(false);
-            return new NatsSessionSendResponse(result, Error: null);
+            return new NatsSessionSendResponse(result, Error: null)
+            {
+                Snapshot = session.CurrentSnapshot,
+            };
         }
         finally
         {
@@ -497,17 +495,17 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         CancellationToken ct)
     {
         string kind = evt is ContentDeltaEvent ? "delta" : "flow";
-        byte[] eventBytes = _serializer.Serialize(evt).ToArray();
-        NatsClientLiveEnvelope envelope = new(sessionId.Value, kind, eventBytes);
-        byte[] payload = _serializer.Serialize(envelope).ToArray();
+        ReadOnlyMemory<byte> eventBytes = _serializer.Serialize(evt);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
+        headers["X-AgentSdk-Session-Id"] = sessionId.Value;
+        headers["X-AgentSdk-Live-Kind"] = kind;
 
         await _connection
             .PublishAsync(
                 _subjects.ClientLiveSubject(clientId),
-                payload,
+                eventBytes,
                 headers,
-                serializer: NatsRawSerializer<byte[]>.Default,
+                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -652,14 +650,14 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         CancellationToken subscribeCt)
     {
         INatsSub<byte[]> sub = await _connection
-            .SubscribeCoreAsync<byte[]>(
+            .SubscribeCoreAsync(
                 subject,
                 queueGroup,
                 serializer: NatsRawSerializer<byte[]>.Default,
                 cancellationToken: subscribeCt)
             .ConfigureAwait(false);
 
-        Task loopTask = Task.Run(() => PumpSubscriptionAsync(sub, handler, loopCt), CancellationToken.None);
+        Task loopTask = PumpSubscriptionAsync(sub, handler, loopCt);
         return new SubscriptionPump(sub, loopTask);
     }
 
@@ -672,7 +670,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         {
             await foreach (NatsMsg<byte[]> msg in sub.Msgs.ReadAllAsync(ct).ConfigureAwait(false))
             {
-                _ = Task.Run(() => handler(msg, ct), CancellationToken.None);
+                _ = handler(msg, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -688,14 +686,14 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             return;
         }
 
-        byte[] payload = _serializer.Serialize(response).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(response);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         await _connection
             .PublishAsync(
                 requestMsg.ReplyTo,
                 payload,
                 headers,
-                serializer: NatsRawSerializer<byte[]>.Default,
+                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -763,16 +761,11 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         }
     }
 
-    private sealed class OwnedSessionEntry(IAgentSession session, List<SubscriptionPump> pumps)
+    private sealed class OwnedSessionEntry(SubscriptionPump pump)
     {
-        public IAgentSession Session { get; } = session;
-
         public async Task DisposeSubscriptionsAsync()
         {
-            foreach (SubscriptionPump pump in pumps)
-            {
-                await pump.DisposeAsync().ConfigureAwait(false);
-            }
+            await pump.DisposeAsync().ConfigureAwait(false);
         }
     }
 

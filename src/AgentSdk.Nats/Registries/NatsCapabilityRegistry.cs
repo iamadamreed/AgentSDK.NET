@@ -4,6 +4,7 @@ using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
 using NATS.Client.Core;
 using NATS.Client.KeyValueStore;
 
@@ -25,7 +26,6 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
     private const string SkillPrefix = "skill.";
     private const string McpPrefix = "mcp.";
 
-    private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
@@ -33,7 +33,7 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
     private readonly ConcurrentDictionary<string, AgentPackage> _agents = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, SkillPackage> _skills = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, CanonicalMcpServer> _mcpServers = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, ulong> _lastRevisions = new(StringComparer.Ordinal);
+    private readonly RevisionTracker _revisions = new();
 
     private readonly Lock _watchGate = new();
     private CancellationTokenSource? _watchCts;
@@ -67,7 +67,7 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentNullException.ThrowIfNull(serializer);
 
-        _connection = connection;
+        Connection = connection;
         _provisioner = provisioner;
         _subjects = subjects;
         _serializer = serializer;
@@ -131,82 +131,37 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         [.. _mcpServers.Values.OrderBy(static m => m.Name, StringComparer.Ordinal)];
 
     /// <summary>Persists an <see cref="AgentPackage"/> to <c>&lt;P&gt;_CAPABILITIES</c> and updates the local cache.</summary>
-    public async Task PublishAgentAsync(AgentPackage agent, CancellationToken ct = default)
+    public Task PublishAgentAsync(AgentPackage agent, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(agent);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = AgentPrefix + SubjectRegistry.SanitizeToken(agent.Slug);
-        byte[] payload = _serializer.Serialize(agent).ToArray();
-        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        if (TryAdvanceRevision(key, revision))
-        {
-            _agents[agent.Slug] = agent;
-            CapabilityChanged?.Invoke("agent", agent.Slug);
-        }
+        return PublishAsync(AgentPrefix, "agent", agent.Slug, agent, _agents, ct);
     }
 
     /// <summary>Persists a <see cref="SkillPackage"/> to <c>&lt;P&gt;_CAPABILITIES</c> and updates the local cache.</summary>
-    public async Task PublishSkillAsync(SkillPackage skill, CancellationToken ct = default)
+    public Task PublishSkillAsync(SkillPackage skill, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(skill);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = SkillPrefix + SubjectRegistry.SanitizeToken(skill.Name);
-        byte[] payload = _serializer.Serialize(skill).ToArray();
-        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        if (TryAdvanceRevision(key, revision))
-        {
-            _skills[skill.Name] = skill;
-            CapabilityChanged?.Invoke("skill", skill.Name);
-        }
+        return PublishAsync(SkillPrefix, "skill", skill.Name, skill, _skills, ct);
     }
 
     /// <summary>Persists a <see cref="CanonicalMcpServer"/> to <c>&lt;P&gt;_CAPABILITIES</c> and updates the local cache.</summary>
-    public async Task PublishMcpServerAsync(CanonicalMcpServer server, CancellationToken ct = default)
+    public Task PublishMcpServerAsync(CanonicalMcpServer server, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(server);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = McpPrefix + SubjectRegistry.SanitizeToken(server.Name);
-        byte[] payload = _serializer.Serialize(server).ToArray();
-        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-        if (TryAdvanceRevision(key, revision))
-        {
-            _mcpServers[server.Name] = server;
-            CapabilityChanged?.Invoke("mcp", server.Name);
-        }
+        return PublishAsync(McpPrefix, "mcp", server.Name, server, _mcpServers, ct);
     }
 
     /// <summary>Deletes an agent definition from <c>&lt;P&gt;_CAPABILITIES</c> and removes it from the local cache.</summary>
-    public async Task DeleteAgentAsync(string slug, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(slug);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = AgentPrefix + SubjectRegistry.SanitizeToken(slug);
-        await store.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
-        _agents.TryRemove(slug, out _);
-        CapabilityChanged?.Invoke("agent", slug);
-    }
+    public Task DeleteAgentAsync(string slug, CancellationToken ct = default) =>
+        DeleteAsync(AgentPrefix, "agent", slug, _agents, ct);
 
     /// <summary>Deletes a skill definition from <c>&lt;P&gt;_CAPABILITIES</c> and removes it from the local cache.</summary>
-    public async Task DeleteSkillAsync(string name, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = SkillPrefix + SubjectRegistry.SanitizeToken(name);
-        await store.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
-        _skills.TryRemove(name, out _);
-        CapabilityChanged?.Invoke("skill", name);
-    }
+    public Task DeleteSkillAsync(string name, CancellationToken ct = default) =>
+        DeleteAsync(SkillPrefix, "skill", name, _skills, ct);
 
     /// <summary>Deletes an MCP server definition from <c>&lt;P&gt;_CAPABILITIES</c> and removes it from the local cache.</summary>
-    public async Task DeleteMcpServerAsync(string name, CancellationToken ct = default)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        string key = McpPrefix + SubjectRegistry.SanitizeToken(name);
-        await store.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
-        _mcpServers.TryRemove(name, out _);
-        CapabilityChanged?.Invoke("mcp", name);
-    }
+    public Task DeleteMcpServerAsync(string name, CancellationToken ct = default) =>
+        DeleteAsync(McpPrefix, "mcp", name, _mcpServers, ct);
 
     /// <summary>
     /// Hydrates the in-memory capability caches from all existing entries in <c>&lt;P&gt;_CAPABILITIES</c>.
@@ -215,29 +170,9 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
     public async Task LoadAllAsync(CancellationToken ct = default)
     {
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        try
-        {
-            await foreach (string key in store.GetKeysAsync(cancellationToken: ct).ConfigureAwait(false))
-            {
-                try
-                {
-                    NatsKVEntry<byte[]> entry = await store
-                        .GetEntryAsync(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                        .ConfigureAwait(false);
-                    ApplyEntry(entry, raiseEvent: false);
-                }
-                catch (NatsKVKeyNotFoundException)
-                {
-                }
-                catch (NatsKVKeyDeletedException)
-                {
-                }
-            }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            // Bucket is empty.
-        }
+        await NatsKvScanHelper
+            .ScanAsync(store, entry => ApplyEntry(entry, raiseEvent: false), filters: null, ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -256,7 +191,18 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
 
             _watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             CancellationToken watchToken = _watchCts.Token;
-            _watchTask = Task.Run(() => RunWatchLoopAsync(store, watchToken), CancellationToken.None);
+            _watchTask = Task.Run(
+                () => NatsKvWatchRunner.RunAsync(
+                    store,
+                    (entry, _) =>
+                    {
+                        ApplyEntry(entry, raiseEvent: true);
+                        return ValueTask.CompletedTask;
+                    },
+                    filters: null,
+                    onRehydrate: LoadAllAsync,
+                    watchToken),
+                CancellationToken.None);
         }
     }
 
@@ -282,7 +228,9 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
         {
             try
             {
+#pragma warning disable VSTHRD003 // Awaiting our own background watch task during disposal.
                 await task.ConfigureAwait(false);
+#pragma warning restore VSTHRD003
             }
             catch (OperationCanceledException)
             {
@@ -293,139 +241,91 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
     }
 
     /// <summary>Gets the underlying NATS connection associated with this registry.</summary>
-    internal INatsConnection Connection => _connection;
+    internal INatsConnection Connection { get; }
 
-    private async Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
-        await _provisioner.GetKvStoreAsync(_subjects.CapabilitiesBucket, ct).ConfigureAwait(false);
+    private Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.CapabilitiesBucket, ct);
 
-    private async Task RunWatchLoopAsync(INatsKVStore store, CancellationToken ct)
+    private async Task PublishAsync<T>(
+        string prefix,
+        string kind,
+        string name,
+        T value,
+        ConcurrentDictionary<string, T> cache,
+        CancellationToken ct)
     {
-        NatsKVWatchOpts opts = new();
-        try
+        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
+        string key = prefix + SubjectRegistry.SanitizeToken(name);
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(value);
+        ulong revision = await store.PutAsync(key, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
+        if (_revisions.TryAdvance(key, revision))
         {
-            await foreach (NatsKVEntry<byte[]> entry in store
-                .WatchAsync(NatsRawSerializer<byte[]>.Default, opts, ct)
-                .ConfigureAwait(false))
-            {
-                ApplyEntry(entry, raiseEvent: true);
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
+            cache[name] = value;
+            CapabilityChanged?.Invoke(kind, name);
         }
     }
 
-    private void ApplyEntry(NatsKVEntry<byte[]> entry, bool raiseEvent)
+    private async Task DeleteAsync<T>(
+        string prefix,
+        string kind,
+        string name,
+        ConcurrentDictionary<string, T> cache,
+        CancellationToken ct)
     {
-        if (!TryAdvanceRevision(entry.Key, entry.Revision))
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
+        string key = prefix + SubjectRegistry.SanitizeToken(name);
+        await store.DeleteAsync(key, cancellationToken: ct).ConfigureAwait(false);
+        cache.TryRemove(name, out _);
+        CapabilityChanged?.Invoke(kind, name);
+    }
+
+    private void ApplyEntry(NatsKVEntry<ReadOnlyMemory<byte>> entry, bool raiseEvent)
+    {
+        if (!_revisions.TryAdvance(entry.Key, entry.Revision))
         {
             return;
         }
 
         if (entry.Key.StartsWith(AgentPrefix, StringComparison.Ordinal))
         {
-            ApplyAgentEntry(entry, raiseEvent);
+            ApplyEntry(entry, AgentPrefix, "agent", _agents, static a => a.Slug, raiseEvent);
         }
         else if (entry.Key.StartsWith(SkillPrefix, StringComparison.Ordinal))
         {
-            ApplySkillEntry(entry, raiseEvent);
+            ApplyEntry(entry, SkillPrefix, "skill", _skills, static s => s.Name, raiseEvent);
         }
         else if (entry.Key.StartsWith(McpPrefix, StringComparison.Ordinal))
         {
-            ApplyMcpEntry(entry, raiseEvent);
+            ApplyEntry(entry, McpPrefix, "mcp", _mcpServers, static m => m.Name, raiseEvent);
         }
     }
 
-    private bool TryAdvanceRevision(string key, ulong revision)
+    private void ApplyEntry<T>(
+        NatsKVEntry<ReadOnlyMemory<byte>> entry,
+        string prefix,
+        string kind,
+        ConcurrentDictionary<string, T> cache,
+        Func<T, string> keySelector,
+        bool raiseEvent)
     {
-        if (revision == 0)
+        string keySuffix = entry.Key[prefix.Length..];
+        if (entry.Operation == NatsKVOperation.Put && !entry.Value.IsEmpty)
         {
-            return false;
-        }
-
-        while (true)
-        {
-            if (_lastRevisions.TryGetValue(key, out ulong existing))
-            {
-                if (revision <= existing)
-                {
-                    return false;
-                }
-
-                if (_lastRevisions.TryUpdate(key, revision, existing))
-                {
-                    return true;
-                }
-            }
-            else if (_lastRevisions.TryAdd(key, revision))
-            {
-                return true;
-            }
-        }
-    }
-
-    private void ApplyAgentEntry(NatsKVEntry<byte[]> entry, bool raiseEvent)
-    {
-        string keySuffix = entry.Key[AgentPrefix.Length..];
-        if (entry.Operation == NatsKVOperation.Put && entry.Value is not null)
-        {
-            AgentPackage agent = _serializer.Deserialize<AgentPackage>(entry.Value);
-            _agents[agent.Slug] = agent;
+            T item = _serializer.Deserialize<T>(entry.Value.Span);
+            string itemKey = keySelector(item);
+            cache[itemKey] = item;
             if (raiseEvent)
             {
-                CapabilityChanged?.Invoke("agent", agent.Slug);
+                CapabilityChanged?.Invoke(kind, itemKey);
             }
         }
         else
         {
-            RemoveBySanitizedKey(_agents, keySuffix);
+            RemoveBySanitizedKey(cache, keySuffix);
             if (raiseEvent)
             {
-                CapabilityChanged?.Invoke("agent", keySuffix);
-            }
-        }
-    }
-
-    private void ApplySkillEntry(NatsKVEntry<byte[]> entry, bool raiseEvent)
-    {
-        string keySuffix = entry.Key[SkillPrefix.Length..];
-        if (entry.Operation == NatsKVOperation.Put && entry.Value is not null)
-        {
-            SkillPackage skill = _serializer.Deserialize<SkillPackage>(entry.Value);
-            _skills[skill.Name] = skill;
-            if (raiseEvent)
-            {
-                CapabilityChanged?.Invoke("skill", skill.Name);
-            }
-        }
-        else
-        {
-            RemoveBySanitizedKey(_skills, keySuffix);
-            if (raiseEvent)
-            {
-                CapabilityChanged?.Invoke("skill", keySuffix);
-            }
-        }
-    }
-
-    private void ApplyMcpEntry(NatsKVEntry<byte[]> entry, bool raiseEvent)
-    {
-        string keySuffix = entry.Key[McpPrefix.Length..];
-        if (entry.Operation == NatsKVOperation.Put && entry.Value is not null)
-        {
-            CanonicalMcpServer server = _serializer.Deserialize<CanonicalMcpServer>(entry.Value);
-            _mcpServers[server.Name] = server;
-            if (raiseEvent)
-            {
-                CapabilityChanged?.Invoke("mcp", server.Name);
-            }
-        }
-        else
-        {
-            RemoveBySanitizedKey(_mcpServers, keySuffix);
-            if (raiseEvent)
-            {
-                CapabilityChanged?.Invoke("mcp", keySuffix);
+                CapabilityChanged?.Invoke(kind, keySuffix);
             }
         }
     }

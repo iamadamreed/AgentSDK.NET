@@ -130,7 +130,6 @@ public sealed class SupervisedNatsSubscriptionLoop
                     Interlocked.Increment(ref _rehydrateCount);
                 }
 
-                needsRehydrate = false;
                 await subscribeAndPump(ct).ConfigureAwait(false);
                 return;
             }

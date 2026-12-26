@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Mcp;
@@ -28,8 +29,8 @@ namespace AgentSdk.Nats.Serialization;
     UseStringEnumConverter = true,
     Converters =
     [
-        typeof(NatsAgentProviderIdJsonConverter),
-        typeof(NatsReadOnlySetStringJsonConverter),
+        typeof(AgentProviderIdStringJsonConverter),
+        typeof(ReadOnlySetStringJsonConverter),
         typeof(NatsReadOnlySetAccountIdJsonConverter),
     ])]
 [JsonSerializable(typeof(NatsRpcError))]

@@ -71,7 +71,7 @@ public sealed record KvBucketSpec
             MaxAge = Ttl == FabricLimits.UnlimitedDuration ? TimeSpan.Zero : Ttl,
             Storage = Storage == StreamStorage.Memory ? NatsKVStorageType.Memory : NatsKVStorageType.File,
             NumberOfReplicas = Replicas,
-            LimitMarkerTTL = LimitMarkerTtl > TimeSpan.Zero ? LimitMarkerTtl : default,
+            LimitMarkerTTL = LimitMarkerTtl > TimeSpan.Zero ? LimitMarkerTtl : TimeSpan.Zero,
         };
     }
 }

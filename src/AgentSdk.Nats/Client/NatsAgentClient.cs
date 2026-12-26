@@ -383,7 +383,7 @@ public sealed class NatsAgentClient : IAgentClient
         NatsSessionCreateRequest request,
         CancellationToken ct)
     {
-        byte[] payload = _serializer.Serialize(request).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(request);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         NatsTracePropagator.InjectCurrent(headers);
 
@@ -393,11 +393,11 @@ public sealed class NatsAgentClient : IAgentClient
         try
         {
             NatsMsg<byte[]> reply = await _connection
-                .RequestAsync<byte[], byte[]>(
+                .RequestAsync(
                     subject,
                     payload,
                     headers,
-                    requestSerializer: NatsRawSerializer<byte[]>.Default,
+                    requestSerializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                     replySerializer: NatsRawSerializer<byte[]>.Default,
                     cancellationToken: timeoutCts.Token)
                 .ConfigureAwait(false);

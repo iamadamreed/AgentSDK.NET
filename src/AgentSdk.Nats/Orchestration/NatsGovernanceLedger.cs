@@ -1,4 +1,4 @@
-using System.Text;
+using System.Buffers;
 using System.Text.Json;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
@@ -7,7 +7,6 @@ using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Storage;
 using AgentSdk.WorkQueue.Governance;
 using NATS.Client.Core;
-using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
 
 namespace AgentSdk.Nats.Orchestration;
@@ -19,7 +18,6 @@ namespace AgentSdk.Nats.Orchestration;
 /// </summary>
 public sealed class NatsGovernanceLedger : IGovernanceLedger
 {
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxCasAttempts = 24;
 
     private readonly INatsConnection _connection;
@@ -63,8 +61,10 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
     public async Task<GovernanceRunState?> TryGetAsync(RunId rootRunId, CancellationToken ct = default)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        (GovernanceRunState? state, _) = await ReadEntryAsync(meta, LedgerKey(rootRunId), ct).ConfigureAwait(false);
-        return state;
+        (GovernanceRunState? state, ulong rev, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<GovernanceRunState>(meta, LedgerKey(rootRunId), _serializer, ct)
+            .ConfigureAwait(false);
+        return found && state is not null ? state with { Revision = rev } : null;
     }
 
     /// <inheritdoc />
@@ -78,30 +78,34 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = LedgerKey(rootRunId);
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
+        (bool saved, GovernanceRunState? state, ulong rev) = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                key,
+                _serializer,
+                MaxCasAttempts,
+                (existing, _) => existing is not null
+                    ? null
+                    : new GovernanceRunState
+                    {
+                        RootRunId = rootRunId,
+                        RemainingBudgetUsd = initialBudgetUsd,
+                        MaxDepth = maxDepth,
+                        MaxFanOut = maxFanOut,
+                        Revision = 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    },
+                ct)
+            .ConfigureAwait(false);
+
+        if (saved && state is not null)
         {
-            (GovernanceRunState? existing, _) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            if (existing is not null)
-            {
-                return existing;
-            }
+            return state with { Revision = rev };
+        }
 
-            GovernanceRunState created = new()
-            {
-                RootRunId = rootRunId,
-                RemainingBudgetUsd = initialBudgetUsd,
-                MaxDepth = maxDepth,
-                MaxFanOut = maxFanOut,
-                Revision = 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            (bool saved, ulong rev) = await TrySaveCasAsync(meta, key, created, expectedRevision: 0, ct)
-                .ConfigureAwait(false);
-            if (saved)
-            {
-                return created with { Revision = rev };
-            }
+        if (state is not null)
+        {
+            return state with { Revision = rev };
         }
 
         throw new InvalidOperationException($"Failed to initialize governance ledger for run '{rootRunId.Value}'.");
@@ -117,138 +121,148 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = LedgerKey(rootRunId);
+        GovernanceDecision? denial = null;
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
+        (bool saved, _, _) = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                key,
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    denial = ValidateSpawnReservation(rootRunId, state, parentSessionId, currentDepth, requestedBudgetUsd);
+                    if (denial is not null)
+                    {
+                        return null;
+                    }
+
+                    GovernanceRunState current = state!;
+                    int active = current.ActiveChildrenByParent.GetValueOrDefault(parentSessionId.Value);
+                    Dictionary<string, int> updatedChildren = new(current.ActiveChildrenByParent, StringComparer.Ordinal)
+                    {
+                        [parentSessionId.Value] = active + 1,
+                    };
+                    return current with
+                    {
+                        RemainingBudgetUsd = current.RemainingBudgetUsd - requestedBudgetUsd,
+                        ActiveChildrenByParent = updatedChildren,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
+
+        if (denial is not null)
         {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            GovernanceDecision? denial = ValidateSpawnReservation(rootRunId, state, parentSessionId, currentDepth, requestedBudgetUsd);
-            if (denial is not null)
-            {
-                return denial;
-            }
-
-            GovernanceRunState current = state!;
-            int active = current.ActiveChildrenByParent.GetValueOrDefault(parentSessionId.Value);
-            Dictionary<string, int> updatedChildren = new(current.ActiveChildrenByParent, StringComparer.Ordinal)
-            {
-                [parentSessionId.Value] = active + 1,
-            };
-            GovernanceRunState next = current with
-            {
-                RemainingBudgetUsd = current.RemainingBudgetUsd - requestedBudgetUsd,
-                ActiveChildrenByParent = updatedChildren,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                return GovernanceDecision.Permit;
-            }
+            return denial;
         }
 
-        return GovernanceDecision.Deny($"CAS contention exhausted while reserving spawn for run '{rootRunId.Value}'.");
+        return saved
+            ? GovernanceDecision.Permit
+            : GovernanceDecision.Deny($"CAS contention exhausted while reserving spawn for run '{rootRunId.Value}'.");
     }
 
     /// <inheritdoc />
     public async Task ReleaseChildAsync(RunId rootRunId, SessionId parentSessionId, CancellationToken ct = default)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = LedgerKey(rootRunId);
+        _ = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                LedgerKey(rootRunId),
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    if (state is null
+                        || !state.ActiveChildrenByParent.TryGetValue(parentSessionId.Value, out int active)
+                        || active <= 0)
+                    {
+                        return null;
+                    }
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            if (state is null
-                || !state.ActiveChildrenByParent.TryGetValue(parentSessionId.Value, out int active)
-                || active <= 0)
-            {
-                return;
-            }
-
-            Dictionary<string, int> updated = new(state.ActiveChildrenByParent, StringComparer.Ordinal)
-            {
-                [parentSessionId.Value] = active - 1,
-            };
-            GovernanceRunState next = state with
-            {
-                ActiveChildrenByParent = updated,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                return;
-            }
-        }
+                    Dictionary<string, int> updated = new(state.ActiveChildrenByParent, StringComparer.Ordinal)
+                    {
+                        [parentSessionId.Value] = active - 1,
+                    };
+                    return state with
+                    {
+                        ActiveChildrenByParent = updated,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task<int> IncrementHopCountAsync(RunId rootRunId, SessionId sessionId, CancellationToken ct = default)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = LedgerKey(rootRunId);
+        int nextHop = 0;
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
-            int nextHop = current.HopCountBySession.GetValueOrDefault(sessionId.Value) + 1;
-            Dictionary<string, int> updated = new(current.HopCountBySession, StringComparer.Ordinal)
-            {
-                [sessionId.Value] = nextHop,
-            };
-            GovernanceRunState next = current with
-            {
-                HopCountBySession = updated,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
+        (bool saved, _, _) = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                LedgerKey(rootRunId),
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
+                    nextHop = current.HopCountBySession.GetValueOrDefault(sessionId.Value) + 1;
+                    Dictionary<string, int> updated = new(current.HopCountBySession, StringComparer.Ordinal)
+                    {
+                        [sessionId.Value] = nextHop,
+                    };
+                    return current with
+                    {
+                        HopCountBySession = updated,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
 
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                return nextHop;
-            }
-        }
-
-        throw new InvalidOperationException($"CAS contention exhausted while incrementing hop count for run '{rootRunId.Value}'.");
+        return saved
+            ? nextHop
+            : throw new InvalidOperationException($"CAS contention exhausted while incrementing hop count for run '{rootRunId.Value}'.");
     }
 
     /// <inheritdoc />
     public async Task ResetHopCountAsync(RunId rootRunId, SessionId sessionId, CancellationToken ct = default)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = LedgerKey(rootRunId);
+        _ = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                LedgerKey(rootRunId),
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    if (state is null)
+                    {
+                        return null;
+                    }
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            if (state is null)
-            {
-                return;
-            }
-
-            Dictionary<string, int> updated = new(state.HopCountBySession, StringComparer.Ordinal)
-            {
-                [sessionId.Value] = 0,
-            };
-            GovernanceRunState next = state with
-            {
-                HopCountBySession = updated,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                return;
-            }
-        }
+                    Dictionary<string, int> updated = new(state.HopCountBySession, StringComparer.Ordinal)
+                    {
+                        [sessionId.Value] = 0,
+                    };
+                    return state with
+                    {
+                        HopCountBySession = updated,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -263,28 +277,31 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         ArgumentOutOfRangeException.ThrowIfLessThan(deltaTurns, 1);
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = LedgerKey(rootRunId);
+        int nextTurns = 0;
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
-            int nextTurns = checked(current.SpentTurns + deltaTurns);
-            GovernanceRunState next = current with
-            {
-                SpentTurns = nextTurns,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
+        (bool saved, _, _) = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                LedgerKey(rootRunId),
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
+                    nextTurns = checked(current.SpentTurns + deltaTurns);
+                    return current with
+                    {
+                        SpentTurns = nextTurns,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
 
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                return nextTurns;
-            }
-        }
-
-        throw new InvalidOperationException($"CAS contention exhausted while updating spent turns for run '{rootRunId.Value}'.");
+        return saved
+            ? nextTurns
+            : throw new InvalidOperationException($"CAS contention exhausted while updating spent turns for run '{rootRunId.Value}'.");
     }
 
     /// <inheritdoc />
@@ -293,30 +310,27 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
 
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = LedgerKey(rootRunId);
-        GovernanceRunState? finalState = null;
+        (bool saved, GovernanceRunState? finalState, _) = await NatsKvCasHelper
+            .UpdateCasAsync<GovernanceRunState>(
+                meta,
+                LedgerKey(rootRunId),
+                _serializer,
+                MaxCasAttempts,
+                (state, rev) =>
+                {
+                    GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
+                    return current with
+                    {
+                        IsCancelled = true,
+                        CancelReason = reason,
+                        Revision = rev + 1,
+                        UpdatedAtUtc = _timeProvider.GetUtcNow(),
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
-        {
-            (GovernanceRunState? state, ulong rev) = await ReadEntryAsync(meta, key, ct).ConfigureAwait(false);
-            GovernanceRunState current = state ?? CreateEmptyState(rootRunId);
-            GovernanceRunState next = current with
-            {
-                IsCancelled = true,
-                CancelReason = reason,
-                Revision = rev + 1,
-                UpdatedAtUtc = _timeProvider.GetUtcNow(),
-            };
-
-            (bool saved, _) = await TrySaveCasAsync(meta, key, next, rev, ct).ConfigureAwait(false);
-            if (saved)
-            {
-                finalState = next;
-                break;
-            }
-        }
-
-        if (finalState is null)
+        if (!saved || finalState is null)
         {
             throw new InvalidOperationException($"CAS contention exhausted while cancelling run '{rootRunId.Value}'.");
         }
@@ -337,9 +351,9 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         string reason,
         CancellationToken ct = default)
     {
-        byte[] payload = EncodeCancelPayload(rootRunId, sessionId.Value, reason, _timeProvider.GetUtcNow());
+        ReadOnlyMemory<byte> payload = EncodeCancelPayload(rootRunId, sessionId.Value, reason, _timeProvider.GetUtcNow());
         await _connection
-            .PublishAsync(_subjects.RunCancelSubject(sessionId), payload, serializer: NatsRawSerializer<byte[]>.Default, cancellationToken: ct)
+            .PublishAsync(_subjects.RunCancelSubject(sessionId), payload, serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default, cancellationToken: ct)
             .ConfigureAwait(false);
     }
 
@@ -374,12 +388,12 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         DateTimeOffset now = _timeProvider.GetUtcNow();
         foreach (string target in targets)
         {
-            byte[] payload = EncodeCancelPayload(rootRunId, target, reason, now);
+            ReadOnlyMemory<byte> payload = EncodeCancelPayload(rootRunId, target, reason, now);
             await _connection
                 .PublishAsync(
                     _subjects.RunCancelSubject(new SessionId(target)),
                     payload,
-                    serializer: NatsRawSerializer<byte[]>.Default,
+                    serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
                     cancellationToken: ct)
                 .ConfigureAwait(false);
         }
@@ -428,78 +442,27 @@ public sealed class NatsGovernanceLedger : IGovernanceLedger
         UpdatedAtUtc = _timeProvider.GetUtcNow(),
     };
 
-    private async Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
-        await _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-
-    private async Task<(GovernanceRunState? State, ulong Revision)> ReadEntryAsync(
-        INatsKVStore meta,
-        string key,
-        CancellationToken ct)
-    {
-        NatsResult<NatsKVEntry<byte[]>> entry = await meta
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return (null, 0);
-        }
-
-        GovernanceRunState state = _serializer.Deserialize<GovernanceRunState>(bytes);
-        return (state with { Revision = entry.Value.Revision }, entry.Value.Revision);
-    }
-
-    private async Task<(bool Saved, ulong Revision)> TrySaveCasAsync(
-        INatsKVStore meta,
-        string key,
-        GovernanceRunState state,
-        ulong expectedRevision,
-        CancellationToken ct)
-    {
-        byte[] payload = _serializer.Serialize(state).ToArray();
-        try
-        {
-            ulong rev = expectedRevision == 0
-                ? await meta.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false)
-                : await meta.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
-            return (true, rev);
-        }
-        catch (NatsKVCreateException)
-        {
-            return (false, 0);
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return (false, 0);
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return (false, 0);
-        }
-    }
+    private Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct);
 
     private static string LedgerKey(RunId rootRunId) =>
         $"gov.run.{SubjectRegistry.SanitizeToken(rootRunId.Value)}";
 
-    private static byte[] EncodeCancelPayload(
+    private static ReadOnlyMemory<byte> EncodeCancelPayload(
         RunId rootRunId,
         string sessionId,
         string reason,
         DateTimeOffset cancelledAtUtc)
     {
-        using MemoryStream ms = new();
-        using (Utf8JsonWriter writer = new(ms))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("rootRunId"u8, rootRunId.Value);
-            writer.WriteString("sessionId"u8, sessionId);
-            writer.WriteString("reason"u8, reason);
-            writer.WriteString("cancelledAtUtc"u8, cancelledAtUtc);
-            writer.WriteEndObject();
-            writer.Flush();
-            return ms.ToArray();
-        }
+        ArrayBufferWriter<byte> buffer = new(128);
+        using Utf8JsonWriter writer = new(buffer);
+        writer.WriteStartObject();
+        writer.WriteString("rootRunId"u8, rootRunId.Value);
+        writer.WriteString("sessionId"u8, sessionId);
+        writer.WriteString("reason"u8, reason);
+        writer.WriteString("cancelledAtUtc"u8, cancelledAtUtc);
+        writer.WriteEndObject();
+        writer.Flush();
+        return buffer.WrittenMemory;
     }
 }

@@ -1,6 +1,7 @@
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
@@ -17,14 +18,12 @@ public sealed class NatsParallelBarrierStore
     /// <summary>Prefix for deterministic barrier wake JetStream message identifiers.</summary>
     public const string BarrierWakeMsgIdPrefix = "barrier-wake-";
 
-    private const int WrongLastSequenceErrCode = 10071;
     private const int MaxCasAttempts = 32;
 
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
-    private INatsKVStore? _metaStore;
 
     /// <summary>
     /// Initializes a new instance of <see cref="NatsParallelBarrierStore"/>.
@@ -109,18 +108,18 @@ public sealed class NatsParallelBarrierStore
 
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = BarrierKey(groupId);
-        byte[] payload = _serializer.Serialize(state).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(state);
 
         try
         {
-            _ = await store.CreateAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+            _ = await store.CreateAsync(key, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
             return state;
         }
         catch (NatsKVCreateException ex)
         {
             throw new InvalidOperationException($"Barrier '{groupId}' already exists.", ex);
         }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
+        catch (NatsJSApiException ex) when (NatsKvCasHelper.IsWrongLastSequence(ex))
         {
             throw new InvalidOperationException($"Barrier '{groupId}' already exists.", ex);
         }
@@ -135,7 +134,8 @@ public sealed class NatsParallelBarrierStore
     public async Task<NatsBarrierState?> GetBarrierAsync(string groupId, CancellationToken ct = default)
     {
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        (NatsBarrierState? state, _) = await ReadBarrierEntryAsync(store, BarrierKey(groupId), ct)
+        (NatsBarrierState? state, _, _) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsBarrierState>(store, BarrierKey(groupId), _serializer, ct)
             .ConfigureAwait(false);
         return state;
     }
@@ -161,33 +161,47 @@ public sealed class NatsParallelBarrierStore
 
         INatsKVStore store = await GetMetaStoreAsync(ct).ConfigureAwait(false);
         string key = BarrierKey(groupId);
+        bool triggersWake = false;
+        bool alreadyCompleted = false;
 
-        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
+        (bool saved, NatsBarrierState? state, _) = await NatsKvCasHelper
+            .UpdateCasAsync<NatsBarrierState>(
+                store,
+                key,
+                _serializer,
+                MaxCasAttempts,
+                (current, _) =>
+                {
+                    if (current is null)
+                    {
+                        throw new KeyNotFoundException($"Barrier '{groupId}' was not found.");
+                    }
+
+                    if (!current.ChildIds.Contains(childId, StringComparer.Ordinal))
+                    {
+                        throw new ArgumentException($"Child '{childId}' is not registered in barrier '{groupId}'.", nameof(childId));
+                    }
+
+                    if (HasChildCompleted(current, childId))
+                    {
+                        alreadyCompleted = true;
+                        return null;
+                    }
+
+                    (NatsBarrierState updated, triggersWake) = ComputeNextState(current, childId, succeeded, _timeProvider.GetUtcNow());
+                    return updated;
+                },
+                ct)
+            .ConfigureAwait(false);
+
+        if (alreadyCompleted && state is not null)
         {
-            (NatsBarrierState? current, ulong revision) = await ReadBarrierEntryAsync(store, key, ct)
-                .ConfigureAwait(false);
-            if (current is null)
-            {
-                throw new KeyNotFoundException($"Barrier '{groupId}' was not found.");
-            }
+            return (false, null, state);
+        }
 
-            if (!current.ChildIds.Contains(childId, StringComparer.Ordinal))
-            {
-                throw new ArgumentException($"Child '{childId}' is not registered in barrier '{groupId}'.", nameof(childId));
-            }
-
-            if (HasChildCompleted(current, childId))
-            {
-                return (false, null, current);
-            }
-
-            (NatsBarrierState updated, bool triggersWake) = ComputeNextState(current, childId, succeeded, _timeProvider.GetUtcNow());
-            byte[] payload = _serializer.Serialize(updated).ToArray();
-
-            if (await TryUpdateBarrierAsync(store, key, payload, revision, ct).ConfigureAwait(false))
-            {
-                return (triggersWake, triggersWake ? BarrierWakeMessageId(groupId) : null, updated);
-            }
+        if (saved && state is not null)
+        {
+            return (triggersWake, triggersWake ? BarrierWakeMessageId(groupId) : null, state);
         }
 
         throw new InvalidOperationException($"Failed to update barrier '{groupId}' after {MaxCasAttempts} CAS attempts.");
@@ -236,59 +250,8 @@ public sealed class NatsParallelBarrierStore
         state.SucceededChildIds.Contains(childId, StringComparer.Ordinal)
         || state.FailedChildIds.Contains(childId, StringComparer.Ordinal);
 
-    private static async Task<bool> TryUpdateBarrierAsync(
-        INatsKVStore store,
-        string key,
-        byte[] payload,
-        ulong expectedRevision,
-        CancellationToken ct)
-    {
-        try
-        {
-            _ = await store.UpdateAsync(key, payload, expectedRevision, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-            return true;
-        }
-        catch (NatsKVWrongLastRevisionException)
-        {
-            return false;
-        }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
-        {
-            return false;
-        }
-    }
-
-    private async Task<(NatsBarrierState? State, ulong Revision)> ReadBarrierEntryAsync(
-        INatsKVStore store,
-        string key,
-        CancellationToken ct)
-    {
-        NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return (null, 0);
-        }
-
-        NatsBarrierState state = _serializer.Deserialize<NatsBarrierState>(bytes);
-        return (state, entry.Value.Revision);
-    }
-
-    private async Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct)
-    {
-        if (_metaStore is not null)
-        {
-            return _metaStore;
-        }
-
-        _metaStore = await _provisioner.KeyValue.GetStoreAsync(_subjects.MetaBucket, ct).ConfigureAwait(false);
-        return _metaStore;
-    }
+    private Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.MetaBucket, ct);
 
     private static List<string> ValidateUniqueChildIds(IReadOnlyList<string> childIds)
     {

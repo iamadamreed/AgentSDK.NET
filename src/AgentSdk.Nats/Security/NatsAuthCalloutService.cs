@@ -79,7 +79,7 @@ public sealed class NatsAuthCalloutService : IAsyncDisposable
         }
 
         INatsSub<byte[]> sub = await _connection
-            .SubscribeCoreAsync<byte[]>(
+            .SubscribeCoreAsync(
                 AuthRequestSubject,
                 serializer: NatsRawSerializer<byte[]>.Default,
                 cancellationToken: ct)

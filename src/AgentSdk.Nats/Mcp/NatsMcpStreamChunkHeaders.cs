@@ -151,7 +151,7 @@ public static class NatsMcpStreamChunkHeaders
     /// </summary>
     public static bool TryGetStringHeader(NatsHeaders? headers, string headerName, out string? value)
     {
-        if (headers is not null && headers.TryGetLastValue(headerName, out string? raw) && raw is not null)
+        if (headers is not null && headers.TryGetLastValue(headerName, out string? raw))
         {
             value = raw;
             return true;

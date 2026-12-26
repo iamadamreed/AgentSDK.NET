@@ -192,19 +192,22 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
         FileStream zipStream = new(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 81920, useAsync: true);
         await using (zipStream.ConfigureAwait(false))
         {
-            using ZipArchive archive = new(zipStream, ZipArchiveMode.Read, leaveOpen: true);
-            ValidateArchiveEntries(archive, targetFullPath, targetPrefix, maxEntryCount);
-
-            long extractedBytes = 0;
-            foreach (ZipArchiveEntry entry in archive.Entries)
+            ZipArchive archive = new(zipStream, ZipArchiveMode.Read, leaveOpen: true);
+            await using (archive.ConfigureAwait(false))
             {
-                ct.ThrowIfCancellationRequested();
-                extractedBytes += await ExtractValidatedEntryAsync(
-                    entry,
-                    targetFullPath,
-                    targetPrefix,
-                    maxExtractedBytes - extractedBytes,
-                    ct).ConfigureAwait(false);
+                ValidateArchiveEntries(archive, targetFullPath, targetPrefix, maxEntryCount);
+
+                long extractedBytes = 0;
+                foreach (ZipArchiveEntry entry in archive.Entries)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    extractedBytes += await ExtractValidatedEntryAsync(
+                        entry,
+                        targetFullPath,
+                        targetPrefix,
+                        maxExtractedBytes - extractedBytes,
+                        ct).ConfigureAwait(false);
+                }
             }
         }
     }
@@ -349,23 +352,26 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
         FileStream zipStream = new(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: 81920, useAsync: true);
         await using (zipStream.ConfigureAwait(false))
         {
-            using ZipArchive archive = new(zipStream, ZipArchiveMode.Create, leaveOpen: true);
-            foreach (string rawLine in relativePaths)
+            ZipArchive archive = new(zipStream, ZipArchiveMode.Create, leaveOpen: true);
+            await using (archive.ConfigureAwait(false))
             {
-                ct.ThrowIfCancellationRequested();
-                string? addedPath = await TryAddUntrackedFileAsync(
-                    archive,
-                    workingDir,
-                    workingPrefix,
-                    rawLine,
-                    seenPaths,
-                    count,
-                    cumulativeBytes,
-                    ct).ConfigureAwait(false);
-                if (addedPath is not null)
+                foreach (string rawLine in relativePaths)
                 {
-                    cumulativeBytes += new FileInfo(addedPath).Length;
-                    count++;
+                    ct.ThrowIfCancellationRequested();
+                    string? addedPath = await TryAddUntrackedFileAsync(
+                        archive,
+                        workingDir,
+                        workingPrefix,
+                        rawLine,
+                        seenPaths,
+                        count,
+                        cumulativeBytes,
+                        ct).ConfigureAwait(false);
+                    if (addedPath is not null)
+                    {
+                        cumulativeBytes += new FileInfo(addedPath).Length;
+                        count++;
+                    }
                 }
             }
         }

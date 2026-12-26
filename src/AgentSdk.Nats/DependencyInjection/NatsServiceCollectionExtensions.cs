@@ -48,18 +48,18 @@ public static class NatsServiceCollectionExtensions
         services.AddSingleton<NatsFabricProvisioner>();
 
         services.AddSingleton<NatsSessionJournal>();
-        services.AddSingleton<ISessionJournal>(sp => sp.GetRequiredService<NatsSessionJournal>());
+        services.Replace(ServiceDescriptor.Singleton<ISessionJournal>(sp => sp.GetRequiredService<NatsSessionJournal>()));
 
         services.AddSingleton<NatsSessionRegistry>();
-        services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<NatsSessionRegistry>());
+        services.Replace(ServiceDescriptor.Singleton<ISessionRegistry>(sp => sp.GetRequiredService<NatsSessionRegistry>()));
 
         services.AddSingleton<NatsArtifactStore>();
-        services.AddSingleton<IArtifactStore>(sp => sp.GetRequiredService<NatsArtifactStore>());
+        services.Replace(ServiceDescriptor.Singleton<IArtifactStore>(sp => sp.GetRequiredService<NatsArtifactStore>()));
 
         services.AddSingleton<NatsWorkerRegistry>();
 
         services.AddSingleton<NatsCapabilityRegistry>();
-        services.AddSingleton<ICapabilityRegistry>(sp => sp.GetRequiredService<NatsCapabilityRegistry>());
+        services.Replace(ServiceDescriptor.Singleton<ICapabilityRegistry>(sp => sp.GetRequiredService<NatsCapabilityRegistry>()));
 
         services.AddSingleton<NatsWorkQueue>(sp => new NatsWorkQueue(
             sp.GetRequiredService<INatsConnection>(),
@@ -70,7 +70,7 @@ public static class NatsServiceCollectionExtensions
             sp.GetService<TimeProvider>(),
             onDeadLetter: null,
             sp.GetRequiredService<NatsFabricOptions>()));
-        services.AddSingleton<IWorkQueue>(sp => sp.GetRequiredService<NatsWorkQueue>());
+        services.Replace(ServiceDescriptor.Singleton<IWorkQueue>(sp => sp.GetRequiredService<NatsWorkQueue>()));
 
         if (options.UseNatsAgentClient)
         {

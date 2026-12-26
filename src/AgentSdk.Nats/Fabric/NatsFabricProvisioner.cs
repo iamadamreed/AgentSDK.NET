@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 using NATS.Client.Core;
@@ -31,6 +32,8 @@ public sealed class NatsFabricProvisioner
 
     private readonly NatsFabricOptions _options;
     private readonly SubjectRegistry _subjects;
+    private readonly ConcurrentDictionary<string, Task<INatsKVStore>> _kvStores = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Task<INatsObjStore>> _objectStores = new(StringComparer.Ordinal);
 
     /// <summary>
     /// Initializes a new instance of <see cref="NatsFabricProvisioner"/>.
@@ -340,22 +343,52 @@ public sealed class NatsFabricProvisioner
     /// <summary>Opens an existing JetStream KV bucket by name.</summary>
     /// <param name="bucket">The bucket name.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<INatsKVStore> GetKvStoreAsync(string bucket, CancellationToken ct = default)
+    public Task<INatsKVStore> GetKvStoreAsync(string bucket, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucket);
-        return await KeyValue.GetStoreAsync(bucket, ct).ConfigureAwait(false);
+        return GetOrCacheAsync(
+            _kvStores,
+            bucket,
+            name => KeyValue.GetStoreAsync(name, ct).AsTask(),
+            ct);
     }
 
     /// <summary>Opens an existing JetStream Object Store bucket by name.</summary>
     /// <param name="bucket">The bucket name.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task<INatsObjStore> GetObjectStoreAsync(string bucket, CancellationToken ct = default)
+    public Task<INatsObjStore> GetObjectStoreAsync(string bucket, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(bucket);
         string resolvedBucket = string.Equals(bucket, _subjects.ArtifactsBucket, StringComparison.Ordinal)
             ? EffectiveArtifactsBucket
             : bucket;
-        return await ObjectStore.GetObjectStoreAsync(resolvedBucket, ct).ConfigureAwait(false);
+        return GetOrCacheAsync(
+            _objectStores,
+            resolvedBucket,
+            name => ObjectStore.GetObjectStoreAsync(name, ct).AsTask(),
+            ct);
+    }
+
+    private static async Task<TStore> GetOrCacheAsync<TStore>(
+        ConcurrentDictionary<string, Task<TStore>> cache,
+        string bucket,
+        Func<string, Task<TStore>> factory,
+        CancellationToken ct)
+    {
+        Task<TStore> task = cache.GetOrAdd(bucket, factory);
+        try
+        {
+            return await task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            if (task.IsFaulted || task.IsCanceled)
+            {
+                cache.TryRemove(new KeyValuePair<string, Task<TStore>>(bucket, task));
+            }
+
+            throw;
+        }
     }
 
     private static NatsJSContext CreateJetStreamContext(INatsConnection connection, NatsFabricOptions options)

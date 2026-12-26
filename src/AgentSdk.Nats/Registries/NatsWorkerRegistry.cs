@@ -21,7 +21,6 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
 {
     private static readonly TimeSpan DefaultSweepInterval = TimeSpan.FromSeconds(15);
 
-    private readonly INatsConnection _connection;
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
@@ -63,7 +62,7 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(subjects);
         ArgumentNullException.ThrowIfNull(serializer);
 
-        _connection = connection;
+        Connection = connection;
         _provisioner = provisioner;
         _subjects = subjects;
         _serializer = serializer;
@@ -87,8 +86,8 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         NatsWorkerHeartbeatRecord record = new(advertisement, _timeProvider.GetUtcNow(), os, profile);
         string key = SubjectRegistry.SanitizeToken(advertisement.WorkerId.Value);
-        byte[] payload = _serializer.Serialize(record).ToArray();
-        await store.PutAsync(key, payload, NatsRawSerializer<byte[]>.Default, ct).ConfigureAwait(false);
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
+        await store.PutAsync(key, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
         _knownWorkers[key] = advertisement.WorkerId;
     }
 
@@ -102,7 +101,7 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
     {
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         string key = SubjectRegistry.SanitizeToken(workerId.Value);
-        NatsWorkerHeartbeatRecord? record = await ReadRecordAsync(store, key, ct).ConfigureAwait(false);
+        NatsWorkerHeartbeatRecord? record = await TryReadRecordAsync(store, key, ct).ConfigureAwait(false);
         if (IsActive(record, _timeProvider.GetUtcNow()))
         {
             _knownWorkers[key] = record!.Advertisement.WorkerId;
@@ -134,23 +133,18 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
     {
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        List<NatsWorkerHeartbeatRecord> workers = [];
+        List<(string Key, ulong Revision, NatsWorkerHeartbeatRecord Value)> entries = await NatsKvScanHelper
+            .ReadAllAsync<NatsWorkerHeartbeatRecord>(store, _serializer, filters: null, ct)
+            .ConfigureAwait(false);
 
-        try
+        List<NatsWorkerHeartbeatRecord> workers = [];
+        foreach ((string key, _, NatsWorkerHeartbeatRecord record) in entries)
         {
-            await foreach (string key in store.GetKeysAsync(cancellationToken: ct).ConfigureAwait(false))
+            if (IsActive(record, now))
             {
-                NatsWorkerHeartbeatRecord? record = await ReadRecordAsync(store, key, ct).ConfigureAwait(false);
-                if (IsActive(record, now))
-                {
-                    _knownWorkers[key] = record!.Advertisement.WorkerId;
-                    workers.Add(record);
-                }
+                _knownWorkers[key] = record.Advertisement.WorkerId;
+                workers.Add(record);
             }
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return [];
         }
 
         workers.Sort(static (a, b) =>
@@ -325,10 +319,10 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
     }
 
     /// <summary>Gets the underlying NATS connection associated with this registry.</summary>
-    internal INatsConnection Connection => _connection;
+    internal INatsConnection Connection { get; }
 
-    private async Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
-        await _provisioner.GetKvStoreAsync(_subjects.WorkersBucket, ct).ConfigureAwait(false);
+    private Task<INatsKVStore> GetStoreAsync(CancellationToken ct) =>
+        _provisioner.GetKvStoreAsync(_subjects.WorkersBucket, ct);
 
     private async Task<SessionSnapshot?> TryFenceOrphanSessionAsync(
         WorkerId deadWorkerId,
@@ -353,39 +347,25 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
         return advanced ? updated : null;
     }
 
-    private async Task RunWatchLoopAsync(
+    private Task RunWatchLoopAsync(
         INatsKVStore store,
         Func<WorkerId, CancellationToken, Task>? onWorkerLost,
-        CancellationToken ct)
-    {
-        // Returning false from OnNoData is mandatory so watching continues after the initial snapshot.
-        NatsKVWatchOpts opts = new()
-        {
-            OnNoData = static _ => ValueTask.FromResult(false),
-        };
-
-        try
-        {
-            await foreach (NatsKVEntry<byte[]> entry in store
-                .WatchAsync(NatsRawSerializer<byte[]>.Default, opts, ct)
-                .ConfigureAwait(false))
-            {
-                await HandleWatchEntryAsync(entry, onWorkerLost, ct).ConfigureAwait(false);
-            }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-        }
-    }
+        CancellationToken ct) =>
+        NatsKvWatchRunner.RunAsync(
+            store,
+            (entry, loopCt) => new ValueTask(HandleWatchEntryAsync(entry, onWorkerLost, loopCt)),
+            filters: null,
+            onRehydrate: null,
+            ct);
 
     private async Task HandleWatchEntryAsync(
-        NatsKVEntry<byte[]> entry,
+        NatsKVEntry<ReadOnlyMemory<byte>> entry,
         Func<WorkerId, CancellationToken, Task>? onWorkerLost,
         CancellationToken ct)
     {
-        if (entry.Operation == NatsKVOperation.Put && entry.Value is { Length: > 0 } bytes)
+        if (entry.Operation == NatsKVOperation.Put && !entry.Value.IsEmpty)
         {
-            NatsWorkerHeartbeatRecord record = _serializer.Deserialize<NatsWorkerHeartbeatRecord>(bytes);
+            NatsWorkerHeartbeatRecord record = _serializer.Deserialize<NatsWorkerHeartbeatRecord>(entry.Value.Span);
             _knownWorkers[entry.Key] = record.Advertisement.WorkerId;
             return;
         }
@@ -445,17 +425,10 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
         string key,
         CancellationToken ct)
     {
-        NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (NatsWorkerHeartbeatRecord? record, _, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsWorkerHeartbeatRecord>(store, key, _serializer, ct)
             .ConfigureAwait(false);
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return null;
-        }
-
-        return _serializer.Deserialize<NatsWorkerHeartbeatRecord>(bytes);
+        return found ? record : null;
     }
 
     private static async Task AwaitBackgroundTaskQuietlyAsync(Task? task)
@@ -473,33 +446,6 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
         }
         catch (OperationCanceledException)
         {
-        }
-    }
-
-    private async Task<NatsWorkerHeartbeatRecord?> ReadRecordAsync(
-        INatsKVStore store,
-        string key,
-        CancellationToken ct)
-    {
-        try
-        {
-            NatsKVEntry<byte[]> entry = await store
-                .GetEntryAsync(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
-                .ConfigureAwait(false);
-            if (entry.Operation != NatsKVOperation.Put || entry.Value is null)
-            {
-                return null;
-            }
-
-            return _serializer.Deserialize<NatsWorkerHeartbeatRecord>(entry.Value);
-        }
-        catch (NatsKVKeyNotFoundException)
-        {
-            return null;
-        }
-        catch (NatsKVKeyDeletedException)
-        {
-            return null;
         }
     }
 

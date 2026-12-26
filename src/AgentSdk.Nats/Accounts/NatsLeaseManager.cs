@@ -2,6 +2,7 @@ using System.Globalization;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
@@ -15,8 +16,6 @@ namespace AgentSdk.Nats.Accounts;
 /// </summary>
 public sealed class NatsLeaseManager
 {
-    private const int WrongLastSequenceErrCode = 10071;
-
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
     private readonly IAgentSerializer _serializer;
@@ -114,12 +113,12 @@ public sealed class NatsLeaseManager
             now,
             now + effectiveTtl,
             metadata);
-        byte[] payload = _serializer.Serialize(record).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(record);
 
         try
         {
             ulong revision = await store
-                .CreateAsync(key, payload, effectiveTtl, NatsRawSerializer<byte[]>.Default, ct)
+                .CreateAsync(key, payload, effectiveTtl, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
                 .ConfigureAwait(false);
             return (true, record, revision);
         }
@@ -127,7 +126,7 @@ public sealed class NatsLeaseManager
         {
             return (false, null, 0);
         }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
+        catch (NatsJSApiException ex) when (NatsKvCasHelper.IsWrongLastSequence(ex))
         {
             return (false, null, 0);
         }
@@ -169,7 +168,7 @@ public sealed class NatsLeaseManager
         {
             ExpiresAtUtc = _timeProvider.GetUtcNow() + effectiveTtl,
         };
-        byte[] payload = _serializer.Serialize(renewed).ToArray();
+        ReadOnlyMemory<byte> payload = _serializer.Serialize(renewed);
 
         string subject = string.Concat("$KV.", _subjects.LeasesBucket, ".", key);
         NatsJSPubOpts opts = new()
@@ -182,7 +181,7 @@ public sealed class NatsLeaseManager
         };
 
         NatsResult<PubAckResponse> result = await store.JetStreamContext
-            .TryPublishAsync(subject, payload, NatsRawSerializer<byte[]>.Default, opts, headers, ct)
+            .TryPublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts, headers, ct)
             .ConfigureAwait(false);
 
         if (!result.Success || result.Value is not { } ack || ack.Error is not null || ack.Seq == 0)
@@ -245,7 +244,7 @@ public sealed class NatsLeaseManager
         {
             return false;
         }
-        catch (NatsJSApiException ex) when (ex.Error.Code == 400 && ex.Error.ErrCode == WrongLastSequenceErrCode)
+        catch (NatsJSApiException ex) when (NatsKvCasHelper.IsWrongLastSequence(ex))
         {
             return false;
         }
@@ -260,18 +259,10 @@ public sealed class NatsLeaseManager
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         INatsKVStore store = await GetStoreAsync(ct).ConfigureAwait(false);
-        NatsResult<NatsKVEntry<byte[]>> entry = await store
-            .TryGetEntryAsync<byte[]>(key, revision: 0, NatsRawSerializer<byte[]>.Default, ct)
+        (NatsAccountLeaseRecord? lease, ulong revision, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsAccountLeaseRecord>(store, key, _serializer, ct)
             .ConfigureAwait(false);
-
-        if (!entry.Success
-            || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value is not { Length: > 0 } bytes)
-        {
-            return (null, 0);
-        }
-
-        return (_serializer.Deserialize<NatsAccountLeaseRecord>(bytes), entry.Value.Revision);
+        return found ? (lease, revision) : (null, 0);
     }
 
     /// <summary>
