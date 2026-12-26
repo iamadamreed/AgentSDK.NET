@@ -1,3 +1,5 @@
+using System.Buffers;
+
 namespace AgentSdk.Abstractions.Serialization;
 
 /// <summary>
@@ -16,6 +18,16 @@ public interface IAgentSerializer
     /// <param name="value">The value to serialize.</param>
     /// <returns>The serialized payload bytes.</returns>
     ReadOnlyMemory<byte> Serialize<T>(T value);
+
+    /// <summary>Serializes <paramref name="value"/> directly into <paramref name="writer"/>.</summary>
+    /// <typeparam name="T">The payload type.</typeparam>
+    /// <param name="value">The value to serialize.</param>
+    /// <param name="writer">The buffer writer receiving the serialized bytes.</param>
+    void Serialize<T>(T value, IBufferWriter<byte> writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.Write(Serialize(value).Span);
+    }
 
     /// <summary>Deserializes a wire payload into <typeparamref name="T"/>.</summary>
     /// <typeparam name="T">The expected payload type.</typeparam>

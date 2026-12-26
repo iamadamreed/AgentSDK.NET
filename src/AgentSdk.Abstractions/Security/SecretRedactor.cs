@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.RegularExpressions;
 
 namespace AgentSdk.Abstractions.Security;
@@ -12,6 +13,67 @@ public static partial class SecretRedactor
     private const RegexOptions LinearOptions =
         RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.ExplicitCapture;
 
+    private static readonly SearchValues<string> s_anySecretIndicator = SearchValues.Create(
+        [
+            "-----begin ",
+            "authorization",
+            "api-key",
+            "apikey",
+            "bearer",
+            "basic",
+            "token",
+            "://",
+            "client_secret=",
+            "password=",
+            "key=",
+            "sig=",
+            "x-amz-signature=",
+            "sk-",
+            "akia",
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+            "aiza",
+            "xoxb-",
+            "xoxa-",
+            "xoxp-",
+            "xoxr-",
+            "xoxs-",
+        ],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<char> s_headerDelimiterChars = SearchValues.Create(":=");
+
+    private static readonly SearchValues<string> s_sensitiveHeaderIndicators = SearchValues.Create(
+        ["proxy-authorization", "x-auth-token", "api-key", "apikey"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> s_sensitiveQueryIndicators = SearchValues.Create(
+        ["token=", "client_secret=", "password=", "key=", "sig=", "x-amz-signature="],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> s_apiKeyIndicators = SearchValues.Create(
+        [
+            "sk-",
+            "AKIA",
+            "ghp_",
+            "gho_",
+            "ghu_",
+            "ghs_",
+            "ghr_",
+            "github_pat_",
+            "AIza",
+            "xoxb-",
+            "xoxa-",
+            "xoxp-",
+            "xoxr-",
+            "xoxs-",
+        ],
+        StringComparison.Ordinal);
+
     /// <summary>
     /// Redacts known secret formats from <paramref name="input"/>.
     /// </summary>
@@ -24,15 +86,75 @@ public static partial class SecretRedactor
             return string.Empty;
         }
 
-        string result = PemPrivateKeyRegex().Replace(input, RedactedPlaceholder);
-        result = SensitiveHeaderRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
-        result = AuthHeaderRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
-        result = BearerTokenRegex().Replace(result, "Bearer " + RedactedPlaceholder);
-        result = BasicTokenRegex().Replace(result, "${scheme} " + RedactedPlaceholder);
-        result = TokenAuthRegex().Replace(result, "${scheme} " + RedactedPlaceholder);
-        result = UrlUserInfoRegex().Replace(result, "${scheme}" + RedactedPlaceholder + "@");
-        result = SensitiveQueryParamRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
-        result = ApiKeyRegex().Replace(result, RedactedPlaceholder);
+        if (!input.AsSpan().ContainsAny(s_anySecretIndicator))
+        {
+            return input;
+        }
+
+        string result = input;
+        if (result.Contains("-----BEGIN ", StringComparison.Ordinal))
+        {
+            result = PemPrivateKeyRegex().Replace(result, RedactedPlaceholder);
+        }
+
+        result = RedactHeaders(result);
+        result = RedactSchemesAndUrls(result);
+
+        if (result.AsSpan().ContainsAny(s_sensitiveQueryIndicators))
+        {
+            result = SensitiveQueryParamRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
+        }
+
+        if (result.AsSpan().ContainsAny(s_apiKeyIndicators))
+        {
+            result = ApiKeyRegex().Replace(result, RedactedPlaceholder);
+        }
+
+        return result;
+    }
+
+    private static string RedactHeaders(string result)
+    {
+        if (!result.AsSpan().ContainsAny(s_headerDelimiterChars))
+        {
+            return result;
+        }
+
+        if (result.AsSpan().ContainsAny(s_sensitiveHeaderIndicators))
+        {
+            result = SensitiveHeaderRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
+        }
+
+        if (result.Contains("authorization", StringComparison.OrdinalIgnoreCase))
+        {
+            result = AuthHeaderRegex().Replace(result, "${prefix}" + RedactedPlaceholder);
+        }
+
+        return result;
+    }
+
+    private static string RedactSchemesAndUrls(string result)
+    {
+        if (result.Contains("bearer", StringComparison.OrdinalIgnoreCase))
+        {
+            result = BearerTokenRegex().Replace(result, "Bearer " + RedactedPlaceholder);
+        }
+
+        if (result.Contains("basic", StringComparison.OrdinalIgnoreCase))
+        {
+            result = BasicTokenRegex().Replace(result, "${scheme} " + RedactedPlaceholder);
+        }
+
+        if (result.Contains("token", StringComparison.OrdinalIgnoreCase))
+        {
+            result = TokenAuthRegex().Replace(result, "${scheme} " + RedactedPlaceholder);
+        }
+
+        if (result.Contains("://", StringComparison.Ordinal) && result.Contains('@'))
+        {
+            result = UrlUserInfoRegex().Replace(result, "${scheme}" + RedactedPlaceholder + "@");
+        }
+
         return result;
     }
 

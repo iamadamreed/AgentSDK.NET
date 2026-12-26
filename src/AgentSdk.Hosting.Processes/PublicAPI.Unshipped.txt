@@ -62,6 +62,7 @@ AgentSdk.Hosting.Processes.Execution.ExecutableResolver
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.HarnessDriverBase() -> void
 AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.PlanLaunch(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> AgentSdk.Abstractions.Hosting.AgentLaunchPlan!
+AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ResolveExecutablePath(string? executablePathOverride, string! defaultExecutableName, System.Collections.Generic.IReadOnlyList<string!>? candidatePaths, string? hostSearchPath) -> string!
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Hosting.Processes.Execution.LocalProcessHandle.LastIoActivityUtc.get -> System.DateTimeOffset?
@@ -414,6 +415,12 @@ override AgentSdk.Hosting.Processes.Sandbox.ToolHookVerdict.ToString() -> string
 static AgentSdk.Hosting.Processes.Execution.CliPinEntry.operator !=(AgentSdk.Hosting.Processes.Execution.CliPinEntry? left, AgentSdk.Hosting.Processes.Execution.CliPinEntry? right) -> bool
 static AgentSdk.Hosting.Processes.Execution.CliPinEntry.operator ==(AgentSdk.Hosting.Processes.Execution.CliPinEntry? left, AgentSdk.Hosting.Processes.Execution.CliPinEntry? right) -> bool
 static AgentSdk.Hosting.Processes.Execution.ExecutableResolver.Resolve(AgentSdk.Abstractions.Identifiers.AgentProviderId provider, string! executableName, System.Collections.Generic.IReadOnlyList<string!>? candidatePaths = null, string? searchPath = null) -> string!
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ApplyExtraAuthEnvironment(AgentSdk.Abstractions.Accounts.AccountAuthMaterial! auth, System.Collections.Generic.IDictionary<string!, string!>! environment) -> void
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.CopyDirectoryRecursive(string! sourceDir, string! destinationDir, System.Func<string!, bool>? shouldCopyFile = null) -> void
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.FormatReasoningEffort(AgentSdk.Abstractions.Prompts.ReasoningEffort effort) -> string!
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ScrubEnvironmentVariables(System.Collections.Generic.IDictionary<string!, string!>! environment, System.Collections.Generic.IReadOnlyList<string!>! keys) -> void
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ValidateAndCanonicalizeProfileDirectory(string? profileDirectory) -> string!
+static AgentSdk.Hosting.Processes.Execution.HarnessDriverBase.ValidateSessionIdentifierSegment(string! vendorSessionId) -> void
 static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.Apply(System.Collections.Generic.IReadOnlyDictionary<string!, string!>! environment, bool preserveExisting = true) -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
 static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.ApplyTo(System.Collections.Generic.IDictionary<string!, string!>! environment, bool preserveExisting = true) -> void
 static AgentSdk.Hosting.Processes.Execution.OfflineToolchainEnvironment.DefaultVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!

@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 
@@ -56,6 +57,26 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
     {
         JsonTypeInfo<T> typeInfo = GetRequiredTypeInfo<T>();
         return JsonSerializer.SerializeToUtf8Bytes(value, typeInfo);
+    }
+
+    /// <inheritdoc />
+    public void Serialize<T>(T value, IBufferWriter<byte> writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+
+        JsonTypeInfo<T> typeInfo = GetRequiredTypeInfo<T>();
+        JsonWriterOptions writerOptions = new()
+        {
+            Encoder = _options.Encoder,
+            Indented = _options.WriteIndented,
+            IndentCharacter = _options.IndentCharacter,
+            IndentSize = _options.IndentSize,
+            MaxDepth = _options.MaxDepth,
+            NewLine = _options.NewLine,
+        };
+
+        using Utf8JsonWriter jsonWriter = new(writer, writerOptions);
+        JsonSerializer.Serialize(jsonWriter, value, typeInfo);
     }
 
     /// <inheritdoc />

@@ -56,28 +56,17 @@ public sealed class DefaultModelPricingCatalog : IModelPricingCatalog
         }
 
         DateOnly targetDate = DateOnly.FromDateTime(asOfUtc.UtcDateTime);
-        ModelPriceEntry? best = null;
+        // _entries is sorted longest-prefix then newest-effective-date first in the constructor.
         foreach (ModelPriceEntry entry in _entries)
         {
-            if (entry.EffectiveDate > targetDate)
+            if (entry.EffectiveDate <= targetDate
+                && model.StartsWith(entry.ModelPrefix, StringComparison.OrdinalIgnoreCase))
             {
-                continue;
-            }
-
-            if (!model.StartsWith(entry.ModelPrefix, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (best is null
-                || entry.ModelPrefix.Length > best.ModelPrefix.Length
-                || (entry.ModelPrefix.Length == best.ModelPrefix.Length && entry.EffectiveDate > best.EffectiveDate))
-            {
-                best = entry;
+                return entry;
             }
         }
 
-        return best;
+        return null;
     }
 
     /// <inheritdoc />

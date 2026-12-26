@@ -1,6 +1,8 @@
+using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Prompts;
 
 namespace AgentSdk.Hosting.Processes.Execution;
 
@@ -117,6 +119,160 @@ public abstract class HarnessDriverBase : IHarnessDriver
     protected abstract AgentLaunchPlan PlanProviderLaunch(
         HarnessStartSpec spec,
         IReadOnlyDictionary<string, string> cleanEnvironment);
+
+    /// <summary>
+    /// Resolves the provider CLI executable using an explicit override when provided, or the default executable
+    /// name against <paramref name="candidatePaths"/> and <paramref name="hostSearchPath"/>.
+    /// </summary>
+    /// <param name="executablePathOverride">Optional explicit path or command name overriding default lookup.</param>
+    /// <param name="defaultExecutableName">The provider's default CLI command name.</param>
+    /// <param name="candidatePaths">Ordered candidate paths probed before <paramref name="hostSearchPath"/> when no override is set.</param>
+    /// <param name="hostSearchPath">Host <c>PATH</c> captured before isolating the child environment.</param>
+    /// <returns>The resolved final executable path after following symlinks.</returns>
+    protected string ResolveExecutablePath(
+        string? executablePathOverride,
+        string defaultExecutableName,
+        IReadOnlyList<string>? candidatePaths,
+        string? hostSearchPath)
+    {
+        if (executablePathOverride is not null)
+        {
+            return ExecutableResolver.Resolve(
+                ProviderId,
+                executablePathOverride,
+                candidatePaths: null,
+                searchPath: hostSearchPath);
+        }
+
+        return ExecutableResolver.Resolve(
+            ProviderId,
+            defaultExecutableName,
+            candidatePaths: candidatePaths,
+            searchPath: hostSearchPath);
+    }
+
+    /// <summary>
+    /// Removes the specified environment variable keys from <paramref name="environment"/>.
+    /// </summary>
+    /// <param name="environment">The mutable environment dictionary to scrub.</param>
+    /// <param name="keys">The environment variable names to remove.</param>
+    protected static void ScrubEnvironmentVariables(
+        IDictionary<string, string> environment,
+        IReadOnlyList<string> keys)
+    {
+        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(keys);
+
+        for (int i = 0; i < keys.Count; i++)
+        {
+            environment.Remove(keys[i]);
+        }
+    }
+
+    /// <summary>
+    /// Copies any extra environment variables from <paramref name="auth"/> into <paramref name="environment"/>.
+    /// </summary>
+    /// <param name="auth">The account authentication material carrying optional extra environment entries.</param>
+    /// <param name="environment">The mutable environment dictionary to update.</param>
+    protected static void ApplyExtraAuthEnvironment(
+        AccountAuthMaterial auth,
+        IDictionary<string, string> environment)
+    {
+        ArgumentNullException.ThrowIfNull(auth);
+        ArgumentNullException.ThrowIfNull(environment);
+
+        if (auth.ExtraEnvironment is { Count: > 0 } extraEnvironment)
+        {
+            foreach (KeyValuePair<string, string> kvp in extraEnvironment)
+            {
+                environment[kvp.Key] = kvp.Value;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Validates that <paramref name="profileDirectory"/> is non-empty and rooted, then returns its canonical
+    /// absolute path without trailing directory separators.
+    /// </summary>
+    /// <param name="profileDirectory">The profile directory path to validate and canonicalize.</param>
+    /// <returns>The canonical absolute profile directory path.</returns>
+    protected static string ValidateAndCanonicalizeProfileDirectory(string? profileDirectory)
+    {
+        if (string.IsNullOrWhiteSpace(profileDirectory))
+        {
+            throw new ArgumentException("ProfileDirectory must not be empty or whitespace.", nameof(profileDirectory));
+        }
+
+        if (!Path.IsPathRooted(profileDirectory))
+        {
+            throw new ArgumentException($"ProfileDirectory must be an absolute rooted path: '{profileDirectory}'.", nameof(profileDirectory));
+        }
+
+        return Path.GetFullPath(profileDirectory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+    }
+
+    /// <summary>
+    /// Validates that <paramref name="vendorSessionId"/> is a safe single path segment without traversal characters.
+    /// </summary>
+    /// <param name="vendorSessionId">The vendor session identifier segment to validate.</param>
+    protected static void ValidateSessionIdentifierSegment(string vendorSessionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(vendorSessionId);
+        if (string.Equals(vendorSessionId, ".", StringComparison.Ordinal)
+            || string.Equals(vendorSessionId, "..", StringComparison.Ordinal)
+            || vendorSessionId.Contains('/', StringComparison.Ordinal)
+            || vendorSessionId.Contains('\\', StringComparison.Ordinal)
+            || vendorSessionId.Contains("..", StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"Invalid vendor session identifier '{vendorSessionId}'.", nameof(vendorSessionId));
+        }
+    }
+
+    /// <summary>
+    /// Recursively copies files and subdirectories from <paramref name="sourceDir"/> to <paramref name="destinationDir"/>,
+    /// optionally filtering files with <paramref name="shouldCopyFile"/>.
+    /// </summary>
+    /// <param name="sourceDir">The source directory path.</param>
+    /// <param name="destinationDir">The destination directory path.</param>
+    /// <param name="shouldCopyFile">Optional predicate evaluated for each source file path; return <see langword="false"/> to skip copying.</param>
+    protected static void CopyDirectoryRecursive(
+        string sourceDir,
+        string destinationDir,
+        Func<string, bool>? shouldCopyFile = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceDir);
+        ArgumentException.ThrowIfNullOrWhiteSpace(destinationDir);
+
+        Directory.CreateDirectory(destinationDir);
+        foreach (string filePath in Directory.EnumerateFiles(sourceDir))
+        {
+            if (shouldCopyFile is not null && !shouldCopyFile(filePath))
+            {
+                continue;
+            }
+
+            File.Copy(filePath, Path.Combine(destinationDir, Path.GetFileName(filePath)), overwrite: true);
+        }
+
+        foreach (string subDir in Directory.EnumerateDirectories(sourceDir))
+        {
+            CopyDirectoryRecursive(subDir, Path.Combine(destinationDir, Path.GetFileName(subDir)), shouldCopyFile);
+        }
+    }
+
+    /// <summary>
+    /// Formats a canonical <see cref="ReasoningEffort"/> level into its lowercase CLI wire value.
+    /// </summary>
+    /// <param name="effort">The reasoning effort level to format.</param>
+    /// <returns>The wire value (<c>low</c>, <c>medium</c>, <c>high</c>, or <c>xhigh</c>).</returns>
+    protected static string FormatReasoningEffort(ReasoningEffort effort) => effort switch
+    {
+        ReasoningEffort.Low => "low",
+        ReasoningEffort.Medium => "medium",
+        ReasoningEffort.High => "high",
+        ReasoningEffort.ExtraHigh => "xhigh",
+        _ => throw new ArgumentOutOfRangeException(nameof(effort), effort, "Unsupported reasoning effort level."),
+    };
 
     private static void ValidateRootedDirectory(string path, string paramName)
     {
