@@ -98,9 +98,9 @@ public sealed class LocalProcessHandle : IProcessHandle
 
         _stderrTail = new StderrTailBuffer(DefaultMaxStderrTailLines, DefaultMaxStderrTailChars);
 
-        _stdoutPumpTask = Task.Run(PumpStdoutAsync);
-        _stderrPumpTask = Task.Run(PumpStderrAsync);
-        _exitTask = Task.Run(MonitorExitAsync);
+        _stdoutPumpTask = BackgroundTaskRunner.RunDetached(PumpStdoutAsync);
+        _stderrPumpTask = BackgroundTaskRunner.RunDetached(PumpStderrAsync);
+        _exitTask = BackgroundTaskRunner.RunDetached(MonitorExitAsync);
         _resourceMonitorTimer = StartResourceMonitorIfNeeded();
     }
 
@@ -256,7 +256,8 @@ public sealed class LocalProcessHandle : IProcessHandle
             return null;
         }
 
-        return _timeProvider.CreateTimer(
+        return BackgroundTaskRunner.CreateDetachedTimer(
+            _timeProvider,
             static state => ((LocalProcessHandle)state!).SampleResources(),
             this,
             s_resourceSampleInterval,

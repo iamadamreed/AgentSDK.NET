@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using AgentSdk.Abstractions.Diagnostics;
+using AgentSdk.Nats.Telemetry;
 using AgentSdk.WorkQueue;
 using NATS.Client.JetStream;
 
@@ -22,7 +23,12 @@ internal sealed class ActiveLeaseState(
 
     public void StartHeartbeat(TimeProvider timeProvider, TimeSpan interval)
     {
-        _heartbeatTimer = timeProvider.CreateTimer(OnTick, state: null, interval, interval);
+        _heartbeatTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            timeProvider,
+            static state => ((ActiveLeaseState)state!).OnTick(),
+            this,
+            interval,
+            interval);
     }
 
     public void StopHeartbeat()
@@ -59,7 +65,7 @@ internal sealed class ActiveLeaseState(
         activity.Dispose();
     }
 
-    private void OnTick(object? state)
+    private void OnTick()
     {
         if (Volatile.Read(ref _stopped) != 0 || Interlocked.CompareExchange(ref _inFlightTick, 1, 0) != 0)
         {

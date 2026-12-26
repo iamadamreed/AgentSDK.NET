@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 using AgentSdk.Hosting.Processes.Execution;
@@ -10,9 +11,13 @@ namespace AgentSdk.Hosting.Processes.Sandbox;
 /// </summary>
 internal sealed class LoopbackSocketServer : IAsyncDisposable
 {
+    private static readonly TimeSpan s_clientDrainGrace = TimeSpan.FromSeconds(2);
+
     private readonly Socket _listener;
     private readonly bool _ownsUnixSocketFile;
     private readonly Func<Socket, CancellationToken, Task> _clientHandler;
+    private readonly SemaphoreSlim _connectionSlots;
+    private readonly ConcurrentDictionary<Task, byte> _activeClients = new();
     private readonly CancellationTokenSource _shutdownCts = new();
     private readonly Task _acceptLoopTask;
     private int _disposed;
@@ -23,7 +28,8 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
         string? unixSocketPath,
         int port,
         bool ownsUnixSocketFile,
-        Func<Socket, CancellationToken, Task> clientHandler)
+        Func<Socket, CancellationToken, Task> clientHandler,
+        int maxConcurrentConnections)
     {
         _listener = listener;
         ProxyUri = proxyUri;
@@ -31,7 +37,9 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
         Port = port;
         _ownsUnixSocketFile = ownsUnixSocketFile;
         _clientHandler = clientHandler;
-        _acceptLoopTask = Task.Run(() => AcceptLoopAsync(_shutdownCts.Token));
+        int capacity = Math.Max(1, maxConcurrentConnections);
+        _connectionSlots = new SemaphoreSlim(capacity, capacity);
+        _acceptLoopTask = BackgroundTaskRunner.RunDetached(() => AcceptLoopAsync(_shutdownCts.Token));
     }
 
     internal Uri ProxyUri { get; }
@@ -57,7 +65,8 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
                 unixSocketPath: null,
                 port,
                 ownsUnixSocketFile: false,
-                clientHandler);
+                clientHandler,
+                backlog);
         }
         catch
         {
@@ -101,7 +110,8 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
                 path,
                 port: 0,
                 ownsUnixSocketFile: true,
-                clientHandler);
+                clientHandler,
+                backlog);
         }
         catch
         {
@@ -131,12 +141,44 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
         {
         }
 
+        bool allClientsDrained = await DrainActiveClientsAsync().ConfigureAwait(false);
+
         if (_ownsUnixSocketFile && !string.IsNullOrEmpty(UnixSocketPath))
         {
             SecureFileOperations.TryDeleteFile(UnixSocketPath);
         }
 
+        if (allClientsDrained)
+        {
+            _connectionSlots.Dispose();
+        }
+
         _shutdownCts.Dispose();
+    }
+
+    private async Task<bool> DrainActiveClientsAsync()
+    {
+        Task[] snapshot = [.. _activeClients.Keys];
+        if (snapshot.Length == 0)
+        {
+            return true;
+        }
+
+        try
+        {
+#pragma warning disable VSTHRD003
+            await Task.WhenAll(snapshot).WaitAsync(s_clientDrainGrace).ConfigureAwait(false);
+#pragma warning restore VSTHRD003
+            return true;
+        }
+        catch (TimeoutException)
+        {
+            return false;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
+        {
+            return true;
+        }
     }
 
     private async Task AcceptLoopAsync(CancellationToken ct)
@@ -153,7 +195,53 @@ internal sealed class LoopbackSocketServer : IAsyncDisposable
                 break;
             }
 
-            _ = Task.Run(() => _clientHandler(client, ct), CancellationToken.None);
+#pragma warning disable VSTHRD103 // Timeout of 0ms is a non-blocking try-acquire.
+            if (ct.IsCancellationRequested || Volatile.Read(ref _disposed) != 0 || !_connectionSlots.Wait(0, CancellationToken.None))
+#pragma warning restore VSTHRD103
+            {
+                client.Dispose();
+                continue;
+            }
+
+            Task clientTask;
+            try
+            {
+                clientTask = BackgroundTaskRunner.RunDetached(() => HandleClientWithSlotAsync(client, ct));
+            }
+            catch
+            {
+                _connectionSlots.Release();
+                client.Dispose();
+                throw;
+            }
+
+            if (!clientTask.IsCompleted)
+            {
+                _activeClients.TryAdd(clientTask, 0);
+                _ = clientTask.ContinueWith(
+                    static (completed, state) => ((ConcurrentDictionary<Task, byte>)state!).TryRemove(completed, out _),
+                    _activeClients,
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
+            }
+        }
+    }
+
+    private async Task HandleClientWithSlotAsync(Socket client, CancellationToken ct)
+    {
+        try
+        {
+            await _clientHandler(client, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException or IOException)
+        {
+            // Client handler exited during disconnect or shutdown.
+        }
+        finally
+        {
+            client.Dispose();
+            _connectionSlots.Release();
         }
     }
 }

@@ -26,6 +26,11 @@ internal sealed class SessionWatchdogController(
 
     private static readonly TimeSpan KillGracePeriod = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan TerminateGracePeriod = TimeSpan.FromSeconds(2);
+    private static readonly TimerCallback WatchdogTimerCallback = static state =>
+    {
+        WatchdogTimerState s = (WatchdogTimerState)state!;
+        s.Owner.OnWatchdogTimerFired(s.Epoch, s.Reason, s.TurnId);
+    };
 
     private ITimer? _idleTimer;
     private ITimer? _stallTimer;
@@ -49,7 +54,12 @@ internal sealed class SessionWatchdogController(
             return;
         }
 
-        _idleTimer = timeProvider.CreateTimer(_ => onIdleFired(), state: null, timeout, Timeout.InfiniteTimeSpan);
+        _idleTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            timeProvider,
+            static state => ((SessionWatchdogController)state!).OnIdleTimerFired(),
+            state: this,
+            timeout,
+            Timeout.InfiniteTimeSpan);
     }
 
     public void ArmTurnWatchdogs(ulong epoch, string turnId, TimeSpan turnTimeout)
@@ -58,18 +68,20 @@ internal sealed class SessionWatchdogController(
 
         if (options.TurnStallTimeout > TimeSpan.Zero && options.TurnStallTimeout != Timeout.InfiniteTimeSpan)
         {
-            _stallTimer = timeProvider.CreateTimer(
-                _ => onWatchdogExpired(epoch, WatchdogReason.TurnStall, turnId),
-                state: null,
+            _stallTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                timeProvider,
+                WatchdogTimerCallback,
+                state: new WatchdogTimerState(this, epoch, WatchdogReason.TurnStall, turnId),
                 options.TurnStallTimeout,
                 Timeout.InfiniteTimeSpan);
         }
 
         if (turnTimeout > TimeSpan.Zero && turnTimeout != Timeout.InfiniteTimeSpan)
         {
-            _turnTimeoutTimer = timeProvider.CreateTimer(
-                _ => onWatchdogExpired(epoch, WatchdogReason.TurnTimeout, turnId),
-                state: null,
+            _turnTimeoutTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                timeProvider,
+                WatchdogTimerCallback,
+                state: new WatchdogTimerState(this, epoch, WatchdogReason.TurnTimeout, turnId),
                 turnTimeout,
                 Timeout.InfiniteTimeSpan);
         }
@@ -82,9 +94,10 @@ internal sealed class SessionWatchdogController(
             && maxUptime > TimeSpan.Zero
             && maxUptime != Timeout.InfiniteTimeSpan)
         {
-            _processUptimeTimer = timeProvider.CreateTimer(
-                _ => onWatchdogExpired(epoch, WatchdogReason.MaxProcessUptime, null),
-                state: null,
+            _processUptimeTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                timeProvider,
+                WatchdogTimerCallback,
+                state: new WatchdogTimerState(this, epoch, WatchdogReason.MaxProcessUptime, TurnId: null),
                 maxUptime,
                 Timeout.InfiniteTimeSpan);
         }
@@ -96,9 +109,10 @@ internal sealed class SessionWatchdogController(
             && maxLife > TimeSpan.Zero
             && maxLife != Timeout.InfiniteTimeSpan)
         {
-            _sessionLifetimeTimer = timeProvider.CreateTimer(
-                _ => onWatchdogExpired(0, WatchdogReason.MaxSessionLifetime, null),
-                state: null,
+            _sessionLifetimeTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                timeProvider,
+                static state => ((SessionWatchdogController)state!).OnWatchdogTimerFired(0, WatchdogReason.MaxSessionLifetime, null),
+                state: this,
                 maxLife,
                 Timeout.InfiniteTimeSpan);
         }
@@ -108,9 +122,10 @@ internal sealed class SessionWatchdogController(
     {
         Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
         TimeSpan safeDelay = delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(50);
-        _stallTimer = timeProvider.CreateTimer(
-            _ => onWatchdogExpired(epoch, WatchdogReason.TurnStall, turnId),
-            state: null,
+        _stallTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            timeProvider,
+            WatchdogTimerCallback,
+            state: new WatchdogTimerState(this, epoch, WatchdogReason.TurnStall, turnId),
             safeDelay,
             Timeout.InfiniteTimeSpan);
     }
@@ -248,4 +263,15 @@ internal sealed class SessionWatchdogController(
         {
         }
     }
+
+    private void OnIdleTimerFired() => onIdleFired();
+
+    private void OnWatchdogTimerFired(ulong epoch, WatchdogReason reason, string? turnId) =>
+        onWatchdogExpired(epoch, reason, turnId);
+
+    private sealed record WatchdogTimerState(
+        SessionWatchdogController Owner,
+        ulong Epoch,
+        WatchdogReason Reason,
+        string? TurnId);
 }

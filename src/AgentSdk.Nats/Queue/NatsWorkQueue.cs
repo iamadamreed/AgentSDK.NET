@@ -571,7 +571,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
 
             _quotaWatchCts = new CancellationTokenSource();
             CancellationToken watchCt = _quotaWatchCts.Token;
-            _quotaWatchTask = Task.Run(
+            _quotaWatchTask = BackgroundTaskRunner.RunDetached(
                 () => NatsKvWatchRunner.RunAsync(
                     meta,
                     (entry, _) =>
@@ -581,8 +581,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                     },
                     [QuotaWildcard],
                     onRehydrate: rehydrateCt => HydrateQuotaCacheAsync(meta, rehydrateCt),
-                    watchCt),
-                CancellationToken.None);
+                    watchCt));
             Volatile.Write(ref _quotaCacheHydrated, 1);
         }
     }

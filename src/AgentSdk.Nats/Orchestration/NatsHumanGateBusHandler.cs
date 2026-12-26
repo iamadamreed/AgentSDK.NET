@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Errors;
@@ -462,8 +463,8 @@ public sealed class NatsHumanGateBusHandler : IHumanGateBusHandler
         InteractionResolution resolution,
         bool resetHopCount)
     {
-        using MemoryStream ms = new();
-        using Utf8JsonWriter writer = new(ms);
+        ArrayBufferWriter<byte> buffer = new();
+        using Utf8JsonWriter writer = new(buffer);
         writer.WriteStartObject();
         writer.WriteString("runId"u8, runId.Value);
         writer.WriteString("sessionId"u8, sessionId.Value);
@@ -475,6 +476,6 @@ public sealed class NatsHumanGateBusHandler : IHumanGateBusHandler
         writer.WriteBoolean("resetHopCount"u8, resetHopCount);
         writer.WriteEndObject();
         writer.Flush();
-        return Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 }

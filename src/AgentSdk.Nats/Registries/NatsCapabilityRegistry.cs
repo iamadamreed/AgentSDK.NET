@@ -5,6 +5,7 @@ using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Storage;
+using AgentSdk.Nats.Telemetry;
 using NATS.Client.Core;
 using NATS.Client.KeyValueStore;
 
@@ -191,7 +192,7 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
 
             _watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             CancellationToken watchToken = _watchCts.Token;
-            _watchTask = Task.Run(
+            _watchTask = BackgroundTaskRunner.RunDetached(
                 () => NatsKvWatchRunner.RunAsync(
                     store,
                     (entry, _) =>
@@ -201,8 +202,7 @@ public sealed class NatsCapabilityRegistry : ICapabilityRegistry, IAsyncDisposab
                     },
                     filters: null,
                     onRehydrate: LoadAllAsync,
-                    watchToken),
-                CancellationToken.None);
+                    watchToken));
         }
     }
 

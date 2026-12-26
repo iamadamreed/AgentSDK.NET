@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -6,6 +7,7 @@ using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
+using Microsoft.IO;
 using NATS.Client.Core;
 using NATS.Client.KeyValueStore;
 using NATS.Client.ObjectStore;
@@ -487,23 +489,33 @@ public sealed class NatsArtifactStore : IArtifactStore
         string key = BuildArchiveKey(normalized);
 
         INatsObjStore objectStore = await _provisioner.GetObjectStoreAsync(_subjects.ArtifactsBucket, ct).ConfigureAwait(false);
-        using MemoryStream output = new();
-        try
+        RecyclableMemoryStream output = NatsRecyclableStreams.GetStream("nats.artifact.archive");
+        await using (output.ConfigureAwait(false))
         {
-            await DownloadObjectWithVerificationAsync(
-                objectStore,
-                key,
-                output,
-                normalized,
-                maxSizeBytes: null,
-                ct).ConfigureAwait(false);
-        }
-        catch (NatsObjNotFoundException)
-        {
-            return null;
-        }
+            try
+            {
+                await DownloadObjectWithVerificationAsync(
+                    objectStore,
+                    key,
+                    output,
+                    normalized,
+                    maxSizeBytes: null,
+                    ct).ConfigureAwait(false);
+            }
+            catch (NatsObjNotFoundException)
+            {
+                return null;
+            }
 
-        return output.ToArray();
+            if (output.Length == 0)
+            {
+                return [];
+            }
+
+            byte[] result = GC.AllocateUninitializedArray<byte>(checked((int)output.Length));
+            output.GetReadOnlySequence().CopyTo(result);
+            return result;
+        }
     }
 
     /// <summary>
@@ -567,46 +579,47 @@ public sealed class NatsArtifactStore : IArtifactStore
         CancellationToken ct)
     {
         ArtifactMetadata? metadata = await TryGetMetadataAsync(key, ct).ConfigureAwait(false);
-        using MemoryStream ms = new();
-        try
+        RecyclableMemoryStream ms = NatsRecyclableStreams.GetStream("nats.artifact.read");
+        await using (ms.ConfigureAwait(false))
         {
-            await DownloadObjectWithVerificationAsync(
-                objectStore,
-                key,
-                ms,
-                metadata?.Sha256,
-                maxSizeBytes: null,
-                ct).ConfigureAwait(false);
-        }
-        catch (NatsObjNotFoundException)
-        {
-            return null;
-        }
+            try
+            {
+                await DownloadObjectWithVerificationAsync(
+                    objectStore,
+                    key,
+                    ms,
+                    metadata?.Sha256,
+                    maxSizeBytes: null,
+                    ct).ConfigureAwait(false);
+            }
+            catch (NatsObjNotFoundException)
+            {
+                return null;
+            }
 
-        ReadOnlySpan<byte> payloadSpan = ms.TryGetBuffer(out ArraySegment<byte> segment)
-            ? segment.AsSpan()
-            : ms.ToArray();
-        string content = Encoding.UTF8.GetString(payloadSpan);
-        ArtifactMetadata finalMeta;
-        if (metadata is not null)
-        {
-            finalMeta = metadata;
-        }
-        else
-        {
-            string sha256Hex = ComputeSha256Hex(payloadSpan);
-            finalMeta = new ArtifactMetadata(
-                ArtifactId: $"{scope}:{name}:{sha256Hex[..12]}",
-                Scope: scope,
-                Name: name,
-                ContentType: "application/octet-stream",
-                Sha256: sha256Hex,
-                Bytes: payloadSpan.Length,
-                CreatedBy: null,
-                CreatedAtUtc: _timeProvider.GetUtcNow());
-        }
+            ReadOnlySequence<byte> sequence = ms.GetReadOnlySequence();
+            string content = Encoding.UTF8.GetString(sequence);
+            ArtifactMetadata finalMeta;
+            if (metadata is not null)
+            {
+                finalMeta = metadata;
+            }
+            else
+            {
+                string sha256Hex = ComputeSha256Hex(sequence);
+                finalMeta = new ArtifactMetadata(
+                    ArtifactId: $"{scope}:{name}:{sha256Hex[..12]}",
+                    Scope: scope,
+                    Name: name,
+                    ContentType: "application/octet-stream",
+                    Sha256: sha256Hex,
+                    Bytes: sequence.Length,
+                    CreatedBy: null,
+                    CreatedAtUtc: _timeProvider.GetUtcNow());
+            }
 
-        return new ArtifactEntry(finalMeta, content);
+            return new ArtifactEntry(finalMeta, content);
+        }
     }
 
     private async Task SaveMetadataAsync(string key, ArtifactMetadata metadata, CancellationToken ct)
@@ -739,7 +752,26 @@ public sealed class NatsArtifactStore : IArtifactStore
 
     private static string ComputeSha256Hex(ReadOnlySpan<byte> bytes)
     {
-        byte[] hash = SHA256.HashData(bytes);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(bytes, hash);
+        return Convert.ToHexStringLower(hash);
+    }
+
+    private static string ComputeSha256Hex(in ReadOnlySequence<byte> sequence)
+    {
+        if (sequence.IsSingleSegment)
+        {
+            return ComputeSha256Hex(sequence.FirstSpan);
+        }
+
+        using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (ReadOnlyMemory<byte> segment in sequence)
+        {
+            hasher.AppendData(segment.Span);
+        }
+
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        hasher.GetHashAndReset(hash);
         return Convert.ToHexStringLower(hash);
     }
 

@@ -132,7 +132,7 @@ public sealed class SessionRuntime : IAgentSession
             options.AccountId ?? _currentSnapshot.AccountId);
 
         _watchdogs.ArmSessionLifetimeTimer();
-        _actorLoopTask = Task.Run(RunActorLoopAsync);
+        _actorLoopTask = BackgroundTaskRunner.RunDetached(RunActorLoopAsync);
     }
 
     /// <inheritdoc />

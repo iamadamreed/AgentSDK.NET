@@ -74,9 +74,10 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
 
         if (_options.ReaperInterval > TimeSpan.Zero && _options.ReaperInterval != Timeout.InfiniteTimeSpan)
         {
-            _reaperTimer = _timeProvider.CreateTimer(
-                OnReaperTimerTick,
-                state: null,
+            _reaperTimer = BackgroundTaskRunner.CreateDetachedTimer(
+                _timeProvider,
+                static state => ((InMemoryWorkQueue)state!).OnReaperTimerTick(),
+                state: this,
                 _options.ReaperInterval,
                 _options.ReaperInterval);
         }
@@ -831,7 +832,7 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         return TimeSpan.FromTicks(clampedTicks);
     }
 
-    private void OnReaperTimerTick(object? state)
+    private void OnReaperTimerTick()
     {
         if (Volatile.Read(ref _disposed) != 0)
         {
