@@ -26,6 +26,7 @@
     <!-- Validation, Parsing, Versioning & Globbing (Ring 1 OSS) -->
     <PackageVersion Include="Corvus.Text.Json.Validator" Version="5.8.15" />
     <PackageVersion Include="Microsoft.Extensions.FileSystemGlobbing" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.IO.RecyclableMemoryStream" Version="3.0.1" />
     <PackageVersion Include="Semver" Version="3.0.0" />
     <PackageVersion Include="VYaml" Version="1.6.2" />
 

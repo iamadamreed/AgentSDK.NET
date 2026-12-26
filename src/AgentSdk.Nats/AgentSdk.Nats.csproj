@@ -15,6 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" />
     <PackageReference Include="NATS.Net" />
     <PackageReference Include="NATS.Jwt" />
     <PackageReference Include="NATS.NKeys" />
