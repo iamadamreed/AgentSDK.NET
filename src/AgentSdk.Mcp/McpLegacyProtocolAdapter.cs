@@ -3,6 +3,7 @@ using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.IO;
 
 namespace AgentSdk.Mcp;
 
@@ -90,7 +91,7 @@ internal static class McpLegacyProtocolAdapter
 
     public static async Task WriteAdaptedMcpResponseAsync(
         HttpContext context,
-        MemoryStream responseBuffer,
+        RecyclableMemoryStream responseBuffer,
         bool callerAcceptsSse,
         bool isLegacyEnvelope,
         Stream originalBody)
@@ -133,26 +134,21 @@ internal static class McpLegacyProtocolAdapter
             return;
         }
 
-        ReadOnlyMemory<byte> raw = GetBufferMemory(responseBuffer);
-        if (isJson && raw.Span[0] is (byte)'{' or (byte)'[')
+        ReadOnlySequence<byte> raw = responseBuffer.GetReadOnlySequence();
+        if (isJson && McpRecyclableStreams.TryGetFirstByte(raw, out byte firstByte) && firstByte is (byte)'{' or (byte)'[')
         {
-            await WriteCanonicalBytesAsync(context.Response, originalBody, raw, "application/json", context.RequestAborted)
+            await WriteCanonicalSequenceAsync(context.Response, originalBody, raw, "application/json", context.RequestAborted)
                 .ConfigureAwait(false);
             return;
         }
 
         context.Response.ContentLength = raw.Length;
-        await originalBody.WriteAsync(raw, context.RequestAborted).ConfigureAwait(false);
+        await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, context.RequestAborted).ConfigureAwait(false);
     }
-
-    private static ReadOnlyMemory<byte> GetBufferMemory(MemoryStream stream) =>
-        stream.TryGetBuffer(out ArraySegment<byte> segment)
-            ? segment.AsMemory()
-            : stream.ToArray();
 
     private static async Task WriteSseAsCanonicalJsonAsync(
         HttpResponse response,
-        MemoryStream responseBuffer,
+        RecyclableMemoryStream responseBuffer,
         Stream originalBody,
         CancellationToken ct)
     {
@@ -173,20 +169,20 @@ internal static class McpLegacyProtocolAdapter
 
         if (jsonPayload is null)
         {
-            ReadOnlyMemory<byte> raw = GetBufferMemory(responseBuffer);
+            ReadOnlySequence<byte> raw = responseBuffer.GetReadOnlySequence();
             response.ContentLength = raw.Length;
-            await originalBody.WriteAsync(raw, ct).ConfigureAwait(false);
+            await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, ct).ConfigureAwait(false);
             return;
         }
 
         byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
-        await WriteCanonicalBytesAsync(response, originalBody, payloadBytes, "application/json", ct)
+        await WriteCanonicalSequenceAsync(response, originalBody, new ReadOnlySequence<byte>(payloadBytes), "application/json", ct)
             .ConfigureAwait(false);
     }
 
     private static async Task WriteCanonicalSseAsync(
         HttpResponse response,
-        MemoryStream responseBuffer,
+        RecyclableMemoryStream responseBuffer,
         Stream originalBody,
         CancellationToken ct)
     {
@@ -198,7 +194,10 @@ internal static class McpLegacyProtocolAdapter
         {
             while (await enumerator.MoveNextAsync().ConfigureAwait(false))
             {
-                McpJsonRpcWriter.AppendSseItemUtf8(buffer, enumerator.Current, TryCanonicalizeJson);
+                McpJsonRpcWriter.AppendSseItemUtf8(
+                    buffer,
+                    enumerator.Current,
+                    static (utf8, dest) => TryCanonicalizeJson(new ReadOnlySequence<byte>(utf8), dest));
             }
         }
 
@@ -207,31 +206,35 @@ internal static class McpLegacyProtocolAdapter
         await originalBody.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
     }
 
-    private static async Task WriteCanonicalBytesAsync(
+    private static async Task WriteCanonicalSequenceAsync(
         HttpResponse response,
         Stream originalBody,
-        ReadOnlyMemory<byte> raw,
+        ReadOnlySequence<byte> raw,
         string contentType,
         CancellationToken ct)
     {
-        if (raw.Length > 0 && raw.Span[0] is (byte)'{' or (byte)'[')
+        if (McpRecyclableStreams.TryGetFirstByte(raw, out byte firstByte) && firstByte is (byte)'{' or (byte)'[')
         {
-            ArrayBufferWriter<byte> buffer = new(raw.Length);
-            if (TryCanonicalizeJson(raw, buffer))
+            RecyclableMemoryStream buffer = McpRecyclableStreams.Manager.GetStream("mcp.canonical");
+            await using (buffer.ConfigureAwait(false))
             {
-                response.ContentType = contentType;
-                response.ContentLength = buffer.WrittenCount;
-                await originalBody.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
-                return;
+                if (TryCanonicalizeJson(raw, buffer))
+                {
+                    ReadOnlySequence<byte> canonical = buffer.GetReadOnlySequence();
+                    response.ContentType = contentType;
+                    response.ContentLength = canonical.Length;
+                    await McpRecyclableStreams.WriteSequenceAsync(originalBody, canonical, ct).ConfigureAwait(false);
+                    return;
+                }
             }
         }
 
         response.ContentType = contentType;
         response.ContentLength = raw.Length;
-        await originalBody.WriteAsync(raw, ct).ConfigureAwait(false);
+        await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, ct).ConfigureAwait(false);
     }
 
-    private static bool TryCanonicalizeJson(ReadOnlyMemory<byte> utf8, ArrayBufferWriter<byte> destination)
+    private static bool TryCanonicalizeJson(ReadOnlySequence<byte> utf8, IBufferWriter<byte> destination)
     {
         try
         {

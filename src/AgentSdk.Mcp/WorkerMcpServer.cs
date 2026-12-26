@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.IO;
 using ModelContextProtocol;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
@@ -397,7 +398,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         context.Request.ContentLength = forwardBytes.Length;
 
         Stream originalBody = context.Response.Body;
-        MemoryStream responseBuffer = new();
+        RecyclableMemoryStream responseBuffer = McpRecyclableStreams.Manager.GetStream("mcp.response");
         await using (responseBuffer.ConfigureAwait(false))
         {
             context.Response.Body = responseBuffer;

@@ -60,6 +60,20 @@ public static class DeterministicSchemaWriter
     internal static void WriteCanonicalUtf8(
         ReadOnlyMemory<byte> utf8Json,
         IBufferWriter<byte> destination,
+        Func<string, bool>? toolFilter = null) =>
+        WriteCanonicalUtf8(new ReadOnlySequence<byte>(utf8Json), destination, toolFilter);
+
+    /// <summary>
+    /// Canonicalizes a potentially multi-segment UTF-8 JSON sequence directly into <paramref name="destination"/>
+    /// without copying into a contiguous buffer, optionally filtering <c>result.tools</c> entries in a single pass
+    /// before sorting.
+    /// </summary>
+    /// <param name="utf8Json">Source UTF-8 JSON sequence.</param>
+    /// <param name="destination">Target buffer writer receiving compact canonical UTF-8 JSON.</param>
+    /// <param name="toolFilter">Optional predicate allowing named tools inside <c>result.tools</c>.</param>
+    internal static void WriteCanonicalUtf8(
+        ReadOnlySequence<byte> utf8Json,
+        IBufferWriter<byte> destination,
         Func<string, bool>? toolFilter = null)
     {
         ArgumentNullException.ThrowIfNull(destination);
