@@ -385,8 +385,8 @@ internal sealed class SessionProcessSupervisor(
     {
         CancellationTokenSource pumpCts = new();
         _processPumpCts = pumpCts;
-        _linePumpTask = Task.Run(() => PumpLinesAsync(handle, epoch, afterLine, pumpCts.Token), CancellationToken.None);
-        _exitWatchTask = Task.Run(() => WatchExitAsync(handle, epoch, pumpCts.Token), CancellationToken.None);
+        _linePumpTask = BackgroundTaskRunner.RunDetached(() => PumpLinesAsync(handle, epoch, afterLine, pumpCts.Token));
+        _exitWatchTask = BackgroundTaskRunner.RunDetached(() => WatchExitAsync(handle, epoch, pumpCts.Token));
     }
 
     public async Task<(IHarnessConnection? Connection, int? ExitedProcessId)> DetachAndCloseAsync()

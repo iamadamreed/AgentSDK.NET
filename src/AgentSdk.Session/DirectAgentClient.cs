@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
@@ -925,8 +927,8 @@ public sealed class DirectAgentClient : IAgentClient
 
         private static string SerializeStringArray(IReadOnlyList<string> values)
         {
-            using MemoryStream ms = new();
-            using (Utf8JsonWriter writer = new(ms))
+            ArrayBufferWriter<byte> buffer = new();
+            using (Utf8JsonWriter writer = new(buffer))
             {
                 writer.WriteStartArray();
                 foreach (string value in values)
@@ -937,7 +939,7 @@ public sealed class DirectAgentClient : IAgentClient
                 writer.WriteEndArray();
             }
 
-            return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+            return Encoding.UTF8.GetString(buffer.WrittenSpan);
         }
     }
 }
