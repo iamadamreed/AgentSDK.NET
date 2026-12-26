@@ -1,7 +1,6 @@
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
-using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
 
 namespace AgentSdk.Testing;
@@ -111,9 +110,8 @@ public sealed class InMemoryHarnessConnection : IHarnessConnection
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
-        return LineHandler is not null
-            ? LineHandler(lineNumber, line, readAtUtc, ct)
-            : ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
+        return LineHandler?.Invoke(lineNumber, line, readAtUtc, ct)
+            ?? ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
     }
 
     /// <inheritdoc />
@@ -140,9 +138,8 @@ public sealed class InMemoryHarnessConnection : IHarnessConnection
         }
 
         Volatile.Write(ref _isQuiet, false);
-        return SendPromptHandler is not null
-            ? SendPromptHandler(prompt, sendKey, ct)
-            : ValueTask.CompletedTask;
+        return SendPromptHandler?.Invoke(prompt, sendKey, ct)
+            ?? ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -151,9 +148,8 @@ public sealed class InMemoryHarnessConnection : IHarnessConnection
         ct.ThrowIfCancellationRequested();
         Interlocked.Increment(ref _cancelCount);
         Volatile.Write(ref _isQuiet, true);
-        return CancelHandler is not null
-            ? CancelHandler(ct)
-            : ValueTask.CompletedTask;
+        return CancelHandler?.Invoke(ct)
+            ?? ValueTask.CompletedTask;
     }
 
     /// <inheritdoc />
@@ -162,8 +158,7 @@ public sealed class InMemoryHarnessConnection : IHarnessConnection
         ct.ThrowIfCancellationRequested();
         Interlocked.Increment(ref _closeCount);
         Volatile.Write(ref _isQuiet, true);
-        return CloseHandler is not null
-            ? CloseHandler(ct)
-            : ValueTask.CompletedTask;
+        return CloseHandler?.Invoke(ct)
+            ?? ValueTask.CompletedTask;
     }
 }

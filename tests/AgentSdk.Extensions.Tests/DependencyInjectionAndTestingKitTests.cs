@@ -100,6 +100,47 @@ public sealed class DependencyInjectionAndTestingKitTests
     }
 
     [Test]
+    public async Task AddAgentSdk_Second_Call_Does_Not_Leak_LocalProcessHost_When_First_Disabled_It()
+    {
+        ServiceCollection services = new();
+        services.AddAgentSdk(options => options.RegisterLocalProcessHost = false);
+        services.AddAgentSdk();
+
+        await Assert.That(services.Any(static sd => sd.ServiceType == typeof(IProcessHost))).IsFalse();
+    }
+
+    [Test]
+    public async Task ProcessHostCommandProbeRunner_Handles_Empty_And_Long_Utf8_Lines()
+    {
+        string longLine = new('é', 320);
+        FakeTimeProvider time = new(SessionTestFixtures.DefaultTimestampUtc);
+        FakeProcessHost fakeHost = new(time, _ => new FakeProcessSessionScript
+        {
+            InitialStdoutLines =
+            [
+                Array.Empty<byte>(),
+                FakeProcessSessionScript.Utf8(longLine),
+            ],
+            ExitCode = 0,
+        });
+
+        ServiceCollection services = new();
+        services.AddSingleton<TimeProvider>(time);
+        services.AddSingleton<IProcessHost>(fakeHost);
+        services.AddAgentSdk(options => options.RegisterLocalProcessHost = false);
+
+        ServiceProvider sp = services.BuildServiceProvider();
+        await using (sp.ConfigureAwait(false))
+        {
+            ICommandProbeRunner runner = sp.GetRequiredService<ICommandProbeRunner>();
+            (int exitCode, string stdout) = await runner.RunAsync("echo", []).ConfigureAwait(false);
+
+            await Assert.That(exitCode).IsEqualTo(0);
+            await Assert.That(stdout).IsEqualTo(Environment.NewLine + longLine + Environment.NewLine);
+        }
+    }
+
+    [Test]
     public async Task FaultInjectingProcessHost_Injects_Faults_Delays_And_Tracks_LaunchCount()
     {
         FakeTimeProvider time = new(SessionTestFixtures.DefaultTimestampUtc);

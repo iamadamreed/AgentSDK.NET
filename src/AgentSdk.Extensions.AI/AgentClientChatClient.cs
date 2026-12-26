@@ -167,7 +167,7 @@ public sealed class AgentClientChatClient : IChatClient
             ModelId = options?.ModelId ?? _metadata.DefaultModelId,
             CreatedAt = result.FinalSnapshot.UpdatedAtUtc,
             FinishReason = MapFinishReason(result.Turn.Outcome),
-            Usage = MapUsage(result.Turn.Usage),
+            Usage = MapUsage(result.Turn.Usage.InputTokens, result.Turn.Usage.OutputTokens, result.Turn.Usage.CacheReadTokens),
         };
 
         if (!string.IsNullOrEmpty(result.Turn.StructuredOutputJson))
@@ -189,14 +189,13 @@ public sealed class AgentClientChatClient : IChatClient
 
         AgentRunRequest request = BuildRunRequest(messages, options);
         string? modelId = options?.ModelId ?? _metadata.DefaultModelId;
-        HashSet<string> streamedItemIds = new(StringComparer.Ordinal);
+        StreamedItemTracker streamedItemIds = default;
 
         await foreach (AgentEvent agentEvent in _agentClient
             .StreamRunAsync(request, cancellationToken)
-            .WithCancellation(cancellationToken)
             .ConfigureAwait(false))
         {
-            ChatResponseUpdate? update = MapEvent(agentEvent, modelId, streamedItemIds);
+            ChatResponseUpdate? update = MapEvent(agentEvent, modelId, ref streamedItemIds);
             if (update is not null)
             {
                 yield return update;
@@ -243,13 +242,19 @@ public sealed class AgentClientChatClient : IChatClient
         AgentSessionOptions baseSession = _sessionOptionsFactory()
             ?? throw new InvalidOperationException("The session options factory returned null.");
 
-        List<string> systemParts = [];
-        AddIfNotBlank(systemParts, baseSession.SystemPromptOverride);
-        AddIfNotBlank(systemParts, options?.Instructions);
+        string? combinedSystemPrompt = null;
+        StringBuilder? systemBuilder = null;
+        AppendSystemPart(ref combinedSystemPrompt, ref systemBuilder, baseSession.SystemPromptOverride);
+        AppendSystemPart(ref combinedSystemPrompt, ref systemBuilder, options?.Instructions);
 
-        List<ChatMessage> nonSystemMessages = PartitionMessages(messages, systemParts);
+        List<ChatMessage> nonSystemMessages = PartitionMessages(messages, ref combinedSystemPrompt, ref systemBuilder);
+        if (systemBuilder is not null)
+        {
+            combinedSystemPrompt = systemBuilder.ToString();
+        }
+
         PromptInput prompt = BuildPromptInput(nonSystemMessages);
-        AgentSessionOptions session = ApplyChatOptions(baseSession, options, systemParts);
+        AgentSessionOptions session = ApplyChatOptions(baseSession, options, combinedSystemPrompt);
 
         return new AgentRunRequest
         {
@@ -259,10 +264,14 @@ public sealed class AgentClientChatClient : IChatClient
         };
     }
 
-    private static List<ChatMessage> PartitionMessages(IEnumerable<ChatMessage> messages, List<string> systemParts)
+    private static List<ChatMessage> PartitionMessages(
+        IEnumerable<ChatMessage> messages,
+        ref string? firstSystemPart,
+        ref StringBuilder? systemBuilder)
     {
-        List<ChatMessage> nonSystemMessages = [];
-        foreach (ChatMessage message in messages)
+        int capacity = messages.TryGetNonEnumeratedCount(out int count) ? count : 0;
+        List<ChatMessage> nonSystemMessages = capacity > 0 ? new(capacity) : [];
+        foreach (ChatMessage? message in messages)
         {
             if (message is null)
             {
@@ -271,7 +280,7 @@ public sealed class AgentClientChatClient : IChatClient
 
             if (message.Role == ChatRole.System)
             {
-                AddIfNotBlank(systemParts, message.Text);
+                AppendSystemPart(ref firstSystemPart, ref systemBuilder, message.Text);
                 continue;
             }
 
@@ -286,7 +295,7 @@ public sealed class AgentClientChatClient : IChatClient
         bool includeRolePrefix = nonSystemMessages.Count > 1
             || (nonSystemMessages.Count == 1 && nonSystemMessages[0].Role != ChatRole.User);
 
-        List<PromptContentBlock> blocks = [];
+        List<PromptContentBlock> blocks = nonSystemMessages.Count > 0 ? new(nonSystemMessages.Count) : [];
         foreach (ChatMessage message in nonSystemMessages)
         {
             AppendMessageBlocks(message, includeRolePrefix, blocks);
@@ -303,12 +312,8 @@ public sealed class AgentClientChatClient : IChatClient
     private static AgentSessionOptions ApplyChatOptions(
         AgentSessionOptions baseSession,
         ChatOptions? options,
-        List<string> systemParts)
+        string? combinedSystemPrompt)
     {
-        string? combinedSystemPrompt = systemParts.Count > 0
-            ? string.Join("\n\n", systemParts)
-            : null;
-
         string? outputJsonSchema = baseSession.OutputJsonSchema;
         if (options?.ResponseFormat is ChatResponseFormatJson { Schema: { } schema })
         {
@@ -336,11 +341,25 @@ public sealed class AgentClientChatClient : IChatClient
         };
     }
 
-    private static void AddIfNotBlank(List<string> target, string? value)
+    private static void AppendSystemPart(ref string? first, ref StringBuilder? builder, string? value)
     {
-        if (!string.IsNullOrWhiteSpace(value))
+        if (string.IsNullOrWhiteSpace(value))
         {
-            target.Add(value);
+            return;
+        }
+
+        if (builder is not null)
+        {
+            builder.Append("\n\n").Append(value);
+        }
+        else if (first is null)
+        {
+            first = value;
+        }
+        else
+        {
+            builder = new StringBuilder(first.Length + 2 + value.Length);
+            builder.Append(first).Append("\n\n").Append(value);
         }
     }
 
@@ -362,7 +381,7 @@ public sealed class AgentClientChatClient : IChatClient
                     break;
 
                 case TextReasoningContent reasoningContent when !string.IsNullOrEmpty(reasoningContent.Text):
-                    string reasoningText = string.Concat(prefixApplied ? string.Empty : rolePrefix, "[Reasoning] ", reasoningContent.Text);
+                    string reasoningText = $"{(prefixApplied ? string.Empty : rolePrefix)}[Reasoning] {reasoningContent.Text}";
                     blocks.Add(new TextContentBlock(reasoningText));
                     prefixApplied = true;
                     break;
@@ -377,26 +396,14 @@ public sealed class AgentClientChatClient : IChatClient
                     break;
 
                 case FunctionCallContent functionCall:
-                    string callText = string.Concat(
-                        prefixApplied ? string.Empty : rolePrefix,
-                        "[ToolCall ",
-                        functionCall.CallId,
-                        ": ",
-                        functionCall.Name,
-                        "]");
+                    string callText = $"{(prefixApplied ? string.Empty : rolePrefix)}[ToolCall {functionCall.CallId}: {functionCall.Name}]";
                     blocks.Add(new TextContentBlock(callText));
                     prefixApplied = true;
                     break;
 
                 case FunctionResultContent functionResult:
                     string resultValue = Convert.ToString(functionResult.Result, CultureInfo.InvariantCulture) ?? string.Empty;
-                    string resultText = string.Concat(
-                        prefixApplied ? string.Empty : rolePrefix,
-                        "[ToolResult ",
-                        functionResult.CallId,
-                        ": ",
-                        resultValue,
-                        "]");
+                    string resultText = $"{(prefixApplied ? string.Empty : rolePrefix)}[ToolResult {functionResult.CallId}: {resultValue}]";
                     blocks.Add(new TextContentBlock(resultText));
                     prefixApplied = true;
                     break;
@@ -445,12 +452,12 @@ public sealed class AgentClientChatClient : IChatClient
     private static ChatResponseUpdate? MapEvent(
         AgentEvent agentEvent,
         string? modelId,
-        HashSet<string> streamedItemIds)
+        ref StreamedItemTracker streamedItemIds)
     {
         switch (agentEvent)
         {
             case ContentDeltaEvent delta:
-                streamedItemIds.Add(delta.ItemId);
+                streamedItemIds.Record(delta.ItemId);
                 return new ChatResponseUpdate(ChatRole.Assistant, delta.DeltaText)
                 {
                     ConversationId = delta.SessionId.Value,
@@ -460,10 +467,10 @@ public sealed class AgentClientChatClient : IChatClient
                 };
 
             case TranscriptItemEvent item when item.IsCompleted:
-                return MapTranscriptItem(item, modelId, streamedItemIds);
+                return MapTranscriptItem(item, modelId, in streamedItemIds);
 
             case UsageObservedEvent usage:
-                return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(MapUsage(usage))])
+                return new ChatResponseUpdate(ChatRole.Assistant, [new UsageContent(MapUsage(usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens))])
                 {
                     ConversationId = usage.SessionId.Value,
                     ResponseId = usage.TurnId,
@@ -498,7 +505,7 @@ public sealed class AgentClientChatClient : IChatClient
     private static ChatResponseUpdate? MapTranscriptItem(
         TranscriptItemEvent item,
         string? modelId,
-        HashSet<string> streamedItemIds)
+        in StreamedItemTracker streamedItemIds)
     {
         AIContent? content = item.Kind switch
         {
@@ -587,11 +594,11 @@ public sealed class AgentClientChatClient : IChatClient
         };
     }
 
-    private static UsageDetails MapUsage(TurnUsage usage)
+    private static UsageDetails MapUsage(ulong inputTokens, ulong outputTokens, ulong cacheReadTokens)
     {
-        long input = ClampToInt64(usage.InputTokens);
-        long output = ClampToInt64(usage.OutputTokens);
-        long cached = ClampToInt64(usage.CacheReadTokens);
+        long input = ClampToInt64(inputTokens);
+        long output = ClampToInt64(outputTokens);
+        long cached = ClampToInt64(cacheReadTokens);
 
         return new UsageDetails
         {
@@ -602,19 +609,48 @@ public sealed class AgentClientChatClient : IChatClient
         };
     }
 
-    private static UsageDetails MapUsage(UsageObservedEvent usage)
+    private struct StreamedItemTracker
     {
-        long input = ClampToInt64(usage.InputTokens);
-        long output = ClampToInt64(usage.OutputTokens);
-        long cached = ClampToInt64(usage.CacheReadTokens);
+        private string? _firstItemId;
+        private string? _lastItemId;
+        private HashSet<string>? _extraItemIds;
 
-        return new UsageDetails
+        public void Record(string itemId)
         {
-            InputTokenCount = input,
-            OutputTokenCount = output,
-            TotalTokenCount = SaturatingAdd(input, output),
-            CachedInputTokenCount = cached > 0 ? cached : null,
-        };
+            if (_firstItemId is null)
+            {
+                _firstItemId = itemId;
+                _lastItemId = itemId;
+                return;
+            }
+
+            if (string.Equals(_lastItemId, itemId, StringComparison.Ordinal)
+                || string.Equals(_firstItemId, itemId, StringComparison.Ordinal))
+            {
+                _lastItemId = itemId;
+                return;
+            }
+
+            _extraItemIds ??= new HashSet<string>(StringComparer.Ordinal);
+            _extraItemIds.Add(itemId);
+            _lastItemId = itemId;
+        }
+
+        public readonly bool Contains(string itemId)
+        {
+            if (_firstItemId is null)
+            {
+                return false;
+            }
+
+            if (string.Equals(_firstItemId, itemId, StringComparison.Ordinal)
+                || string.Equals(_lastItemId, itemId, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            return _extraItemIds is not null && _extraItemIds.Contains(itemId);
+        }
     }
 
     private static long ClampToInt64(ulong value)

@@ -1,3 +1,4 @@
+using System.Buffers;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Serialization.Protobuf.Effects;
 using AgentSdk.Serialization.Protobuf.Generated.Effect.V1;
@@ -11,7 +12,18 @@ internal static class EffectProtoMapper
     internal static byte[] SerializeEnvelope(EffectWireEnvelope envelope)
     {
         ArgumentNullException.ThrowIfNull(envelope);
+        return BuildEnvelopeProto(envelope).ToByteArray();
+    }
 
+    internal static void SerializeEnvelope(EffectWireEnvelope envelope, IBufferWriter<byte> writer)
+    {
+        ArgumentNullException.ThrowIfNull(envelope);
+        ArgumentNullException.ThrowIfNull(writer);
+        BuildEnvelopeProto(envelope).WriteTo(writer);
+    }
+
+    private static EffectEnvelopeProto BuildEnvelopeProto(EffectWireEnvelope envelope)
+    {
         EffectEnvelopeProto proto = new()
         {
             EffectId = envelope.EffectId,
@@ -25,7 +37,7 @@ internal static class EffectProtoMapper
 
         ApplyOptionalEnvelopeFields(proto, envelope);
         ApplyEffectPayload(proto, envelope);
-        return proto.ToByteArray();
+        return proto;
     }
 
     internal static EffectWireEnvelope DeserializeEnvelope(ReadOnlySpan<byte> payload)
@@ -57,7 +69,18 @@ internal static class EffectProtoMapper
     internal static byte[] SerializeResult(EffectWireResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
+        return BuildResultProto(result).ToByteArray();
+    }
 
+    internal static void SerializeResult(EffectWireResult result, IBufferWriter<byte> writer)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+        ArgumentNullException.ThrowIfNull(writer);
+        BuildResultProto(result).WriteTo(writer);
+    }
+
+    private static EffectResultProto BuildResultProto(EffectWireResult result)
+    {
         EffectResultProto proto = new()
         {
             EffectId = result.EffectId,
@@ -83,7 +106,7 @@ internal static class EffectProtoMapper
             proto.Findings.Add(ToProtoFinding(finding));
         }
 
-        return proto.ToByteArray();
+        return proto;
     }
 
     internal static EffectWireResult DeserializeResult(ReadOnlySpan<byte> payload)
@@ -226,7 +249,7 @@ internal static class EffectProtoMapper
 
     private static EffectWireEnvelope HandleNoneEffectCase(EffectWireEnvelope envelope, ReadOnlySpan<byte> payload)
     {
-        int? unknownField = SessionProtoMapper.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 24);
+        int? unknownField = ProtoPrimitives.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 24);
         if (unknownField is { } fieldNumber)
         {
             return HandleUnknownEffectCase(envelope, $"effect:field_{fieldNumber}");
@@ -237,7 +260,7 @@ internal static class EffectProtoMapper
 
     private static EffectWireEnvelope HandleUnknownEffectCase(EffectWireEnvelope envelope, string discriminator)
     {
-        SessionProtoMapper.RecordUnknownEvent(discriminator);
+        ProtoPrimitives.RecordUnknownEvent(discriminator);
         return envelope with { Kind = EffectWireKind.Unspecified };
     }
 

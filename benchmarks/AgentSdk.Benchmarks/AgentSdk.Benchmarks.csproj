@@ -15,8 +15,14 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Extensions.AI/AgentSdk.Extensions.AI.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Nats/AgentSdk.Nats.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Serialization.Protobuf/AgentSdk.Serialization.Protobuf.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
   </ItemGroup>
 </Project>

@@ -1,3 +1,4 @@
+using System.Buffers;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
@@ -20,13 +21,13 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
     /// <summary>Gets the shared default <see cref="ProtobufAgentSerializer"/> instance.</summary>
     public static ProtobufAgentSerializer Default { get; } = new();
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IAgentSerializer.ContentType" />
     public string ContentType => DefaultContentType;
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IAgentSerializer.SchemaVersion" />
     public string SchemaVersion => DefaultSchemaVersion;
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IAgentSerializer.Serialize{T}(T)" />
     public ReadOnlyMemory<byte> Serialize<T>(T value)
     {
         if (value is null)
@@ -36,16 +37,16 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
 
         return value switch
         {
-            AgentEvent evt => SessionProtoMapper.SerializeEvent(evt),
-            SessionSnapshot snapshot => SessionProtoMapper.SerializeSnapshot(snapshot),
-            SessionSummary summary => SessionProtoMapper.SerializeSummary(summary),
-            IReadOnlyList<SessionSummary> summaries => SessionProtoMapper.SerializeSummaryList(summaries),
-            SessionFilter filter => SessionProtoMapper.SerializeFilter(filter),
-            TurnResult turnResult => SessionProtoMapper.SerializeTurnResult(turnResult),
-            TurnUsage turnUsage => SessionProtoMapper.SerializeTurnUsage(turnUsage),
-            PendingInteraction interaction => SessionProtoMapper.SerializePendingInteraction(interaction),
-            InteractionResolution resolution => SessionProtoMapper.SerializeInteractionResolution(resolution),
-            WorkerNodeInfo workerNode => SessionProtoMapper.SerializeWorkerNodeInfo(workerNode),
+            AgentEvent evt => SessionEventProtoMapper.SerializeEvent(evt),
+            SessionSnapshot snapshot => SessionModelProtoMapper.SerializeSnapshot(snapshot),
+            SessionSummary summary => SessionModelProtoMapper.SerializeSummary(summary),
+            IReadOnlyList<SessionSummary> summaries => SessionModelProtoMapper.SerializeSummaryList(summaries),
+            SessionFilter filter => SessionModelProtoMapper.SerializeFilter(filter),
+            TurnResult turnResult => SessionModelProtoMapper.SerializeTurnResult(turnResult),
+            TurnUsage turnUsage => SessionModelProtoMapper.SerializeTurnUsage(turnUsage),
+            PendingInteraction interaction => SessionModelProtoMapper.SerializePendingInteraction(interaction),
+            InteractionResolution resolution => SessionModelProtoMapper.SerializeInteractionResolution(resolution),
+            WorkerNodeInfo workerNode => SessionModelProtoMapper.SerializeWorkerNodeInfo(workerNode),
             EffectWireEnvelope envelope => EffectProtoMapper.SerializeEnvelope(envelope),
             EffectWireResult result => EffectProtoMapper.SerializeResult(result),
             _ => throw new NotSupportedException(
@@ -53,14 +54,79 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
         };
     }
 
-    /// <inheritdoc />
+    /// <inheritdoc cref="IAgentSerializer.Serialize{T}(T, IBufferWriter{byte})" />
+    public void Serialize<T>(T value, IBufferWriter<byte> writer)
+    {
+        if (value is null)
+        {
+            throw new ArgumentNullException(nameof(value));
+        }
+
+        ArgumentNullException.ThrowIfNull(writer);
+
+        switch (value)
+        {
+            case AgentEvent evt:
+                SessionEventProtoMapper.SerializeEvent(evt, writer);
+                return;
+            case SessionSnapshot snapshot:
+                SessionModelProtoMapper.SerializeSnapshot(snapshot, writer);
+                return;
+            case SessionSummary summary:
+                SessionModelProtoMapper.SerializeSummary(summary, writer);
+                return;
+            case IReadOnlyList<SessionSummary> summaries:
+                SessionModelProtoMapper.SerializeSummaryList(summaries, writer);
+                return;
+            case SessionFilter filter:
+                SessionModelProtoMapper.SerializeFilter(filter, writer);
+                return;
+            case TurnResult turnResult:
+                SessionModelProtoMapper.SerializeTurnResult(turnResult, writer);
+                return;
+            case TurnUsage turnUsage:
+                SessionModelProtoMapper.SerializeTurnUsage(turnUsage, writer);
+                return;
+            case PendingInteraction interaction:
+                SessionModelProtoMapper.SerializePendingInteraction(interaction, writer);
+                return;
+            case InteractionResolution resolution:
+                SessionModelProtoMapper.SerializeInteractionResolution(resolution, writer);
+                return;
+            case WorkerNodeInfo workerNode:
+                SessionModelProtoMapper.SerializeWorkerNodeInfo(workerNode, writer);
+                return;
+            case EffectWireEnvelope envelope:
+                EffectProtoMapper.SerializeEnvelope(envelope, writer);
+                return;
+            case EffectWireResult result:
+                EffectProtoMapper.SerializeResult(result, writer);
+                return;
+            default:
+                throw new NotSupportedException(
+                    $"ProtobufAgentSerializer does not support serializing type '{typeof(T).FullName}'.");
+        }
+    }
+
+    /// <inheritdoc cref="IAgentSerializer.Deserialize{T}(ReadOnlySpan{byte})" />
     public T Deserialize<T>(ReadOnlySpan<byte> payload)
     {
         Type targetType = typeof(T);
 
-        if (IsAgentEventType(targetType))
+        // Hot-path exact checks first.
+        if (targetType == typeof(AgentEvent))
         {
-            AgentEvent evt = SessionProtoMapper.DeserializeEvent(payload);
+            return (T)(object)SessionEventProtoMapper.DeserializeEvent(payload);
+        }
+
+        if (targetType == typeof(SessionSnapshot))
+        {
+            return (T)(object)SessionModelProtoMapper.DeserializeSnapshot(payload);
+        }
+
+        if (targetType == typeof(ContentDeltaEvent) || typeof(AgentEvent).IsAssignableFrom(targetType))
+        {
+            AgentEvent evt = SessionEventProtoMapper.DeserializeEvent(payload);
             if (evt is T typedEvent)
             {
                 return typedEvent;
@@ -70,25 +136,8 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
                 $"Deserialized AgentEvent runtime type '{evt.GetType().Name}' does not match requested type '{targetType.Name}'.");
         }
 
-        object deserialized = DeserializeNonEvent(targetType, payload);
-        return (T)deserialized;
+        return (T)DeserializeNonEvent(targetType, payload);
     }
-
-    private static bool IsAgentEventType(Type type) =>
-        type == typeof(AgentEvent)
-        || type == typeof(AgentProcessEvent)
-        || type == typeof(ContentDeltaEvent)
-        || type == typeof(FlowControlEvent)
-        || type == typeof(InteractionRequestedEvent)
-        || type == typeof(InteractionResolvedEvent)
-        || type == typeof(NoticeEvent)
-        || type == typeof(QuotaObservedEvent)
-        || type == typeof(SendAdmittedEvent)
-        || type == typeof(SessionStateChangedEvent)
-        || type == typeof(TranscriptItemEvent)
-        || type == typeof(TurnEvent)
-        || type == typeof(UsageObservedEvent)
-        || type == typeof(UnknownAgentEvent);
 
     private static object DeserializeNonEvent(Type targetType, ReadOnlySpan<byte> payload)
     {
@@ -114,55 +163,50 @@ public sealed class ProtobufAgentSerializer : IAgentSerializer
 
     private static object? TryDeserializeSessionObject(Type targetType, ReadOnlySpan<byte> payload)
     {
-        if (targetType == typeof(SessionSnapshot))
-        {
-            return SessionProtoMapper.DeserializeSnapshot(payload);
-        }
-
         if (targetType == typeof(SessionSummary))
         {
-            return SessionProtoMapper.DeserializeSummary(payload);
+            return SessionModelProtoMapper.DeserializeSummary(payload);
         }
 
         if (targetType == typeof(IReadOnlyList<SessionSummary>))
         {
-            return SessionProtoMapper.DeserializeSummaryList(payload);
+            return SessionModelProtoMapper.DeserializeSummaryList(payload);
         }
 
         if (targetType == typeof(List<SessionSummary>))
         {
-            IReadOnlyList<SessionSummary> summaries = SessionProtoMapper.DeserializeSummaryList(payload);
+            IReadOnlyList<SessionSummary> summaries = SessionModelProtoMapper.DeserializeSummaryList(payload);
             return summaries as List<SessionSummary> ?? [.. summaries];
         }
 
         if (targetType == typeof(SessionFilter))
         {
-            return SessionProtoMapper.DeserializeFilter(payload);
+            return SessionModelProtoMapper.DeserializeFilter(payload);
         }
 
         if (targetType == typeof(TurnResult))
         {
-            return SessionProtoMapper.DeserializeTurnResult(payload);
+            return SessionModelProtoMapper.DeserializeTurnResult(payload);
         }
 
         if (targetType == typeof(TurnUsage))
         {
-            return SessionProtoMapper.DeserializeTurnUsage(payload);
+            return SessionModelProtoMapper.DeserializeTurnUsage(payload);
         }
 
         if (targetType == typeof(PendingInteraction))
         {
-            return SessionProtoMapper.DeserializePendingInteraction(payload);
+            return SessionModelProtoMapper.DeserializePendingInteraction(payload);
         }
 
         if (targetType == typeof(InteractionResolution))
         {
-            return SessionProtoMapper.DeserializeInteractionResolution(payload);
+            return SessionModelProtoMapper.DeserializeInteractionResolution(payload);
         }
 
         if (targetType == typeof(WorkerNodeInfo))
         {
-            return SessionProtoMapper.DeserializeWorkerNodeInfo(payload);
+            return SessionModelProtoMapper.DeserializeWorkerNodeInfo(payload);
         }
 
         return null;

@@ -148,6 +148,7 @@ AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Deserialize<T>(System.Re
 AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.ProtobufAgentSerializer() -> void
 AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.SchemaVersion.get -> string!
 AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Serialize<T>(T value) -> System.ReadOnlyMemory<byte>
+AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.Serialize<T>(T value, System.Buffers.IBufferWriter<byte>! writer) -> void
 const AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.DefaultContentType = "application/x-protobuf" -> string!
 const AgentSdk.Serialization.Protobuf.ProtobufAgentSerializer.DefaultSchemaVersion = "agentsdk.protobuf.v1" -> string!
 override AgentSdk.Serialization.Protobuf.Effects.CompleteRunWireEffect.Equals(object? obj) -> bool
