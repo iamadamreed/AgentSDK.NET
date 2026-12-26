@@ -161,7 +161,8 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         _installedToolchains = await ProbeToolchainsSafelyAsync(cancellationToken).ConfigureAwait(false);
         await PublishHeartbeatAsync(maxConcurrency: _options.MaxConcurrency, cancellationToken).ConfigureAwait(false);
 
-        _heartbeatTimer = _timeProvider.CreateTimer(
+        _heartbeatTimer = WorkerBackgroundTaskRunner.CreateDetachedTimer(
+            _timeProvider,
             static state => ((AgentWorkerService)state!).OnHeartbeatTimerTick(),
             this,
             _options.HeartbeatInterval,
@@ -177,7 +178,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
             await _workQueue.StartAdvisoryListenerAsync(cancellationToken).ConfigureAwait(false);
             _pullCts = new CancellationTokenSource();
             CancellationToken pullToken = _pullCts.Token;
-            _pullTask = Task.Run(() => RunWorkQueueLoopAsync(pullToken), CancellationToken.None);
+            _pullTask = WorkerBackgroundTaskRunner.RunDetached(() => RunWorkQueueLoopAsync(pullToken));
         }
 
         if (_logger is not null)
@@ -410,7 +411,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
     private void DispatchWorkLease(WorkLease lease)
     {
         Interlocked.Increment(ref _activeWorkItemCount);
-        Task workTask = Task.Run(() => ExecuteWorkLeaseAsync(lease), CancellationToken.None);
+        Task workTask = WorkerBackgroundTaskRunner.RunDetached(() => ExecuteWorkLeaseAsync(lease));
         _inFlightWorkTasks[lease.LeaseId] = workTask;
     }
 

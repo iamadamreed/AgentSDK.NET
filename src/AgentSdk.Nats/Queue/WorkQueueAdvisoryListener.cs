@@ -3,6 +3,7 @@ using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
+using AgentSdk.Nats.Telemetry;
 using AgentSdk.WorkQueue;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -44,7 +45,7 @@ internal sealed class WorkQueueAdvisoryListener(
             .ConfigureAwait(false);
         await connection.PingAsync(ct).ConfigureAwait(false);
 
-        _task = Task.Run(() => RunLoopAsync(sub, loopCt), CancellationToken.None);
+        _task = BackgroundTaskRunner.RunDetached(() => RunLoopAsync(sub, loopCt));
     }
 
     public async Task RecordDeadLetterAsync(DeadLetterAdvisory advisory, ulong streamSeq, CancellationToken ct)

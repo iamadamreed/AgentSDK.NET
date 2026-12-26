@@ -7,6 +7,7 @@ using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
+using AgentSdk.Nats.Telemetry;
 using AgentSdk.WorkQueue;
 using NATS.Client.Core;
 using NATS.Client.KeyValueStore;
@@ -283,10 +284,10 @@ public sealed class NatsWorkerRegistry : IAsyncDisposable
 
             _watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             CancellationToken watchToken = _watchCts.Token;
-            _watchTask = Task.Run(() => RunWatchLoopAsync(store, onWorkerLost, watchToken), CancellationToken.None);
+            _watchTask = BackgroundTaskRunner.RunDetached(() => RunWatchLoopAsync(store, onWorkerLost, watchToken));
             if (effectiveInterval > TimeSpan.Zero)
             {
-                _sweepTask = Task.Run(() => RunSweepLoopAsync(effectiveInterval, onWorkerLost, watchToken), CancellationToken.None);
+                _sweepTask = BackgroundTaskRunner.RunDetached(() => RunSweepLoopAsync(effectiveInterval, onWorkerLost, watchToken));
             }
         }
     }

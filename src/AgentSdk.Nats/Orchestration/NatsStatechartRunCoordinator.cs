@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -589,8 +590,8 @@ public sealed class NatsStatechartRunCoordinator
         int index,
         MachineEffect effect)
     {
-        using MemoryStream ms = new();
-        using Utf8JsonWriter writer = new(ms);
+        ArrayBufferWriter<byte> buffer = new();
+        using Utf8JsonWriter writer = new(buffer);
         writer.WriteStartObject();
         writer.WriteString("runId"u8, runId.Value);
         writer.WriteNumber("sequence"u8, sequence);
@@ -598,7 +599,7 @@ public sealed class NatsStatechartRunCoordinator
         WriteEffectFields(writer, effect, out string payloadType, out WorkPriorityLane lane);
         writer.WriteEndObject();
         writer.Flush();
-        return (payloadType, Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length), lane);
+        return (payloadType, Encoding.UTF8.GetString(buffer.WrittenSpan), lane);
     }
 
     private static void WriteEffectFields(

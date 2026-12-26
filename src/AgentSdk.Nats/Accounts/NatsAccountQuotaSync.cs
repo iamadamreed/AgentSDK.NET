@@ -5,6 +5,7 @@ using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
+using AgentSdk.Nats.Telemetry;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
@@ -156,7 +157,7 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
 
             _watchCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             CancellationToken watchToken = _watchCts.Token;
-            _watchTask = Task.Run(() => RunWatchLoopAsync(store, watchToken), CancellationToken.None);
+            _watchTask = BackgroundTaskRunner.RunDetached(() => RunWatchLoopAsync(store, watchToken));
         }
     }
 

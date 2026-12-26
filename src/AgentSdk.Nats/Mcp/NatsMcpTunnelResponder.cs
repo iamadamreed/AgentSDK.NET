@@ -8,6 +8,8 @@ using System.Text.Json;
 using AgentSdk.Abstractions.Security;
 using AgentSdk.Mcp;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Storage;
+using Microsoft.IO;
 using NATS.Client.Core;
 
 namespace AgentSdk.Nats.Mcp;
@@ -750,34 +752,41 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         Stream stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         await using (stream.ConfigureAwait(false))
         {
-            byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
-            try
+            RecyclableMemoryStream output = NatsRecyclableStreams.GetStream("nats.mcp.response");
+            await using (output.ConfigureAwait(false))
             {
-                int initialCapacity = content.Headers.ContentLength is > 0 and <= int.MaxValue
-                    ? (int)Math.Min(content.Headers.ContentLength.Value, maxBytes)
-                    : 0;
-                ArrayBufferWriter<byte> writer = initialCapacity > 0 ? new(initialCapacity) : new();
-                long total = 0;
-                while (true)
+                byte[] buffer = ArrayPool<byte>.Shared.Rent(16 * 1024);
+                try
                 {
-                    int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
-                    if (read == 0)
+                    long total = 0;
+                    while (true)
                     {
-                        return writer.WrittenSpan.ToArray();
-                    }
+                        int read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), ct).ConfigureAwait(false);
+                        if (read == 0)
+                        {
+                            if (output.Length == 0)
+                            {
+                                return [];
+                            }
 
-                    total += read;
-                    if (total > maxBytes)
-                    {
-                        return null;
-                    }
+                            byte[] result = GC.AllocateUninitializedArray<byte>(checked((int)output.Length));
+                            output.GetReadOnlySequence().CopyTo(result);
+                            return result;
+                        }
 
-                    writer.Write(buffer.AsSpan(0, read));
+                        total += read;
+                        if (total > maxBytes)
+                        {
+                            return null;
+                        }
+
+                        output.Write(buffer.AsSpan(0, read));
+                    }
                 }
-            }
-            finally
-            {
-                ArrayPool<byte>.Shared.Return(buffer);
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(buffer);
+                }
             }
         }
     }

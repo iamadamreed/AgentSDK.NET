@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -675,27 +676,35 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
         long remainingBytes,
         CancellationToken ct)
     {
-        byte[] buffer = new byte[81920];
+        const int bufferSize = 81920;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
         long written = 0;
 
-        Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
-        await using (source.ConfigureAwait(false))
+        try
         {
-            FileStream destination = new(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: buffer.Length, useAsync: true);
-            await using (destination.ConfigureAwait(false))
+            Stream source = await entry.OpenAsync(ct).ConfigureAwait(false);
+            await using (source.ConfigureAwait(false))
             {
-                int read;
-                while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+                FileStream destination = new(destinationPath, FileMode.Create, FileAccess.Write, FileShare.None, bufferSize: bufferSize, useAsync: true);
+                await using (destination.ConfigureAwait(false))
                 {
-                    written += read;
-                    if (written > remainingBytes)
+                    int read;
+                    while ((read = await source.ReadAsync(buffer.AsMemory(0, bufferSize), ct).ConfigureAwait(false)) > 0)
                     {
-                        throw new InvalidOperationException("Extracted untracked archive exceeds configured byte cap.");
-                    }
+                        written += read;
+                        if (written > remainingBytes)
+                        {
+                            throw new InvalidOperationException("Extracted untracked archive exceeds configured byte cap.");
+                        }
 
-                    await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                        await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    }
                 }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return written;

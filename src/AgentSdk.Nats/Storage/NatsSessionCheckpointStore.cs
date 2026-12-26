@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -521,19 +522,27 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
         CancellationToken ct)
     {
         using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        byte[] buffer = new byte[81920];
+        const int bufferSize = 81920;
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
         long totalBytes = 0;
 
-        FileStream output = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: buffer.Length, useAsync: true);
-        await using (output.ConfigureAwait(false))
+        try
         {
-            int read;
-            while ((read = await source.ReadAsync(buffer, ct).ConfigureAwait(false)) > 0)
+            FileStream output = new(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, bufferSize: bufferSize, useAsync: true);
+            await using (output.ConfigureAwait(false))
             {
-                hasher.AppendData(buffer.AsSpan(0, read));
-                await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                totalBytes += read;
+                int read;
+                while ((read = await source.ReadAsync(buffer.AsMemory(0, bufferSize), ct).ConfigureAwait(false)) > 0)
+                {
+                    hasher.AppendData(buffer.AsSpan(0, read));
+                    await output.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
+                    totalBytes += read;
+                }
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
 
         return (Convert.ToHexStringLower(hasher.GetHashAndReset()), totalBytes);
