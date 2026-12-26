@@ -49,11 +49,13 @@ jobs:
         run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml --timeout 5m
 
       - name: Run Stryker mutation testing (AgentSdk.Statechart)
+        working-directory: tests/AgentSdk.Statechart.Tests
         run: |
           dotnet stryker \
             --test-runner mtp \
-            --project src/AgentSdk.Statechart/AgentSdk.Statechart.csproj \
-            --test-project tests/AgentSdk.Statechart.Tests/AgentSdk.Statechart.Tests.csproj \
+            --project AgentSdk.Statechart.csproj \
+            --target-framework net10.0 \
+            --output ../../StrykerOutput \
             --reporter json --reporter html
 
       - name: Upload mutation and coverage reports
