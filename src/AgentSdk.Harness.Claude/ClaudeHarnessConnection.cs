@@ -32,9 +32,6 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private const string InitRequestId = "init-1";
     private const string YieldWaitSentinel = "__YIELD_WAIT__";
     private static readonly AccountId s_defaultAccountId = new("default");
-    private static readonly string[] s_commandInputKeys = ["command", "cmd"];
-    private static readonly string[] s_pathOrUrlInputKeys = ["file_path", "path", "url", "pattern"];
-    private static readonly string[] s_shellSeparators = ["&&", "||", ";", "|", "\n"];
 
     private readonly HarnessStartSpec _spec;
     private readonly ILineWriter _stdin;
@@ -48,6 +45,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private ulong _controlRequestCounter;
     private string _vendorSessionId;
     private string _activeTurnId = "turn-0";
+    private (int BlockIndex, string ItemId) _cachedBlockItem = (-1, string.Empty);
     private string? _activePromptKey;
     private string? _currentModel;
     private DateTimeOffset? _lastQuotaResetAtUtc;
@@ -149,7 +147,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 return [];
             }
 
-            string? frameType = GetOptionalString(root, "type");
+            string? frameType = GetOptionalString(root, "type"u8);
             return frameType switch
             {
                 "system" => HandleSystemFrame(root, lineNumber, readAtUtc),
@@ -174,6 +172,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _inTurn = false;
         _yieldDetected = false;
         _blockByteOffsets.Clear();
+        _cachedBlockItem = (-1, string.Empty);
 
         List<AgentEvent> events =
         [
@@ -226,6 +225,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         _turnCounter++;
         _activeTurnId = string.Create(CultureInfo.InvariantCulture, $"turn-{_turnCounter}");
+        _cachedBlockItem = (-1, string.Empty);
         _activePromptKey = sendKey;
         _inTurn = true;
         _yieldDetected = false;
@@ -235,11 +235,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("type", "user");
-            writer.WritePropertyName("message");
+            writer.WriteString("type"u8, "user"u8);
+            writer.WritePropertyName("message"u8);
             writer.WriteStartObject();
-            writer.WriteString("role", "user");
-            writer.WritePropertyName("content");
+            writer.WriteString("role"u8, "user"u8);
+            writer.WritePropertyName("content"u8);
             WritePromptContent(writer, prompt);
             writer.WriteEndObject();
             writer.WriteEndObject();
@@ -257,11 +257,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("type", "control_request");
-            writer.WriteString("request_id", requestId);
-            writer.WritePropertyName("request");
+            writer.WriteString("type"u8, "control_request"u8);
+            writer.WriteString("request_id"u8, requestId);
+            writer.WritePropertyName("request"u8);
             writer.WriteStartObject();
-            writer.WriteString("subtype", "interrupt");
+            writer.WriteString("subtype"u8, "interrupt"u8);
             writer.WriteEndObject();
             writer.WriteEndObject();
         });
@@ -275,6 +275,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _inTurn = false;
         _yieldDetected = false;
         _blockByteOffsets.Clear();
+        _cachedBlockItem = (-1, string.Empty);
         return ValueTask.CompletedTask;
     }
 
@@ -283,11 +284,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ReadOnlyMemory<byte> payload = BuildJsonPayload(static writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("type", "control_request");
-            writer.WriteString("request_id", InitRequestId);
-            writer.WritePropertyName("request");
+            writer.WriteString("type"u8, "control_request"u8);
+            writer.WriteString("request_id"u8, InitRequestId);
+            writer.WritePropertyName("request"u8);
             writer.WriteStartObject();
-            writer.WriteString("subtype", "initialize");
+            writer.WriteString("subtype"u8, "initialize"u8);
             writer.WriteEndObject();
             writer.WriteEndObject();
         });
@@ -297,25 +298,25 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private IReadOnlyList<AgentEvent> HandleSystemFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        string? subtype = GetOptionalString(root, "subtype");
+        string? subtype = GetOptionalString(root, "subtype"u8);
         if (!string.Equals(subtype, "init", StringComparison.Ordinal))
         {
             return [];
         }
 
-        string? sessionId = GetOptionalString(root, "session_id");
+        string? sessionId = GetOptionalString(root, "session_id"u8);
         if (!string.IsNullOrWhiteSpace(sessionId))
         {
             _vendorSessionId = sessionId;
         }
 
-        string? model = GetOptionalString(root, "model");
+        string? model = GetOptionalString(root, "model"u8);
         if (!string.IsNullOrWhiteSpace(model))
         {
             _currentModel = model;
         }
 
-        string? agentVersion = GetOptionalString(root, "claude_code_version");
+        string? agentVersion = GetOptionalString(root, "claude_code_version"u8);
 
         return
         [
@@ -338,13 +339,13 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private IReadOnlyList<AgentEvent> HandleStreamEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        if (!root.TryGetProperty("event", out JsonElement eventElement) || eventElement.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("event"u8, out JsonElement eventElement) || eventElement.ValueKind != JsonValueKind.Object)
         {
             return [];
         }
 
-        string? eventType = GetOptionalString(eventElement, "type");
-        int blockIndex = GetOptionalInt32(eventElement, "index") ?? 0;
+        string? eventType = GetOptionalString(eventElement, "type"u8);
+        int blockIndex = GetOptionalInt32(eventElement, "index"u8) ?? 0;
 
         if (string.Equals(eventType, "content_block_start", StringComparison.Ordinal))
         {
@@ -352,9 +353,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        if (!string.Equals(eventType, "content_block_delta", StringComparison.Ordinal) ||
-            !eventElement.TryGetProperty("delta", out JsonElement deltaElement) ||
-            deltaElement.ValueKind != JsonValueKind.Object)
+        if (!string.Equals(eventType, "content_block_delta", StringComparison.Ordinal)
+            || !eventElement.TryGetProperty("delta"u8, out JsonElement deltaElement)
+            || deltaElement.ValueKind != JsonValueKind.Object)
         {
             return [];
         }
@@ -368,6 +369,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ulong byteOffset = _blockByteOffsets.GetValueOrDefault(blockIndex);
         _blockByteOffsets[blockIndex] = byteOffset + (ulong)Encoding.UTF8.GetByteCount(deltaText);
 
+        string itemId = GetBlockItemId(blockIndex);
         return
         [
             new ContentDeltaEvent
@@ -380,45 +382,57 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 SourceTimestampUtc = readAtUtc,
                 PublishedAtUtc = readAtUtc,
                 EventId = FormatEventId(lineNumber, 0),
-                ItemId = string.Create(CultureInfo.InvariantCulture, $"{_activeTurnId}:block:{blockIndex}"),
+                ItemId = itemId,
                 ByteOffset = byteOffset,
                 DeltaText = deltaText,
             },
         ];
     }
 
+    private string GetBlockItemId(int blockIndex)
+    {
+        if (_cachedBlockItem.BlockIndex == blockIndex)
+        {
+            return _cachedBlockItem.ItemId;
+        }
+
+        string itemId = string.Create(CultureInfo.InvariantCulture, $"{_activeTurnId}:block:{blockIndex}");
+        _cachedBlockItem = (blockIndex, itemId);
+        return itemId;
+    }
+
     private static string? ExtractDeltaText(JsonElement deltaElement)
     {
-        string? deltaType = GetOptionalString(deltaElement, "type");
+        string? deltaType = GetOptionalString(deltaElement, "type"u8);
         return deltaType switch
         {
-            "text_delta" => GetOptionalString(deltaElement, "text"),
-            "thinking_delta" => GetOptionalString(deltaElement, "thinking"),
-            "input_json_delta" => GetOptionalString(deltaElement, "partial_json"),
-            _ => GetOptionalString(deltaElement, "text"),
+            "text_delta" => GetOptionalString(deltaElement, "text"u8),
+            "thinking_delta" => GetOptionalString(deltaElement, "thinking"u8),
+            "input_json_delta" => GetOptionalString(deltaElement, "partial_json"u8),
+            _ => GetOptionalString(deltaElement, "text"u8),
         };
     }
 
     private List<AgentEvent> HandleAssistantFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        if (!root.TryGetProperty("message", out JsonElement message) || message.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("message"u8, out JsonElement message) || message.ValueKind != JsonValueKind.Object)
         {
             return [];
         }
 
-        string? model = GetOptionalString(message, "model");
+        string? model = GetOptionalString(message, "model"u8);
         if (!string.IsNullOrWhiteSpace(model))
         {
             _currentModel = model;
         }
 
-        if (!message.TryGetProperty("content", out JsonElement content) || content.ValueKind != JsonValueKind.Array)
+        if (!message.TryGetProperty("content"u8, out JsonElement content) || content.ValueKind != JsonValueKind.Array)
         {
             return [];
         }
 
         _inTurn = true;
-        string messageId = GetOptionalString(message, "id")
+        string messageId = GetOptionalString(message, "id"u8)
             ?? string.Create(CultureInfo.InvariantCulture, $"assistant:{lineNumber}");
 
         List<AgentEvent> events = [];
@@ -450,11 +464,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return null;
         }
 
-        string? blockType = GetOptionalString(block, "type");
+        string? blockType = GetOptionalString(block, "type"u8);
         return blockType switch
         {
-            "text" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "assistant_text", GetOptionalString(block, "text")),
-            "thinking" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "thinking", GetOptionalString(block, "thinking")),
+            "text" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "assistant_text", GetOptionalString(block, "text"u8)),
+            "thinking" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "thinking", GetOptionalString(block, "thinking"u8)),
             "tool_use" => CreateToolUseEvent(block, messageId, blockIdx, lineNumber, eventIdx, readAtUtc),
             _ => null,
         };
@@ -492,9 +506,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int eventIdx,
         DateTimeOffset readAtUtc)
     {
-        string? toolCallId = GetOptionalString(block, "id");
-        string? toolName = GetOptionalString(block, "name");
-        string? toolInputJson = block.TryGetProperty("input", out JsonElement input)
+        string? toolCallId = GetOptionalString(block, "id"u8);
+        string? toolName = GetOptionalString(block, "name"u8);
+        string? toolInputJson = block.TryGetProperty("input"u8, out JsonElement input)
             ? input.GetRawText()
             : null;
 
@@ -519,12 +533,12 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private List<AgentEvent> HandleUserFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        if (!root.TryGetProperty("message", out JsonElement message) || message.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("message"u8, out JsonElement message) || message.ValueKind != JsonValueKind.Object)
         {
             return [];
         }
 
-        if (!message.TryGetProperty("content", out JsonElement content) || content.ValueKind != JsonValueKind.Array)
+        if (!message.TryGetProperty("content"u8, out JsonElement content) || content.ValueKind != JsonValueKind.Array)
         {
             return [];
         }
@@ -533,11 +547,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int blockIdx = 0;
         foreach (JsonElement block in content.EnumerateArray())
         {
-            if (block.ValueKind == JsonValueKind.Object &&
-                string.Equals(GetOptionalString(block, "type"), "tool_result", StringComparison.Ordinal))
+            if (block.ValueKind == JsonValueKind.Object
+                && string.Equals(GetOptionalString(block, "type"u8), "tool_result", StringComparison.Ordinal))
             {
-                string? toolCallId = GetOptionalString(block, "tool_use_id");
-                bool isError = GetOptionalBool(block, "is_error") ?? false;
+                string? toolCallId = GetOptionalString(block, "tool_use_id"u8);
+                bool isError = GetOptionalBool(block, "is_error"u8) ?? false;
                 string text = ExtractToolResultText(block);
 
                 if (text.Contains(YieldWaitSentinel, StringComparison.Ordinal))
@@ -573,11 +587,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private IReadOnlyList<AgentEvent> HandleRateLimitFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        JsonElement info = root.TryGetProperty("rate_limit_info", out JsonElement nested) && nested.ValueKind == JsonValueKind.Object
+        JsonElement info = root.TryGetProperty("rate_limit_info"u8, out JsonElement nested) && nested.ValueKind == JsonValueKind.Object
             ? nested
             : root;
 
-        string rawStatus = GetOptionalString(info, "status") ?? "allowed";
+        string rawStatus = GetOptionalString(info, "status"u8) ?? "allowed";
         string status = rawStatus switch
         {
             "allowed" => "allowed",
@@ -586,13 +600,13 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             _ => rawStatus,
         };
 
-        string? limitingWindow = GetOptionalString(info, "rateLimitType")
-            ?? GetOptionalString(info, "rate_limit_type")
-            ?? GetOptionalString(info, "limiting_window");
+        string? limitingWindow = GetOptionalString(info, "rateLimitType"u8)
+            ?? GetOptionalString(info, "rate_limit_type"u8)
+            ?? GetOptionalString(info, "limiting_window"u8);
 
-        double? utilization = GetOptionalDouble(info, "utilization");
-        DateTimeOffset? resetsAtUtc = GetOptionalTimestampUtc(info, "resetsAt")
-            ?? GetOptionalTimestampUtc(info, "resets_at");
+        double? utilization = GetOptionalDouble(info, "utilization"u8);
+        DateTimeOffset? resetsAtUtc = GetOptionalTimestampUtc(info, "resetsAt"u8)
+            ?? GetOptionalTimestampUtc(info, "resets_at"u8);
 
         if (string.Equals(status, "rejected", StringComparison.Ordinal) && resetsAtUtc is not null)
         {
@@ -623,24 +637,24 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private async ValueTask<IReadOnlyList<AgentEvent>> HandleControlRequestAsync(JsonElement root, CancellationToken ct)
     {
-        string? requestId = GetOptionalString(root, "request_id");
+        string? requestId = GetOptionalString(root, "request_id"u8);
         if (string.IsNullOrWhiteSpace(requestId))
         {
             return [];
         }
 
-        if (!root.TryGetProperty("request", out JsonElement request) || request.ValueKind != JsonValueKind.Object)
+        if (!root.TryGetProperty("request"u8, out JsonElement request) || request.ValueKind != JsonValueKind.Object)
         {
             return [];
         }
 
-        if (!string.Equals(GetOptionalString(request, "subtype"), "can_use_tool", StringComparison.Ordinal))
+        if (!string.Equals(GetOptionalString(request, "subtype"u8), "can_use_tool", StringComparison.Ordinal))
         {
             return [];
         }
 
-        string rawToolName = GetOptionalString(request, "tool_name") ?? string.Empty;
-        bool hasInput = request.TryGetProperty("input", out JsonElement inputElement);
+        string rawToolName = GetOptionalString(request, "tool_name"u8) ?? string.Empty;
+        bool hasInput = request.TryGetProperty("input"u8, out JsonElement inputElement);
         string inputJson = hasInput ? inputElement.GetRawText() : "{}";
         CanonicalToolKind canonicalKind = ClaudeToolClassifier.Classify(rawToolName);
 
@@ -663,166 +677,12 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return decision;
         }
 
-        string? deniedRule = FindMatchingDisallowedRule(rawToolName, decision.ModifiedInputJson, _spec.DisallowedTools);
+        string? deniedRule = ClaudeDisallowedRuleMatcher.FindMatchingRule(rawToolName, decision.ModifiedInputJson, _spec.DisallowedTools);
         return deniedRule is null
             ? decision
             : new ToolPermissionDecision(
                 Allowed: false,
                 Reason: $"Denied: modified input for '{rawToolName}' violates disallowed rule '{deniedRule}'.");
-    }
-
-    private static string? FindMatchingDisallowedRule(
-        string rawToolName,
-        string modifiedInputJson,
-        IReadOnlyList<string> disallowedTools)
-    {
-        JsonDocument document;
-        try
-        {
-            document = JsonDocument.Parse(modifiedInputJson);
-        }
-        catch (JsonException)
-        {
-            return "<invalid-json-updatedInput>";
-        }
-
-        using (document)
-        {
-            foreach (string rawRule in disallowedTools)
-            {
-                if (string.IsNullOrWhiteSpace(rawRule))
-                {
-                    continue;
-                }
-
-                string rule = rawRule.Trim();
-                if (MatchesDisallowedRule(rawToolName, document.RootElement, rule))
-                {
-                    return rule;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private static bool MatchesDisallowedRule(string rawToolName, JsonElement inputRoot, string rule)
-    {
-        int openParen = rule.IndexOf('(', StringComparison.Ordinal);
-        if (openParen <= 0 || !rule.EndsWith(')'))
-        {
-            return MatchesToolNamePattern(rawToolName, rule);
-        }
-
-        string ruleTool = rule[..openParen].Trim();
-        if (!MatchesToolNamePattern(rawToolName, ruleTool))
-        {
-            return false;
-        }
-
-        string pattern = NormalizeRulePattern(rule[(openParen + 1)..^1].Trim());
-        if (pattern.Length == 0)
-        {
-            return true;
-        }
-
-        return MatchesInputValuesAgainstPattern(inputRoot, pattern);
-    }
-
-    private static bool MatchesToolNamePattern(string rawToolName, string rulePattern)
-    {
-        if (rulePattern.EndsWith('*'))
-        {
-            return rawToolName.StartsWith(rulePattern[..^1], StringComparison.OrdinalIgnoreCase);
-        }
-
-        return string.Equals(rawToolName, rulePattern, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static string NormalizeRulePattern(string inner)
-    {
-        if (inner.EndsWith(":*", StringComparison.Ordinal))
-        {
-            return inner[..^2].TrimEnd();
-        }
-
-        return inner;
-    }
-
-    private static bool MatchesInputValuesAgainstPattern(JsonElement inputRoot, string pattern)
-    {
-        if (inputRoot.ValueKind == JsonValueKind.String)
-        {
-            return MatchesCandidateValue(inputRoot.GetString(), pattern, splitShell: true);
-        }
-
-        if (inputRoot.ValueKind != JsonValueKind.Object)
-        {
-            return false;
-        }
-
-        foreach (string key in s_commandInputKeys)
-        {
-            if (inputRoot.TryGetProperty(key, out JsonElement val) && val.ValueKind == JsonValueKind.String
-                && MatchesCandidateValue(val.GetString(), pattern, splitShell: true))
-            {
-                return true;
-            }
-        }
-
-        foreach (string key in s_pathOrUrlInputKeys)
-        {
-            if (inputRoot.TryGetProperty(key, out JsonElement val) && val.ValueKind == JsonValueKind.String
-                && MatchesCandidateValue(val.GetString(), pattern, splitShell: false))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool MatchesCandidateValue(string? value, string pattern, bool splitShell)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        string trimmed = value.Trim();
-        if (MatchesGlobOrPrefix(trimmed, pattern))
-        {
-            return true;
-        }
-
-        if (!splitShell)
-        {
-            return false;
-        }
-
-        string[] segments = trimmed.Split(s_shellSeparators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (string segment in segments)
-        {
-            if (MatchesGlobOrPrefix(segment, pattern))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    private static bool MatchesGlobOrPrefix(string candidate, string pattern)
-    {
-        if (pattern.EndsWith('*'))
-        {
-            string prefix = pattern[..^1];
-            return candidate.StartsWith(prefix, StringComparison.Ordinal)
-                || string.Equals(candidate, prefix.TrimEnd(), StringComparison.Ordinal);
-        }
-
-        return candidate.Equals(pattern, StringComparison.Ordinal)
-            || candidate.StartsWith(pattern + " ", StringComparison.Ordinal);
     }
 
     private async ValueTask WritePermissionResponseAsync(
@@ -834,18 +694,18 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
         {
             writer.WriteStartObject();
-            writer.WriteString("type", "control_response");
-            writer.WritePropertyName("response");
+            writer.WriteString("type"u8, "control_response"u8);
+            writer.WritePropertyName("response"u8);
             writer.WriteStartObject();
-            writer.WriteString("subtype", "success");
-            writer.WriteString("request_id", requestId);
-            writer.WritePropertyName("response");
+            writer.WriteString("subtype"u8, "success"u8);
+            writer.WriteString("request_id"u8, requestId);
+            writer.WritePropertyName("response"u8);
             writer.WriteStartObject();
 
             if (decision.Allowed)
             {
-                writer.WriteString("behavior", "allow");
-                writer.WritePropertyName("updatedInput");
+                writer.WriteString("behavior"u8, "allow"u8);
+                writer.WritePropertyName("updatedInput"u8);
                 if (!string.IsNullOrWhiteSpace(decision.ModifiedInputJson))
                 {
                     writer.WriteRawValue(decision.ModifiedInputJson);
@@ -862,8 +722,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             }
             else
             {
-                writer.WriteString("behavior", "deny");
-                writer.WriteString("message", decision.Reason ?? "Denied by runtime permission policy.");
+                writer.WriteString("behavior"u8, "deny"u8);
+                writer.WriteString("message"u8, decision.Reason ?? "Denied by runtime permission policy.");
             }
 
             writer.WriteEndObject();
@@ -891,10 +751,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         UsageObservedEvent usageEvent = BuildUsageEvent(root, lineNumber, readAtUtc);
 
         TurnOutcome outcome = DetermineTurnOutcome(root);
-        long durationMs = GetOptionalInt64(root, "duration_ms") ?? 0;
-        string? stopReason = GetOptionalString(root, "stop_reason");
-        string? structuredOutputJson = root.TryGetProperty("structured_output", out JsonElement structuredOutput) &&
-            structuredOutput.ValueKind != JsonValueKind.Null
+        long durationMs = GetOptionalInt64(root, "duration_ms"u8) ?? 0;
+        string? stopReason = GetOptionalString(root, "stop_reason"u8);
+        string? structuredOutputJson = root.TryGetProperty("structured_output"u8, out JsonElement structuredOutput)
+            && structuredOutput.ValueKind != JsonValueKind.Null
             ? structuredOutput.GetRawText()
             : null;
 
@@ -925,6 +785,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _activePromptKey = null;
         _lastQuotaResetAtUtc = null;
         _blockByteOffsets.Clear();
+        _cachedBlockItem = (-1, string.Empty);
 
         return [usageEvent, turnEvent];
     }
@@ -932,9 +793,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private UsageObservedEvent BuildUsageEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         (ulong inputTokens, ulong outputTokens, ulong cacheReadTokens, ulong cacheWrite5mTokens, ulong cacheWrite1hTokens) =
-            ExtractUsageTokens(root);
-        (string model, ulong contextWindowTokens) = ExtractModelUsage(root);
-        decimal? estimatedCostUsd = NormalizeCumulativeCostUsd(GetOptionalDecimal(root, "total_cost_usd"));
+            ClaudeUsageExtractor.ExtractUsageTokens(root);
+        (string model, ulong contextWindowTokens) =
+            ClaudeUsageExtractor.ExtractModelUsage(root, _currentModel ?? _spec.Model ?? "unknown");
+        decimal? estimatedCostUsd = NormalizeCumulativeCostUsd(ClaudeUsageExtractor.GetOptionalDecimal(root, "total_cost_usd"u8));
 
         return new UsageObservedEvent
         {
@@ -961,7 +823,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private decimal? NormalizeCumulativeCostUsd(decimal? reportedTotalCostUsd)
     {
-        if (reportedTotalCostUsd is not decimal reported)
+        if (reportedTotalCostUsd is not { } reported)
         {
             return null;
         }
@@ -975,62 +837,6 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return delta > 0m ? delta : 0m;
     }
 
-    private static (ulong Input, ulong Output, ulong CacheRead, ulong CacheWrite5m, ulong CacheWrite1h) ExtractUsageTokens(JsonElement root)
-    {
-        if (!root.TryGetProperty("usage", out JsonElement usage) || usage.ValueKind != JsonValueKind.Object)
-        {
-            return (0, 0, 0, 0, 0);
-        }
-
-        ulong inputTokens = GetOptionalUInt64(usage, "input_tokens") ?? 0;
-        ulong outputTokens = GetOptionalUInt64(usage, "output_tokens") ?? 0;
-        ulong cacheReadTokens = GetOptionalUInt64(usage, "cache_read_input_tokens") ?? 0;
-        ulong cacheCreationTotal = GetOptionalUInt64(usage, "cache_creation_input_tokens") ?? 0;
-        ulong cacheWrite5mTokens = 0;
-        ulong cacheWrite1hTokens = 0;
-
-        if (usage.TryGetProperty("cache_creation", out JsonElement cacheCreation) &&
-            cacheCreation.ValueKind == JsonValueKind.Object)
-        {
-            cacheWrite5mTokens = GetOptionalUInt64(cacheCreation, "ephemeral_5m_input_tokens") ?? 0;
-            cacheWrite1hTokens = GetOptionalUInt64(cacheCreation, "ephemeral_1h_input_tokens") ?? 0;
-        }
-
-        if (cacheWrite5mTokens == 0 && cacheWrite1hTokens == 0 && cacheCreationTotal > 0)
-        {
-            cacheWrite5mTokens = cacheCreationTotal;
-        }
-
-        return (inputTokens, outputTokens, cacheReadTokens, cacheWrite5mTokens, cacheWrite1hTokens);
-    }
-
-    private (string Model, ulong ContextWindowTokens) ExtractModelUsage(JsonElement root)
-    {
-        string model = _currentModel ?? _spec.Model ?? "unknown";
-        ulong contextWindowTokens = 0;
-
-        if (root.TryGetProperty("modelUsage", out JsonElement modelUsage) &&
-            modelUsage.ValueKind == JsonValueKind.Object)
-        {
-            foreach (JsonProperty entry in modelUsage.EnumerateObject())
-            {
-                if (!string.IsNullOrWhiteSpace(entry.Name))
-                {
-                    model = entry.Name;
-                }
-
-                if (entry.Value.ValueKind == JsonValueKind.Object)
-                {
-                    contextWindowTokens = GetOptionalUInt64(entry.Value, "contextWindow") ?? 0;
-                }
-
-                break;
-            }
-        }
-
-        return (model, contextWindowTokens);
-    }
-
     private TurnOutcome DetermineTurnOutcome(JsonElement root)
     {
         if (_yieldDetected)
@@ -1038,10 +844,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return TurnOutcome.Yielded;
         }
 
-        string? subtype = GetOptionalString(root, "subtype");
-        string? stopReason = GetOptionalString(root, "stop_reason");
-        string? terminalReason = GetOptionalString(root, "terminal_reason");
-        bool isError = GetOptionalBool(root, "is_error") ?? false;
+        string? subtype = GetOptionalString(root, "subtype"u8);
+        string? stopReason = GetOptionalString(root, "stop_reason"u8);
+        string? terminalReason = GetOptionalString(root, "terminal_reason"u8);
+        bool isError = GetOptionalBool(root, "is_error"u8) ?? false;
 
         if (string.Equals(subtype, "error_max_turns", StringComparison.Ordinal))
         {
@@ -1053,9 +859,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return TurnOutcome.BudgetExceeded;
         }
 
-        if (string.Equals(stopReason, "interrupted", StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(subtype, "error_interrupted", StringComparison.Ordinal) ||
-            (terminalReason is not null && terminalReason.StartsWith("aborted_", StringComparison.OrdinalIgnoreCase)))
+        if (string.Equals(stopReason, "interrupted", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(subtype, "error_interrupted", StringComparison.Ordinal)
+            || (terminalReason is not null && terminalReason.StartsWith("aborted_", StringComparison.OrdinalIgnoreCase)))
         {
             return TurnOutcome.Interrupted;
         }
@@ -1088,27 +894,27 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             {
                 case TextContentBlock textBlock:
                     writer.WriteStartObject();
-                    writer.WriteString("type", "text");
-                    writer.WriteString("text", textBlock.Text);
+                    writer.WriteString("type"u8, "text"u8);
+                    writer.WriteString("text"u8, textBlock.Text);
                     writer.WriteEndObject();
                     break;
 
                 case ImageContentBlock imageBlock:
                     writer.WriteStartObject();
-                    writer.WriteString("type", "image");
-                    writer.WritePropertyName("source");
+                    writer.WriteString("type"u8, "image"u8);
+                    writer.WritePropertyName("source"u8);
                     writer.WriteStartObject();
-                    writer.WriteString("type", "base64");
-                    writer.WriteString("media_type", imageBlock.MediaType);
-                    writer.WriteString("data", imageBlock.Base64Data);
+                    writer.WriteString("type"u8, "base64"u8);
+                    writer.WriteString("media_type"u8, imageBlock.MediaType);
+                    writer.WriteString("data"u8, imageBlock.Base64Data);
                     writer.WriteEndObject();
                     writer.WriteEndObject();
                     break;
 
                 case EmbeddedContextBlock embeddedBlock:
                     writer.WriteStartObject();
-                    writer.WriteString("type", "text");
-                    writer.WriteString("text", embeddedBlock.Text);
+                    writer.WriteString("type"u8, "text"u8);
+                    writer.WriteString("text"u8, embeddedBlock.Text);
                     writer.WriteEndObject();
                     break;
 
@@ -1125,7 +931,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private static string ExtractToolResultText(JsonElement toolResultBlock)
     {
-        if (!toolResultBlock.TryGetProperty("content", out JsonElement content))
+        if (!toolResultBlock.TryGetProperty("content"u8, out JsonElement content))
         {
             return string.Empty;
         }
@@ -1140,10 +946,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             StringBuilder sb = new();
             foreach (JsonElement item in content.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object &&
-                    string.Equals(GetOptionalString(item, "type"), "text", StringComparison.Ordinal))
+                if (item.ValueKind == JsonValueKind.Object
+                    && string.Equals(GetOptionalString(item, "type"u8), "text", StringComparison.Ordinal))
                 {
-                    string? text = GetOptionalString(item, "text");
+                    string? text = GetOptionalString(item, "text"u8);
                     if (!string.IsNullOrEmpty(text))
                     {
                         if (sb.Length > 0)
@@ -1185,53 +991,39 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return true;
     }
 
-    private static string? GetOptionalString(JsonElement obj, string propertyName) =>
+    private static string? GetOptionalString(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
         obj.TryGetProperty(propertyName, out JsonElement prop) && prop.ValueKind == JsonValueKind.String
             ? prop.GetString()
             : null;
 
-    private static bool? GetOptionalBool(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind is JsonValueKind.True or JsonValueKind.False
+    private static bool? GetOptionalBool(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement prop)
+        && prop.ValueKind is JsonValueKind.True or JsonValueKind.False
             ? prop.GetBoolean()
             : null;
 
-    private static int? GetOptionalInt32(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind == JsonValueKind.Number &&
-        prop.TryGetInt32(out int value)
+    private static int? GetOptionalInt32(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement prop)
+        && prop.ValueKind == JsonValueKind.Number
+        && prop.TryGetInt32(out int value)
             ? value
             : null;
 
-    private static long? GetOptionalInt64(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind == JsonValueKind.Number &&
-        prop.TryGetInt64(out long value)
+    private static long? GetOptionalInt64(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement prop)
+        && prop.ValueKind == JsonValueKind.Number
+        && prop.TryGetInt64(out long value)
             ? value
             : null;
 
-    private static ulong? GetOptionalUInt64(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind == JsonValueKind.Number &&
-        prop.TryGetUInt64(out ulong value)
+    private static double? GetOptionalDouble(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement prop)
+        && prop.ValueKind == JsonValueKind.Number
+        && prop.TryGetDouble(out double value)
             ? value
             : null;
 
-    private static double? GetOptionalDouble(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind == JsonValueKind.Number &&
-        prop.TryGetDouble(out double value)
-            ? value
-            : null;
-
-    private static decimal? GetOptionalDecimal(JsonElement obj, string propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement prop) &&
-        prop.ValueKind == JsonValueKind.Number &&
-        prop.TryGetDecimal(out decimal value)
-            ? value
-            : null;
-
-    private static DateTimeOffset? GetOptionalTimestampUtc(JsonElement obj, string propertyName)
+    private static DateTimeOffset? GetOptionalTimestampUtc(JsonElement obj, ReadOnlySpan<byte> propertyName)
     {
         if (!obj.TryGetProperty(propertyName, out JsonElement prop))
         {
@@ -1250,8 +1042,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             }
         }
 
-        if (prop.ValueKind == JsonValueKind.String &&
-            DateTimeOffset.TryParse(
+        if (prop.ValueKind == JsonValueKind.String
+            && DateTimeOffset.TryParse(
                 prop.GetString(),
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,

@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
 
@@ -32,6 +33,70 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.WebSearch,
         ToolCapability.McpAccess,
     ];
+
+    private static readonly FrozenDictionary<string, CanonicalToolKind> s_claudeTools =
+        new Dictionary<string, CanonicalToolKind>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["Read"] = CanonicalToolKind.FileRead,
+            ["Grep"] = CanonicalToolKind.FileSearch,
+            ["Glob"] = CanonicalToolKind.FileSearch,
+            ["LS"] = CanonicalToolKind.FileSearch,
+            ["Edit"] = CanonicalToolKind.FileWrite,
+            ["Write"] = CanonicalToolKind.FileWrite,
+            ["MultiEdit"] = CanonicalToolKind.FileWrite,
+            ["NotebookEdit"] = CanonicalToolKind.FileWrite,
+            ["Bash"] = CanonicalToolKind.ShellExec,
+            ["WebFetch"] = CanonicalToolKind.WebFetch,
+            ["WebSearch"] = CanonicalToolKind.WebSearch,
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly FrozenDictionary<string, CanonicalToolKind> s_antigravityTools =
+        new Dictionary<string, CanonicalToolKind>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["read_file"] = CanonicalToolKind.FileRead,
+            ["view_file"] = CanonicalToolKind.FileRead,
+            ["grep_search"] = CanonicalToolKind.FileSearch,
+            ["find_by_name"] = CanonicalToolKind.FileSearch,
+            ["list_dir"] = CanonicalToolKind.FileSearch,
+            ["edit_file"] = CanonicalToolKind.FileWrite,
+            ["write_file"] = CanonicalToolKind.FileWrite,
+            ["write_to_file"] = CanonicalToolKind.FileWrite,
+            ["replace_file_content"] = CanonicalToolKind.FileWrite,
+            ["run_command"] = CanonicalToolKind.ShellExec,
+            ["fetch_url"] = CanonicalToolKind.WebFetch,
+            ["read_url_content"] = CanonicalToolKind.WebFetch,
+            ["web_fetch"] = CanonicalToolKind.WebFetch,
+            ["search_web"] = CanonicalToolKind.WebSearch,
+            ["call_mcp_tool"] = CanonicalToolKind.McpTool,
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
+
+    // Includes grok 1.0.116 native aliases: run_terminal_command, search_replace, list_dir, use_tool.
+    private static readonly FrozenDictionary<string, CanonicalToolKind> s_grokTools =
+        new Dictionary<string, CanonicalToolKind>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["read_file"] = CanonicalToolKind.FileRead,
+            ["read"] = CanonicalToolKind.FileRead,
+            ["grep"] = CanonicalToolKind.FileSearch,
+            ["grep_search"] = CanonicalToolKind.FileSearch,
+            ["glob"] = CanonicalToolKind.FileSearch,
+            ["find_by_name"] = CanonicalToolKind.FileSearch,
+            ["list_files"] = CanonicalToolKind.FileSearch,
+            ["list_dir"] = CanonicalToolKind.FileSearch,
+            ["edit_file"] = CanonicalToolKind.FileWrite,
+            ["write_file"] = CanonicalToolKind.FileWrite,
+            ["edit"] = CanonicalToolKind.FileWrite,
+            ["write"] = CanonicalToolKind.FileWrite,
+            ["search_replace"] = CanonicalToolKind.FileWrite,
+            ["bash"] = CanonicalToolKind.ShellExec,
+            ["shell"] = CanonicalToolKind.ShellExec,
+            ["run_command"] = CanonicalToolKind.ShellExec,
+            ["run_terminal_command"] = CanonicalToolKind.ShellExec,
+            ["use_tool"] = CanonicalToolKind.McpTool,
+            ["web_fetch"] = CanonicalToolKind.WebFetch,
+            ["fetch_url"] = CanonicalToolKind.WebFetch,
+            ["web_search"] = CanonicalToolKind.WebSearch,
+            ["search_web"] = CanonicalToolKind.WebSearch,
+        }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public CompiledLaunchToolPolicy Compile(
@@ -250,144 +315,14 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         _ => [],
     };
 
-    private static CanonicalToolKind MapClaudeTool(string name)
-    {
-        if (name.Equals("Read", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileRead;
-        }
+    private static CanonicalToolKind MapClaudeTool(string name) =>
+        s_claudeTools.GetValueOrDefault(name, CanonicalToolKind.Unknown);
 
-        if (name.Equals("Grep", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Glob", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("LS", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileSearch;
-        }
+    private static CanonicalToolKind MapAntigravityTool(string name) =>
+        s_antigravityTools.GetValueOrDefault(name, CanonicalToolKind.Unknown);
 
-        if (name.Equals("Edit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("Write", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("MultiEdit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("NotebookEdit", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileWrite;
-        }
-
-        if (name.Equals("Bash", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.ShellExec;
-        }
-
-        if (name.Equals("WebFetch", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebFetch;
-        }
-
-        if (name.Equals("WebSearch", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebSearch;
-        }
-
-        return CanonicalToolKind.Unknown;
-    }
-
-    private static CanonicalToolKind MapAntigravityTool(string name)
-    {
-        if (name.Equals("read_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("view_file", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileRead;
-        }
-
-        if (name.Equals("grep_search", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("find_by_name", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("list_dir", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileSearch;
-        }
-
-        if (name.Equals("edit_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("write_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("write_to_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("replace_file_content", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileWrite;
-        }
-
-        if (name.Equals("run_command", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.ShellExec;
-        }
-
-        if (name.Equals("fetch_url", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("read_url_content", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("web_fetch", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebFetch;
-        }
-
-        if (name.Equals("search_web", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebSearch;
-        }
-
-        return CanonicalToolKind.Unknown;
-    }
-
-    // Includes grok 1.0.116 native aliases: run_terminal_command, search_replace, list_dir, use_tool.
-    private static CanonicalToolKind MapGrokTool(string name)
-    {
-        if (name.Equals("read_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("read", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileRead;
-        }
-
-        if (name.Equals("grep", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("grep_search", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("glob", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("find_by_name", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("list_files", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("list_dir", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileSearch;
-        }
-
-        if (name.Equals("edit_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("write_file", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("edit", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("write", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("search_replace", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.FileWrite;
-        }
-
-        if (name.Equals("bash", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("shell", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("run_command", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("run_terminal_command", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.ShellExec;
-        }
-
-        if (name.Equals("use_tool", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.McpTool;
-        }
-
-        if (name.Equals("web_fetch", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("fetch_url", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebFetch;
-        }
-
-        if (name.Equals("web_search", StringComparison.OrdinalIgnoreCase)
-            || name.Equals("search_web", StringComparison.OrdinalIgnoreCase))
-        {
-            return CanonicalToolKind.WebSearch;
-        }
-
-        return CanonicalToolKind.Unknown;
-    }
+    private static CanonicalToolKind MapGrokTool(string name) =>
+        s_grokTools.GetValueOrDefault(name, CanonicalToolKind.Unknown);
 
     private static CanonicalToolKind MapFallbackTool(string name)
     {

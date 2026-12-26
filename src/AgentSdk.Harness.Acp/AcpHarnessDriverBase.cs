@@ -36,7 +36,7 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
     /// <summary>Gets a value indicating whether legacy SSE MCP servers are supported by this driver.</summary>
     protected virtual bool SupportsLegacySseMcp => false;
 
-    /// <inheritdoc />
+    /// <summary>Opens an ACP v1 connection over <paramref name="stdin"/> and initiates the non-blocking handshake.</summary>
     public override async Task<IHarnessConnection> OpenConnectionAsync(
         HarnessStartSpec spec,
         ILineWriter stdin,
@@ -51,15 +51,15 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
         ValidateSpec(spec);
 
         FirstWriteSignalingLineWriter signalingWriter = new(stdin);
-        AcpHarnessConnectionBase? connection = null;
+        ConnectionSlot slot = new();
         JsonRpcConnection rpc = new(
             signalingWriter,
-            new ForwardingRequestHandler(() => connection),
-            (method, parameters, token) => connection is null
-                ? ValueTask.CompletedTask
-                : connection.HandleNotificationAsync(method, parameters, token));
+            new ForwardingRequestHandler(slot),
+            (method, parameters, token) => slot.Connection?.HandleNotificationAsync(method, parameters, token)
+                ?? ValueTask.CompletedTask);
 
-        connection = CreateAcpConnection(spec, rpc, permissionCallback);
+        AcpHarnessConnectionBase connection = CreateAcpConnection(spec, rpc, permissionCallback);
+        slot.Connection = connection;
         try
         {
             connection.StartInitialize();
@@ -75,7 +75,7 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
         return connection;
     }
 
-    /// <inheritdoc />
+    /// <summary>Validates the session start specification and rejects unsupported MCP server transports.</summary>
     protected override void ValidateSpec(HarnessStartSpec spec)
     {
         base.ValidateSpec(spec);
@@ -106,7 +106,12 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
         JsonRpcConnection rpc,
         IRuntimePermissionCallback permissionCallback);
 
-    private sealed class ForwardingRequestHandler(Func<AcpHarnessConnectionBase?> getConnection)
+    private sealed class ConnectionSlot
+    {
+        public AcpHarnessConnectionBase? Connection { get; set; }
+    }
+
+    private sealed class ForwardingRequestHandler(ConnectionSlot slot)
         : IJsonRpcRequestHandler
     {
         public ValueTask<ReadOnlyMemory<byte>> HandleRequestAsync(
@@ -114,7 +119,7 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
             JsonElement parameters,
             CancellationToken ct = default)
         {
-            AcpHarnessConnectionBase? connection = getConnection();
+            AcpHarnessConnectionBase? connection = slot.Connection;
             if (connection is null)
             {
                 throw new JsonRpcException(

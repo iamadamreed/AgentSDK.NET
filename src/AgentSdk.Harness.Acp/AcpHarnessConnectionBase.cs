@@ -28,20 +28,18 @@ namespace AgentSdk.Harness.Acp;
 /// <see cref="WriteForkSessionParams"/>, <see cref="ExtractOpenedSessionId"/>, <see cref="ExtractToolCallName"/>,
 /// <see cref="ClassifyPermissionToolCall"/>, <see cref="WriteSessionOpenMeta"/>,
 /// <see cref="GetInitialSessionConfigOptions"/>, <see cref="NegotiateCapabilities"/>,
-/// and <see cref="TryExtractProviderEvents"/>.
+/// <see cref="ResolveUsageElement"/>, and <see cref="TryExtractProviderEvents"/>.
 /// </para>
 /// </remarks>
 public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 {
-    private const int ProtocolVersion = 1;
-    private const string ClientName = "AgentSDK.NET";
-    private const string ClientVersion = "0.1.0";
     private const string YieldWaitMarker = "__YIELD_WAIT__";
     private const string DefaultJournalEpoch = "acp";
-    private const int AuthOrQuotaErrorCode = -32000;
     private const int MethodNotFoundErrorCode = -32601;
     private const int MaxQueuedPrompts = 16;
     private const int DefaultMaxTurnOutputBytes = 8 * 1024 * 1024;
+    private const string DefaultAssistantItemId = "turn-0:assistant";
+    private const string DefaultThinkingItemId = "turn-0:thinking";
 
     private readonly HarnessStartSpec _spec;
     private readonly JsonRpcConnection _rpc;
@@ -49,13 +47,15 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private readonly AgentCapabilities _staticCapabilities;
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _connectionCts = new();
-    private CancellationTokenSource? _handshakeTimeoutCts;
-    private CancellationTokenSource? _handshakeLinkedCts;
     private readonly List<Task<JsonElement>> _pendingConfigTasks = [];
     private readonly Queue<QueuedPrompt> _pendingPrompts = new();
     private readonly Dictionary<string, string> _toolNamesByCallId = new(StringComparer.Ordinal);
     private readonly StringBuilder _assistantTextBuilder = new();
     private readonly StringBuilder _thinkingTextBuilder = new();
+    private readonly LazyEventList _lazyNotificationEvents = new();
+
+    private CancellationTokenSource? _handshakeTimeoutCts;
+    private CancellationTokenSource? _handshakeLinkedCts;
 
     private ConnectionPhase _phase = ConnectionPhase.Uninitialized;
     private AgentCapabilities _negotiatedCapabilities;
@@ -70,6 +70,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private Task<JsonElement>? _activePromptTask;
 
     private string? _activeTurnId;
+    private string _activeAssistantItemId = DefaultAssistantItemId;
+    private string _activeThinkingItemId = DefaultThinkingItemId;
     private string? _activePromptKey;
     private DateTimeOffset _turnStartedAtUtc;
     private ulong _assistantByteOffset;
@@ -82,7 +84,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private int _closed;
     private int _disposed;
 
-    private List<AgentEvent>? _activeNotificationEvents;
+    private bool _inLineProcessing;
     private ulong _activeSourceLine;
     private DateTimeOffset _activeReadAtUtc;
 
@@ -162,9 +164,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         _lastLineNumber = lineNumber;
 
-        List<AgentEvent> events = [];
         int pendingBefore = _rpc.PendingRequestCount;
-        _activeNotificationEvents = events;
+        _lazyNotificationEvents.Reset();
+        _inLineProcessing = true;
         _activeSourceLine = lineNumber;
         _activeReadAtUtc = readAtUtc;
         try
@@ -173,33 +175,39 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
         finally
         {
-            _activeNotificationEvents = null;
+            _inLineProcessing = false;
         }
 
+        List<AgentEvent>? events = _lazyNotificationEvents.Detach();
         bool completedPendingRequest = _rpc.PendingRequestCount < pendingBefore;
 
         if (_phase == ConnectionPhase.Initializing && _initializeTask is { } initTask && (initTask.IsCompleted || completedPendingRequest))
         {
+            events ??= [];
             await HandleInitializeCompletedAsync(initTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
         else if (_phase == ConnectionPhase.OpeningSession && _sessionOpenTask is { } openTask && (openTask.IsCompleted || completedPendingRequest))
         {
+            events ??= [];
             await HandleSessionOpenCompletedAsync(openTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
         else if (_phase == ConnectionPhase.LoadingForkedSession && _sessionOpenTask is { } loadTask && (loadTask.IsCompleted || completedPendingRequest))
         {
+            events ??= [];
             await HandlePostForkSessionLoadCompletedAsync(loadTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
         else if (_phase == ConnectionPhase.ConfiguringSession && _pendingConfigTasks.Count > 0 && completedPendingRequest)
         {
+            events ??= [];
             await HandleSessionConfigureProgressAsync(lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
         else if (_activePromptTask is { } promptTask && (promptTask.IsCompleted || completedPendingRequest))
         {
+            events ??= [];
             await HandlePromptCompletedAsync(promptTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
 
-        return events;
+        return events ?? (IReadOnlyList<AgentEvent>)[];
     }
 
     /// <inheritdoc />
@@ -231,6 +239,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             {
             }
         }
+
         DisposeHandshakeTimeout();
         _rpc.FailAllPending(new IOException($"ACP agent process exited ({exitInfo.Reason})."));
 
@@ -268,7 +277,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         bool wasCancelled,
         ProcessExitReason reason)
     {
-        EmitFinalizedTurnItems(events, _lastLineNumber, now, turnId);
+        EmitFinalizedTurnItems(events, _lastLineNumber, now);
         events.Add(new TurnEvent
         {
             SessionId = _spec.SessionId,
@@ -331,12 +340,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         {
             await _rpc.SendNotificationAsync(
                 "session/cancel",
-                writer =>
-                {
-                    writer.WriteStartObject();
-                    writer.WriteString("sessionId"u8, _vendorSessionId);
-                    writer.WriteEndObject();
-                },
+                writer => AcpProtocolCodec.WriteSessionIdObject(writer, _vendorSessionId),
                 ct).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
@@ -363,12 +367,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             {
                 await _rpc.SendNotificationAsync(
                     "session/close",
-                    writer =>
-                    {
-                        writer.WriteStartObject();
-                        writer.WriteString("sessionId"u8, _vendorSessionId);
-                        writer.WriteEndObject();
-                    },
+                    writer => AcpProtocolCodec.WriteSessionIdObject(writer, _vendorSessionId),
                     ct).ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
@@ -465,7 +464,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <param name="result">The JSON-RPC <c>result</c> payload.</param>
     /// <returns>The vendor session identifier, or <see langword="null"/> if absent.</returns>
     protected virtual string? ExtractOpenedSessionId(JsonElement result) =>
-        result.ValueKind == JsonValueKind.Object ? GetString(result, "sessionId"u8) : null;
+        result.ValueKind == JsonValueKind.Object ? AcpProtocolCodec.GetString(result, "sessionId"u8) : null;
 
     /// <summary>
     /// Extracts the canonical raw tool name from an ACP <c>tool_call</c> or permission <c>toolCall</c> object.
@@ -478,10 +477,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <returns>The extracted tool name, or <see langword="null"/> if none is present.</returns>
     protected virtual string? ExtractToolCallName(JsonElement toolCall) =>
         toolCall.ValueKind == JsonValueKind.Object
-            ? GetString(toolCall, "name"u8)
-                ?? GetString(toolCall, "title"u8)
-                ?? GetString(toolCall, "toolName"u8)
-                ?? GetString(toolCall, "kind"u8)
+            ? AcpProtocolCodec.GetString(toolCall, "name"u8)
+                ?? AcpProtocolCodec.GetString(toolCall, "title"u8)
+                ?? AcpProtocolCodec.GetString(toolCall, "toolName"u8)
+                ?? AcpProtocolCodec.GetString(toolCall, "kind"u8)
             : null;
 
     /// <summary>
@@ -525,7 +524,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             || rawToolName.Contains("glob", StringComparison.OrdinalIgnoreCase)
             || rawToolName.Contains("find", StringComparison.OrdinalIgnoreCase))
         {
-            return ClassifySearchToolKind(rawToolName);
+            return rawToolName.Contains("web", StringComparison.OrdinalIgnoreCase)
+                ? CanonicalToolKind.WebSearch
+                : CanonicalToolKind.FileSearch;
         }
 
         if (rawToolName.Contains("write", StringComparison.OrdinalIgnoreCase)
@@ -561,52 +562,43 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     /// <returns>The negotiated capabilities.</returns>
     protected virtual AgentCapabilities NegotiateCapabilities(JsonElement initializeResult)
     {
-        if (initializeResult.ValueKind != JsonValueKind.Object
-            || !initializeResult.TryGetProperty("agentCapabilities"u8, out JsonElement agentCaps)
-            || agentCaps.ValueKind != JsonValueKind.Object)
+        (AgentCapabilities negotiated, bool supportsSessionClose) =
+            AcpProtocolCodec.NegotiateCapabilities(initializeResult, _staticCapabilities, _supportsSessionClose);
+        _supportsSessionClose = supportsSessionClose;
+        return negotiated;
+    }
+
+    /// <summary>
+    /// Resolves the JSON object carrying token usage metrics from an ACP notification or RPC result container.
+    /// </summary>
+    /// <remarks>
+    /// Defaults to inspecting <c>usage</c>, <c>_meta.turnUsage</c>, and <c>_meta.usage</c>, falling back to
+    /// <paramref name="container"/>. Override to inspect provider-specific nested usage paths such as
+    /// <c>_meta.antigravity.turnUsage</c>.
+    /// </remarks>
+    /// <param name="container">The JSON object containing usage fields or nested metadata.</param>
+    /// <returns>The resolved usage JSON element.</returns>
+    protected virtual JsonElement ResolveUsageElement(JsonElement container)
+    {
+        if (container.TryGetProperty("usage"u8, out JsonElement nestedUsage) && nestedUsage.ValueKind == JsonValueKind.Object)
         {
-            return _staticCapabilities;
+            return nestedUsage;
         }
 
-        bool supportsImages = _staticCapabilities.SupportsImages;
-        bool supportsAudio = _staticCapabilities.SupportsAudio;
-        if (TryGetObject(agentCaps, "promptCapabilities"u8, "prompt_capabilities"u8, out JsonElement promptCaps))
+        if (container.TryGetProperty("_meta"u8, out JsonElement meta) && meta.ValueKind == JsonValueKind.Object)
         {
-            supportsImages = GetOptionalBool(promptCaps, "image"u8) ?? supportsImages;
-            supportsAudio = GetOptionalBool(promptCaps, "audio"u8) ?? supportsAudio;
+            if (meta.TryGetProperty("turnUsage"u8, out JsonElement turnUsage) && turnUsage.ValueKind == JsonValueKind.Object)
+            {
+                return turnUsage;
+            }
+
+            if (meta.TryGetProperty("usage"u8, out JsonElement metaUsage) && metaUsage.ValueKind == JsonValueKind.Object)
+            {
+                return metaUsage;
+            }
         }
 
-        bool supportsHttpMcp = _staticCapabilities.SupportsHttpMcp;
-        if (TryGetObject(agentCaps, "mcpCapabilities"u8, "mcp_capabilities"u8, out JsonElement mcpCaps))
-        {
-            supportsHttpMcp = GetOptionalBool(mcpCaps, "http"u8) ?? supportsHttpMcp;
-        }
-
-        bool? loadSession = GetOptionalBool(agentCaps, "loadSession"u8) ?? GetOptionalBool(agentCaps, "load_session"u8);
-        bool supportsResume = _staticCapabilities.SupportsResume;
-        bool supportsFork = _staticCapabilities.SupportsFork;
-
-        if (TryGetObject(agentCaps, "sessionCapabilities"u8, "session_capabilities"u8, out JsonElement sessionCaps))
-        {
-            supportsResume = HasProperty(sessionCaps, "resume"u8)
-                || HasProperty(sessionCaps, "load"u8)
-                || (loadSession ?? false);
-            supportsFork = HasProperty(sessionCaps, "fork"u8);
-            _supportsSessionClose = HasProperty(sessionCaps, "close"u8);
-        }
-        else if (loadSession.HasValue)
-        {
-            supportsResume = loadSession.Value;
-        }
-
-        return _staticCapabilities with
-        {
-            SupportsResume = supportsResume,
-            SupportsFork = supportsFork,
-            SupportsImages = supportsImages,
-            SupportsAudio = supportsAudio,
-            SupportsHttpMcp = supportsHttpMcp,
-        };
+        return container;
     }
 
     /// <summary>
@@ -639,7 +631,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     {
         _phase = ConnectionPhase.Initializing;
         CancellationToken initToken = ReplaceHandshakeTimeout();
-        Task<JsonElement> initTask = _rpc.SendRequestAsync("initialize", WriteInitializeParams, initToken);
+        Task<JsonElement> initTask = _rpc.SendRequestAsync("initialize", AcpProtocolCodec.WriteInitializeParams, initToken);
         ObserveFaults(initTask);
         _initializeTask = initTask;
     }
@@ -658,7 +650,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         string rawToolName = ExtractPermissionToolName(parameters);
         string requestId = ExtractPermissionRequestId(parameters);
-        string inputJson = ExtractPermissionInputJson(parameters);
+        string inputJson = AcpProtocolCodec.ExtractPermissionInputJson(parameters);
         JsonElement toolCall = parameters.ValueKind == JsonValueKind.Object
             && parameters.TryGetProperty("toolCall"u8, out JsonElement tc)
             && tc.ValueKind == JsonValueKind.Object
@@ -671,37 +663,32 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             .ConfigureAwait(false);
 
         string preferredKind = decision.Allowed ? "allow_once" : "reject_once";
-        string optionId = SelectPermissionOptionId(parameters, preferredKind);
-
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("outcome"u8);
-            writer.WriteStartObject();
-            writer.WriteString("outcome"u8, "selected"u8);
-            writer.WriteString("optionId"u8, optionId);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        }
-
-        return buffer.WrittenMemory;
+        string optionId = AcpProtocolCodec.SelectPermissionOptionId(parameters, preferredKind);
+        return AcpProtocolCodec.BuildPermissionOutcomePayload(optionId);
     }
 
     internal ValueTask HandleNotificationAsync(string method, JsonElement parameters, CancellationToken ct)
     {
-        List<AgentEvent>? events = _activeNotificationEvents;
-        if (events is null)
+        if (!_inLineProcessing)
         {
             return ValueTask.CompletedTask;
         }
 
         if (string.Equals(method, "session/update", StringComparison.Ordinal))
         {
-            HandleSessionUpdate(parameters, _activeSourceLine, _activeReadAtUtc, events);
+            HandleSessionUpdate(parameters, _activeSourceLine, _activeReadAtUtc, _lazyNotificationEvents);
         }
 
-        TryExtractProviderEvents(method, parameters, _activeSourceLine, _activeReadAtUtc, events);
+        if (!HasUsageEvent(_lazyNotificationEvents))
+        {
+            string turnId = _activeTurnId ?? "turn-0";
+            if (TryExtractNotificationMetaUsage(parameters, turnId, _activeSourceLine, _activeReadAtUtc, _lazyNotificationEvents.Count, out UsageObservedEvent? usage))
+            {
+                _lazyNotificationEvents.Add(usage!);
+            }
+        }
+
+        TryExtractProviderEvents(method, parameters, _activeSourceLine, _activeReadAtUtc, _lazyNotificationEvents);
         return ValueTask.CompletedTask;
     }
 
@@ -725,7 +712,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         _negotiatedCapabilities = NegotiateCapabilities(result);
-        _agentVersion = ExtractAgentVersion(result);
+        _agentVersion = AcpProtocolCodec.ExtractAgentVersion(result);
         _phase = ConnectionPhase.OpeningSession;
 
         (string method, Action<Utf8JsonWriter> writeParams) = BuildSessionOpenRequest();
@@ -816,7 +803,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             string value = kvp.Value;
             Task<JsonElement> configTask = _rpc.SendRequestAsync(
                 "session/set_config_option",
-                writer => WriteSetConfigOptionParams(writer, _vendorSessionId, configId, value),
+                writer => AcpProtocolCodec.WriteSetConfigOptionParams(writer, _vendorSessionId, configId, value),
                 configToken);
             ObserveFaults(configTask);
             _pendingConfigTasks.Add(configTask);
@@ -902,7 +889,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         bool wasYielded = _turnYielded;
         bool wasCancelled = _turnCancelled;
 
-        EmitFinalizedTurnItems(events, lineNumber, readAtUtc, turnId);
+        EmitFinalizedTurnItems(events, lineNumber, readAtUtc);
 
         (TurnOutcome outcome, string? stopReason) = await ResolvePromptCompletionAsync(
             promptTask,
@@ -956,7 +943,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         {
             return wasCancelled
                 ? (TurnOutcome.Interrupted, "cancelled")
-                : (IsQuotaError(rpcEx.Error) ? TurnOutcome.QuotaLimit : TurnOutcome.Error, rpcEx.Error.Message);
+                : (AcpProtocolCodec.IsQuotaError(rpcEx.Error) ? TurnOutcome.QuotaLimit : TurnOutcome.Error, rpcEx.Error.Message);
         }
         catch (Exception ex)
         {
@@ -965,8 +952,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
                 : (TurnOutcome.Error, ex.Message);
         }
 
-        string? stopReason = result.ValueKind == JsonValueKind.Object ? GetString(result, "stopReason"u8) : null;
-        if (TryExtractUsage(result, turnId, isTurnTotal: true, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage))
+        string? stopReason = result.ValueKind == JsonValueKind.Object ? AcpProtocolCodec.GetString(result, "stopReason"u8) : null;
+        if (!HasUsageEvent(events)
+            && TryExtractUsage(result, turnId, isTurnTotal: true, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage))
         {
             events.Add(usage!);
         }
@@ -994,7 +982,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         JsonElement parameters,
         ulong lineNumber,
         DateTimeOffset readAtUtc,
-        List<AgentEvent> events)
+        IList<AgentEvent> events)
     {
         if (parameters.ValueKind != JsonValueKind.Object
             || !parameters.TryGetProperty("update"u8, out JsonElement update)
@@ -1003,15 +991,15 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        string? updateType = GetString(update, "sessionUpdate"u8);
+        string? updateType = AcpProtocolCodec.GetString(update, "sessionUpdate"u8);
         string turnId = _activeTurnId ?? "turn-0";
         switch (updateType)
         {
             case "agent_message_chunk":
-                EmitMessageChunk(update, turnId, lineNumber, readAtUtc, events);
+                EmitMessageChunk(update, lineNumber, readAtUtc, events);
                 break;
             case "agent_thought_chunk":
-                EmitThoughtChunk(update, turnId, lineNumber, readAtUtc, events);
+                EmitThoughtChunk(update, lineNumber, readAtUtc, events);
                 break;
             case "tool_call":
                 EmitToolCall(update, lineNumber, readAtUtc, events);
@@ -1025,9 +1013,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
     }
 
-    private void EmitMessageChunk(JsonElement update, string turnId, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    private void EmitMessageChunk(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, IList<AgentEvent> events)
     {
-        string? text = ExtractChunkText(update);
+        string? text = AcpProtocolCodec.ExtractChunkText(update);
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1049,16 +1037,16 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = _timeProvider.GetUtcNow(),
             EventId = NextEventId(lineNumber, events.Count),
-            ItemId = $"{turnId}:assistant",
+            ItemId = _activeAssistantItemId,
             ByteOffset = _assistantByteOffset,
             DeltaText = accepted,
         });
         _assistantByteOffset += (ulong)Encoding.UTF8.GetByteCount(accepted);
     }
 
-    private void EmitThoughtChunk(JsonElement update, string turnId, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    private void EmitThoughtChunk(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, IList<AgentEvent> events)
     {
-        string? text = ExtractChunkText(update);
+        string? text = AcpProtocolCodec.ExtractChunkText(update);
         if (string.IsNullOrEmpty(text))
         {
             return;
@@ -1079,7 +1067,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = _timeProvider.GetUtcNow(),
             EventId = NextEventId(lineNumber, events.Count),
-            ItemId = $"{turnId}:thinking",
+            ItemId = _activeThinkingItemId,
             Kind = "thinking",
             IsCompleted = false,
             Text = accepted,
@@ -1093,7 +1081,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string streamName,
         ulong lineNumber,
         DateTimeOffset readAtUtc,
-        List<AgentEvent> events)
+        IList<AgentEvent> events)
     {
         if (truncated)
         {
@@ -1126,7 +1114,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     }
 
     private void EmitOutputLimitNotice(
-        List<AgentEvent> events,
+        IList<AgentEvent> events,
         ulong lineNumber,
         DateTimeOffset readAtUtc,
         string streamName,
@@ -1147,9 +1135,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         });
     }
 
-    private void EmitToolCall(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    private void EmitToolCall(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, IList<AgentEvent> events)
     {
-        string toolCallId = GetString(update, "toolCallId"u8) ?? GetString(update, "id"u8) ?? "unknown";
+        string toolCallId = AcpProtocolCodec.GetString(update, "toolCallId"u8) ?? AcpProtocolCodec.GetString(update, "id"u8) ?? "unknown";
         string toolName = ExtractToolCallName(update) ?? "unknown";
         _toolNamesByCallId[toolCallId] = toolName;
         string? inputJson = update.TryGetProperty("rawInput"u8, out JsonElement rawInput)
@@ -1174,9 +1162,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         });
     }
 
-    private void EmitToolCallUpdate(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, List<AgentEvent> events)
+    private void EmitToolCallUpdate(JsonElement update, ulong lineNumber, DateTimeOffset readAtUtc, IList<AgentEvent> events)
     {
-        string? status = GetString(update, "status"u8);
+        string? status = AcpProtocolCodec.GetString(update, "status"u8);
         bool isCompleted = string.Equals(status, "completed", StringComparison.OrdinalIgnoreCase);
         bool isFailed = string.Equals(status, "failed", StringComparison.OrdinalIgnoreCase);
         bool isCancelled = string.Equals(status, "cancelled", StringComparison.OrdinalIgnoreCase);
@@ -1185,12 +1173,12 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        string toolCallId = GetString(update, "toolCallId"u8) ?? GetString(update, "id"u8) ?? "unknown";
-        string? toolName = GetString(update, "name"u8)
-            ?? GetString(update, "title"u8)
-            ?? (_toolNamesByCallId.TryGetValue(toolCallId, out string? cached) ? cached : null);
+        string toolCallId = AcpProtocolCodec.GetString(update, "toolCallId"u8) ?? AcpProtocolCodec.GetString(update, "id"u8) ?? "unknown";
+        string? toolName = AcpProtocolCodec.GetString(update, "name"u8)
+            ?? AcpProtocolCodec.GetString(update, "title"u8)
+            ?? _toolNamesByCallId.GetValueOrDefault(toolCallId);
         _toolNamesByCallId.Remove(toolCallId);
-        string? outputText = ExtractToolOutputText(update);
+        string? outputText = AcpProtocolCodec.ExtractToolOutputText(update);
         if (outputText is not null && outputText.Contains(YieldWaitMarker, StringComparison.Ordinal))
         {
             _turnYielded = true;
@@ -1235,7 +1223,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         writer.WriteString("cwd"u8, _spec.WorkingDirectory);
         writer.WritePropertyName("mcpServers"u8);
-        WriteSortedMcpServers(writer, _spec.McpServers);
+        AcpProtocolCodec.WriteSortedMcpServers(writer, _spec.McpServers);
 
         if (includeMeta)
         {
@@ -1243,68 +1231,6 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         writer.WriteEndObject();
-    }
-
-    private static void WriteSortedMcpServers(Utf8JsonWriter writer, IReadOnlyList<McpServerConfig> servers)
-    {
-        writer.WriteStartArray();
-        if (servers.Count > 0)
-        {
-            McpServerConfig[] sorted = [.. servers.OrderBy(static s => s.Name, StringComparer.Ordinal)];
-            foreach (McpServerConfig server in sorted)
-            {
-                writer.WriteStartObject();
-                switch (server.Transport)
-                {
-                    case McpTransportKind.StreamableHttp:
-                        writer.WriteString("type"u8, "http"u8);
-                        writer.WriteString("name"u8, server.Name);
-                        writer.WriteString("url"u8, server.Endpoint?.ToString() ?? string.Empty);
-                        writer.WritePropertyName("headers"u8);
-                        WriteSortedKeyValuePairs(writer, server.Headers);
-                        break;
-                    case McpTransportKind.LegacySse:
-                        writer.WriteString("type"u8, "sse"u8);
-                        writer.WriteString("name"u8, server.Name);
-                        writer.WriteString("url"u8, server.Endpoint?.ToString() ?? string.Empty);
-                        writer.WritePropertyName("headers"u8);
-                        WriteSortedKeyValuePairs(writer, server.Headers);
-                        break;
-                    case McpTransportKind.Stdio:
-                        writer.WriteString("name"u8, server.Name);
-                        writer.WriteString("command"u8, server.Command ?? string.Empty);
-                        writer.WritePropertyName("args"u8);
-                        writer.WriteStartArray();
-                        foreach (string arg in server.Args)
-                        {
-                            writer.WriteStringValue(arg);
-                        }
-
-                        writer.WriteEndArray();
-                        writer.WritePropertyName("env"u8);
-                        WriteSortedKeyValuePairs(writer, server.Env);
-                        break;
-                }
-
-                writer.WriteEndObject();
-            }
-        }
-
-        writer.WriteEndArray();
-    }
-
-    private static void WriteSortedKeyValuePairs(Utf8JsonWriter writer, IReadOnlyDictionary<string, string> pairs)
-    {
-        writer.WriteStartArray();
-        foreach (KeyValuePair<string, string> kvp in pairs.OrderBy(static p => p.Key, StringComparer.Ordinal))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("name"u8, kvp.Key);
-            writer.WriteString("value"u8, kvp.Value);
-            writer.WriteEndObject();
-        }
-
-        writer.WriteEndArray();
     }
 
     private void FlushNextQueuedPrompt()
@@ -1326,6 +1252,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             : sendKey;
 
         _activeTurnId = turnId;
+        _activeAssistantItemId = string.Concat(turnId, ":assistant");
+        _activeThinkingItemId = string.Concat(turnId, ":thinking");
         _activePromptKey = sendKey;
         _turnStartedAtUtc = _timeProvider.GetUtcNow();
         _assistantTextBuilder.Clear();
@@ -1338,7 +1266,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         Task<JsonElement> promptTask = _rpc.SendRequestAsync(
             "session/prompt",
-            writer => WritePromptParams(writer, _vendorSessionId, prompt),
+            writer => AcpProtocolCodec.WritePromptParams(writer, _vendorSessionId, prompt),
             ct.CanBeCanceled ? ct : _connectionCts.Token);
         ObserveFaults(promptTask);
         _activePromptTask = promptTask;
@@ -1353,78 +1281,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             TaskScheduler.Default);
     }
 
-    private static void WriteSetConfigOptionParams(
-        Utf8JsonWriter writer,
-        string sessionId,
-        string configId,
-        string value)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("sessionId"u8, sessionId);
-        writer.WriteString("configId"u8, configId);
-        writer.WriteString("value"u8, value);
-        writer.WriteEndObject();
-    }
-
-    private static void WriteInitializeParams(Utf8JsonWriter writer)
-    {
-        writer.WriteStartObject();
-        writer.WriteNumber("protocolVersion"u8, ProtocolVersion);
-        writer.WritePropertyName("clientCapabilities"u8);
-        writer.WriteStartObject();
-        writer.WriteEndObject();
-        writer.WritePropertyName("clientInfo"u8);
-        writer.WriteStartObject();
-        writer.WriteString("name"u8, ClientName);
-        writer.WriteString("version"u8, ClientVersion);
-        writer.WriteEndObject();
-        writer.WriteEndObject();
-    }
-
-    private static void WritePromptParams(Utf8JsonWriter writer, string sessionId, PromptInput prompt)
-    {
-        writer.WriteStartObject();
-        writer.WriteString("sessionId"u8, sessionId);
-        writer.WritePropertyName("prompt"u8);
-        writer.WriteStartArray();
-        foreach (PromptContentBlock block in prompt.Blocks)
-        {
-            writer.WriteStartObject();
-            switch (block)
-            {
-                case TextContentBlock text:
-                    writer.WriteString("type"u8, "text"u8);
-                    writer.WriteString("text"u8, text.Text);
-                    break;
-                case ImageContentBlock image:
-                    writer.WriteString("type"u8, "image"u8);
-                    writer.WriteString("mimeType"u8, image.MediaType);
-                    writer.WriteString("data"u8, image.Base64Data);
-                    break;
-                case AudioContentBlock audio:
-                    writer.WriteString("type"u8, "audio"u8);
-                    writer.WriteString("mimeType"u8, audio.MediaType);
-                    writer.WriteString("data"u8, audio.Base64Data);
-                    break;
-                case EmbeddedContextBlock embedded:
-                    writer.WriteString("type"u8, "resource"u8);
-                    writer.WritePropertyName("resource"u8);
-                    writer.WriteStartObject();
-                    writer.WriteString("uri"u8, embedded.Uri);
-                    writer.WriteString("mimeType"u8, embedded.MediaType);
-                    writer.WriteString("text"u8, embedded.Text);
-                    writer.WriteEndObject();
-                    break;
-            }
-
-            writer.WriteEndObject();
-        }
-
-        writer.WriteEndArray();
-        writer.WriteEndObject();
-    }
-
-    private void EmitFinalizedTurnItems(List<AgentEvent> events, ulong lineNumber, DateTimeOffset readAtUtc, string turnId)
+    private void EmitFinalizedTurnItems(List<AgentEvent> events, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (_thinkingTextBuilder.Length > 0)
@@ -1438,7 +1295,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
                 SourceTimestampUtc = readAtUtc,
                 PublishedAtUtc = now,
                 EventId = NextEventId(lineNumber, events.Count),
-                ItemId = $"{turnId}:thinking",
+                ItemId = _activeThinkingItemId,
                 Kind = "thinking",
                 IsCompleted = true,
                 Text = _thinkingTextBuilder.ToString(),
@@ -1456,7 +1313,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
                 SourceTimestampUtc = readAtUtc,
                 PublishedAtUtc = now,
                 EventId = NextEventId(lineNumber, events.Count),
-                ItemId = $"{turnId}:assistant",
+                ItemId = _activeAssistantItemId,
                 Kind = "assistant_text",
                 IsCompleted = true,
                 Text = _assistantTextBuilder.ToString(),
@@ -1471,7 +1328,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string stage,
         Exception? exception)
     {
-        string code = exception is JsonRpcException rpcEx && rpcEx.Error.Code == AuthOrQuotaErrorCode
+        string code = exception is JsonRpcException rpcEx && rpcEx.Error.Code == AcpProtocolCodec.AuthOrQuotaErrorCode
             ? "acp.auth_or_quota_error"
             : $"acp.{stage}_failed";
 
@@ -1494,6 +1351,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     {
         _activePromptTask = null;
         _activeTurnId = null;
+        _activeAssistantItemId = DefaultAssistantItemId;
+        _activeThinkingItemId = DefaultThinkingItemId;
         _activePromptKey = null;
         _assistantTextBuilder.Clear();
         _thinkingTextBuilder.Clear();
@@ -1526,7 +1385,58 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         Interlocked.Exchange(ref _handshakeTimeoutCts, null)?.Dispose();
     }
 
-    // Maps cacheWrite5mTokens/cacheWriteTokens/cachedWriteTokens/cacheCreationTokens/cache_creation_input_tokens
+    private bool TryExtractNotificationMetaUsage(
+        JsonElement parameters,
+        string turnId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        int eventIndex,
+        out UsageObservedEvent? usageEvent)
+    {
+        usageEvent = null;
+        if (parameters.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        if (parameters.TryGetProperty("_meta"u8, out _)
+            && TryExtractNestedUsage(parameters, turnId, lineNumber, readAtUtc, eventIndex, out usageEvent))
+        {
+            return true;
+        }
+
+        if (parameters.TryGetProperty("update"u8, out JsonElement update)
+            && update.ValueKind == JsonValueKind.Object
+            && update.TryGetProperty("_meta"u8, out _)
+            && TryExtractNestedUsage(update, turnId, lineNumber, readAtUtc, eventIndex, out usageEvent))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool TryExtractNestedUsage(
+        JsonElement container,
+        string turnId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        int eventIndex,
+        out UsageObservedEvent? usageEvent)
+    {
+        JsonElement resolved = ResolveUsageElement(container);
+        if (resolved.ValueKind != JsonValueKind.Object
+            || resolved.TryGetProperty("sessionUpdate"u8, out _)
+            || resolved.TryGetProperty("update"u8, out _))
+        {
+            usageEvent = null;
+            return false;
+        }
+
+        return TryBuildUsageEvent(resolved, turnId, isTurnTotal: true, lineNumber, readAtUtc, eventIndex, out usageEvent);
+    }
+
+    // Maps cacheWrite5mTokens/cacheWriteTokens/cachedWriteTokens/cacheCreationTokens/cache_creation_input_tokens/cache_write_input_tokens
     // into CacheWrite5mTokens because generic ACP payloads rarely distinguish 5m vs 1h cache-creation TTLs.
     private bool TryExtractUsage(
         JsonElement container,
@@ -1544,33 +1454,33 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         JsonElement usage = ResolveUsageElement(container);
-        ulong inputTokens = GetOptionalUInt64(usage, "inputTokens"u8)
-            ?? GetOptionalUInt64(usage, "input_tokens"u8)
-            ?? GetOptionalUInt64(usage, "used"u8)
-            ?? 0;
-        // Note: thoughtTokens/reasoningTokens are subsets of outputTokens on agy 1.6.3 and grok 1.0.116; do not double-count.
-        ulong outputTokens = GetOptionalUInt64(usage, "outputTokens"u8)
-            ?? GetOptionalUInt64(usage, "output_tokens"u8)
-            ?? 0;
-        ulong cacheReadTokens = GetOptionalUInt64(usage, "cacheReadTokens"u8)
-            ?? GetOptionalUInt64(usage, "cachedReadTokens"u8)
-            ?? GetOptionalUInt64(usage, "cache_read_input_tokens"u8)
-            ?? 0;
-        ulong cacheWrite5m = GetOptionalUInt64(usage, "cacheWrite5mTokens"u8)
-            ?? GetOptionalUInt64(usage, "cacheWriteTokens"u8)
-            ?? GetOptionalUInt64(usage, "cachedWriteTokens"u8)
-            ?? GetOptionalUInt64(usage, "cacheCreationTokens"u8)
-            ?? GetOptionalUInt64(usage, "cache_creation_input_tokens"u8)
-            ?? 0;
-        ulong contextWindow = GetOptionalUInt64(usage, "contextWindowTokens"u8)
-            ?? GetOptionalUInt64(usage, "size"u8)
-            ?? 0;
-        decimal? costUsd = ExtractCostUsd(usage);
+        return TryBuildUsageEvent(usage, turnId, isTurnTotal, lineNumber, readAtUtc, eventIndex, out usageEvent);
+    }
 
-        if (inputTokens == 0 && outputTokens == 0 && cacheReadTokens == 0 && cacheWrite5m == 0 && contextWindow == 0 && !costUsd.HasValue)
+    private bool TryBuildUsageEvent(
+        JsonElement usage,
+        string defaultTurnId,
+        bool isTurnTotal,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        int eventIndex,
+        out UsageObservedEvent? usageEvent)
+    {
+        usageEvent = null;
+        if (usage.ValueKind != JsonValueKind.Object)
         {
             return false;
         }
+
+        UsageMetrics metrics = ExtractUsageMetrics(usage);
+        if (!metrics.HasData)
+        {
+            return false;
+        }
+
+        string turnId = AcpProtocolCodec.GetString(usage, "turnId"u8)
+            ?? AcpProtocolCodec.GetString(usage, "turn_id"u8)
+            ?? defaultTurnId;
 
         usageEvent = new UsageObservedEvent
         {
@@ -1582,63 +1492,84 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             PublishedAtUtc = _timeProvider.GetUtcNow(),
             EventId = NextEventId(lineNumber, eventIndex),
             TurnId = turnId,
-            Model = GetString(usage, "model"u8) ?? _spec.Model ?? "unknown",
-            InputTokens = inputTokens,
-            OutputTokens = outputTokens,
-            CacheReadTokens = cacheReadTokens,
-            CacheWrite5mTokens = cacheWrite5m,
-            ContextWindowTokens = contextWindow,
-            EstimatedCostUsd = costUsd,
+            Model = AcpProtocolCodec.GetString(usage, "model"u8) ?? _spec.Model ?? "unknown",
+            InputTokens = metrics.InputTokens,
+            OutputTokens = metrics.OutputTokens,
+            CacheReadTokens = metrics.CacheReadTokens,
+            CacheWrite5mTokens = metrics.CacheWrite5mTokens,
+            CacheWrite1hTokens = metrics.CacheWrite1hTokens,
+            ContextWindowTokens = metrics.ContextWindowTokens,
+            EstimatedCostUsd = metrics.EstimatedCostUsd,
             IsTurnTotal = isTurnTotal,
         };
         return true;
     }
 
-    private static JsonElement ResolveUsageElement(JsonElement container)
+    private static UsageMetrics ExtractUsageMetrics(JsonElement usage)
     {
-        if (container.TryGetProperty("usage"u8, out JsonElement nestedUsage) && nestedUsage.ValueKind == JsonValueKind.Object)
-        {
-            return nestedUsage;
-        }
+        ulong inputTokens = AcpProtocolCodec.GetOptionalUInt64(usage, "inputTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "input_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "promptTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "prompt_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "used"u8)
+            ?? 0;
+        // Note: thoughtTokens/reasoningTokens are subsets of outputTokens on agy 1.6.3 and grok 1.0.116; do not double-count.
+        ulong outputTokens = AcpProtocolCodec.GetOptionalUInt64(usage, "outputTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "output_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "completionTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "completion_tokens"u8)
+            ?? 0;
+        ulong cacheReadTokens = AcpProtocolCodec.GetOptionalUInt64(usage, "cacheReadTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cachedReadTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cache_read_input_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cachedInputTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cached_input_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cachedTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cached_tokens"u8)
+            ?? 0;
+        ulong cacheWrite5m = AcpProtocolCodec.GetOptionalUInt64(usage, "cacheWrite5mTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cacheWriteTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cachedWriteTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cacheCreationTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cache_creation_input_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cache_write_input_tokens"u8)
+            ?? 0;
+        ulong cacheWrite1h = AcpProtocolCodec.GetOptionalUInt64(usage, "cacheWrite1hTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "cache_write_1h_tokens"u8)
+            ?? 0;
+        ulong contextWindow = AcpProtocolCodec.GetOptionalUInt64(usage, "contextWindowTokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "context_window_tokens"u8)
+            ?? AcpProtocolCodec.GetOptionalUInt64(usage, "size"u8)
+            ?? 0;
+        decimal? costUsd = AcpProtocolCodec.ExtractCostUsd(usage);
 
-        if (container.TryGetProperty("_meta"u8, out JsonElement meta) && meta.ValueKind == JsonValueKind.Object)
-        {
-            if (meta.TryGetProperty("turnUsage"u8, out JsonElement turnUsage) && turnUsage.ValueKind == JsonValueKind.Object)
-            {
-                return turnUsage;
-            }
-
-            if (meta.TryGetProperty("usage"u8, out JsonElement metaUsage) && metaUsage.ValueKind == JsonValueKind.Object)
-            {
-                return metaUsage;
-            }
-        }
-
-        return container;
+        return new UsageMetrics(
+            inputTokens,
+            outputTokens,
+            cacheReadTokens,
+            cacheWrite5m,
+            cacheWrite1h,
+            contextWindow,
+            costUsd);
     }
 
-    private static decimal? ExtractCostUsd(JsonElement usage)
+    private readonly record struct UsageMetrics(
+        ulong InputTokens,
+        ulong OutputTokens,
+        ulong CacheReadTokens,
+        ulong CacheWrite5mTokens,
+        ulong CacheWrite1hTokens,
+        ulong ContextWindowTokens,
+        decimal? EstimatedCostUsd)
     {
-        if (usage.TryGetProperty("cost"u8, out JsonElement costElement)
-            && costElement.ValueKind == JsonValueKind.Object
-            && costElement.TryGetProperty("amount"u8, out JsonElement amountElement)
-            && amountElement.TryGetDecimal(out decimal parsedAmount))
-        {
-            return parsedAmount;
-        }
-
-        if (usage.TryGetProperty("costUsdTicks"u8, out JsonElement ticksElement)
-            && ticksElement.ValueKind == JsonValueKind.Number
-            && ticksElement.TryGetDecimal(out decimal ticks))
-        {
-            // Verified on grok 1.0.116 (17-sessions.md:342): 10^10 ticks per USD.
-            return ticks / 10_000_000_000m;
-        }
-
-        return usage.TryGetProperty("estimatedCostUsd"u8, out JsonElement directCost)
-            && directCost.TryGetDecimal(out decimal parsedDirect)
-            ? parsedDirect
-            : null;
+        public bool HasData =>
+            InputTokens != 0
+            || OutputTokens != 0
+            || CacheReadTokens != 0
+            || CacheWrite5mTokens != 0
+            || CacheWrite1hTokens != 0
+            || ContextWindowTokens != 0
+            || EstimatedCostUsd.HasValue;
     }
 
     private string ExtractPermissionRequestId(JsonElement parameters)
@@ -1648,14 +1579,15 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             if (parameters.TryGetProperty("toolCall"u8, out JsonElement toolCall)
                 && toolCall.ValueKind == JsonValueKind.Object)
             {
-                string? toolCallId = GetString(toolCall, "toolCallId"u8) ?? GetString(toolCall, "id"u8);
+                string? toolCallId = AcpProtocolCodec.GetString(toolCall, "toolCallId"u8)
+                    ?? AcpProtocolCodec.GetString(toolCall, "id"u8);
                 if (!string.IsNullOrWhiteSpace(toolCallId))
                 {
                     return toolCallId;
                 }
             }
 
-            string? reqId = GetString(parameters, "requestId"u8);
+            string? reqId = AcpProtocolCodec.GetString(parameters, "requestId"u8);
             if (!string.IsNullOrWhiteSpace(reqId))
             {
                 return reqId;
@@ -1663,7 +1595,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
 
         long id = Interlocked.Increment(ref _permissionCounter);
-        return string.Create(CultureInfo.InvariantCulture, $"perm-{id}");
+        return AcpProtocolCodec.FormatPermissionId(id);
     }
 
     private string ExtractPermissionToolName(JsonElement parameters)
@@ -1676,203 +1608,32 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
                 return ExtractToolCallName(toolCall) ?? "unknown";
             }
 
-            return GetString(parameters, "toolName"u8) ?? GetString(parameters, "title"u8) ?? "unknown";
+            return AcpProtocolCodec.GetString(parameters, "toolName"u8)
+                ?? AcpProtocolCodec.GetString(parameters, "title"u8)
+                ?? "unknown";
         }
 
         return "unknown";
     }
 
-    private static string ExtractPermissionInputJson(JsonElement parameters)
+    private static bool HasUsageEvent(IList<AgentEvent> events)
     {
-        if (parameters.ValueKind == JsonValueKind.Object
-            && parameters.TryGetProperty("toolCall"u8, out JsonElement toolCall)
-            && toolCall.ValueKind == JsonValueKind.Object
-            && toolCall.TryGetProperty("rawInput"u8, out JsonElement rawInput))
+        for (int i = 0; i < events.Count; i++)
         {
-            return rawInput.GetRawText();
-        }
-
-        return "{}";
-    }
-
-    private static string SelectPermissionOptionId(JsonElement parameters, string targetKind)
-    {
-        if (parameters.ValueKind == JsonValueKind.Object
-            && parameters.TryGetProperty("options"u8, out JsonElement options)
-            && options.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement option in options.EnumerateArray())
+            if (events[i] is UsageObservedEvent)
             {
-                if (option.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                string? kind = GetString(option, "kind"u8);
-                string? optionId = GetString(option, "optionId"u8);
-                if (!string.IsNullOrWhiteSpace(optionId)
-                    && (string.Equals(kind, targetKind, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(optionId, targetKind, StringComparison.OrdinalIgnoreCase)))
-                {
-                    return optionId;
-                }
+                return true;
             }
-        }
-
-        return targetKind;
-    }
-
-    private static string? ExtractAgentVersion(JsonElement result)
-    {
-        if (result.ValueKind != JsonValueKind.Object)
-        {
-            return null;
-        }
-
-        if (result.TryGetProperty("agentInfo"u8, out JsonElement agentInfo)
-            && agentInfo.ValueKind == JsonValueKind.Object)
-        {
-            string? version = GetString(agentInfo, "version"u8);
-            if (!string.IsNullOrWhiteSpace(version))
-            {
-                return version;
-            }
-        }
-
-        if (result.TryGetProperty("_meta"u8, out JsonElement meta)
-            && meta.ValueKind == JsonValueKind.Object)
-        {
-            string? version = GetString(meta, "agentVersion"u8);
-            if (!string.IsNullOrWhiteSpace(version))
-            {
-                return version;
-            }
-        }
-
-        return null;
-    }
-
-    private static string? ExtractChunkText(JsonElement update)
-    {
-        if (update.TryGetProperty("content"u8, out JsonElement content) && content.ValueKind == JsonValueKind.Object)
-        {
-            string? text = GetString(content, "text"u8);
-            if (text is not null)
-            {
-                return text;
-            }
-        }
-
-        return GetString(update, "text"u8);
-    }
-
-    private static string? ExtractToolOutputText(JsonElement update)
-    {
-        if (update.TryGetProperty("rawOutput"u8, out JsonElement rawOutput))
-        {
-            return rawOutput.ValueKind == JsonValueKind.String
-                ? rawOutput.GetString()
-                : rawOutput.GetRawText();
-        }
-
-        if (update.TryGetProperty("content"u8, out JsonElement content) && content.ValueKind == JsonValueKind.Array)
-        {
-            StringBuilder sb = new();
-            foreach (JsonElement item in content.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object)
-                {
-                    continue;
-                }
-
-                string? text = ExtractChunkText(item);
-                if (!string.IsNullOrEmpty(text))
-                {
-                    if (sb.Length > 0)
-                    {
-                        sb.Append('\n');
-                    }
-
-                    sb.Append(text);
-                }
-            }
-
-            if (sb.Length > 0)
-            {
-                return sb.ToString();
-            }
-        }
-
-        return null;
-    }
-
-    private static bool IsQuotaError(JsonRpcError error)
-    {
-        if (error.Code == AuthOrQuotaErrorCode
-            && (error.Message.Contains("quota", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("rate_limit", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("429", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("limit exceeded", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("resource exhausted", StringComparison.OrdinalIgnoreCase)
-                || error.Message.Contains("resource_exhausted", StringComparison.OrdinalIgnoreCase)))
-        {
-            return true;
         }
 
         return false;
     }
-
-    private static CanonicalToolKind ClassifySearchToolKind(string rawToolName) =>
-        rawToolName.Contains("web", StringComparison.OrdinalIgnoreCase)
-            ? CanonicalToolKind.WebSearch
-            : CanonicalToolKind.FileSearch;
 
     private static long ComputeDurationMs(DateTimeOffset startUtc, DateTimeOffset endUtc)
     {
         long ms = (long)(endUtc - startUtc).TotalMilliseconds;
         return ms < 0 ? 0 : ms;
     }
-
-    private static bool TryGetObject(
-        JsonElement parent,
-        ReadOnlySpan<byte> camelCase,
-        ReadOnlySpan<byte> snakeCase,
-        out JsonElement obj)
-    {
-        if (parent.TryGetProperty(camelCase, out obj) && obj.ValueKind == JsonValueKind.Object)
-        {
-            return true;
-        }
-
-        if (parent.TryGetProperty(snakeCase, out obj) && obj.ValueKind == JsonValueKind.Object)
-        {
-            return true;
-        }
-
-        obj = default;
-        return false;
-    }
-
-    private static bool HasProperty(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement value) && value.ValueKind is not JsonValueKind.Null and not JsonValueKind.False;
-
-    private static bool? GetOptionalBool(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement value) && value.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? value.GetBoolean()
-            : null;
-
-    private static ulong? GetOptionalUInt64(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement value)
-        && value.ValueKind == JsonValueKind.Number
-        && value.TryGetUInt64(out ulong parsed)
-            ? parsed
-            : null;
-
-    private static string? GetString(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
-        obj.TryGetProperty(propertyName, out JsonElement value) && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
 
     private enum ConnectionPhase
     {
@@ -1887,4 +1648,48 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     }
 
     private sealed record QueuedPrompt(PromptInput Prompt, string SendKey);
+
+    private sealed class LazyEventList : IList<AgentEvent>
+    {
+        private List<AgentEvent>? _inner;
+
+        public void Reset() => _inner = null;
+
+        public List<AgentEvent>? Detach()
+        {
+            List<AgentEvent>? result = _inner;
+            _inner = null;
+            return result;
+        }
+
+        public AgentEvent this[int index]
+        {
+            get => _inner is not null ? _inner[index] : throw new ArgumentOutOfRangeException(nameof(index));
+            set => (_inner ?? throw new ArgumentOutOfRangeException(nameof(index)))[index] = value;
+        }
+
+        public int Count => _inner?.Count ?? 0;
+
+        public bool IsReadOnly => false;
+
+        public void Add(AgentEvent item) => (_inner ??= []).Add(item);
+
+        public void Clear() => _inner?.Clear();
+
+        public bool Contains(AgentEvent item) => _inner?.Contains(item) ?? false;
+
+        public void CopyTo(AgentEvent[] array, int arrayIndex) => _inner?.CopyTo(array, arrayIndex);
+
+        public IEnumerator<AgentEvent> GetEnumerator() => (_inner ?? []).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        public int IndexOf(AgentEvent item) => _inner?.IndexOf(item) ?? -1;
+
+        public void Insert(int index, AgentEvent item) => (_inner ??= []).Insert(index, item);
+
+        public bool Remove(AgentEvent item) => _inner?.Remove(item) ?? false;
+
+        public void RemoveAt(int index) => (_inner ?? throw new ArgumentOutOfRangeException(nameof(index))).RemoveAt(index);
+    }
 }

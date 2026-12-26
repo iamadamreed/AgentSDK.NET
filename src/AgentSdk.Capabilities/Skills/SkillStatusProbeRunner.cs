@@ -131,33 +131,32 @@ public sealed class SkillStatusProbeRunner
     {
         using CancellationTokenSource timeoutCts = new(effectiveTimeout, _timeProvider);
         using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-        using CancellationTokenSource delayCancel = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task<(int ExitCode, string Stdout)>? runTask = null;
 
         try
         {
-            Task<(int ExitCode, string Stdout)> runTask = _runner(executable, argv, linkedCts.Token);
-            Task delayTask = Task.Delay(effectiveTimeout, _timeProvider, delayCancel.Token);
-            Task completed = await Task.WhenAny(runTask, delayTask).ConfigureAwait(false);
-
-            if (completed != runTask)
-            {
-                await linkedCts.CancelAsync().ConfigureAwait(false);
-                ObserveAbandonedFault(runTask);
-                ct.ThrowIfCancellationRequested();
-                return TimeoutResult(probeName, effectiveTimeout);
-            }
-
-            await delayCancel.CancelAsync().ConfigureAwait(false);
-            (int exitCode, string stdout) = await runTask.ConfigureAwait(false);
+            runTask = _runner(executable, argv, linkedCts.Token);
+            (int exitCode, string stdout) = await runTask.WaitAsync(linkedCts.Token).ConfigureAwait(false);
             (string safeOutput, bool truncated) = RedactAndTruncate(stdout);
             return new ProbeResult(probeName, exitCode == 0, exitCode, safeOutput, truncated);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            if (runTask is not null)
+            {
+                ObserveAbandonedFault(runTask);
+            }
+
             throw;
         }
         catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
         {
+            await linkedCts.CancelAsync().ConfigureAwait(false);
+            if (runTask is not null)
+            {
+                ObserveAbandonedFault(runTask);
+            }
+
             return TimeoutResult(probeName, effectiveTimeout);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
@@ -181,8 +180,8 @@ public sealed class SkillStatusProbeRunner
 
         for (int i = 0; i < probe.Args.Count; i++)
         {
-            string? arg = probe.Args[i];
-            if (arg is null || arg.Contains('\0', StringComparison.Ordinal))
+            string arg = probe.Args[i];
+            if (arg.Contains('\0', StringComparison.Ordinal))
             {
                 return "Probe argument is null or contains invalid characters.";
             }

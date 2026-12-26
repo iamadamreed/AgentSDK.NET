@@ -1,4 +1,4 @@
-namespace AgentSdk.Capabilities.Skills;
+namespace AgentSdk.Capabilities.Internal;
 
 internal static class YamlScalarFormatter
 {

@@ -288,6 +288,11 @@ public static class TailContextInjector
             return string.Empty;
         }
 
+        if (!value.AsSpan().ContainsAny('\r', '\n'))
+        {
+            return value.Trim();
+        }
+
         return value.Replace("\r\n", " ", StringComparison.Ordinal)
             .Replace('\n', ' ')
             .Replace('\r', ' ')

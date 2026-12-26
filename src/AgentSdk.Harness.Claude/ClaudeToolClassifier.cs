@@ -19,8 +19,8 @@ internal static class ClaudeToolClassifier
         return rawToolName switch
         {
             "Read" => CanonicalToolKind.FileRead,
-            "Grep" or "Glob" => CanonicalToolKind.FileSearch,
-            "Edit" or "Write" or "NotebookEdit" => CanonicalToolKind.FileWrite,
+            "Grep" or "Glob" or "LS" => CanonicalToolKind.FileSearch,
+            "Edit" or "Write" or "MultiEdit" or "NotebookEdit" => CanonicalToolKind.FileWrite,
             "Bash" => CanonicalToolKind.ShellExec,
             "WebFetch" => CanonicalToolKind.WebFetch,
             "WebSearch" => CanonicalToolKind.WebSearch,
