@@ -1,10 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
-
   <ItemGroup>
-    <PackageReference Include="TUnit" />
     <PackageReference Include="TngTech.ArchUnitNET" />
   </ItemGroup>
 

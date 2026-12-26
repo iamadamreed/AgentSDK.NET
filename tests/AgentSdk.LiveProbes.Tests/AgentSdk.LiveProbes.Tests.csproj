@@ -1,12 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <IsTestProject>true</IsTestProject>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="TUnit" />
-  </ItemGroup>
-
   <ItemGroup>
     <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />

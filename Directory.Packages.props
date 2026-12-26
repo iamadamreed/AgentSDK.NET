@@ -38,7 +38,6 @@
 
     <!-- Microsoft.Extensions (note: Abstractions bundled in net11.0 shared framework; guard PackageReference with Condition="'$(TargetFramework)' != 'net11.0'") -->
     <PackageVersion Include="Microsoft.Extensions.AI.Abstractions" Version="11.1.0" />
-    <PackageVersion Include="Microsoft.Extensions.Caching.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />

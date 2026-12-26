@@ -1,9 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType>
-    <IsPackable>false</IsPackable>
-  </PropertyGroup>
-
   <ItemGroup>
     <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.DependencyInjection/AgentSdk.Extensions.DependencyInjection.csproj" />

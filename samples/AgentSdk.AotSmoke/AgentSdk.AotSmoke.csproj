@@ -1,9 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <!-- Required to opt out of root Directory.Build.props TargetFrameworks (MSBuild evaluates .props before .csproj). -->
     <TargetFrameworks></TargetFrameworks>
     <TargetFramework>net11.0</TargetFramework>
-    <IsPackable>false</IsPackable>
     <IsAotCompatible>true</IsAotCompatible>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
     <InvariantGlobalization>true</InvariantGlobalization>

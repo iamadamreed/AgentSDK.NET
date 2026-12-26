@@ -2,6 +2,7 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- BenchmarkDotNet 0.15.8 does not yet recognize net11.0 (RuntimeMoniker.NotRecognized). -->
+    <!-- Required to opt out of root Directory.Build.props TargetFrameworks (MSBuild evaluates .props before .csproj). -->
     <TargetFrameworks></TargetFrameworks>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
