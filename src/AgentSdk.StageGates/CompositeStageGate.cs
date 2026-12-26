@@ -52,7 +52,7 @@ public sealed class CompositeStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 [],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "No child gates configured.");
         }
 
@@ -89,13 +89,8 @@ public sealed class CompositeStageGate : IStageGate
             Name,
             worstStatus,
             findings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             summary);
-    }
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 
     private static int GetSeverityRank(GateStatus status) => status switch

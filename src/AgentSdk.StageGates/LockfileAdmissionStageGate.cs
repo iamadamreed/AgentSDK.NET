@@ -1,5 +1,6 @@
+using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace AgentSdk.StageGates;
 
@@ -10,14 +11,15 @@ namespace AgentSdk.StageGates;
 /// routes private-scope packages to configured mirror registries, and scans unified diffs across
 /// NuGet, npm, pnpm, Cargo, Go, Poetry, and uv lockfiles.
 /// </summary>
-public sealed partial class LockfileAdmissionStageGate : IStageGate
+public sealed class LockfileAdmissionStageGate : IStageGate
 {
     private const string DirectoryPackagesPropsName = "Directory.Packages.props";
 
     private static readonly TimeSpan DefaultHoldAge = TimeSpan.FromDays(7);
     private static readonly TimeSpan DefaultReviewAge = TimeSpan.FromDays(90);
+    private static readonly SearchValues<char> VersionSeparators = SearchValues.Create(['.', '-', '+']);
 
-    private static readonly HashSet<string> DefaultPopularPackages = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly FrozenSet<string> DefaultPopularPackages = new[]
     {
         "lodash",
         "express",
@@ -49,21 +51,7 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
         "pydantic",
         "urllib3",
         "click",
-    };
-
-    private static readonly HashSet<string> IgnoredJsonContainerKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "packages",
-        "dependencies",
-        "devDependencies",
-        "peerDependencies",
-        "optionalDependencies",
-        "engines",
-        "bin",
-        "funding",
-        "overrides",
-        "scripts",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     private static readonly string[] UnapprovedUrlSchemes =
     [
@@ -80,7 +68,7 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
 
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<string, string> _privateScopeRegistries;
-    private readonly HashSet<string> _knownPopularPackages;
+    private readonly FrozenSet<string> _knownPopularPackages;
     private readonly List<string> _allowedSourcePrefixes;
     private readonly bool _requireIntegrity;
     private readonly TimeSpan _holdAgeThreshold;
@@ -113,8 +101,8 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
         _timeProvider = timeProvider ?? TimeProvider.System;
         _privateScopeRegistries = NormalizeScopeMap(privateScopeRegistries);
         _knownPopularPackages = knownPopularPackages is null
-            ? new HashSet<string>(DefaultPopularPackages, StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(knownPopularPackages, StringComparer.OrdinalIgnoreCase);
+            ? DefaultPopularPackages
+            : knownPopularPackages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
         _allowedSourcePrefixes = allowedSourcePrefixes is null ? [] : [.. allowedSourcePrefixes];
         _requireIntegrity = requireIntegrity;
         _holdAgeThreshold = holdAgeThreshold ?? DefaultHoldAge;
@@ -178,30 +166,47 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
             return source.Length;
         }
 
-        int[] previous = new int[target.Length + 1];
-        int[] current = new int[target.Length + 1];
-        for (int j = 0; j <= target.Length; j++)
+        int rowLength = target.Length + 1;
+        int totalLength = rowLength * 2;
+        int[]? rented = totalLength > 256 ? ArrayPool<int>.Shared.Rent(totalLength) : null;
+        try
         {
-            previous[j] = j;
-        }
+            Span<int> buffer = rented is null ? stackalloc int[256] : rented.AsSpan(0, totalLength);
+            Span<int> previous = buffer[..rowLength];
+            Span<int> current = buffer.Slice(rowLength, rowLength);
 
-        for (int i = 1; i <= source.Length; i++)
-        {
-            current[0] = i;
-            char sc = char.ToLowerInvariant(source[i - 1]);
-            for (int j = 1; j <= target.Length; j++)
+            for (int j = 0; j <= target.Length; j++)
             {
-                int cost = sc == char.ToLowerInvariant(target[j - 1]) ? 0 : 1;
-                int deletion = previous[j] + 1;
-                int insertion = current[j - 1] + 1;
-                int substitution = previous[j - 1] + cost;
-                current[j] = Math.Min(Math.Min(deletion, insertion), substitution);
+                previous[j] = j;
             }
 
-            (previous, current) = (current, previous);
-        }
+            for (int i = 1; i <= source.Length; i++)
+            {
+                current[0] = i;
+                char sc = char.ToLowerInvariant(source[i - 1]);
+                for (int j = 1; j <= target.Length; j++)
+                {
+                    int cost = sc == char.ToLowerInvariant(target[j - 1]) ? 0 : 1;
+                    int deletion = previous[j] + 1;
+                    int insertion = current[j - 1] + 1;
+                    int substitution = previous[j - 1] + cost;
+                    current[j] = Math.Min(Math.Min(deletion, insertion), substitution);
+                }
 
-        return previous[target.Length];
+                Span<int> temp = previous;
+                previous = current;
+                current = temp;
+            }
+
+            return previous[target.Length];
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<int>.Shared.Return(rented);
+            }
+        }
     }
 
     /// <summary>
@@ -258,49 +263,8 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
     /// </summary>
     /// <param name="diffText">Unified git diff text.</param>
     /// <returns>The extracted package entries.</returns>
-    public static IReadOnlyList<LockfilePackageEntry> ScanDiff(string diffText)
-    {
-        ArgumentNullException.ThrowIfNull(diffText);
-
-        List<LockfilePackageEntry> results = [];
-        DiffScanState? state = null;
-
-        foreach (ReadOnlySpan<char> line in diffText.AsSpan().EnumerateLines())
-        {
-            if (UnifiedDiffScanner.TryParseGitHeader(line, out _, out string? gitNewPath))
-            {
-                FlushState(state, results);
-                state = CreateStateIfLockfile(gitNewPath);
-                continue;
-            }
-
-            if (UnifiedDiffScanner.TryParseNewFileHeader(line, out string? newPath, out bool isDeleted))
-            {
-                if (isDeleted)
-                {
-                    FlushState(state, results);
-                    state = null;
-                }
-                else if (newPath is not null && (state is null || !string.Equals(state.Path, newPath, StringComparison.OrdinalIgnoreCase)))
-                {
-                    FlushState(state, results);
-                    state = CreateStateIfLockfile(newPath);
-                }
-
-                continue;
-            }
-
-            if (state is null || UnifiedDiffScanner.TryParseOldFileHeader(line, out _) || UnifiedDiffScanner.IsHunkHeader(line))
-            {
-                continue;
-            }
-
-            ProcessDiffLine(state, line, results);
-        }
-
-        FlushState(state, results);
-        return results;
-    }
+    public static IReadOnlyList<LockfilePackageEntry> ScanDiff(string diffText) =>
+        LockfileDiffScanner.ScanDiff(diffText);
 
     /// <inheritdoc />
     public Task<GateVerdict> EvaluateAsync(StageGateContext context, CancellationToken ct = default)
@@ -345,7 +309,7 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
             CultureInfo.InvariantCulture,
             $"Lockfile admission evaluated {verdicts.Count} package(s): {findings.Count} finding(s).");
 
-        return Task.FromResult(new GateVerdict(Name, status, findings, GetElapsedMs(startTimestamp), summary));
+        return Task.FromResult(new GateVerdict(Name, status, findings, _timeProvider.GetElapsedMs(startTimestamp), summary));
     }
 
     private void EvaluateDenyRules(LockfilePackageEntry entry, List<string> denyReasons)
@@ -432,6 +396,7 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
             return false;
         }
 
+        ReadOnlySpan<char> unscopedSpan = unscoped.AsSpan();
         foreach (string popular in _knownPopularPackages)
         {
             if (popular.Length < 4)
@@ -440,8 +405,14 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
             }
 
             string popularUnscoped = StripScope(popular);
-            int distance = ComputeLevenshteinDistance(unscoped.AsSpan(), popularUnscoped.AsSpan());
-            if (distance == 1 || IsSingleAdjacentTransposition(unscoped.AsSpan(), popularUnscoped.AsSpan()))
+            if (Math.Abs(unscopedSpan.Length - popularUnscoped.Length) > 1)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> popularSpan = popularUnscoped.AsSpan();
+            if (ComputeLevenshteinDistance(unscopedSpan, popularSpan) == 1
+                || IsSingleAdjacentTransposition(unscopedSpan, popularSpan))
             {
                 matchedPopular = popular;
                 return true;
@@ -556,26 +527,26 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
 
     private static bool IsSecurityHolderVersion(string version)
     {
-        string trimmed = version.Trim();
-        return string.Equals(trimmed, "0.0.1-security", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "0.0.0-security", StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> trimmed = version.AsSpan().Trim();
+        return trimmed.Equals("0.0.1-security", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("0.0.0-security", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsFloatingWildcardVersion(string version)
     {
-        string trimmed = version.Trim();
-        if (trimmed.Contains('*', StringComparison.Ordinal)
-            || string.Equals(trimmed, "latest", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "next", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "canary", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(trimmed, "x", StringComparison.OrdinalIgnoreCase))
+        ReadOnlySpan<char> trimmed = version.AsSpan().Trim();
+        if (trimmed.Contains('*')
+            || trimmed.Equals("latest", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("next", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("canary", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("x", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
 
-        foreach (string segment in trimmed.Split(['.', '-', '+'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (Range segment in trimmed.SplitAny(VersionSeparators))
         {
-            if (string.Equals(segment, "x", StringComparison.OrdinalIgnoreCase))
+            if (trimmed[segment].Equals("x", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -586,9 +557,13 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
 
     private static string StripScope(string packageName)
     {
-        if (packageName.StartsWith('@') && packageName.IndexOf('/', StringComparison.Ordinal) is int slash and > 1)
+        if (packageName.StartsWith('@'))
         {
-            return packageName[(slash + 1)..];
+            int slash = packageName.IndexOf('/', StringComparison.Ordinal);
+            if (slash > 1)
+            {
+                return packageName[(slash + 1)..];
+            }
         }
 
         return packageName;
@@ -662,440 +637,4 @@ public sealed partial class LockfileAdmissionStageGate : IStageGate
             null,
             $"[{verdict.Decision}] {verdict.Entry.Name}@{verdict.Entry.Version ?? "<missing>"}: {reasonsText}{registrySuffix}");
     }
-
-    private static DiffScanState? CreateStateIfLockfile(string? path)
-    {
-        if (path is null)
-        {
-            return null;
-        }
-
-        string? ecosystem = DetectEcosystem(path);
-        return ecosystem is null ? null : new DiffScanState(GlobMatcher.NormalizePath(path), ecosystem);
-    }
-
-    private static void ProcessDiffLine(DiffScanState state, ReadOnlySpan<char> line, List<LockfilePackageEntry> results)
-    {
-        if (line.IsEmpty)
-        {
-            return;
-        }
-
-        char prefix = line[0];
-        if (prefix is not ('+' or '-' or ' '))
-        {
-            return;
-        }
-
-        string content = line[1..].ToString();
-        string fileName = Path.GetFileName(state.Path).ToLowerInvariant();
-        switch (fileName)
-        {
-            case "directory.packages.props":
-                if (prefix == '+')
-                {
-                    ParseDirectoryPackagesPropsLine(state, content, results);
-                }
-
-                break;
-
-            case "packages.lock.json":
-            case "package-lock.json":
-                ParseJsonLockfileLine(state, fileName, prefix, content, results);
-                break;
-
-            case "pnpm-lock.yaml":
-                ParsePnpmLockLine(state, prefix, content, results);
-                break;
-
-            case "cargo.lock":
-            case "poetry.lock":
-            case "uv.lock":
-                ParseTomlLockLine(state, prefix, content, results);
-                break;
-
-            case "go.sum":
-                ParseGoSumLine(state, prefix, content, results);
-                break;
-        }
-    }
-
-    private static void ParseDirectoryPackagesPropsLine(
-        DiffScanState state,
-        string content,
-        List<LockfilePackageEntry> results)
-    {
-        Match match = PackageVersionXmlRegex().Match(content);
-        if (!match.Success)
-        {
-            return;
-        }
-
-        string name = match.Groups["name"].Value.Trim();
-        string version = match.Groups["version"].Value.Trim();
-        results.Add(new LockfilePackageEntry
-        {
-            Name = name,
-            Version = version,
-            Ecosystem = state.Ecosystem,
-            LockfilePath = state.Path,
-        });
-    }
-
-    private static void ParseJsonLockfileLine(
-        DiffScanState state,
-        string fileName,
-        char prefix,
-        string content,
-        List<LockfilePackageEntry> results)
-    {
-        Match keyMatch = JsonObjectKeyRegex().Match(content);
-        if (keyMatch.Success)
-        {
-            string rawKey = keyMatch.Groups["key"].Value;
-            if (!IgnoredJsonContainerKeys.Contains(rawKey))
-            {
-                FlushState(state, results);
-                state.Name = StripNodeModulesPrefix(rawKey);
-                state.Dirty = prefix == '+';
-            }
-
-            return;
-        }
-
-        Match propMatch = JsonStringPropRegex().Match(content);
-        if (propMatch.Success)
-        {
-            ApplyJsonProp(state, fileName, prefix, propMatch.Groups["key"].Value, propMatch.Groups["val"].Value);
-            return;
-        }
-
-        if (prefix == '+' && content.Contains("\"hasInstallScript\": true", StringComparison.OrdinalIgnoreCase))
-        {
-            state.HasInstallScripts = true;
-            state.Dirty = true;
-        }
-    }
-
-    private static void ApplyJsonProp(
-        DiffScanState state,
-        string fileName,
-        char prefix,
-        string key,
-        string value)
-    {
-        bool isNugetLock = string.Equals(fileName, "packages.lock.json", StringComparison.Ordinal);
-        if (prefix == '-')
-        {
-            if (string.Equals(key, "integrity", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(key, "contentHash", StringComparison.OrdinalIgnoreCase))
-            {
-                state.SawRemovedIntegrity = true;
-                state.Dirty = true;
-            }
-
-            return;
-        }
-
-        if (prefix != '+')
-        {
-            return;
-        }
-
-        state.Dirty = true;
-        if (string.Equals(key, "version", StringComparison.OrdinalIgnoreCase)
-            || (isNugetLock && string.Equals(key, "resolved", StringComparison.OrdinalIgnoreCase)))
-        {
-            state.Version = value;
-        }
-        else if (!isNugetLock && string.Equals(key, "resolved", StringComparison.OrdinalIgnoreCase))
-        {
-            state.ResolvedUrl = value;
-        }
-        else if (string.Equals(key, "integrity", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(key, "contentHash", StringComparison.OrdinalIgnoreCase))
-        {
-            state.Integrity = value;
-            state.SawAddedIntegrity = true;
-        }
-    }
-
-    private static void ParsePnpmLockLine(
-        DiffScanState state,
-        char prefix,
-        string content,
-        List<LockfilePackageEntry> results)
-    {
-        string trimmed = content.Trim();
-        Match pkgMatch = PnpmPackageHeaderRegex().Match(trimmed);
-        if (pkgMatch.Success && !trimmed.StartsWith("resolution:", StringComparison.OrdinalIgnoreCase))
-        {
-            FlushState(state, results);
-            state.Name = pkgMatch.Groups["name"].Value.Trim();
-            state.Version = pkgMatch.Groups["version"].Value.Trim();
-            state.Dirty = prefix == '+';
-            return;
-        }
-
-        if (prefix == '-')
-        {
-            if (trimmed.Contains("integrity:", StringComparison.OrdinalIgnoreCase))
-            {
-                state.SawRemovedIntegrity = true;
-                state.Dirty = true;
-            }
-
-            return;
-        }
-
-        if (prefix != '+')
-        {
-            return;
-        }
-
-        Match intMatch = PnpmIntegrityRegex().Match(trimmed);
-        if (intMatch.Success)
-        {
-            state.Integrity = intMatch.Groups["val"].Value.Trim();
-            state.SawAddedIntegrity = true;
-            state.Dirty = true;
-        }
-
-        Match urlMatch = PnpmTarballRegex().Match(trimmed);
-        if (urlMatch.Success)
-        {
-            state.ResolvedUrl = urlMatch.Groups["val"].Value.Trim().Trim('\'', '"');
-            state.Dirty = true;
-        }
-
-        if (trimmed.Contains("requiresBuild: true", StringComparison.OrdinalIgnoreCase)
-            || trimmed.Contains("hasInstallScript: true", StringComparison.OrdinalIgnoreCase))
-        {
-            state.HasInstallScripts = true;
-            state.Dirty = true;
-        }
-    }
-
-    private static void ParseTomlLockLine(
-        DiffScanState state,
-        char prefix,
-        string content,
-        List<LockfilePackageEntry> results)
-    {
-        string trimmed = content.Trim();
-        if (string.Equals(trimmed, "[[package]]", StringComparison.Ordinal))
-        {
-            FlushState(state, results);
-            state.Dirty = prefix == '+';
-            return;
-        }
-
-        if (prefix == '-')
-        {
-            if (trimmed.Contains("checksum =", StringComparison.Ordinal)
-                || trimmed.Contains("hash =", StringComparison.Ordinal))
-            {
-                state.SawRemovedIntegrity = true;
-                state.Dirty = true;
-            }
-
-            return;
-        }
-
-        if (prefix != '+')
-        {
-            return;
-        }
-
-        foreach (Match kvMatch in TomlQuotedPropRegex().Matches(trimmed))
-        {
-            string key = kvMatch.Groups["key"].Value;
-            string val = kvMatch.Groups["val"].Value;
-            state.Dirty = true;
-            ApplyTomlField(state, key, val);
-        }
-    }
-
-    private static void ApplyTomlField(DiffScanState state, string key, string val)
-    {
-        switch (key)
-        {
-            case "name":
-                state.Name = val;
-                break;
-            case "version":
-                state.Version = val;
-                break;
-            case "source":
-            case "url":
-            case "git":
-                state.ResolvedUrl = val;
-                break;
-            case "checksum":
-            case "hash":
-                state.Integrity = val;
-                state.SawAddedIntegrity = true;
-                break;
-        }
-    }
-
-    private static void ParseGoSumLine(
-        DiffScanState state,
-        char prefix,
-        string content,
-        List<LockfilePackageEntry> results)
-    {
-        string[] parts = content.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 2)
-        {
-            return;
-        }
-
-        string key = $"{parts[0]} {parts[1]}";
-        if (prefix == '-')
-        {
-            state.GoRemovedKeys.Add(key);
-            return;
-        }
-
-        if (prefix != '+')
-        {
-            return;
-        }
-
-        state.GoAddedKeys.Add(key);
-        string? integrity = parts.Length >= 3 ? parts[2] : null;
-        results.Add(new LockfilePackageEntry
-        {
-            Name = parts[0],
-            Version = parts[1],
-            Ecosystem = state.Ecosystem,
-            LockfilePath = state.Path,
-            Integrity = integrity,
-        });
-    }
-
-    private static void FlushState(DiffScanState? state, List<LockfilePackageEntry> results)
-    {
-        if (state is null)
-        {
-            return;
-        }
-
-        foreach (string removedKey in state.GoRemovedKeys)
-        {
-            if (!state.GoAddedKeys.Contains(removedKey))
-            {
-                string[] parts = removedKey.Split(' ', 2);
-                results.Add(new LockfilePackageEntry
-                {
-                    Name = parts[0],
-                    Version = parts.Length > 1 ? parts[1] : null,
-                    Ecosystem = state.Ecosystem,
-                    LockfilePath = state.Path,
-                    IntegrityRemoved = true,
-                });
-            }
-        }
-
-        state.GoRemovedKeys.Clear();
-        state.GoAddedKeys.Clear();
-
-        if (state.Dirty && !string.IsNullOrWhiteSpace(state.Name))
-        {
-            results.Add(new LockfilePackageEntry
-            {
-                Name = state.Name,
-                Version = state.Version,
-                Ecosystem = state.Ecosystem,
-                LockfilePath = state.Path,
-                Integrity = state.Integrity,
-                IntegrityRemoved = state.SawRemovedIntegrity && !state.SawAddedIntegrity,
-                ResolvedUrl = state.ResolvedUrl,
-                HasInstallScripts = state.HasInstallScripts,
-            });
-        }
-
-        state.ResetEntry();
-    }
-
-    private static string StripNodeModulesPrefix(string key)
-    {
-        const string marker = "node_modules/";
-        int idx = key.LastIndexOf(marker, StringComparison.Ordinal);
-        return idx >= 0 ? key[(idx + marker.Length)..] : key;
-    }
-
-    private long GetElapsedMs(long startTimestamp) =>
-        (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
-
-    private sealed class DiffScanState(string path, string ecosystem)
-    {
-        public string Path { get; } = path;
-        public string Ecosystem { get; } = ecosystem;
-        public string? Name { get; set; }
-        public string? Version { get; set; }
-        public string? Integrity { get; set; }
-        public string? ResolvedUrl { get; set; }
-        public bool HasInstallScripts { get; set; }
-        public bool SawRemovedIntegrity { get; set; }
-        public bool SawAddedIntegrity { get; set; }
-        public bool Dirty { get; set; }
-        public HashSet<string> GoRemovedKeys { get; } = new(StringComparer.Ordinal);
-        public HashSet<string> GoAddedKeys { get; } = new(StringComparer.Ordinal);
-
-        public void ResetEntry()
-        {
-            Name = null;
-            Version = null;
-            Integrity = null;
-            ResolvedUrl = null;
-            HasInstallScripts = false;
-            SawRemovedIntegrity = false;
-            SawAddedIntegrity = false;
-            Dirty = false;
-        }
-    }
-
-    [GeneratedRegex(
-        @"<PackageVersion\s+[^>]*?(?:Include|Update)=""(?<name>[^""]+)""[^>]*?Version=""(?<version>[^""]*)""",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex PackageVersionXmlRegex();
-
-    [GeneratedRegex(
-        @"^\s*""(?<key>[^""]+)""\s*:\s*\{\s*$",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex JsonObjectKeyRegex();
-
-    [GeneratedRegex(
-        @"^\s*""(?<key>[^""]+)""\s*:\s*""(?<val>[^""]*)""",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex JsonStringPropRegex();
-
-    [GeneratedRegex(
-        @"^'?/?(?<name>@?[^@\s'():]+)@(?<version>[^'\s():]+)(?:\([^)]*\))?'?:\s*$",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex PnpmPackageHeaderRegex();
-
-    [GeneratedRegex(
-        @"integrity:\s*(?<val>[^\s,}]+)",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex PnpmIntegrityRegex();
-
-    [GeneratedRegex(
-        @"tarball:\s*(?<val>[^\s,}]+)",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex PnpmTarballRegex();
-
-    [GeneratedRegex(
-        @"(?<key>name|version|source|url|git|checksum|hash)\s*=\s*""(?<val>[^""]*)""",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex TomlQuotedPropRegex();
 }

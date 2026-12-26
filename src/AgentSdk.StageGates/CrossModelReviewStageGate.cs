@@ -48,8 +48,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
 
     private static string ExportReviewVerdictSchema()
     {
-        JsonNode schemaNode = JsonSchemaExporter.GetJsonSchemaAsNode(
-            StageGatesJsonContext.Default.ReviewVerdict,
+        JsonNode schemaNode = StageGatesJsonContext.Default.ReviewVerdict.GetJsonSchemaAsNode(
             new JsonSchemaExporterOptions
             {
                 TreatNullObliviousAsNonNullable = true,
@@ -202,7 +201,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
             Name,
             GateStatus.FailedTerminal,
             [new GateFinding("review.read_only_violation", "error", null, null, reason)],
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             "Cross-model review failed closed: reviewer must remain strictly read-only.");
 
     private static bool GrantsMutationCapability(ToolPolicySpec policy, out string? reason)
@@ -282,7 +281,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
             Name,
             GateStatus.FailedRetryable,
             missingFindings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             "Cross-model review failed closed: required review inputs are missing or empty.");
     }
 
@@ -309,7 +308,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
                 Name,
                 GateStatus.FailedTerminal,
                 [missingBuilder],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Cross-model review failed closed: builder provider is missing.");
         }
 
@@ -326,7 +325,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
                 Name,
                 GateStatus.FailedTerminal,
                 [violation],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Cross-model review failed closed: reviewer provider equals builder provider.");
         }
 
@@ -367,7 +366,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
                 Name,
                 GateStatus.FailedRetryable,
                 [turnFinding],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 $"Cross-model review did not complete successfully ({turn.Outcome}).");
         }
 
@@ -383,7 +382,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
                 Name,
                 GateStatus.FailedRetryable,
                 [new GateFinding("review.parse", "error", null, null, errorMessage!)],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Reviewer returned invalid ReviewVerdict JSON.");
         }
 
@@ -407,7 +406,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
 
     private GateVerdict BuildVerdictFromReview(ReviewVerdict verdict, long startTimestamp)
     {
-        List<GateFinding> findings = verdict.Findings is null ? [] : [.. verdict.Findings];
+        List<GateFinding> findings = verdict.Findings is { Count: > 0 } ? [.. verdict.Findings] : [];
         bool hasErrorFinding = findings.Any(
             static f => string.Equals(f.Severity, "error", StringComparison.OrdinalIgnoreCase));
 
@@ -417,7 +416,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 findings,
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 verdict.Summary ?? $"Approved by independent reviewer provider '{_reviewerProvider}'.");
         }
 
@@ -435,7 +434,7 @@ public sealed class CrossModelReviewStageGate : IStageGate
             Name,
             GateStatus.FailedRetryable,
             findings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             verdict.Summary ?? $"Changes requested by independent reviewer provider '{_reviewerProvider}'.");
     }
 
@@ -496,10 +495,5 @@ public sealed class CrossModelReviewStageGate : IStageGate
         }
 
         return trimmed[(firstNewline + 1)..lastFence].Trim();
-    }
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 }

@@ -26,9 +26,9 @@ public static class SoftwareFactoryMachines
         decimal minBudgetGuard = initialBudgetUsd > 0m ? 0.01m : 0m;
         decimal retryCost = initialBudgetUsd > 0m ? 0.50m : 0m;
 
-        var builder = new MachineBuilder("issue-to-pr", "1.0.0")
+        var builder = new MachineBuilder("issue-to-pr")
             .WithInitialState("Intake")
-            .WithGlobalParkResume("PARK", "RESUME");
+            .WithGlobalParkResume();
 
         AddFactoryStates(builder);
         AddPlanningTransitions(builder, maxVerifyRetries, minBudgetGuard, retryCost);

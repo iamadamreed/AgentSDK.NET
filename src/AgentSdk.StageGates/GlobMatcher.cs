@@ -11,8 +11,8 @@ internal static class GlobMatcher
         => PathGlobMatcher.NormalizePath(path);
 
     public static bool IsMatchAny(string path, IReadOnlyList<string> globs, out string? matchedGlob)
-        => PathGlobMatcher.IsMatchAny(path, globs, out matchedGlob, StringComparison.OrdinalIgnoreCase);
+        => PathGlobMatcher.IsMatchAny(path, globs, out matchedGlob);
 
     public static bool IsMatch(string path, string glob)
-        => PathGlobMatcher.IsMatch(path, glob, StringComparison.OrdinalIgnoreCase);
+        => PathGlobMatcher.IsMatch(path, glob);
 }

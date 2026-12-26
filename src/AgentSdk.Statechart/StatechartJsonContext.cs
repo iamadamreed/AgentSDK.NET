@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using AgentSdk.Abstractions.Serialization;
 
 namespace AgentSdk.Statechart;
 

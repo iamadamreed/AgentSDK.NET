@@ -32,7 +32,8 @@ internal static class MachineDefinitionHasher
             writer.WriteEndObject();
         }
 
-        byte[] hash = SHA256.HashData(buffer.WrittenSpan);
+        Span<byte> hash = stackalloc byte[32];
+        SHA256.HashData(buffer.WrittenSpan, hash);
         return Convert.ToHexStringLower(hash);
     }
 

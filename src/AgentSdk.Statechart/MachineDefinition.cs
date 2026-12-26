@@ -64,5 +64,5 @@ public sealed record MachineDefinition
     /// Computes the deterministic SHA-256 hex digest of this definition's canonical JSON representation.
     /// </summary>
     /// <returns>The lowercase hexadecimal SHA-256 hash string.</returns>
-    public string ComputeHash() => MachineDefinitionHasher.ComputeHash(this);
+    public string ComputeHash() => CompiledMachineIndex.Get(this).DefinitionHash;
 }

@@ -55,14 +55,14 @@ public sealed class HumanApprovalStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 [],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Auto-approved by gate policy."),
 
             HumanApprovalMode.AlwaysAsk => new GateVerdict(
                 Name,
                 GateStatus.AwaitingHuman,
                 [new GateFinding("human.approval_required", "warning", null, null, "Explicit human approval is required before advancing.")],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Awaiting human approval (AlwaysAsk mode)."),
 
             HumanApprovalMode.UndoWindow => CreateUndoWindowVerdict(startTimestamp),
@@ -73,7 +73,7 @@ public sealed class HumanApprovalStageGate : IStageGate
                 Name,
                 GateStatus.FailedTerminal,
                 [new GateFinding("human.invalid_mode", "error", null, null, string.Create(CultureInfo.InvariantCulture, $"Unsupported HumanApprovalMode value '{_mode}'."))],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "Unsupported human approval mode."),
         };
 
@@ -91,7 +91,7 @@ public sealed class HumanApprovalStageGate : IStageGate
             Name,
             GateStatus.AwaitingHuman,
             [new GateFinding("human.undo_window", "warning", null, null, message)],
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             message);
     }
 
@@ -112,7 +112,7 @@ public sealed class HumanApprovalStageGate : IStageGate
                 Name,
                 GateStatus.Passed,
                 [],
-                GetElapsedMs(startTimestamp),
+                _timeProvider.GetElapsedMs(startTimestamp),
                 "No risk triggers matched; auto-approved.");
         }
 
@@ -120,7 +120,7 @@ public sealed class HumanApprovalStageGate : IStageGate
             Name,
             GateStatus.AwaitingHuman,
             findings,
-            GetElapsedMs(startTimestamp),
+            _timeProvider.GetElapsedMs(startTimestamp),
             string.Create(CultureInfo.InvariantCulture, $"Escalated to human approval ({findings.Count} risk trigger(s) fired)."));
     }
 
@@ -225,10 +225,5 @@ public sealed class HumanApprovalStageGate : IStageGate
         }
 
         return changedLines;
-    }
-
-    private long GetElapsedMs(long startTimestamp)
-    {
-        return (long)_timeProvider.GetElapsedTime(startTimestamp).TotalMilliseconds;
     }
 }
