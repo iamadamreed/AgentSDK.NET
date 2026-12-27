@@ -433,13 +433,10 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
             .WriteJsonLineAsync(stream, attachCmd, HolderJsonContext.Default.HolderIpcCommand, tempWriteLock, ct)
             .ConfigureAwait(false);
 
-        // Transfer StreamReader ownership into HolderProcessHandle so buffered post-handshake frames are never lost.
-        StreamReader reader = new(
+        // Transfer PipeReader ownership into HolderProcessHandle so buffered post-handshake frames are never lost.
+        System.IO.Pipelines.PipeReader reader = System.IO.Pipelines.PipeReader.Create(
             stream,
-            HolderIpcTransport.Utf8NoBom,
-            detectEncodingFromByteOrderMarks: false,
-            bufferSize: 4096,
-            leaveOpen: true);
+            new System.IO.Pipelines.StreamPipeReaderOptions(bufferSize: 4096, leaveOpen: true));
         try
         {
             HolderIpcMessage? reply = await HolderIpcTransport
@@ -448,7 +445,7 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
 
             if (reply is null || !string.Equals(reply.Type, "attached", StringComparison.Ordinal))
             {
-                reader.Dispose();
+                await reader.CompleteAsync().ConfigureAwait(false);
                 await stream.DisposeAsync().ConfigureAwait(false);
                 return null;
             }
@@ -459,7 +456,7 @@ public sealed partial class HolderProcessHost : IReattachableProcessHost, IAsync
         }
         catch
         {
-            reader.Dispose();
+            await reader.CompleteAsync().ConfigureAwait(false);
             throw;
         }
     }

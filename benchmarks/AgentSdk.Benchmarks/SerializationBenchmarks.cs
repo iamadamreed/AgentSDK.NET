@@ -75,7 +75,23 @@ public class SerializationBenchmarks
     public ReadOnlyMemory<byte> StjSerializeContentDelta() => _stj.Serialize<AgentEvent>(_delta);
 
     [Benchmark]
+    public int StjSerializeContentDeltaBufferWriter()
+    {
+        _writer.Clear();
+        _stj.Serialize<AgentEvent>(_delta, _writer);
+        return _writer.WrittenCount;
+    }
+
+    [Benchmark]
     public ReadOnlyMemory<byte> LenientSerializeContentDelta() => _lenient.Serialize<AgentEvent>(_delta);
+
+    [Benchmark]
+    public int NatsFactorySerializeContentDeltaBufferWriter()
+    {
+        _writer.Clear();
+        _lenient.Serialize<AgentEvent>(_delta, _writer);
+        return _writer.WrittenCount;
+    }
 
     [Benchmark]
     public AgentEvent ProtobufDeserializeContentDelta() => _protobuf.Deserialize<AgentEvent>(_deltaProto);
@@ -93,6 +109,22 @@ public class SerializationBenchmarks
     public ReadOnlyMemory<byte> StjSerializeTurnEvent() => _stj.Serialize<AgentEvent>(_turn);
 
     [Benchmark]
+    public int StjSerializeTurnEventBufferWriter()
+    {
+        _writer.Clear();
+        _stj.Serialize<AgentEvent>(_turn, _writer);
+        return _writer.WrittenCount;
+    }
+
+    [Benchmark]
+    public int NatsFactorySerializeTurnEventBufferWriter()
+    {
+        _writer.Clear();
+        _lenient.Serialize<AgentEvent>(_turn, _writer);
+        return _writer.WrittenCount;
+    }
+
+    [Benchmark]
     public AgentEvent ProtobufDeserializeTurnEvent() => _protobuf.Deserialize<AgentEvent>(_turnProto);
 
     [Benchmark]
@@ -103,6 +135,22 @@ public class SerializationBenchmarks
 
     [Benchmark]
     public ReadOnlyMemory<byte> StjSerializeSnapshot() => _stj.Serialize(_snapshot);
+
+    [Benchmark]
+    public int StjSerializeSnapshotBufferWriter()
+    {
+        _writer.Clear();
+        _stj.Serialize(_snapshot, _writer);
+        return _writer.WrittenCount;
+    }
+
+    [Benchmark]
+    public int NatsFactorySerializeSnapshotBufferWriter()
+    {
+        _writer.Clear();
+        _lenient.Serialize(_snapshot, _writer);
+        return _writer.WrittenCount;
+    }
 
     [Benchmark]
     public SessionSnapshot ProtobufDeserializeSnapshot() => _protobuf.Deserialize<SessionSnapshot>(_snapshotProto);

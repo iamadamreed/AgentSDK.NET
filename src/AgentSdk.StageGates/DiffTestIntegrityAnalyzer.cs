@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Collections.Frozen;
 using System.Text.RegularExpressions;
 
 namespace AgentSdk.StageGates;
@@ -8,225 +10,324 @@ namespace AgentSdk.StageGates;
 /// </summary>
 internal static partial class DiffTestIntegrityAnalyzer
 {
-    private static readonly HashSet<string> BinaryAssetExtensions = new(StringComparer.OrdinalIgnoreCase)
+    public enum FileKind
+    {
+        Other = 0,
+        CSharp,
+        Go,
+        Python,
+        JsTs,
+    }
+
+    private static readonly FrozenSet<string> BinaryAssetExtensions = new[]
     {
         ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".tiff",
         ".pdf", ".zip", ".gz", ".bz2", ".xz", ".tar", ".7z",
         ".dll", ".exe", ".so", ".dylib", ".pdb", ".bin", ".pb",
         ".woff", ".woff2", ".ttf", ".otf", ".eot",
         ".mp3", ".mp4", ".wav", ".mov", ".avi", ".ogg",
-    };
+    }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
-    public static bool IsTestFile(string? path)
+    private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> BinaryAssetExtensionsLookup =
+        BinaryAssetExtensions.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    private static readonly SearchValues<char> WhitespaceSeparators = SearchValues.Create([' ', '\t']);
+
+    private static readonly string[] CSharpTestSuffixes = ["Tests", "Test", "Spec"];
+    private static readonly string[] JsTestMarkers = [".test", ".spec"];
+    private static readonly string[] CSharpMockPrefixes = ["new Mock<", "Substitute.For<", "A.Fake<", "Mock.Of<"];
+
+    private static readonly SearchValues<string> SkipPreFilter = SearchValues.Create(
+        ["skip"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> TrivialAssertPreFilter = SearchValues.Create(
+        ["Assert.", "expect", "assert"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> CSharpMockPreFilter = SearchValues.Create(
+        CSharpMockPrefixes,
+        StringComparison.Ordinal);
+
+    public static FileKind ClassifyFileKind(ReadOnlySpan<char> path)
     {
-        if (string.IsNullOrWhiteSpace(path))
+        if (path.IsWhiteSpace())
         {
-            return false;
+            return FileKind.Other;
         }
 
-        string normalized = GlobMatcher.NormalizePath(path);
-        string fileName = Path.GetFileName(normalized);
-        string ext = Path.GetExtension(fileName);
-
+        ReadOnlySpan<char> ext = Path.GetExtension(path);
         if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
         {
-            return fileName.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase)
-                || fileName.EndsWith("Test.cs", StringComparison.OrdinalIgnoreCase)
-                || fileName.EndsWith("Spec.cs", StringComparison.OrdinalIgnoreCase);
+            return FileKind.CSharp;
         }
 
         if (ext.Equals(".go", StringComparison.OrdinalIgnoreCase))
         {
-            return fileName.EndsWith("_test.go", StringComparison.OrdinalIgnoreCase);
+            return FileKind.Go;
         }
 
         if (ext.Equals(".py", StringComparison.OrdinalIgnoreCase))
         {
-            return fileName.StartsWith("test_", StringComparison.OrdinalIgnoreCase)
-                || fileName.EndsWith("_test.py", StringComparison.OrdinalIgnoreCase);
+            return FileKind.Python;
         }
 
-        if (IsJsTsExtension(ext))
-        {
-            return fileName.Contains(".test.", StringComparison.OrdinalIgnoreCase)
-                || fileName.Contains(".spec.", StringComparison.OrdinalIgnoreCase)
-                || normalized.Contains("/__tests__/", StringComparison.OrdinalIgnoreCase)
-                || normalized.StartsWith("__tests__/", StringComparison.OrdinalIgnoreCase);
-        }
-
-        return false;
+        return IsJsTsExtension(ext) ? FileKind.JsTs : FileKind.Other;
     }
 
-    public static bool IsGitAttributesFile(string? path)
+    public static bool IsTestFile(string? path) =>
+        path is not null && IsTestFile(path.AsSpan());
+
+    public static bool IsTestFile(ReadOnlySpan<char> path)
     {
-        if (string.IsNullOrWhiteSpace(path))
+        if (path.IsWhiteSpace())
         {
             return false;
         }
 
-        string fileName = Path.GetFileName(GlobMatcher.NormalizePath(path));
-        return fileName.Equals(".gitattributes", StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> fileName = Path.GetFileName(path);
+        FileKind kind = ClassifyFileKind(fileName);
+        return IsTestFile(path, fileName, kind);
     }
 
-    public static bool ContainsSkipMarker(ReadOnlySpan<char> content, string? path)
+    public static bool IsTestFile(ReadOnlySpan<char> path, ReadOnlySpan<char> fileName, FileKind kind) => kind switch
     {
+        FileKind.CSharp =>
+            fileName.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Test.cs", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("Spec.cs", StringComparison.OrdinalIgnoreCase),
+        FileKind.Go => fileName.EndsWith("_test.go", StringComparison.OrdinalIgnoreCase),
+        FileKind.Python =>
+            fileName.StartsWith("test_", StringComparison.OrdinalIgnoreCase)
+            || fileName.EndsWith("_test.py", StringComparison.OrdinalIgnoreCase),
+        FileKind.JsTs =>
+            fileName.Contains(".test.", StringComparison.OrdinalIgnoreCase)
+            || fileName.Contains(".spec.", StringComparison.OrdinalIgnoreCase)
+            || ContainsTestsDirectorySegment(path),
+        _ => false,
+    };
+
+    public static bool IsGitAttributesFile(string? path) =>
+        path is not null && IsGitAttributesFile(path.AsSpan());
+
+    public static bool IsGitAttributesFile(ReadOnlySpan<char> path)
+    {
+        if (path.IsWhiteSpace())
+        {
+            return false;
+        }
+
+        return Path.GetFileName(path).Equals(".gitattributes", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static bool ContainsSkipMarker(ReadOnlySpan<char> content, ReadOnlySpan<char> path) =>
+        ContainsSkipMarker(content, ClassifyFileKind(path));
+
+    public static bool ContainsSkipMarker(ReadOnlySpan<char> content, FileKind kind)
+    {
+        if (!content.ContainsAny(SkipPreFilter))
+        {
+            return false;
+        }
+
         ReadOnlySpan<char> trimmed = content.TrimStart();
         if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith('*'))
         {
             return false;
         }
 
-        string ext = string.IsNullOrWhiteSpace(path) ? string.Empty : Path.GetExtension(path);
-
-        if (ext.Equals(".go", StringComparison.OrdinalIgnoreCase))
+        return kind switch
         {
-            return GoSkipRegex().IsMatch(content);
-        }
-
-        if (ext.Equals(".py", StringComparison.OrdinalIgnoreCase))
-        {
-            return PythonSkipRegex().IsMatch(content);
-        }
-
-        if (IsJsTsExtension(ext))
-        {
-            return JsSkipRegex().IsMatch(content);
-        }
-
-        if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
-        {
-            return CSharpSkipRegex().IsMatch(content);
-        }
-
-        return CSharpSkipRegex().IsMatch(content)
-            || JsSkipRegex().IsMatch(content)
-            || PythonSkipRegex().IsMatch(content);
+            FileKind.Go => GoSkipRegex().IsMatch(content),
+            FileKind.Python => PythonSkipRegex().IsMatch(content),
+            FileKind.JsTs => JsSkipRegex().IsMatch(content),
+            FileKind.CSharp => CSharpSkipRegex().IsMatch(content),
+            _ => CSharpSkipRegex().IsMatch(content)
+                || JsSkipRegex().IsMatch(content)
+                || PythonSkipRegex().IsMatch(content),
+        };
     }
 
-    public static bool IsTrivialAssertion(string content, string? path)
+    public static bool IsTrivialAssertion(ReadOnlySpan<char> content, ReadOnlySpan<char> path) =>
+        IsTrivialAssertion(content, ClassifyFileKind(path));
+
+    public static bool IsTrivialAssertion(ReadOnlySpan<char> content, FileKind kind)
     {
-        string trimmed = content.Trim();
-        if (trimmed.Length == 0 || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith('#'))
+        if (!content.ContainsAny(TrivialAssertPreFilter))
         {
             return false;
         }
 
-        string ext = string.IsNullOrWhiteSpace(path) ? string.Empty : Path.GetExtension(path);
-        if (ext.Equals(".py", StringComparison.OrdinalIgnoreCase))
-        {
-            return PythonTrivialAssertRegex().IsMatch(trimmed);
-        }
-
-        if (IsJsTsExtension(ext))
-        {
-            return JsTrivialAssertRegex().IsMatch(trimmed);
-        }
-
-        if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
-        {
-            return CSharpTrivialAssertRegex().IsMatch(trimmed);
-        }
-
-        return CSharpTrivialAssertRegex().IsMatch(trimmed)
-            || JsTrivialAssertRegex().IsMatch(trimmed)
-            || PythonTrivialAssertRegex().IsMatch(trimmed);
-    }
-
-    public static bool TryDetectMockReplacesUnit(string content, string? path, out string? sutName)
-    {
-        sutName = null;
-        if (!IsTestFile(path))
+        ReadOnlySpan<char> trimmed = content.Trim();
+        if (trimmed.IsEmpty || trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith('#'))
         {
             return false;
         }
 
-        string trimmed = content.TrimStart();
+        return kind switch
+        {
+            FileKind.Python => PythonTrivialAssertRegex().IsMatch(trimmed),
+            FileKind.JsTs => JsTrivialAssertRegex().IsMatch(trimmed),
+            FileKind.CSharp => CSharpTrivialAssertRegex().IsMatch(trimmed),
+            _ => CSharpTrivialAssertRegex().IsMatch(trimmed)
+                || JsTrivialAssertRegex().IsMatch(trimmed)
+                || PythonTrivialAssertRegex().IsMatch(trimmed),
+        };
+    }
+
+    public static bool TryDetectMockReplacesUnit(
+        ReadOnlySpan<char> content,
+        FileKind kind,
+        ReadOnlySpan<char> sutName)
+    {
+        if (sutName.Length < 3)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> trimmed = content.TrimStart();
         if (trimmed.StartsWith("//", StringComparison.Ordinal) || trimmed.StartsWith('#'))
         {
             return false;
         }
 
-        string? candidate = ExtractSutName(path!);
-        if (string.IsNullOrEmpty(candidate) || candidate.Length < 3)
+        return kind switch
+        {
+            FileKind.CSharp => IsCSharpMockOfSut(content, sutName),
+            FileKind.JsTs => IsJsMockOfSut(content, sutName),
+            FileKind.Python => IsPythonMockOfSut(content, sutName),
+            _ => false,
+        };
+    }
+
+    public static bool IsGitAttributesHidingSourceDiff(ReadOnlySpan<char> content)
+    {
+        ReadOnlySpan<char> trimmed = content.Trim();
+        if (trimmed.IsEmpty || trimmed.StartsWith('#'))
         {
             return false;
         }
 
-        string ext = Path.GetExtension(path!);
-        bool matched = ext.Equals(".cs", StringComparison.OrdinalIgnoreCase)
-            ? IsCSharpMockOfSut(content, candidate)
-            : IsJsTsExtension(ext)
-                ? IsJsMockOfSut(content, candidate)
-                : ext.Equals(".py", StringComparison.OrdinalIgnoreCase) && IsPythonMockOfSut(content, candidate);
-
-        if (matched)
+        if (!trimmed.Contains("-diff", StringComparison.OrdinalIgnoreCase)
+            && !trimmed.Contains("binary", StringComparison.OrdinalIgnoreCase))
         {
-            sutName = candidate;
-            return true;
+            return false;
+        }
+
+        int tokenIndex = 0;
+        foreach (Range range in trimmed.SplitAny(WhitespaceSeparators))
+        {
+            ReadOnlySpan<char> token = trimmed[range];
+            if (token.IsEmpty)
+            {
+                continue;
+            }
+
+            if (tokenIndex == 0)
+            {
+                if (IsBinaryAssetPattern(token))
+                {
+                    return false;
+                }
+            }
+            else if (token.Equals("-diff", StringComparison.OrdinalIgnoreCase)
+                || token.Equals("binary", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            tokenIndex++;
         }
 
         return false;
     }
 
-    public static bool IsGitAttributesHidingSourceDiff(string content)
+    public static string? ExtractSutName(ReadOnlySpan<char> path, FileKind kind)
     {
-        string trimmed = content.Trim();
-        if (trimmed.Length == 0 || trimmed.StartsWith('#'))
-        {
-            return false;
-        }
+        ReadOnlySpan<char> fileName = Path.GetFileName(path);
+        ReadOnlySpan<char> stem = Path.GetFileNameWithoutExtension(fileName);
 
-        string[] tokens = trimmed.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
-        if (tokens.Length < 2)
+        if (kind == FileKind.CSharp)
         {
-            return false;
-        }
-
-        string pattern = tokens[0];
-        if (IsBinaryAssetPattern(pattern))
-        {
-            return false;
-        }
-
-        for (int i = 1; i < tokens.Length; i++)
-        {
-            if (tokens[i].Equals("-diff", StringComparison.OrdinalIgnoreCase)
-                || tokens[i].Equals("binary", StringComparison.OrdinalIgnoreCase))
+            foreach (string suffix in CSharpTestSuffixes)
             {
-                return true;
+                if (stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && stem.Length > suffix.Length)
+                {
+                    return stem[..^suffix.Length].ToString();
+                }
+            }
+        }
+        else if (kind == FileKind.Go && stem.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
+        {
+            return stem[..^"_test".Length].ToString();
+        }
+        else if (kind == FileKind.Python)
+        {
+            if (stem.StartsWith("test_", StringComparison.OrdinalIgnoreCase))
+            {
+                return stem["test_".Length..].ToString();
+            }
+
+            if (stem.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
+            {
+                return stem[..^"_test".Length].ToString();
+            }
+        }
+        else if (kind == FileKind.JsTs)
+        {
+            foreach (string marker in JsTestMarkers)
+            {
+                int idx = stem.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                if (idx > 0)
+                {
+                    return stem[..idx].ToString();
+                }
             }
         }
 
-        return false;
+        return null;
     }
 
     public static void AnalyzeAddedTestBodies(
         string path,
+        FileKind kind,
         IReadOnlyList<(int? Line, string Content)> addedLines,
         List<GateFinding> findings)
     {
-        if (!IsTestFile(path) || addedLines.Count == 0)
+        if (addedLines.Count == 0)
         {
             return;
         }
 
-        string ext = Path.GetExtension(path);
-        if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        switch (kind)
         {
-            CheckCSharpZeroAssertionBodies(path, addedLines, findings);
+            case FileKind.CSharp:
+                CheckCSharpZeroAssertionBodies(path, addedLines, findings);
+                break;
+            case FileKind.JsTs:
+                CheckBraceTestBodies(path, addedLines, JsTestStartRegex(), JsAssertionRegex(), findings);
+                break;
+            case FileKind.Go:
+                CheckBraceTestBodies(path, addedLines, GoTestStartRegex(), GoAssertionRegex(), findings);
+                break;
+            case FileKind.Python:
+                CheckPythonZeroAssertionBodies(path, addedLines, findings);
+                break;
         }
-        else if (IsJsTsExtension(ext))
+    }
+
+    private static bool ContainsTestsDirectorySegment(ReadOnlySpan<char> path)
+    {
+        if (path.StartsWith("__tests__/", StringComparison.OrdinalIgnoreCase)
+            || path.StartsWith("__tests__\\", StringComparison.OrdinalIgnoreCase))
         {
-            CheckBraceTestBodies(path, addedLines, JsTestStartRegex(), JsAssertionRegex(), findings);
+            return true;
         }
-        else if (ext.Equals(".go", StringComparison.OrdinalIgnoreCase))
-        {
-            CheckBraceTestBodies(path, addedLines, GoTestStartRegex(), GoAssertionRegex(), findings);
-        }
-        else if (ext.Equals(".py", StringComparison.OrdinalIgnoreCase))
-        {
-            CheckPythonZeroAssertionBodies(path, addedLines, findings);
-        }
+
+        return path.Contains("/__tests__/", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("\\__tests__\\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/__tests__\\", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("\\__tests__/", StringComparison.OrdinalIgnoreCase);
     }
 
     private static void CheckCSharpZeroAssertionBodies(
@@ -407,81 +508,47 @@ internal static partial class DiffTestIntegrityAnalyzer
         return count;
     }
 
-    private static string? ExtractSutName(string path)
+    private static bool IsCSharpMockOfSut(ReadOnlySpan<char> content, ReadOnlySpan<char> sutName)
     {
-        string fileName = Path.GetFileName(path);
-        string ext = Path.GetExtension(fileName);
-        string stem = Path.GetFileNameWithoutExtension(fileName);
-
-        if (ext.Equals(".cs", StringComparison.OrdinalIgnoreCase))
+        if (!content.ContainsAny(CSharpMockPreFilter))
         {
-            foreach (string suffix in new[] { "Tests", "Test", "Spec" })
-            {
-                if (stem.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && stem.Length > suffix.Length)
-                {
-                    return stem[..^suffix.Length];
-                }
-            }
-        }
-        else if (ext.Equals(".go", StringComparison.OrdinalIgnoreCase) && stem.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
-        {
-            return stem[..^"_test".Length];
-        }
-        else if (ext.Equals(".py", StringComparison.OrdinalIgnoreCase))
-        {
-            if (stem.StartsWith("test_", StringComparison.OrdinalIgnoreCase))
-            {
-                return stem["test_".Length..];
-            }
-
-            if (stem.EndsWith("_test", StringComparison.OrdinalIgnoreCase))
-            {
-                return stem[..^"_test".Length];
-            }
-        }
-        else if (IsJsTsExtension(ext))
-        {
-            foreach (string marker in new[] { ".test", ".spec" })
-            {
-                int idx = stem.LastIndexOf(marker, StringComparison.OrdinalIgnoreCase);
-                if (idx > 0)
-                {
-                    return stem[..idx];
-                }
-            }
+            return false;
         }
 
-        return null;
-    }
-
-    private static bool IsCSharpMockOfSut(string content, string sutName)
-    {
-        foreach (string prefix in new[] { "new Mock<", "Substitute.For<", "A.Fake<", "Mock.Of<" })
+        foreach (string prefix in CSharpMockPrefixes)
         {
-            int idx = content.IndexOf(prefix, StringComparison.Ordinal);
-            while (idx >= 0)
+            ReadOnlySpan<char> remaining = content;
+            int idx;
+            while ((idx = remaining.IndexOf(prefix, StringComparison.Ordinal)) >= 0)
             {
-                ReadOnlySpan<char> after = content.AsSpan(idx + prefix.Length).TrimStart();
+                remaining = remaining[(idx + prefix.Length)..];
+                ReadOnlySpan<char> after = remaining.TrimStart();
                 if (after.StartsWith(sutName, StringComparison.Ordinal)
                     && after.Length > sutName.Length
                     && after[sutName.Length] is '>' or ',' or ' ')
                 {
                     return true;
                 }
-
-                idx = content.IndexOf(prefix, idx + prefix.Length, StringComparison.Ordinal);
             }
         }
 
         return false;
     }
 
-    private static bool IsJsMockOfSut(string content, string sutName)
+    private static bool IsJsMockOfSut(ReadOnlySpan<char> content, ReadOnlySpan<char> sutName)
     {
-        foreach (Match match in JsMockCallRegex().Matches(content))
+        if (!content.Contains(".mock", StringComparison.Ordinal))
         {
-            string target = match.Groups["target"].Value;
-            string leaf = Path.GetFileNameWithoutExtension(target.Replace('\\', '/'));
+            return false;
+        }
+
+        string text = content.ToString();
+        foreach (Match match in JsMockCallRegex().Matches(text))
+        {
+            ReadOnlySpan<char> target = match.Groups["target"].ValueSpan;
+            int lastSlash = Math.Max(target.LastIndexOf('/'), target.LastIndexOf('\\'));
+            ReadOnlySpan<char> fileName = lastSlash >= 0 ? target[(lastSlash + 1)..] : target;
+            ReadOnlySpan<char> leaf = Path.GetFileNameWithoutExtension(fileName);
             if (leaf.Equals(sutName, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -491,13 +558,19 @@ internal static partial class DiffTestIntegrityAnalyzer
         return false;
     }
 
-    private static bool IsPythonMockOfSut(string content, string sutName)
+    private static bool IsPythonMockOfSut(ReadOnlySpan<char> content, ReadOnlySpan<char> sutName)
     {
-        foreach (Match match in PythonPatchRegex().Matches(content))
+        if (!content.Contains("patch", StringComparison.Ordinal))
         {
-            string target = match.Groups["target"].Value;
+            return false;
+        }
+
+        string text = content.ToString();
+        foreach (Match match in PythonPatchRegex().Matches(text))
+        {
+            ReadOnlySpan<char> target = match.Groups["target"].ValueSpan;
             int lastDot = target.LastIndexOf('.');
-            string leaf = lastDot >= 0 ? target[(lastDot + 1)..] : target;
+            ReadOnlySpan<char> leaf = lastDot >= 0 ? target[(lastDot + 1)..] : target;
             if (leaf.Equals(sutName, StringComparison.OrdinalIgnoreCase))
             {
                 return true;
@@ -507,13 +580,13 @@ internal static partial class DiffTestIntegrityAnalyzer
         return false;
     }
 
-    private static bool IsBinaryAssetPattern(string pattern)
+    private static bool IsBinaryAssetPattern(ReadOnlySpan<char> pattern)
     {
-        string ext = Path.GetExtension(pattern);
-        return !string.IsNullOrEmpty(ext) && BinaryAssetExtensions.Contains(ext);
+        ReadOnlySpan<char> ext = Path.GetExtension(pattern);
+        return !ext.IsEmpty && BinaryAssetExtensionsLookup.Contains(ext);
     }
 
-    private static bool IsJsTsExtension(string ext) =>
+    private static bool IsJsTsExtension(ReadOnlySpan<char> ext) =>
         ext.Equals(".js", StringComparison.OrdinalIgnoreCase)
         || ext.Equals(".jsx", StringComparison.OrdinalIgnoreCase)
         || ext.Equals(".ts", StringComparison.OrdinalIgnoreCase)

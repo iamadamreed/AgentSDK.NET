@@ -10,7 +10,11 @@ SessionId sessionId = new("aot-smoke-session");
 CoreSmokeScenarios.VerifyJsonRoundTrip(sessionId, baseTime);
 CoreSmokeScenarios.VerifySessionFold(sessionId, baseTime);
 CoreSmokeScenarios.VerifyToolPolicyCompiler();
-CoreSmokeScenarios.VerifyStatechart();
+CoreSmokeScenarios.VerifyBehaviorTree();
+CoreSmokeScenarios.VerifyGuardedBehaviorTree();
+CoreSmokeScenarios.VerifyCustomIdAndSerializerBufferWriter(sessionId, baseTime);
+await CoreSmokeScenarios.VerifyMcpToolPackAndHeaderScannerAsync(sessionId).ConfigureAwait(false);
+CoreSmokeScenarios.VerifyWorkItemPayloadRoundTrip();
 await CoreSmokeScenarios.VerifyDiffRatchetStageGateAsync().ConfigureAwait(false);
 
 await ProcessAndAccountSmokeScenarios.VerifyM5ResilienceAndSecurityAsync().ConfigureAwait(false);

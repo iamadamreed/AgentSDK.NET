@@ -175,10 +175,9 @@ public static class TailContextInjector
         {
             SkillStatusProbeRunner.ProbeResult probe = probes[i];
             string status = probe.TimedOut ? "timeout" : probe.Succeeded ? "ok" : "fail";
-            string safeOutput = NormalizeSingleLine(SecretRedactor.Redact(probe.Output));
-            string line = $"- [{status}] {probe.Name}: {safeOutput}\n";
+            string redacted = SecretRedactor.Redact(probe.Output);
 
-            if (TryAppendLineOrTruncate(builder, line, maxChars, out bool lineTruncated))
+            if (TryAppendProbeLine(builder, status, probe.Name, redacted, maxChars, out bool lineTruncated))
             {
                 includedNames.Add(probe.Name);
                 truncated |= lineTruncated || probe.WasTruncated;
@@ -219,10 +218,9 @@ public static class TailContextInjector
         for (int i = 0; i < lessons.Count; i++)
         {
             LessonSnippet lesson = lessons[i];
-            string safeContent = NormalizeSingleLine(SecretRedactor.Redact(lesson.Content));
-            string line = $"- [{lesson.Id}] {safeContent}\n";
+            string redacted = SecretRedactor.Redact(lesson.Content);
 
-            if (TryAppendLineOrTruncate(builder, line, maxChars, out bool lineTruncated))
+            if (TryAppendLessonLine(builder, lesson.Id, redacted, maxChars, out bool lineTruncated))
             {
                 includedIds.Add(lesson.Id);
                 truncated |= lineTruncated;
@@ -253,50 +251,118 @@ public static class TailContextInjector
         return true;
     }
 
-    private static bool TryAppendLineOrTruncate(
+    private static bool TryAppendProbeLine(
         StringBuilder builder,
-        string line,
+        string status,
+        string name,
+        string rawOutput,
         int maxChars,
         out bool wasTruncated)
     {
-        if (builder.Length + line.Length <= maxChars)
-        {
-            builder.Append(line);
-            wasTruncated = false;
-            return true;
-        }
-
-        int remaining = maxChars - builder.Length;
-        if (remaining <= Ellipsis.Length + 8)
+        int lineStart = builder.Length;
+        int remaining = maxChars - lineStart;
+        if (remaining <= 0)
         {
             wasTruncated = true;
             return false;
         }
 
-        int keep = remaining - Ellipsis.Length - 1;
-        builder.Append(line.AsSpan(0, keep));
+        builder.Append("- [").Append(status).Append("] ").Append(name).Append(": ");
+        AppendSingleLineCapped(builder, rawOutput.AsSpan(), maxChars);
+        builder.Append('\n');
+        return FinalizeLineBudget(builder, lineStart, maxChars, out wasTruncated);
+    }
+
+    private static bool TryAppendLessonLine(
+        StringBuilder builder,
+        string id,
+        string rawContent,
+        int maxChars,
+        out bool wasTruncated)
+    {
+        int lineStart = builder.Length;
+        int remaining = maxChars - lineStart;
+        if (remaining <= 0)
+        {
+            wasTruncated = true;
+            return false;
+        }
+
+        builder.Append("- [").Append(id).Append("] ");
+        AppendSingleLineCapped(builder, rawContent.AsSpan(), maxChars);
+        builder.Append('\n');
+        return FinalizeLineBudget(builder, lineStart, maxChars, out wasTruncated);
+    }
+
+    private static bool FinalizeLineBudget(
+        StringBuilder builder,
+        int lineStart,
+        int maxChars,
+        out bool wasTruncated)
+    {
+        if (builder.Length <= maxChars)
+        {
+            wasTruncated = false;
+            return true;
+        }
+
+        int remaining = maxChars - lineStart;
+        if (remaining <= Ellipsis.Length + 8)
+        {
+            builder.Length = lineStart;
+            wasTruncated = true;
+            return false;
+        }
+
+        builder.Length = maxChars - Ellipsis.Length - 1;
         builder.Append(Ellipsis);
         builder.Append('\n');
         wasTruncated = true;
         return true;
     }
 
-    private static string NormalizeSingleLine(string value)
+    private static void AppendSingleLineCapped(StringBuilder builder, ReadOnlySpan<char> value, int maxChars)
     {
-        if (value.Length == 0)
+        ReadOnlySpan<char> trimmed = value.Trim();
+        if (trimmed.IsEmpty)
         {
-            return string.Empty;
+            return;
         }
 
-        if (!value.AsSpan().ContainsAny('\r', '\n'))
+        // Allow 1 extra char past maxChars so FinalizeLineBudget can distinguish exact fit from overflow.
+        int hardStop = maxChars + 1;
+        if (!trimmed.ContainsAny('\r', '\n'))
         {
-            return value.Trim();
+            int copy = Math.Min(trimmed.Length, Math.Max(0, hardStop - builder.Length));
+            if (copy > 0)
+            {
+                builder.Append(trimmed[..copy]);
+            }
+
+            return;
         }
 
-        return value.Replace("\r\n", " ", StringComparison.Ordinal)
-            .Replace('\n', ' ')
-            .Replace('\r', ' ')
-            .Trim();
+        for (int i = 0; i < trimmed.Length && builder.Length < hardStop; i++)
+        {
+            char c = trimmed[i];
+            if (c == '\r')
+            {
+                if (i + 1 < trimmed.Length && trimmed[i + 1] == '\n')
+                {
+                    i++;
+                }
+
+                builder.Append(' ');
+            }
+            else if (c == '\n')
+            {
+                builder.Append(' ');
+            }
+            else
+            {
+                builder.Append(c);
+            }
+        }
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
@@ -99,7 +100,7 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
 
         // Subscribe before reading the replay snapshot under _gate so zero live events are missed
         // in the gap between replay and tailing; lastDurableSeq deduplicates any overlap below.
-        List<AgentEvent> replay = log.SubscribeAndSnapshot(afterSequence, liveChannel.Writer);
+        AgentEvent[] replay = log.SubscribeAndSnapshot(afterSequence, liveChannel.Writer);
         ulong lastDurableSeq = afterSequence;
 
         try
@@ -238,7 +239,7 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
                 }
 
                 ulong nextSequence = currentLast + 1;
-                AgentEvent stored = evt with { Sequence = nextSequence };
+                AgentEvent stored = evt.Sequence == nextSequence ? evt : evt with { Sequence = nextSequence };
                 _events.Add(stored);
 
                 for (int i = _subscribers.Count - 1; i >= 0; i--)
@@ -269,7 +270,7 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
             }
         }
 
-        public List<AgentEvent> ReadRange(ulong afterSequence, int maxCount)
+        public AgentEvent[] ReadRange(ulong afterSequence, int maxCount)
         {
             using (_gate.EnterScope())
             {
@@ -280,17 +281,13 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
 
                 int startIndex = (int)afterSequence;
                 int count = Math.Min(maxCount, _events.Count - startIndex);
-                List<AgentEvent> slice = new(count);
-                for (int i = 0; i < count; i++)
-                {
-                    slice.Add(_events[startIndex + i]);
-                }
-
+                AgentEvent[] slice = new AgentEvent[count];
+                CollectionsMarshal.AsSpan(_events).Slice(startIndex, count).CopyTo(slice);
                 return slice;
             }
         }
 
-        public List<AgentEvent> SubscribeAndSnapshot(ulong afterSequence, ChannelWriter<AgentEvent> writer)
+        public AgentEvent[] SubscribeAndSnapshot(ulong afterSequence, ChannelWriter<AgentEvent> writer)
         {
             using (_gate.EnterScope())
             {
@@ -301,12 +298,9 @@ public sealed class InMemorySessionStore : ISessionJournal, ISessionRegistry
                 }
 
                 int startIndex = (int)afterSequence;
-                List<AgentEvent> snapshot = new(_events.Count - startIndex);
-                for (int i = startIndex; i < _events.Count; i++)
-                {
-                    snapshot.Add(_events[i]);
-                }
-
+                int count = _events.Count - startIndex;
+                AgentEvent[] snapshot = new AgentEvent[count];
+                CollectionsMarshal.AsSpan(_events).Slice(startIndex, count).CopyTo(snapshot);
                 return snapshot;
             }
         }

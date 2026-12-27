@@ -1,6 +1,6 @@
 {
-  "sessionId": { "value": "sess-corpus-01" },
-  "provider": { "value": "claude" },
+  "sessionId": "sess-corpus-01",
+  "provider": "claude",
   "agentSlug": "coder",
   "state": "WarmIdle",
   "lastSequence": 14,

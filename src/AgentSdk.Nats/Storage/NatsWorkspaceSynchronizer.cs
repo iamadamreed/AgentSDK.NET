@@ -29,6 +29,7 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
     private const int UnixFileTypeMask = 0xF000;
     private const int UnixSymlinkFileType = 0xA000;
     private const long DefaultMaxBundleOrPatchBytes = 512L * 1024L * 1024L;
+    private static readonly SearchValues<char> PathSeparators = SearchValues.Create(['/', '\\']);
 
     private readonly NatsArtifactStore _artifactStore;
     private readonly SafeGitWorkspaceCloner _gitCloner;
@@ -612,15 +613,21 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
             throw new InvalidDataException($"Archive entry '{rawName}' uses a drive-qualified path (rejected).");
         }
 
-        string[] segments = rawName.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> nameSpan = rawName.AsSpan();
+        foreach (Range range in nameSpan.SplitAny(PathSeparators))
         {
-            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            ReadOnlySpan<char> segment = nameSpan[range];
+            if (segment.IsEmpty)
+            {
+                continue;
+            }
+
+            if (segment.Equals("..", StringComparison.Ordinal))
             {
                 throw new InvalidDataException($"Archive entry '{rawName}' contains a parent-directory segment (rejected).");
             }
 
-            if (string.Equals(segment, ".git", StringComparison.OrdinalIgnoreCase))
+            if (segment.Equals(".git", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidDataException($"Archive entry '{rawName}' targets '.git' metadata (rejected).");
             }
@@ -793,7 +800,8 @@ public sealed class NatsWorkspaceSynchronizer : IWorkspaceSynchronizer
         long totalBytes)
     {
         string canonical = string.Join('\n', baseCommitSha, headCommitSha, bundleKey ?? string.Empty, patchKey ?? string.Empty, untrackedKey ?? string.Empty, totalBytes.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(canonical)));
+        (string digest, _) = NatsArtifactStore.ComputeUtf8Sha256HexAndByteCount(canonical.AsSpan());
+        return digest;
     }
 
     private static StringComparison GetPathComparison() =>

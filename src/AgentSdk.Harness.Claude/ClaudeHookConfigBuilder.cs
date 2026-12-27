@@ -1,6 +1,6 @@
-using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Harness.Claude;
 
@@ -46,7 +46,7 @@ public static class ClaudeHookConfigBuilder
         }
 
         string effectiveMatcher = string.IsNullOrWhiteSpace(matcher) ? "*" : matcher;
-        ArrayBufferWriter<byte> buffer = new(256);
+        using PooledBufferWriter buffer = new(256);
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();

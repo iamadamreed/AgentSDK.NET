@@ -1,6 +1,3 @@
-using System.Buffers;
-using System.Text;
-using System.Text.Json;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
@@ -11,6 +8,7 @@ using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
+using AgentSdk.WorkQueue.Payloads;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
@@ -461,21 +459,14 @@ public sealed class NatsHumanGateBusHandler : IHumanGateBusHandler
         RunId runId,
         SessionId sessionId,
         InteractionResolution resolution,
-        bool resetHopCount)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using Utf8JsonWriter writer = new(buffer);
-        writer.WriteStartObject();
-        writer.WriteString("runId"u8, runId.Value);
-        writer.WriteString("sessionId"u8, sessionId.Value);
-        writer.WriteString("interactionId"u8, resolution.InteractionId);
-        writer.WriteString("outcome"u8, resolution.Outcome);
-        writer.WriteString("optionId"u8, resolution.OptionId);
-        writer.WriteString("resolvedBy"u8, resolution.ResolvedBy);
-        writer.WriteString("feedbackJson"u8, resolution.FeedbackJson);
-        writer.WriteBoolean("resetHopCount"u8, resetHopCount);
-        writer.WriteEndObject();
-        writer.Flush();
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
+        bool resetHopCount) =>
+        WorkItemPayloadSerializer.Serialize(new ResolveInteractionWorkPayload(
+            runId.Value,
+            sessionId.Value,
+            resolution.InteractionId,
+            resolution.Outcome,
+            resolution.OptionId,
+            resolution.ResolvedBy,
+            resolution.FeedbackJson,
+            resetHopCount));
 }

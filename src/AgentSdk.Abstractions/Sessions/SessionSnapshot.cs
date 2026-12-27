@@ -1,6 +1,9 @@
+using System.Collections.Frozen;
+using System.Text.Json.Serialization;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Abstractions.Serialization;
 
 namespace AgentSdk.Abstractions.Sessions;
 
@@ -86,11 +89,12 @@ public sealed record SessionSnapshot
 
     /// <summary>Gets currently open external interactions.</summary>
     public IReadOnlyDictionary<string, PendingInteraction> PendingInteractions { get; init; }
-        = new Dictionary<string, PendingInteraction>(StringComparer.Ordinal);
+        = FrozenDictionary<string, PendingInteraction>.Empty;
 
     /// <summary>Gets idempotency send keys admitted into this session.</summary>
+    [JsonConverter(typeof(ReadOnlySetStringJsonConverter))]
     public IReadOnlySet<string> AdmittedSendKeys { get; init; }
-        = new HashSet<string>(StringComparer.Ordinal);
+        = FrozenSet<string>.Empty;
 
     /// <summary>Gets the optional last event detail or error text.</summary>
     public string? LastDetail { get; init; }

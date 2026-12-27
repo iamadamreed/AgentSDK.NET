@@ -1,4 +1,3 @@
-using System.Buffers;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Errors;
@@ -373,7 +372,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
 
     private ReadOnlyMemory<byte> SerializeMcpConfig(IReadOnlyList<McpServerConfig> mcpServers)
     {
-        ArrayBufferWriter<byte> buffer = new();
+        using PooledBufferWriter buffer = new(256);
         using (Utf8JsonWriter writer = new(buffer, s_jsonWriterOptions))
         {
             writer.WriteStartObject();

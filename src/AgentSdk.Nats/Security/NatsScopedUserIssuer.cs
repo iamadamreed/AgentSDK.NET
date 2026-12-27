@@ -1,3 +1,5 @@
+using System.Buffers;
+using System.Buffers.Text;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Identifiers;
@@ -157,28 +159,44 @@ public sealed class NatsScopedUserIssuer
     /// </summary>
     /// <param name="jwt">Raw three-segment JWT string.</param>
     /// <returns>The verified claims payload, or <see langword="null"/> if malformed or invalid.</returns>
-    public static AuthCalloutRequestClaims? DecodeAndVerifyRequestClaims(string jwt)
+    public static AuthCalloutRequestClaims? DecodeAndVerifyRequestClaims(string jwt) =>
+        DecodeAndVerifyRequestClaims(jwt.AsSpan());
+
+    internal static AuthCalloutRequestClaims? DecodeAndVerifyRequestClaims(ReadOnlySpan<char> jwt)
     {
-        if (!TrySplitJwt(jwt, out byte[] payloadBytes))
+        if (!TrySplitJwt(jwt, out ReadOnlySpan<char> header, out ReadOnlySpan<char> payload, out ReadOnlySpan<char> signature, out int lastDot))
         {
             return null;
         }
 
+        int maxPayloadBytes = Base64Url.GetMaxDecodedLength(payload.Length);
+        byte[] rentedPayload = ArrayPool<byte>.Shared.Rent(maxPayloadBytes);
         try
         {
+            if (Base64Url.DecodeFromChars(payload, rentedPayload, out _, out int payloadLength) != OperationStatus.Done
+                || payloadLength == 0)
+            {
+                return null;
+            }
+
             AuthCalloutRequestClaims? claims = JsonSerializer.Deserialize(
-                payloadBytes,
+                rentedPayload.AsSpan(0, payloadLength),
                 NatsJsonContext.Default.AuthCalloutRequestClaims);
             if (claims is null || string.IsNullOrWhiteSpace(claims.Issuer))
             {
                 return null;
             }
 
-            return VerifySegmentSignature(jwt, claims.Issuer, PrefixByte.Server) ? claims : null;
+            _ = header;
+            return VerifySegmentSignature(jwt[..lastDot], signature, claims.Issuer, PrefixByte.Server) ? claims : null;
         }
         catch (JsonException)
         {
             return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rentedPayload);
         }
     }
 
@@ -191,17 +209,30 @@ public sealed class NatsScopedUserIssuer
     /// <returns>The verified user claims, or <see langword="null"/> if malformed or invalid.</returns>
     public static AuthCalloutUserClaims? DecodeAndVerifyUserClaims(
         string jwt,
+        string? expectedIssuerPublicKey = null) =>
+        DecodeAndVerifyUserClaims(jwt.AsSpan(), expectedIssuerPublicKey);
+
+    internal static AuthCalloutUserClaims? DecodeAndVerifyUserClaims(
+        ReadOnlySpan<char> jwt,
         string? expectedIssuerPublicKey = null)
     {
-        if (!TrySplitJwt(jwt, out byte[] payloadBytes))
+        if (!TrySplitJwt(jwt, out _, out ReadOnlySpan<char> payload, out ReadOnlySpan<char> signature, out int lastDot))
         {
             return null;
         }
 
+        int maxPayloadBytes = Base64Url.GetMaxDecodedLength(payload.Length);
+        byte[] rentedPayload = ArrayPool<byte>.Shared.Rent(maxPayloadBytes);
         try
         {
+            if (Base64Url.DecodeFromChars(payload, rentedPayload, out _, out int payloadLength) != OperationStatus.Done
+                || payloadLength == 0)
+            {
+                return null;
+            }
+
             AuthCalloutUserClaims? claims = JsonSerializer.Deserialize(
-                payloadBytes,
+                rentedPayload.AsSpan(0, payloadLength),
                 NatsJsonContext.Default.AuthCalloutUserClaims);
             if (claims is null || string.IsNullOrWhiteSpace(claims.Issuer))
             {
@@ -214,11 +245,54 @@ public sealed class NatsScopedUserIssuer
                 return null;
             }
 
-            return VerifySegmentSignature(jwt, claims.Issuer, PrefixByte.Account) ? claims : null;
+            return VerifySegmentSignature(jwt[..lastDot], signature, claims.Issuer, PrefixByte.Account) ? claims : null;
         }
         catch (JsonException)
         {
             return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rentedPayload);
+        }
+    }
+
+    internal static AuthCalloutRequestClaims? DecodeAndVerifyRequestClaims(ReadOnlySpan<byte> utf8Jwt)
+    {
+        if (!TrySplitJwtUtf8(utf8Jwt, out ReadOnlySpan<byte> payload, out ReadOnlySpan<byte> signature, out int lastDot))
+        {
+            return null;
+        }
+
+        int maxPayloadBytes = Base64Url.GetMaxDecodedLength(payload.Length);
+        byte[] rentedPayload = ArrayPool<byte>.Shared.Rent(maxPayloadBytes);
+        try
+        {
+            if (Base64Url.DecodeFromUtf8(payload, rentedPayload, out _, out int payloadLength) != OperationStatus.Done
+                || payloadLength == 0)
+            {
+                return null;
+            }
+
+            AuthCalloutRequestClaims? claims = JsonSerializer.Deserialize(
+                rentedPayload.AsSpan(0, payloadLength),
+                NatsJsonContext.Default.AuthCalloutRequestClaims);
+            if (claims is null || string.IsNullOrWhiteSpace(claims.Issuer))
+            {
+                return null;
+            }
+
+            return VerifySegmentSignatureUtf8(utf8Jwt[..lastDot], signature, claims.Issuer, PrefixByte.Server)
+                ? claims
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rentedPayload);
         }
     }
 
@@ -365,67 +439,158 @@ public sealed class NatsScopedUserIssuer
     }
 
     private static bool TrySplitJwt(
-        string jwt,
-        out byte[] payloadBytes)
+        ReadOnlySpan<char> jwt,
+        out ReadOnlySpan<char> header,
+        out ReadOnlySpan<char> payload,
+        out ReadOnlySpan<char> signature,
+        out int lastDot)
     {
-        payloadBytes = [];
-        if (string.IsNullOrWhiteSpace(jwt))
+        header = default;
+        payload = default;
+        signature = default;
+        lastDot = -1;
+
+        if (jwt.IsWhiteSpace())
         {
             return false;
         }
 
-        string[] segments = jwt.Split('.');
-        if (segments.Length != 3
-            || string.IsNullOrWhiteSpace(segments[0])
-            || string.IsNullOrWhiteSpace(segments[1])
-            || string.IsNullOrWhiteSpace(segments[2]))
+        int firstDot = jwt.IndexOf('.');
+        if (firstDot <= 0)
         {
             return false;
         }
 
-        try
-        {
-            payloadBytes = EncodingUtils.FromBase64UrlEncoded(segments[1]);
-            return payloadBytes.Length > 0;
-        }
-        catch (FormatException)
+        int relativeSecondDot = jwt[(firstDot + 1)..].IndexOf('.');
+        if (relativeSecondDot <= 0)
         {
             return false;
         }
+
+        int secondDot = firstDot + 1 + relativeSecondDot;
+        if (secondDot >= jwt.Length - 1)
+        {
+            return false;
+        }
+
+        if (jwt[(secondDot + 1)..].IndexOf('.') >= 0)
+        {
+            return false;
+        }
+
+        header = jwt[..firstDot];
+        payload = jwt[(firstDot + 1)..secondDot];
+        signature = jwt[(secondDot + 1)..];
+        lastDot = secondDot;
+
+        return !header.IsWhiteSpace() && !payload.IsWhiteSpace() && !signature.IsWhiteSpace();
     }
 
-    private static bool VerifySegmentSignature(string jwt, string issuerPublicKey, PrefixByte expectedPrefix)
+    private static bool TrySplitJwtUtf8(
+        ReadOnlySpan<byte> utf8Jwt,
+        out ReadOnlySpan<byte> payload,
+        out ReadOnlySpan<byte> signature,
+        out int lastDot)
+    {
+        payload = default;
+        signature = default;
+        lastDot = -1;
+
+        int firstDot = utf8Jwt.IndexOf((byte)'.');
+        if (firstDot <= 0)
+        {
+            return false;
+        }
+
+        int relativeSecondDot = utf8Jwt[(firstDot + 1)..].IndexOf((byte)'.');
+        if (relativeSecondDot <= 0)
+        {
+            return false;
+        }
+
+        int secondDot = firstDot + 1 + relativeSecondDot;
+        if (secondDot >= utf8Jwt.Length - 1 || utf8Jwt[(secondDot + 1)..].IndexOf((byte)'.') >= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> header = utf8Jwt[..firstDot];
+        payload = utf8Jwt[(firstDot + 1)..secondDot];
+        signature = utf8Jwt[(secondDot + 1)..];
+        lastDot = secondDot;
+
+        return !header.IsEmpty && !payload.IsEmpty && !signature.IsEmpty;
+    }
+
+    private static bool VerifySegmentSignature(
+        ReadOnlySpan<char> signingInputChars,
+        ReadOnlySpan<char> signatureBase64Url,
+        string issuerPublicKey,
+        PrefixByte expectedPrefix)
     {
         if (!KeyPair.IsValidPublicKey(expectedPrefix, issuerPublicKey))
         {
             return false;
         }
 
-        int lastDot = jwt.LastIndexOf('.');
-        if (lastDot <= 0 || lastDot >= jwt.Length - 1)
-        {
-            return false;
-        }
-
+        byte[] signatureBytes = ArrayPool<byte>.Shared.Rent(Ed25519SignatureLength);
+        byte[] signingInputBytes = ArrayPool<byte>.Shared.Rent(Encoding.UTF8.GetMaxByteCount(signingInputChars.Length));
         try
         {
-            byte[] signature = EncodingUtils.FromBase64UrlEncoded(jwt[(lastDot + 1)..]);
-            if (signature.Length != Ed25519SignatureLength)
+            if (Base64Url.DecodeFromChars(signatureBase64Url, signatureBytes.AsSpan(0, Ed25519SignatureLength), out _, out int sigLen) != OperationStatus.Done
+                || sigLen != Ed25519SignatureLength)
             {
                 return false;
             }
 
-            byte[] signingInput = Encoding.UTF8.GetBytes(jwt[..lastDot]);
+            int inputLen = Encoding.UTF8.GetBytes(signingInputChars, signingInputBytes);
             using KeyPair publicKey = KeyPair.FromPublicKey(issuerPublicKey);
-            return publicKey.Verify(signingInput, signature);
-        }
-        catch (FormatException)
-        {
-            return false;
+            return publicKey.Verify(signingInputBytes.AsMemory(0, inputLen), signatureBytes.AsMemory(0, Ed25519SignatureLength));
         }
         catch (ArgumentException)
         {
             return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(signatureBytes);
+            ArrayPool<byte>.Shared.Return(signingInputBytes);
+        }
+    }
+
+    private static bool VerifySegmentSignatureUtf8(
+        ReadOnlySpan<byte> signingInputUtf8,
+        ReadOnlySpan<byte> signatureBase64Url,
+        string issuerPublicKey,
+        PrefixByte expectedPrefix)
+    {
+        if (!KeyPair.IsValidPublicKey(expectedPrefix, issuerPublicKey))
+        {
+            return false;
+        }
+
+        byte[] signatureBytes = ArrayPool<byte>.Shared.Rent(Ed25519SignatureLength);
+        byte[] signingInputBytes = ArrayPool<byte>.Shared.Rent(signingInputUtf8.Length);
+        try
+        {
+            if (Base64Url.DecodeFromUtf8(signatureBase64Url, signatureBytes.AsSpan(0, Ed25519SignatureLength), out _, out int sigLen) != OperationStatus.Done
+                || sigLen != Ed25519SignatureLength)
+            {
+                return false;
+            }
+
+            signingInputUtf8.CopyTo(signingInputBytes);
+            using KeyPair publicKey = KeyPair.FromPublicKey(issuerPublicKey);
+            return publicKey.Verify(signingInputBytes.AsMemory(0, signingInputUtf8.Length), signatureBytes.AsMemory(0, Ed25519SignatureLength));
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(signatureBytes);
+            ArrayPool<byte>.Shared.Return(signingInputBytes);
         }
     }
 

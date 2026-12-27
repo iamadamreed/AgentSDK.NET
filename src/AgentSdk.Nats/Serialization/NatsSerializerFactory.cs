@@ -1,6 +1,4 @@
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.Json.Serialization.Metadata;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Serialization;
 
@@ -33,19 +31,6 @@ public static class NatsSerializerFactory
         IAgentSerializer? serializer = null) =>
         NatsLenientAgentEventSerializer.DeserializeAgentEventLenient(payload, serializer ?? InnerSerializer);
 
-    private static SystemTextJsonAgentSerializer CreateInnerSerializer()
-    {
-        JsonSerializerOptions rootOptions = new(JsonSerializerDefaults.Web)
-        {
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-            TypeInfoResolver = JsonTypeInfoResolver.Combine(NatsJsonContext.Default, AgentSdkJsonContext.Default),
-            Converters =
-            {
-                new AgentProviderIdStringJsonConverter(),
-                new ReadOnlySetStringJsonConverter(),
-                new NatsReadOnlySetAccountIdJsonConverter(),
-            },
-        };
-        return new SystemTextJsonAgentSerializer(rootOptions);
-    }
+    private static SystemTextJsonAgentSerializer CreateInnerSerializer() =>
+        new(NatsJsonContext.Default, AgentSdkJsonContext.Default);
 }

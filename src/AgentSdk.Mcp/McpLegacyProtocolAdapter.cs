@@ -1,6 +1,5 @@
 using System.Buffers;
 using System.Net.ServerSentEvents;
-using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.IO;
@@ -15,14 +14,14 @@ internal static class McpLegacyProtocolAdapter
 
     public static bool TryAdaptLegacyRequest(
         HttpContext context,
-        byte[] requestBytes,
+        RecyclableMemoryStream requestStream,
         out bool isLegacyInitialize,
         out string? initIdRawJson,
-        out byte[] forwardBytes)
+        out RecyclableMemoryStream? adaptedRequestStream)
     {
         isLegacyInitialize = false;
         initIdRawJson = null;
-        forwardBytes = requestBytes;
+        adaptedRequestStream = null;
 
         if (context.Request.Headers.ContainsKey(ProtocolVersionHeader))
         {
@@ -31,7 +30,7 @@ internal static class McpLegacyProtocolAdapter
 
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(requestBytes);
+            using JsonDocument doc = JsonDocument.Parse(requestStream.GetReadOnlySequence());
             JsonElement root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object
                 || !root.TryGetProperty("method"u8, out JsonElement methodProp)
@@ -55,7 +54,7 @@ internal static class McpLegacyProtocolAdapter
             }
 
             ApplyLegacyMcpHeaders(context.Request.Headers, root, method);
-            forwardBytes = InjectProtocolVersionMeta(root);
+            adaptedRequestStream = InjectProtocolVersionMeta(root);
             return true;
         }
         catch (JsonException)
@@ -70,8 +69,23 @@ internal static class McpLegacyProtocolAdapter
         CancellationToken ct)
     {
         // Keys are written directly in Ordinal order (id, jsonrpc, result) with pre-sorted resultJson.
-        ArrayBufferWriter<byte> buffer = new(idRawJson.Length + LegacyInitResultJson.Length + 32);
-        using (Utf8JsonWriter writer = new(buffer))
+        RecyclableMemoryStream buffer = McpRecyclableStreams.Manager.GetStream("mcp.legacy_init");
+        await using (buffer.ConfigureAwait(false))
+        {
+            WriteLegacyInitializePayload(buffer, idRawJson);
+            response.StatusCode = StatusCodes.Status200OK;
+            response.Headers[ProtocolVersionHeader] = WorkerMcpServer.ProtocolVersion;
+            response.ContentType = "application/json";
+            response.ContentLength = buffer.Length;
+            await McpRecyclableStreams.WriteSequenceAsync(response.Body, buffer.GetReadOnlySequence(), ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static void WriteLegacyInitializePayload(RecyclableMemoryStream buffer, string idRawJson)
+    {
+        Utf8JsonWriter writer = McpRecyclableStreams.RentWriter(buffer);
+        try
         {
             writer.WriteStartObject();
             writer.WritePropertyName("id"u8);
@@ -80,13 +94,12 @@ internal static class McpLegacyProtocolAdapter
             writer.WritePropertyName("result"u8);
             writer.WriteRawValue(LegacyInitResultJson);
             writer.WriteEndObject();
+            writer.Flush();
         }
-
-        response.StatusCode = StatusCodes.Status200OK;
-        response.Headers[ProtocolVersionHeader] = WorkerMcpServer.ProtocolVersion;
-        response.ContentType = "application/json";
-        response.ContentLength = buffer.WrittenCount;
-        await response.Body.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+        finally
+        {
+            McpRecyclableStreams.ReturnWriter(writer);
+        }
     }
 
     public static async Task WriteAdaptedMcpResponseAsync(
@@ -153,31 +166,44 @@ internal static class McpLegacyProtocolAdapter
         CancellationToken ct)
     {
         responseBuffer.Position = 0;
-        string? jsonPayload = null;
-        IAsyncEnumerator<SseItem<string>> enumerator =
-            SseParser.Create(responseBuffer).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-        await using (enumerator.ConfigureAwait(false))
+        RecyclableMemoryStream payloadStream = McpRecyclableStreams.Manager.GetStream("mcp.sse.payload");
+        await using (payloadStream.ConfigureAwait(false))
         {
-            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            bool hasPayload = false;
+            SseParser<bool> parser = SseParser.Create(responseBuffer, (_, data) =>
             {
-                if (!string.IsNullOrWhiteSpace(enumerator.Current.Data))
+                if (!data.TrimStart(" \t\r\n"u8).IsEmpty)
                 {
-                    jsonPayload = enumerator.Current.Data;
+                    payloadStream.Position = 0;
+                    payloadStream.SetLength(0);
+                    payloadStream.Write(data);
+                    hasPayload = true;
+                    return true;
+                }
+
+                return false;
+            });
+
+            IAsyncEnumerator<SseItem<bool>> enumerator = parser.EnumerateAsync(ct).GetAsyncEnumerator(ct);
+            await using (enumerator.ConfigureAwait(false))
+            {
+                while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                {
                 }
             }
-        }
 
-        if (jsonPayload is null)
-        {
-            ReadOnlySequence<byte> raw = responseBuffer.GetReadOnlySequence();
-            response.ContentLength = raw.Length;
-            await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, ct).ConfigureAwait(false);
-            return;
-        }
+            if (!hasPayload)
+            {
+                ReadOnlySequence<byte> raw = responseBuffer.GetReadOnlySequence();
+                response.ContentLength = raw.Length;
+                await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, ct).ConfigureAwait(false);
+                return;
+            }
 
-        byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
-        await WriteCanonicalSequenceAsync(response, originalBody, new ReadOnlySequence<byte>(payloadBytes), "application/json", ct)
-            .ConfigureAwait(false);
+            await WriteCanonicalSequenceAsync(
+                response, originalBody, payloadStream.GetReadOnlySequence(), "application/json", ct)
+                .ConfigureAwait(false);
+        }
     }
 
     private static async Task WriteCanonicalSseAsync(
@@ -187,23 +213,47 @@ internal static class McpLegacyProtocolAdapter
         CancellationToken ct)
     {
         responseBuffer.Position = 0;
-        ArrayBufferWriter<byte> buffer = new();
-        IAsyncEnumerator<SseItem<string>> enumerator =
-            SseParser.Create(responseBuffer).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-        await using (enumerator.ConfigureAwait(false))
+        RecyclableMemoryStream dataScratch = McpRecyclableStreams.Manager.GetStream("mcp.sse.data");
+        await using (dataScratch.ConfigureAwait(false))
         {
-            while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+            RecyclableMemoryStream output = McpRecyclableStreams.Manager.GetStream("mcp.sse.out");
+            await using (output.ConfigureAwait(false))
             {
-                McpJsonRpcWriter.AppendSseItemUtf8(
-                    buffer,
-                    enumerator.Current,
-                    static (utf8, dest) => TryCanonicalizeJson(new ReadOnlySequence<byte>(utf8), dest));
+                SseParser<bool> parser = SseParser.Create(responseBuffer, (_, data) =>
+                {
+                    dataScratch.Position = 0;
+                    dataScratch.SetLength(0);
+                    ReadOnlySpan<byte> trimmed = data.TrimStart(" \t\r\n"u8);
+                    if (!trimmed.IsEmpty
+                        && trimmed[0] is (byte)'{' or (byte)'['
+                        && TryCanonicalizeJson(trimmed, dataScratch))
+                    {
+                        return true;
+                    }
+
+                    dataScratch.Write(data);
+                    return false;
+                });
+
+                IAsyncEnumerator<SseItem<bool>> enumerator = parser.EnumerateAsync(ct).GetAsyncEnumerator(ct);
+                await using (enumerator.ConfigureAwait(false))
+                {
+                    while (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        McpJsonRpcWriter.AppendSseItemUtf8(
+                            output,
+                            enumerator.Current.EventType,
+                            enumerator.Current.EventId,
+                            dataScratch.GetReadOnlySequence());
+                    }
+                }
+
+                ReadOnlySequence<byte> outSeq = output.GetReadOnlySequence();
+                response.ContentType = "text/event-stream";
+                response.ContentLength = outSeq.Length;
+                await McpRecyclableStreams.WriteSequenceAsync(originalBody, outSeq, ct).ConfigureAwait(false);
             }
         }
-
-        response.ContentType = "text/event-stream";
-        response.ContentLength = buffer.WrittenCount;
-        await originalBody.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
     }
 
     private static async Task WriteCanonicalSequenceAsync(
@@ -232,6 +282,19 @@ internal static class McpLegacyProtocolAdapter
         response.ContentType = contentType;
         response.ContentLength = raw.Length;
         await McpRecyclableStreams.WriteSequenceAsync(originalBody, raw, ct).ConfigureAwait(false);
+    }
+
+    private static bool TryCanonicalizeJson(ReadOnlySpan<byte> utf8, IBufferWriter<byte> destination)
+    {
+        try
+        {
+            DeterministicSchemaWriter.WriteCanonicalUtf8(utf8, destination);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static bool TryCanonicalizeJson(ReadOnlySequence<byte> utf8, IBufferWriter<byte> destination)
@@ -274,16 +337,17 @@ internal static class McpLegacyProtocolAdapter
         }
     }
 
-    private static byte[] InjectProtocolVersionMeta(JsonElement root)
+    private static RecyclableMemoryStream InjectProtocolVersionMeta(JsonElement root)
     {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        RecyclableMemoryStream buffer = McpRecyclableStreams.Manager.GetStream("mcp.legacy_meta");
+        Utf8JsonWriter writer = McpRecyclableStreams.RentWriter(buffer);
+        try
         {
             writer.WriteStartObject();
             bool wroteParams = false;
             foreach (JsonProperty prop in root.EnumerateObject())
             {
-                if (!string.Equals(prop.Name, "params", StringComparison.Ordinal))
+                if (!prop.NameEquals("params"u8))
                 {
                     prop.WriteTo(writer);
                     continue;
@@ -301,9 +365,20 @@ internal static class McpLegacyProtocolAdapter
             }
 
             writer.WriteEndObject();
+            writer.Flush();
+        }
+        catch
+        {
+            buffer.Dispose();
+            throw;
+        }
+        finally
+        {
+            McpRecyclableStreams.ReturnWriter(writer);
         }
 
-        return buffer.WrittenSpan.ToArray();
+        buffer.Position = 0;
+        return buffer;
     }
 
     private static void WriteParamsWithMeta(Utf8JsonWriter writer, JsonElement paramsElement)
@@ -314,7 +389,7 @@ internal static class McpLegacyProtocolAdapter
         {
             foreach (JsonProperty prop in paramsElement.EnumerateObject())
             {
-                if (!string.Equals(prop.Name, "_meta", StringComparison.Ordinal))
+                if (!prop.NameEquals("_meta"u8))
                 {
                     prop.WriteTo(writer);
                     continue;
@@ -344,11 +419,11 @@ internal static class McpLegacyProtocolAdapter
         {
             foreach (JsonProperty prop in metaElement.EnumerateObject())
             {
-                if (string.Equals(prop.Name, "io.modelcontextprotocol/protocolVersion", StringComparison.Ordinal))
+                if (prop.NameEquals("io.modelcontextprotocol/protocolVersion"u8))
                 {
                     hasVersion = true;
                 }
-                else if (string.Equals(prop.Name, "io.modelcontextprotocol/clientCapabilities", StringComparison.Ordinal))
+                else if (prop.NameEquals("io.modelcontextprotocol/clientCapabilities"u8))
                 {
                     hasCapabilities = true;
                 }

@@ -13,7 +13,7 @@ body:
       label: Affected Ring / Package
       options:
         - Ring 0 (Abstractions / Hosting.Processes / Harness.*)
-        - Ring 1 (Capabilities / Mcp / Session / StageGates / Statechart / WorkQueue)
+        - Ring 1 (Capabilities / Mcp / Session / StageGates / BehaviorTree / WorkQueue)
         - Ring 2 (Nats / Worker / Serialization.Protobuf / Extensions.AI / Extensions.DI)
         - CI/CD / Tooling / Docs
     validations:

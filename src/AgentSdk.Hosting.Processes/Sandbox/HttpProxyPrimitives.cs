@@ -13,16 +13,16 @@ internal static class HttpProxyPrimitives
 {
     internal const int MaxHeaderBytes = 16 * 1024;
 
-    internal static ReadOnlyMemory<byte> OkConnectResponse =>
+    internal static ReadOnlyMemory<byte> OkConnectResponse { get; } =
         "HTTP/1.1 200 Connection Established\r\n\r\n"u8.ToArray();
 
-    internal static ReadOnlyMemory<byte> ForbiddenResponse =>
+    internal static ReadOnlyMemory<byte> ForbiddenResponse { get; } =
         "HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray();
 
-    internal static ReadOnlyMemory<byte> BadRequestResponse =>
+    internal static ReadOnlyMemory<byte> BadRequestResponse { get; } =
         "HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray();
 
-    internal static ReadOnlyMemory<byte> BadGatewayResponse =>
+    internal static ReadOnlyMemory<byte> BadGatewayResponse { get; } =
         "HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"u8.ToArray();
 
     internal static int FindHeaderTerminatorEnd(ReadOnlySpan<byte> data)

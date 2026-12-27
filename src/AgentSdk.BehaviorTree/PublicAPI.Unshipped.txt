@@ -1,0 +1,818 @@
+#nullable enable
+AgentSdk.BehaviorTree.ActiveLeafCursor
+AgentSdk.BehaviorTree.ActiveLeafCursor.ActiveLeafCursor() -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.ActiveLeafCursor(string! LeafId, string! ScopePath, bool IsAgentLeaf = false, bool MutatesWorkspace = false) -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.Deconstruct(out string! LeafId, out string! ScopePath, out bool IsAgentLeaf, out bool MutatesWorkspace) -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.Equals(AgentSdk.BehaviorTree.ActiveLeafCursor other) -> bool
+AgentSdk.BehaviorTree.ActiveLeafCursor.IsAgentLeaf.get -> bool
+AgentSdk.BehaviorTree.ActiveLeafCursor.IsAgentLeaf.init -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.LeafId.get -> string!
+AgentSdk.BehaviorTree.ActiveLeafCursor.LeafId.init -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.MutatesWorkspace.get -> bool
+AgentSdk.BehaviorTree.ActiveLeafCursor.MutatesWorkspace.init -> void
+AgentSdk.BehaviorTree.ActiveLeafCursor.ScopePath.get -> string!
+AgentSdk.BehaviorTree.ActiveLeafCursor.ScopePath.init -> void
+AgentSdk.BehaviorTree.AgentNode
+AgentSdk.BehaviorTree.AgentNode.AgentNode() -> void
+AgentSdk.BehaviorTree.AgentNode.AgentSlug.get -> string!
+AgentSdk.BehaviorTree.AgentNode.AgentSlug.init -> void
+AgentSdk.BehaviorTree.AgentNode.DoneCue.get -> string!
+AgentSdk.BehaviorTree.AgentNode.DoneCue.init -> void
+AgentSdk.BehaviorTree.AgentNode.Equals(AgentSdk.BehaviorTree.AgentNode? other) -> bool
+AgentSdk.BehaviorTree.AgentNode.FailCue.get -> string?
+AgentSdk.BehaviorTree.AgentNode.FailCue.init -> void
+AgentSdk.BehaviorTree.AgentNode.MutatesWorkspace.get -> bool
+AgentSdk.BehaviorTree.AgentNode.MutatesWorkspace.init -> void
+AgentSdk.BehaviorTree.AgentNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.AgentNode.OnFail.init -> void
+AgentSdk.BehaviorTree.AgentNode.ProducesArtifacts.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.AgentNode.ProducesArtifacts.init -> void
+AgentSdk.BehaviorTree.AgentNode.PromptTemplate.get -> string?
+AgentSdk.BehaviorTree.AgentNode.PromptTemplate.init -> void
+AgentSdk.BehaviorTree.AgentNode.RequiresGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.AgentNode.RequiresGates.init -> void
+AgentSdk.BehaviorTree.AgentNode.SessionMode.get -> string!
+AgentSdk.BehaviorTree.AgentNode.SessionMode.init -> void
+AgentSdk.BehaviorTree.AgentNode.SpendOnFail.get -> string?
+AgentSdk.BehaviorTree.AgentNode.SpendOnFail.init -> void
+AgentSdk.BehaviorTree.AwaitNode
+AgentSdk.BehaviorTree.AwaitNode.AwaitNode() -> void
+AgentSdk.BehaviorTree.AwaitNode.Branches.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.RuleNode!>!
+AgentSdk.BehaviorTree.AwaitNode.Branches.init -> void
+AgentSdk.BehaviorTree.AwaitNode.Equals(AgentSdk.BehaviorTree.AwaitNode? other) -> bool
+AgentSdk.BehaviorTree.AwaitNode.GateName.get -> string?
+AgentSdk.BehaviorTree.AwaitNode.GateName.init -> void
+AgentSdk.BehaviorTree.AwaitNode.Otherwise.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.AwaitNode.Otherwise.init -> void
+AgentSdk.BehaviorTree.AwaitNode.Reason.get -> string?
+AgentSdk.BehaviorTree.AwaitNode.Reason.init -> void
+AgentSdk.BehaviorTree.AwaitNode.RequiresGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.AwaitNode.RequiresGates.init -> void
+AgentSdk.BehaviorTree.BehaviorChild
+AgentSdk.BehaviorTree.BehaviorChild.BehaviorChild() -> void
+AgentSdk.BehaviorTree.BehaviorChild.BehaviorChild(string? RefName, AgentSdk.BehaviorTree.BehaviorNode? InlineNode) -> void
+AgentSdk.BehaviorTree.BehaviorChild.Deconstruct(out string? RefName, out AgentSdk.BehaviorTree.BehaviorNode? InlineNode) -> void
+AgentSdk.BehaviorTree.BehaviorChild.Equals(AgentSdk.BehaviorTree.BehaviorChild other) -> bool
+AgentSdk.BehaviorTree.BehaviorChild.InlineNode.get -> AgentSdk.BehaviorTree.BehaviorNode?
+AgentSdk.BehaviorTree.BehaviorChild.InlineNode.init -> void
+AgentSdk.BehaviorTree.BehaviorChild.IsRef.get -> bool
+AgentSdk.BehaviorTree.BehaviorChild.RefName.get -> string?
+AgentSdk.BehaviorTree.BehaviorChild.RefName.init -> void
+AgentSdk.BehaviorTree.BehaviorCountSpec
+AgentSdk.BehaviorTree.BehaviorCountSpec.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorCountSpec!
+AgentSdk.BehaviorTree.BehaviorCountSpec.BehaviorCountSpec() -> void
+AgentSdk.BehaviorTree.BehaviorCountSpec.Cap.get -> int
+AgentSdk.BehaviorTree.BehaviorCountSpec.Cap.init -> void
+AgentSdk.BehaviorTree.BehaviorCountSpec.Equals(AgentSdk.BehaviorTree.BehaviorCountSpec? other) -> bool
+AgentSdk.BehaviorTree.BehaviorCountSpec.Exhausted.get -> AgentSdk.BehaviorTree.NextTarget
+AgentSdk.BehaviorTree.BehaviorCountSpec.Exhausted.init -> void
+AgentSdk.BehaviorTree.BehaviorCountSpec.ExhaustedReason.get -> string?
+AgentSdk.BehaviorTree.BehaviorCountSpec.ExhaustedReason.init -> void
+AgentSdk.BehaviorTree.BehaviorCountSpec.Scope.get -> AgentSdk.BehaviorTree.CountScope
+AgentSdk.BehaviorTree.BehaviorCountSpec.Scope.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffEntry
+AgentSdk.BehaviorTree.BehaviorDiffEntry.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorDiffEntry!
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Address.get -> string!
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Address.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffEntry.BehaviorDiffEntry(string! Kind, string! Address, string! Detail) -> void
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Deconstruct(out string! Kind, out string! Address, out string! Detail) -> void
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Detail.get -> string!
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Detail.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Equals(AgentSdk.BehaviorTree.BehaviorDiffEntry? other) -> bool
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Kind.get -> string!
+AgentSdk.BehaviorTree.BehaviorDiffEntry.Kind.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffReport
+AgentSdk.BehaviorTree.BehaviorDiffReport.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorDiffReport!
+AgentSdk.BehaviorTree.BehaviorDiffReport.BehaviorDiffReport(bool HasChanges, string! Summary, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorDiffEntry!>! Entries) -> void
+AgentSdk.BehaviorTree.BehaviorDiffReport.Deconstruct(out bool HasChanges, out string! Summary, out System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorDiffEntry!>! Entries) -> void
+AgentSdk.BehaviorTree.BehaviorDiffReport.Entries.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorDiffEntry!>!
+AgentSdk.BehaviorTree.BehaviorDiffReport.Entries.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffReport.Equals(AgentSdk.BehaviorTree.BehaviorDiffReport? other) -> bool
+AgentSdk.BehaviorTree.BehaviorDiffReport.HasChanges.get -> bool
+AgentSdk.BehaviorTree.BehaviorDiffReport.HasChanges.init -> void
+AgentSdk.BehaviorTree.BehaviorDiffReport.Summary.get -> string!
+AgentSdk.BehaviorTree.BehaviorDiffReport.Summary.init -> void
+AgentSdk.BehaviorTree.BehaviorEffect
+AgentSdk.BehaviorTree.BehaviorEffect.BehaviorEffect() -> void
+AgentSdk.BehaviorTree.BehaviorEffect.BehaviorEffect(AgentSdk.BehaviorTree.BehaviorEffect! original) -> void
+AgentSdk.BehaviorTree.BehaviorInput
+AgentSdk.BehaviorTree.BehaviorInput.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorInput!
+AgentSdk.BehaviorTree.BehaviorInput.AddedArtifacts.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.BehaviorInput.AddedArtifacts.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.AtUtc.get -> System.DateTimeOffset?
+AgentSdk.BehaviorTree.BehaviorInput.AtUtc.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.BehaviorInput(string! Cue, string? TargetNodeId = null, string? PayloadJson = null, string? By = null, bool IsOwner = false, double? Confidence = null, decimal? CostSpentUsd = null, System.DateTimeOffset? AtUtc = null, System.Collections.Generic.IReadOnlyList<string!>? AddedArtifacts = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? SetVariables = null) -> void
+AgentSdk.BehaviorTree.BehaviorInput.By.get -> string?
+AgentSdk.BehaviorTree.BehaviorInput.By.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.Confidence.get -> double?
+AgentSdk.BehaviorTree.BehaviorInput.Confidence.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.CostSpentUsd.get -> decimal?
+AgentSdk.BehaviorTree.BehaviorInput.CostSpentUsd.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.Cue.get -> string!
+AgentSdk.BehaviorTree.BehaviorInput.Cue.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.Deconstruct(out string! Cue, out string? TargetNodeId, out string? PayloadJson, out string? By, out bool IsOwner, out double? Confidence, out decimal? CostSpentUsd, out System.DateTimeOffset? AtUtc, out System.Collections.Generic.IReadOnlyList<string!>? AddedArtifacts, out System.Collections.Generic.IReadOnlyDictionary<string!, string!>? SetVariables) -> void
+AgentSdk.BehaviorTree.BehaviorInput.Equals(AgentSdk.BehaviorTree.BehaviorInput? other) -> bool
+AgentSdk.BehaviorTree.BehaviorInput.IsOwner.get -> bool
+AgentSdk.BehaviorTree.BehaviorInput.IsOwner.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.PayloadJson.get -> string?
+AgentSdk.BehaviorTree.BehaviorInput.PayloadJson.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.SetVariables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+AgentSdk.BehaviorTree.BehaviorInput.SetVariables.init -> void
+AgentSdk.BehaviorTree.BehaviorInput.TargetNodeId.get -> string?
+AgentSdk.BehaviorTree.BehaviorInput.TargetNodeId.init -> void
+AgentSdk.BehaviorTree.BehaviorJsonSerializer
+AgentSdk.BehaviorTree.BehaviorLeafHandlerAttribute
+AgentSdk.BehaviorTree.BehaviorLeafHandlerAttribute.BehaviorLeafHandlerAttribute(string! payloadType) -> void
+AgentSdk.BehaviorTree.BehaviorLeafHandlerAttribute.PayloadType.get -> string!
+AgentSdk.BehaviorTree.BehaviorLimits
+AgentSdk.BehaviorTree.BehaviorLimits.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorLimits!
+AgentSdk.BehaviorTree.BehaviorLimits.BehaviorLimits() -> void
+AgentSdk.BehaviorTree.BehaviorLimits.Equals(AgentSdk.BehaviorTree.BehaviorLimits? other) -> bool
+AgentSdk.BehaviorTree.BehaviorLimits.MaxStepsPerTick.get -> int
+AgentSdk.BehaviorTree.BehaviorLimits.MaxStepsPerTick.init -> void
+AgentSdk.BehaviorTree.BehaviorNode
+AgentSdk.BehaviorTree.BehaviorNode.BehaviorNode() -> void
+AgentSdk.BehaviorTree.BehaviorNode.BehaviorNode(AgentSdk.BehaviorTree.BehaviorNode! original) -> void
+AgentSdk.BehaviorTree.BehaviorNode.Counts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>?
+AgentSdk.BehaviorTree.BehaviorNode.Counts.init -> void
+AgentSdk.BehaviorTree.BehaviorNode.Doc.get -> string?
+AgentSdk.BehaviorTree.BehaviorNode.Doc.init -> void
+AgentSdk.BehaviorTree.BehaviorNode.Id.get -> string?
+AgentSdk.BehaviorTree.BehaviorNode.Id.init -> void
+AgentSdk.BehaviorTree.BehaviorProblem
+AgentSdk.BehaviorTree.BehaviorProblem.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorProblem!
+AgentSdk.BehaviorTree.BehaviorProblem.Address.get -> string!
+AgentSdk.BehaviorTree.BehaviorProblem.Address.init -> void
+AgentSdk.BehaviorTree.BehaviorProblem.BehaviorProblem(string! Code, string! Address, string! Message) -> void
+AgentSdk.BehaviorTree.BehaviorProblem.Code.get -> string!
+AgentSdk.BehaviorTree.BehaviorProblem.Code.init -> void
+AgentSdk.BehaviorTree.BehaviorProblem.Deconstruct(out string! Code, out string! Address, out string! Message) -> void
+AgentSdk.BehaviorTree.BehaviorProblem.Equals(AgentSdk.BehaviorTree.BehaviorProblem? other) -> bool
+AgentSdk.BehaviorTree.BehaviorProblem.Message.get -> string!
+AgentSdk.BehaviorTree.BehaviorProblem.Message.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase
+AgentSdk.BehaviorTree.BehaviorSimulationCase.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorSimulationCase!
+AgentSdk.BehaviorTree.BehaviorSimulationCase.BehaviorSimulationCase(string! Name, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorInput!>! Inputs, string? ExpectedTerminalOutcome = null, System.Collections.Generic.IReadOnlyList<string!>? ExpectedActiveLeaves = null, System.Collections.Generic.IReadOnlyList<string!>? ExpectedPassedGates = null) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Deconstruct(out string! Name, out System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorInput!>! Inputs, out string? ExpectedTerminalOutcome, out System.Collections.Generic.IReadOnlyList<string!>? ExpectedActiveLeaves, out System.Collections.Generic.IReadOnlyList<string!>? ExpectedPassedGates) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Equals(AgentSdk.BehaviorTree.BehaviorSimulationCase? other) -> bool
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedActiveLeaves.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedActiveLeaves.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedPassedGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedPassedGates.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedTerminalOutcome.get -> string?
+AgentSdk.BehaviorTree.BehaviorSimulationCase.ExpectedTerminalOutcome.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Inputs.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorInput!>!
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Inputs.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Name.get -> string!
+AgentSdk.BehaviorTree.BehaviorSimulationCase.Name.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorSimulationCaseResult!
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.BehaviorSimulationCaseResult(string! Name, bool Passed, string? FailureReason, AgentSdk.BehaviorTree.BehaviorState! FinalState, int TotalEffects) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Deconstruct(out string! Name, out bool Passed, out string? FailureReason, out AgentSdk.BehaviorTree.BehaviorState! FinalState, out int TotalEffects) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Equals(AgentSdk.BehaviorTree.BehaviorSimulationCaseResult? other) -> bool
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.FailureReason.get -> string?
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.FailureReason.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.FinalState.get -> AgentSdk.BehaviorTree.BehaviorState!
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.FinalState.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Name.get -> string!
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Name.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Passed.get -> bool
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Passed.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.TotalEffects.get -> int
+AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.TotalEffects.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationReport
+AgentSdk.BehaviorTree.BehaviorSimulationReport.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorSimulationReport!
+AgentSdk.BehaviorTree.BehaviorSimulationReport.AllPassed.get -> bool
+AgentSdk.BehaviorTree.BehaviorSimulationReport.AllPassed.init -> void
+AgentSdk.BehaviorTree.BehaviorSimulationReport.BehaviorSimulationReport(bool AllPassed, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorSimulationCaseResult!>! Results) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationReport.Deconstruct(out bool AllPassed, out System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorSimulationCaseResult!>! Results) -> void
+AgentSdk.BehaviorTree.BehaviorSimulationReport.Equals(AgentSdk.BehaviorTree.BehaviorSimulationReport? other) -> bool
+AgentSdk.BehaviorTree.BehaviorSimulationReport.Results.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorSimulationCaseResult!>!
+AgentSdk.BehaviorTree.BehaviorSimulationReport.Results.init -> void
+AgentSdk.BehaviorTree.BehaviorState
+AgentSdk.BehaviorTree.BehaviorState.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorState!
+AgentSdk.BehaviorTree.BehaviorState.ActiveLeaves.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.ActiveLeafCursor>!
+AgentSdk.BehaviorTree.BehaviorState.ActiveLeaves.init -> void
+AgentSdk.BehaviorTree.BehaviorState.BehaviorState() -> void
+AgentSdk.BehaviorTree.BehaviorState.CompositeProgress.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.BehaviorTree.BehaviorState.CompositeProgress.init -> void
+AgentSdk.BehaviorTree.BehaviorState.Equals(AgentSdk.BehaviorTree.BehaviorState? other) -> bool
+AgentSdk.BehaviorTree.BehaviorState.FiredOnce.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.BehaviorTree.BehaviorState.FiredOnce.init -> void
+AgentSdk.BehaviorTree.BehaviorState.FlowHash.get -> string?
+AgentSdk.BehaviorTree.BehaviorState.FlowHash.init -> void
+AgentSdk.BehaviorTree.BehaviorState.FlowId.get -> string?
+AgentSdk.BehaviorTree.BehaviorState.FlowId.init -> void
+AgentSdk.BehaviorTree.BehaviorState.FlowVersion.get -> string?
+AgentSdk.BehaviorTree.BehaviorState.FlowVersion.init -> void
+AgentSdk.BehaviorTree.BehaviorState.IsCompleted.get -> bool
+AgentSdk.BehaviorTree.BehaviorState.IsCompleted.init -> void
+AgentSdk.BehaviorTree.BehaviorState.IsParked.get -> bool
+AgentSdk.BehaviorTree.BehaviorState.IsParked.init -> void
+AgentSdk.BehaviorTree.BehaviorState.LastUpdatedUnixMs.get -> long
+AgentSdk.BehaviorTree.BehaviorState.LastUpdatedUnixMs.init -> void
+AgentSdk.BehaviorTree.BehaviorState.ParkedLeaves.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.ActiveLeafCursor>!
+AgentSdk.BehaviorTree.BehaviorState.ParkedLeaves.init -> void
+AgentSdk.BehaviorTree.BehaviorState.PassedGates.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.BehaviorTree.BehaviorState.PassedGates.init -> void
+AgentSdk.BehaviorTree.BehaviorState.PresentArtifacts.get -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.BehaviorTree.BehaviorState.PresentArtifacts.init -> void
+AgentSdk.BehaviorTree.BehaviorState.RemainingBudgetUsd.get -> decimal
+AgentSdk.BehaviorTree.BehaviorState.RemainingBudgetUsd.init -> void
+AgentSdk.BehaviorTree.BehaviorState.SpentCounts.get -> System.Collections.Generic.IReadOnlyDictionary<string!, int>!
+AgentSdk.BehaviorTree.BehaviorState.SpentCounts.init -> void
+AgentSdk.BehaviorTree.BehaviorState.TerminalOutcome.get -> string?
+AgentSdk.BehaviorTree.BehaviorState.TerminalOutcome.init -> void
+AgentSdk.BehaviorTree.BehaviorState.Variables.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+AgentSdk.BehaviorTree.BehaviorState.Variables.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.BehaviorStepResult() -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.BehaviorStepResult(TState NextState, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! Effects, System.Collections.Generic.IReadOnlyList<string!>! FiredAddresses, int StepsSpent, bool WasRejected = false, string? RejectionReason = null) -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.Deconstruct(out TState NextState, out System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! Effects, out System.Collections.Generic.IReadOnlyList<string!>! FiredAddresses, out int StepsSpent, out bool WasRejected, out string? RejectionReason) -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.Effects.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>!
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.Effects.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.Equals(AgentSdk.BehaviorTree.BehaviorStepResult<TState> other) -> bool
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.FiredAddresses.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.FiredAddresses.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.NextState.get -> TState
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.NextState.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.RejectionReason.get -> string?
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.RejectionReason.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.StepsSpent.get -> int
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.StepsSpent.init -> void
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.WasRejected.get -> bool
+AgentSdk.BehaviorTree.BehaviorStepResult<TState>.WasRejected.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall
+AgentSdk.BehaviorTree.BehaviorTapCall.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorTapCall!
+AgentSdk.BehaviorTree.BehaviorTapCall.BehaviorTapCall(AgentSdk.BehaviorTree.BehaviorTreeDefinition! Definition, AgentSdk.BehaviorTree.BehaviorState! InputState, AgentSdk.BehaviorTree.BehaviorInput! Input, AgentSdk.BehaviorTree.BehaviorStepResult<AgentSdk.BehaviorTree.BehaviorState!>? Result = null, System.TimeSpan Duration = default(System.TimeSpan), bool BudgetExceeded = false) -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.BudgetExceeded.get -> bool
+AgentSdk.BehaviorTree.BehaviorTapCall.BudgetExceeded.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.Deconstruct(out AgentSdk.BehaviorTree.BehaviorTreeDefinition! Definition, out AgentSdk.BehaviorTree.BehaviorState! InputState, out AgentSdk.BehaviorTree.BehaviorInput! Input, out AgentSdk.BehaviorTree.BehaviorStepResult<AgentSdk.BehaviorTree.BehaviorState!>? Result, out System.TimeSpan Duration, out bool BudgetExceeded) -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.Definition.get -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+AgentSdk.BehaviorTree.BehaviorTapCall.Definition.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.Duration.get -> System.TimeSpan
+AgentSdk.BehaviorTree.BehaviorTapCall.Duration.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.Equals(AgentSdk.BehaviorTree.BehaviorTapCall? other) -> bool
+AgentSdk.BehaviorTree.BehaviorTapCall.Input.get -> AgentSdk.BehaviorTree.BehaviorInput!
+AgentSdk.BehaviorTree.BehaviorTapCall.Input.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.InputState.get -> AgentSdk.BehaviorTree.BehaviorState!
+AgentSdk.BehaviorTree.BehaviorTapCall.InputState.init -> void
+AgentSdk.BehaviorTree.BehaviorTapCall.Result.get -> AgentSdk.BehaviorTree.BehaviorStepResult<AgentSdk.BehaviorTree.BehaviorState!>?
+AgentSdk.BehaviorTree.BehaviorTapCall.Result.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeCapabilityBinder
+AgentSdk.BehaviorTree.BehaviorTreeDefinition
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.BehaviorTreeDefinition() -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.ComputeHash() -> string!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Doc.get -> string?
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Doc.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Equals(AgentSdk.BehaviorTree.BehaviorTreeDefinition? other) -> bool
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Id.get -> string!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Id.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Limits.get -> AgentSdk.BehaviorTree.BehaviorLimits!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Limits.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Nodes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorNode!>!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Nodes.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.ParentFlowHash.get -> string?
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.ParentFlowHash.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Root.get -> AgentSdk.BehaviorTree.BehaviorNode!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Root.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Version.get -> string!
+AgentSdk.BehaviorTree.BehaviorTreeDefinition.Version.init -> void
+AgentSdk.BehaviorTree.BehaviorTreeDiffer
+AgentSdk.BehaviorTree.BehaviorTreeEngine
+AgentSdk.BehaviorTree.BehaviorTreeEngine.BehaviorTreeEngine() -> void
+AgentSdk.BehaviorTree.BehaviorTreeEngine.Compile(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> AgentSdk.BehaviorTree.IBehaviorFlow!
+AgentSdk.BehaviorTree.BehaviorTreeEngine.EvaluateChoice(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState, AgentSdk.BehaviorTree.BehaviorInput! input) -> AgentSdk.BehaviorTree.ChoiceEvaluationResult!
+AgentSdk.BehaviorTree.BehaviorTreeEngine.GetLegalCues(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.BehaviorTreeEngine.Start(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null) -> (AgentSdk.BehaviorTree.BehaviorState! State, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! Effects)
+AgentSdk.BehaviorTree.BehaviorTreeEngine.Step(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState, AgentSdk.BehaviorTree.BehaviorInput! input) -> AgentSdk.BehaviorTree.BehaviorStepResult<AgentSdk.BehaviorTree.BehaviorState!>
+AgentSdk.BehaviorTree.BehaviorTreeRenderer
+AgentSdk.BehaviorTree.BehaviorTreeSimulator
+AgentSdk.BehaviorTree.BehaviorTreeTap
+AgentSdk.BehaviorTree.BehaviorTreeTap.Answers.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorTapCall!>!
+AgentSdk.BehaviorTree.BehaviorTreeTap.BudgetExceeded.get -> bool
+AgentSdk.BehaviorTree.BehaviorTreeTap.Calls.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorTapCall!>!
+AgentSdk.BehaviorTree.BehaviorTreeTap.Dispose() -> void
+AgentSdk.BehaviorTree.BehaviorTreeTap.SubstituteFault.get -> System.Exception?
+AgentSdk.BehaviorTree.BehaviorTreeValidator
+AgentSdk.BehaviorTree.BehaviorValidationReport
+AgentSdk.BehaviorTree.BehaviorValidationReport.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorValidationReport!
+AgentSdk.BehaviorTree.BehaviorValidationReport.BehaviorValidationReport(bool IsValid, int MaxTickStepBound, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorProblem!>! Problems) -> void
+AgentSdk.BehaviorTree.BehaviorValidationReport.Deconstruct(out bool IsValid, out int MaxTickStepBound, out System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorProblem!>! Problems) -> void
+AgentSdk.BehaviorTree.BehaviorValidationReport.Equals(AgentSdk.BehaviorTree.BehaviorValidationReport? other) -> bool
+AgentSdk.BehaviorTree.BehaviorValidationReport.IsValid.get -> bool
+AgentSdk.BehaviorTree.BehaviorValidationReport.IsValid.init -> void
+AgentSdk.BehaviorTree.BehaviorValidationReport.MaxTickStepBound.get -> int
+AgentSdk.BehaviorTree.BehaviorValidationReport.MaxTickStepBound.init -> void
+AgentSdk.BehaviorTree.BehaviorValidationReport.Problems.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorProblem!>!
+AgentSdk.BehaviorTree.BehaviorValidationReport.Problems.init -> void
+AgentSdk.BehaviorTree.Bt
+AgentSdk.BehaviorTree.CancelAgentEffect
+AgentSdk.BehaviorTree.CancelAgentEffect.CancelAgentEffect(string! NodeId, string! Reason) -> void
+AgentSdk.BehaviorTree.CancelAgentEffect.Deconstruct(out string! NodeId, out string! Reason) -> void
+AgentSdk.BehaviorTree.CancelAgentEffect.Equals(AgentSdk.BehaviorTree.CancelAgentEffect? other) -> bool
+AgentSdk.BehaviorTree.CancelAgentEffect.NodeId.get -> string!
+AgentSdk.BehaviorTree.CancelAgentEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.CancelAgentEffect.Reason.get -> string!
+AgentSdk.BehaviorTree.CancelAgentEffect.Reason.init -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.<Clone>$() -> AgentSdk.BehaviorTree.ChoiceEvaluationResult!
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.Accepted.get -> bool
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.Accepted.init -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.ChoiceEvaluationResult(bool Accepted, string? NextSummary, string? GuardError, System.Collections.Generic.IReadOnlyList<string!>! LegalCues) -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.Deconstruct(out bool Accepted, out string? NextSummary, out string? GuardError, out System.Collections.Generic.IReadOnlyList<string!>! LegalCues) -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.Equals(AgentSdk.BehaviorTree.ChoiceEvaluationResult? other) -> bool
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.GuardError.get -> string?
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.GuardError.init -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.LegalCues.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.LegalCues.init -> void
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.NextSummary.get -> string?
+AgentSdk.BehaviorTree.ChoiceEvaluationResult.NextSummary.init -> void
+AgentSdk.BehaviorTree.CompleteRunEffect
+AgentSdk.BehaviorTree.CompleteRunEffect.CompleteRunEffect(string! Outcome, string! NodeId) -> void
+AgentSdk.BehaviorTree.CompleteRunEffect.Deconstruct(out string! Outcome, out string! NodeId) -> void
+AgentSdk.BehaviorTree.CompleteRunEffect.Equals(AgentSdk.BehaviorTree.CompleteRunEffect? other) -> bool
+AgentSdk.BehaviorTree.CompleteRunEffect.NodeId.get -> string!
+AgentSdk.BehaviorTree.CompleteRunEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.CompleteRunEffect.Outcome.get -> string!
+AgentSdk.BehaviorTree.CompleteRunEffect.Outcome.init -> void
+AgentSdk.BehaviorTree.CountScope
+AgentSdk.BehaviorTree.CountScope.Node = 1 -> AgentSdk.BehaviorTree.CountScope
+AgentSdk.BehaviorTree.CountScope.Run = 2 -> AgentSdk.BehaviorTree.CountScope
+AgentSdk.BehaviorTree.CuePattern
+AgentSdk.BehaviorTree.CuePattern.CuePattern() -> void
+AgentSdk.BehaviorTree.CuePattern.CuePattern(System.Collections.Generic.IReadOnlyList<string!>! cues) -> void
+AgentSdk.BehaviorTree.CuePattern.Cues.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.CuePattern.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! Cues) -> void
+AgentSdk.BehaviorTree.CuePattern.Equals(AgentSdk.BehaviorTree.CuePattern other) -> bool
+AgentSdk.BehaviorTree.CuePattern.Values.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.DirectiveNode
+AgentSdk.BehaviorTree.DirectiveNode.ClearPassedGates.get -> bool
+AgentSdk.BehaviorTree.DirectiveNode.ClearPassedGates.init -> void
+AgentSdk.BehaviorTree.DirectiveNode.DirectiveNode() -> void
+AgentSdk.BehaviorTree.DirectiveNode.Equals(AgentSdk.BehaviorTree.DirectiveNode? other) -> bool
+AgentSdk.BehaviorTree.DirectiveNode.MarkGatePassed.get -> string?
+AgentSdk.BehaviorTree.DirectiveNode.MarkGatePassed.init -> void
+AgentSdk.BehaviorTree.DirectiveNode.Reason.get -> string?
+AgentSdk.BehaviorTree.DirectiveNode.Reason.init -> void
+AgentSdk.BehaviorTree.DirectiveNode.Spends.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.DirectiveNode.Spends.init -> void
+AgentSdk.BehaviorTree.DirectiveNode.Then.get -> AgentSdk.BehaviorTree.NextTarget
+AgentSdk.BehaviorTree.DirectiveNode.Then.init -> void
+AgentSdk.BehaviorTree.EscalateEffect
+AgentSdk.BehaviorTree.EscalateEffect.Deconstruct(out string! Reason, out string! NodeId) -> void
+AgentSdk.BehaviorTree.EscalateEffect.Equals(AgentSdk.BehaviorTree.EscalateEffect? other) -> bool
+AgentSdk.BehaviorTree.EscalateEffect.EscalateEffect(string! Reason, string! NodeId) -> void
+AgentSdk.BehaviorTree.EscalateEffect.NodeId.get -> string!
+AgentSdk.BehaviorTree.EscalateEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.EscalateEffect.Reason.get -> string!
+AgentSdk.BehaviorTree.EscalateEffect.Reason.init -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect
+AgentSdk.BehaviorTree.EvaluateGateEffect.Deconstruct(out string! GateName, out string! NodeId) -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.Equals(AgentSdk.BehaviorTree.EvaluateGateEffect? other) -> bool
+AgentSdk.BehaviorTree.EvaluateGateEffect.EvaluateGateEffect(string! GateName, string! NodeId) -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.GateName.get -> string!
+AgentSdk.BehaviorTree.EvaluateGateEffect.GateName.init -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.NodeId.get -> string!
+AgentSdk.BehaviorTree.EvaluateGateEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.FallbackNode
+AgentSdk.BehaviorTree.FallbackNode.Children.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorChild>!
+AgentSdk.BehaviorTree.FallbackNode.Children.init -> void
+AgentSdk.BehaviorTree.FallbackNode.Equals(AgentSdk.BehaviorTree.FallbackNode? other) -> bool
+AgentSdk.BehaviorTree.FallbackNode.FallbackNode() -> void
+AgentSdk.BehaviorTree.FallbackNode.Otherwise.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.FallbackNode.Otherwise.init -> void
+AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Abort = 8 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Complete = 6 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Escalate = 7 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Fail = 2 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Park = 4 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Resume = 5 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Retry = 3 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.FlowDirective.Succeed = 1 -> AgentSdk.BehaviorTree.FlowDirective
+AgentSdk.BehaviorTree.GateNode
+AgentSdk.BehaviorTree.GateNode.ClearGatesOnFail.get -> bool
+AgentSdk.BehaviorTree.GateNode.ClearGatesOnFail.init -> void
+AgentSdk.BehaviorTree.GateNode.Equals(AgentSdk.BehaviorTree.GateNode? other) -> bool
+AgentSdk.BehaviorTree.GateNode.FailCue.get -> string!
+AgentSdk.BehaviorTree.GateNode.FailCue.init -> void
+AgentSdk.BehaviorTree.GateNode.GateName.get -> string!
+AgentSdk.BehaviorTree.GateNode.GateName.init -> void
+AgentSdk.BehaviorTree.GateNode.GateNode() -> void
+AgentSdk.BehaviorTree.GateNode.MarkGateOnPass.get -> bool
+AgentSdk.BehaviorTree.GateNode.MarkGateOnPass.init -> void
+AgentSdk.BehaviorTree.GateNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.GateNode.OnFail.init -> void
+AgentSdk.BehaviorTree.GateNode.PassCue.get -> string!
+AgentSdk.BehaviorTree.GateNode.PassCue.init -> void
+AgentSdk.BehaviorTree.GateNode.RequiresGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.GateNode.RequiresGates.init -> void
+AgentSdk.BehaviorTree.GateNode.SpendOnFail.get -> string?
+AgentSdk.BehaviorTree.GateNode.SpendOnFail.init -> void
+AgentSdk.BehaviorTree.GeneratedBehaviorTreeAttribute
+AgentSdk.BehaviorTree.GeneratedBehaviorTreeAttribute.GeneratedBehaviorTreeAttribute(string! jsonOrPath) -> void
+AgentSdk.BehaviorTree.GeneratedBehaviorTreeAttribute.JsonOrPath.get -> string!
+AgentSdk.BehaviorTree.IBehaviorFlow
+AgentSdk.BehaviorTree.IBehaviorFlow.EvaluateChoice(AgentSdk.BehaviorTree.BehaviorState! currentState, AgentSdk.BehaviorTree.BehaviorInput! input) -> AgentSdk.BehaviorTree.ChoiceEvaluationResult!
+AgentSdk.BehaviorTree.IBehaviorFlow.GetLegalCues(AgentSdk.BehaviorTree.BehaviorState! currentState) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.IBehaviorFlow.RenderBlueprint(System.Func<string!, string?>? annotateAddress = null) -> string!
+AgentSdk.BehaviorTree.IBehaviorTreeEngine
+AgentSdk.BehaviorTree.IBehaviorTreeEngine.Compile(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> AgentSdk.BehaviorTree.IBehaviorFlow!
+AgentSdk.BehaviorTree.IBehaviorTreeEngine.EvaluateChoice(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState, AgentSdk.BehaviorTree.BehaviorInput! input) -> AgentSdk.BehaviorTree.ChoiceEvaluationResult!
+AgentSdk.BehaviorTree.IBehaviorTreeEngine.GetLegalCues(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState) -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.IBehaviorTreeEngine.Start(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null) -> (AgentSdk.BehaviorTree.BehaviorState! State, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! Effects)
+AgentSdk.BehaviorTree.IBehaviorTreeEngine.Step(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorState! currentState, AgentSdk.BehaviorTree.BehaviorInput! input) -> AgentSdk.BehaviorTree.BehaviorStepResult<AgentSdk.BehaviorTree.BehaviorState!>
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.DeserializeInput(string! json) -> TInput
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.DeserializeState(string! json) -> TState
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.FlowHash.get -> string!
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.FlowId.get -> string!
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.FlowVersion.get -> string!
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.SerializeInput(TInput input) -> string!
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.SerializeState(TState state) -> string!
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.Start(decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null) -> (TState State, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! Effects)
+AgentSdk.BehaviorTree.IRunReducer<TState, TInput>.Step(TState currentState, TInput input) -> AgentSdk.BehaviorTree.BehaviorStepResult<TState>
+AgentSdk.BehaviorTree.MermaidBehaviorTreeExporter
+AgentSdk.BehaviorTree.NextTarget
+AgentSdk.BehaviorTree.NextTarget.Deconstruct(out AgentSdk.BehaviorTree.FlowDirective? Directive, out string? TargetNodeName) -> void
+AgentSdk.BehaviorTree.NextTarget.Directive.get -> AgentSdk.BehaviorTree.FlowDirective?
+AgentSdk.BehaviorTree.NextTarget.Directive.init -> void
+AgentSdk.BehaviorTree.NextTarget.Equals(AgentSdk.BehaviorTree.NextTarget other) -> bool
+AgentSdk.BehaviorTree.NextTarget.IsNodeRef.get -> bool
+AgentSdk.BehaviorTree.NextTarget.NextTarget() -> void
+AgentSdk.BehaviorTree.NextTarget.NextTarget(AgentSdk.BehaviorTree.FlowDirective? Directive, string? TargetNodeName) -> void
+AgentSdk.BehaviorTree.NextTarget.TargetNodeName.get -> string?
+AgentSdk.BehaviorTree.NextTarget.TargetNodeName.init -> void
+AgentSdk.BehaviorTree.NextTarget.ToTokenString() -> string!
+AgentSdk.BehaviorTree.NodeRef
+AgentSdk.BehaviorTree.NodeRef.Deconstruct(out string! Name) -> void
+AgentSdk.BehaviorTree.NodeRef.Equals(AgentSdk.BehaviorTree.NodeRef other) -> bool
+AgentSdk.BehaviorTree.NodeRef.Name.get -> string!
+AgentSdk.BehaviorTree.NodeRef.Name.init -> void
+AgentSdk.BehaviorTree.NodeRef.NodeRef() -> void
+AgentSdk.BehaviorTree.NodeRef.NodeRef(string! Name) -> void
+AgentSdk.BehaviorTree.OnceScope
+AgentSdk.BehaviorTree.OnceScope.Node = 1 -> AgentSdk.BehaviorTree.OnceScope
+AgentSdk.BehaviorTree.OnceScope.None = 0 -> AgentSdk.BehaviorTree.OnceScope
+AgentSdk.BehaviorTree.OnceScope.Run = 2 -> AgentSdk.BehaviorTree.OnceScope
+AgentSdk.BehaviorTree.ParallelJoinMode
+AgentSdk.BehaviorTree.ParallelJoinMode.All = 1 -> AgentSdk.BehaviorTree.ParallelJoinMode
+AgentSdk.BehaviorTree.ParallelJoinMode.Any = 2 -> AgentSdk.BehaviorTree.ParallelJoinMode
+AgentSdk.BehaviorTree.ParallelJoinMode.Quorum = 3 -> AgentSdk.BehaviorTree.ParallelJoinMode
+AgentSdk.BehaviorTree.ParallelNode
+AgentSdk.BehaviorTree.ParallelNode.Children.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorChild>!
+AgentSdk.BehaviorTree.ParallelNode.Children.init -> void
+AgentSdk.BehaviorTree.ParallelNode.Equals(AgentSdk.BehaviorTree.ParallelNode? other) -> bool
+AgentSdk.BehaviorTree.ParallelNode.Join.get -> AgentSdk.BehaviorTree.ParallelJoinMode
+AgentSdk.BehaviorTree.ParallelNode.Join.init -> void
+AgentSdk.BehaviorTree.ParallelNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.ParallelNode.OnFail.init -> void
+AgentSdk.BehaviorTree.ParallelNode.ParallelNode() -> void
+AgentSdk.BehaviorTree.ParallelNode.Quorum.get -> int
+AgentSdk.BehaviorTree.ParallelNode.Quorum.init -> void
+AgentSdk.BehaviorTree.ParallelNode.SpendOnFail.get -> string?
+AgentSdk.BehaviorTree.ParallelNode.SpendOnFail.init -> void
+AgentSdk.BehaviorTree.ParkForHumanEffect
+AgentSdk.BehaviorTree.ParkForHumanEffect.Deconstruct(out string! Reason, out string! ParkedSummary) -> void
+AgentSdk.BehaviorTree.ParkForHumanEffect.Equals(AgentSdk.BehaviorTree.ParkForHumanEffect? other) -> bool
+AgentSdk.BehaviorTree.ParkForHumanEffect.ParkForHumanEffect(string! Reason, string! ParkedSummary) -> void
+AgentSdk.BehaviorTree.ParkForHumanEffect.ParkedSummary.get -> string!
+AgentSdk.BehaviorTree.ParkForHumanEffect.ParkedSummary.init -> void
+AgentSdk.BehaviorTree.ParkForHumanEffect.Reason.get -> string!
+AgentSdk.BehaviorTree.ParkForHumanEffect.Reason.init -> void
+AgentSdk.BehaviorTree.RuleNode
+AgentSdk.BehaviorTree.RuleNode.BudgetCostUsd.get -> decimal?
+AgentSdk.BehaviorTree.RuleNode.BudgetCostUsd.init -> void
+AgentSdk.BehaviorTree.RuleNode.ByOwner.get -> bool
+AgentSdk.BehaviorTree.RuleNode.ByOwner.init -> void
+AgentSdk.BehaviorTree.RuleNode.ClearPassedGates.get -> bool
+AgentSdk.BehaviorTree.RuleNode.ClearPassedGates.init -> void
+AgentSdk.BehaviorTree.RuleNode.Equals(AgentSdk.BehaviorTree.RuleNode? other) -> bool
+AgentSdk.BehaviorTree.RuleNode.Guard.get -> string?
+AgentSdk.BehaviorTree.RuleNode.Guard.init -> void
+AgentSdk.BehaviorTree.RuleNode.MarkGatePassed.get -> string?
+AgentSdk.BehaviorTree.RuleNode.MarkGatePassed.init -> void
+AgentSdk.BehaviorTree.RuleNode.Once.get -> AgentSdk.BehaviorTree.OnceScope
+AgentSdk.BehaviorTree.RuleNode.Once.init -> void
+AgentSdk.BehaviorTree.RuleNode.Reason.get -> string?
+AgentSdk.BehaviorTree.RuleNode.Reason.init -> void
+AgentSdk.BehaviorTree.RuleNode.RequiredArtifact.get -> string?
+AgentSdk.BehaviorTree.RuleNode.RequiredArtifact.init -> void
+AgentSdk.BehaviorTree.RuleNode.RequiresGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.RuleNode.RequiresGates.init -> void
+AgentSdk.BehaviorTree.RuleNode.RuleNode() -> void
+AgentSdk.BehaviorTree.RuleNode.Spends.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.BehaviorTree.RuleNode.Spends.init -> void
+AgentSdk.BehaviorTree.RuleNode.Then.get -> AgentSdk.BehaviorTree.NextTarget
+AgentSdk.BehaviorTree.RuleNode.Then.init -> void
+AgentSdk.BehaviorTree.RuleNode.When.get -> AgentSdk.BehaviorTree.CuePattern
+AgentSdk.BehaviorTree.RuleNode.When.init -> void
+AgentSdk.BehaviorTree.SelectNode
+AgentSdk.BehaviorTree.SelectNode.Children.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorChild>!
+AgentSdk.BehaviorTree.SelectNode.Children.init -> void
+AgentSdk.BehaviorTree.SelectNode.Equals(AgentSdk.BehaviorTree.SelectNode? other) -> bool
+AgentSdk.BehaviorTree.SelectNode.SelectNode() -> void
+AgentSdk.BehaviorTree.SequenceNode
+AgentSdk.BehaviorTree.SequenceNode.Children.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorChild>!
+AgentSdk.BehaviorTree.SequenceNode.Children.init -> void
+AgentSdk.BehaviorTree.SequenceNode.Equals(AgentSdk.BehaviorTree.SequenceNode? other) -> bool
+AgentSdk.BehaviorTree.SequenceNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
+AgentSdk.BehaviorTree.SequenceNode.OnFail.init -> void
+AgentSdk.BehaviorTree.SequenceNode.SequenceNode() -> void
+AgentSdk.BehaviorTree.SoftwareFactoryFlows
+AgentSdk.BehaviorTree.SpawnAgentEffect
+AgentSdk.BehaviorTree.SpawnAgentEffect.AgentSlug.get -> string!
+AgentSdk.BehaviorTree.SpawnAgentEffect.AgentSlug.init -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.Deconstruct(out string! AgentSlug, out string! NodeId, out string? PromptTemplate, out string! SessionMode) -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.Equals(AgentSdk.BehaviorTree.SpawnAgentEffect? other) -> bool
+AgentSdk.BehaviorTree.SpawnAgentEffect.NodeId.get -> string!
+AgentSdk.BehaviorTree.SpawnAgentEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.PromptTemplate.get -> string?
+AgentSdk.BehaviorTree.SpawnAgentEffect.PromptTemplate.init -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.SessionMode.get -> string!
+AgentSdk.BehaviorTree.SpawnAgentEffect.SessionMode.init -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.SpawnAgentEffect(string! AgentSlug, string! NodeId, string? PromptTemplate = null, string! SessionMode = "spawn") -> void
+AgentSdk.BehaviorTree.UseNode
+AgentSdk.BehaviorTree.UseNode.Equals(AgentSdk.BehaviorTree.UseNode? other) -> bool
+AgentSdk.BehaviorTree.UseNode.Target.get -> string!
+AgentSdk.BehaviorTree.UseNode.Target.init -> void
+AgentSdk.BehaviorTree.UseNode.UseNode() -> void
+abstract AgentSdk.BehaviorTree.BehaviorEffect.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorEffect!
+abstract AgentSdk.BehaviorTree.BehaviorNode.<Clone>$() -> AgentSdk.BehaviorTree.BehaviorNode!
+const AgentSdk.BehaviorTree.BehaviorLimits.DefaultMaxStepsPerTick = 10000 -> int
+override AgentSdk.BehaviorTree.ActiveLeafCursor.GetHashCode() -> int
+override AgentSdk.BehaviorTree.AgentNode.<Clone>$() -> AgentSdk.BehaviorTree.AgentNode!
+override AgentSdk.BehaviorTree.AgentNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.AgentNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.AgentNode.ToString() -> string!
+override AgentSdk.BehaviorTree.AwaitNode.<Clone>$() -> AgentSdk.BehaviorTree.AwaitNode!
+override AgentSdk.BehaviorTree.AwaitNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.AwaitNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.AwaitNode.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorChild.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorCountSpec.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorCountSpec.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorCountSpec.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorDiffEntry.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorDiffEntry.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorDiffEntry.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorDiffReport.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorDiffReport.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorDiffReport.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorInput.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorInput.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorInput.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorLimits.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorLimits.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorLimits.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorNode.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorProblem.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorProblem.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorProblem.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorSimulationCase.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorSimulationCase.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorSimulationCase.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorSimulationReport.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorSimulationReport.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorSimulationReport.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorState.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorState.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorState.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorStepResult<TState>.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorTapCall.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorTapCall.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorTapCall.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorTreeDefinition.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorTreeDefinition.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorTreeDefinition.ToString() -> string!
+override AgentSdk.BehaviorTree.BehaviorValidationReport.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.BehaviorValidationReport.GetHashCode() -> int
+override AgentSdk.BehaviorTree.BehaviorValidationReport.ToString() -> string!
+override AgentSdk.BehaviorTree.CancelAgentEffect.<Clone>$() -> AgentSdk.BehaviorTree.CancelAgentEffect!
+override AgentSdk.BehaviorTree.CancelAgentEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.CancelAgentEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.CancelAgentEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.ChoiceEvaluationResult.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.ChoiceEvaluationResult.GetHashCode() -> int
+override AgentSdk.BehaviorTree.ChoiceEvaluationResult.ToString() -> string!
+override AgentSdk.BehaviorTree.CompleteRunEffect.<Clone>$() -> AgentSdk.BehaviorTree.CompleteRunEffect!
+override AgentSdk.BehaviorTree.CompleteRunEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.CompleteRunEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.CompleteRunEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.CuePattern.GetHashCode() -> int
+override AgentSdk.BehaviorTree.DirectiveNode.<Clone>$() -> AgentSdk.BehaviorTree.DirectiveNode!
+override AgentSdk.BehaviorTree.DirectiveNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.DirectiveNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.DirectiveNode.ToString() -> string!
+override AgentSdk.BehaviorTree.EscalateEffect.<Clone>$() -> AgentSdk.BehaviorTree.EscalateEffect!
+override AgentSdk.BehaviorTree.EscalateEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.EscalateEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.EscalateEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.EvaluateGateEffect.<Clone>$() -> AgentSdk.BehaviorTree.EvaluateGateEffect!
+override AgentSdk.BehaviorTree.EvaluateGateEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.EvaluateGateEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.EvaluateGateEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.FallbackNode.<Clone>$() -> AgentSdk.BehaviorTree.FallbackNode!
+override AgentSdk.BehaviorTree.FallbackNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.FallbackNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.FallbackNode.ToString() -> string!
+override AgentSdk.BehaviorTree.GateNode.<Clone>$() -> AgentSdk.BehaviorTree.GateNode!
+override AgentSdk.BehaviorTree.GateNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.GateNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.GateNode.ToString() -> string!
+override AgentSdk.BehaviorTree.NextTarget.GetHashCode() -> int
+override AgentSdk.BehaviorTree.NextTarget.ToString() -> string!
+override AgentSdk.BehaviorTree.NodeRef.GetHashCode() -> int
+override AgentSdk.BehaviorTree.NodeRef.ToString() -> string!
+override AgentSdk.BehaviorTree.ParallelNode.<Clone>$() -> AgentSdk.BehaviorTree.ParallelNode!
+override AgentSdk.BehaviorTree.ParallelNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.ParallelNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.ParallelNode.ToString() -> string!
+override AgentSdk.BehaviorTree.ParkForHumanEffect.<Clone>$() -> AgentSdk.BehaviorTree.ParkForHumanEffect!
+override AgentSdk.BehaviorTree.ParkForHumanEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.ParkForHumanEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.ParkForHumanEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.RuleNode.<Clone>$() -> AgentSdk.BehaviorTree.RuleNode!
+override AgentSdk.BehaviorTree.RuleNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.RuleNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.RuleNode.ToString() -> string!
+override AgentSdk.BehaviorTree.SelectNode.<Clone>$() -> AgentSdk.BehaviorTree.SelectNode!
+override AgentSdk.BehaviorTree.SelectNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.SelectNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.SelectNode.ToString() -> string!
+override AgentSdk.BehaviorTree.SequenceNode.<Clone>$() -> AgentSdk.BehaviorTree.SequenceNode!
+override AgentSdk.BehaviorTree.SequenceNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.SequenceNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.SequenceNode.ToString() -> string!
+override AgentSdk.BehaviorTree.SpawnAgentEffect.<Clone>$() -> AgentSdk.BehaviorTree.SpawnAgentEffect!
+override AgentSdk.BehaviorTree.SpawnAgentEffect.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.SpawnAgentEffect.GetHashCode() -> int
+override AgentSdk.BehaviorTree.SpawnAgentEffect.ToString() -> string!
+override AgentSdk.BehaviorTree.UseNode.<Clone>$() -> AgentSdk.BehaviorTree.UseNode!
+override AgentSdk.BehaviorTree.UseNode.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.UseNode.GetHashCode() -> int
+override AgentSdk.BehaviorTree.UseNode.ToString() -> string!
+override sealed AgentSdk.BehaviorTree.AgentNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.AwaitNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.CancelAgentEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.CompleteRunEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.DirectiveNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.EscalateEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.EvaluateGateEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.FallbackNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.GateNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.ParallelNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.ParkForHumanEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.RuleNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.SelectNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.SequenceNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+override sealed AgentSdk.BehaviorTree.SpawnAgentEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+override sealed AgentSdk.BehaviorTree.UseNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+static AgentSdk.BehaviorTree.ActiveLeafCursor.operator !=(AgentSdk.BehaviorTree.ActiveLeafCursor left, AgentSdk.BehaviorTree.ActiveLeafCursor right) -> bool
+static AgentSdk.BehaviorTree.ActiveLeafCursor.operator ==(AgentSdk.BehaviorTree.ActiveLeafCursor left, AgentSdk.BehaviorTree.ActiveLeafCursor right) -> bool
+static AgentSdk.BehaviorTree.AgentNode.operator !=(AgentSdk.BehaviorTree.AgentNode? left, AgentSdk.BehaviorTree.AgentNode? right) -> bool
+static AgentSdk.BehaviorTree.AgentNode.operator ==(AgentSdk.BehaviorTree.AgentNode? left, AgentSdk.BehaviorTree.AgentNode? right) -> bool
+static AgentSdk.BehaviorTree.AwaitNode.operator !=(AgentSdk.BehaviorTree.AwaitNode? left, AgentSdk.BehaviorTree.AwaitNode? right) -> bool
+static AgentSdk.BehaviorTree.AwaitNode.operator ==(AgentSdk.BehaviorTree.AwaitNode? left, AgentSdk.BehaviorTree.AwaitNode? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorChild.FromNode(AgentSdk.BehaviorTree.BehaviorNode! node) -> AgentSdk.BehaviorTree.BehaviorChild
+static AgentSdk.BehaviorTree.BehaviorChild.FromRef(string! name) -> AgentSdk.BehaviorTree.BehaviorChild
+static AgentSdk.BehaviorTree.BehaviorChild.implicit operator AgentSdk.BehaviorTree.BehaviorChild(AgentSdk.BehaviorTree.BehaviorNode! node) -> AgentSdk.BehaviorTree.BehaviorChild
+static AgentSdk.BehaviorTree.BehaviorChild.implicit operator AgentSdk.BehaviorTree.BehaviorChild(AgentSdk.BehaviorTree.NodeRef nodeRef) -> AgentSdk.BehaviorTree.BehaviorChild
+static AgentSdk.BehaviorTree.BehaviorChild.implicit operator AgentSdk.BehaviorTree.BehaviorChild(string! name) -> AgentSdk.BehaviorTree.BehaviorChild
+static AgentSdk.BehaviorTree.BehaviorChild.operator !=(AgentSdk.BehaviorTree.BehaviorChild left, AgentSdk.BehaviorTree.BehaviorChild right) -> bool
+static AgentSdk.BehaviorTree.BehaviorChild.operator ==(AgentSdk.BehaviorTree.BehaviorChild left, AgentSdk.BehaviorTree.BehaviorChild right) -> bool
+static AgentSdk.BehaviorTree.BehaviorCountSpec.operator !=(AgentSdk.BehaviorTree.BehaviorCountSpec? left, AgentSdk.BehaviorTree.BehaviorCountSpec? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorCountSpec.operator ==(AgentSdk.BehaviorTree.BehaviorCountSpec? left, AgentSdk.BehaviorTree.BehaviorCountSpec? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorDiffEntry.operator !=(AgentSdk.BehaviorTree.BehaviorDiffEntry? left, AgentSdk.BehaviorTree.BehaviorDiffEntry? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorDiffEntry.operator ==(AgentSdk.BehaviorTree.BehaviorDiffEntry? left, AgentSdk.BehaviorTree.BehaviorDiffEntry? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorDiffReport.operator !=(AgentSdk.BehaviorTree.BehaviorDiffReport? left, AgentSdk.BehaviorTree.BehaviorDiffReport? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorDiffReport.operator ==(AgentSdk.BehaviorTree.BehaviorDiffReport? left, AgentSdk.BehaviorTree.BehaviorDiffReport? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorEffect.operator !=(AgentSdk.BehaviorTree.BehaviorEffect? left, AgentSdk.BehaviorTree.BehaviorEffect? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorEffect.operator ==(AgentSdk.BehaviorTree.BehaviorEffect? left, AgentSdk.BehaviorTree.BehaviorEffect? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorInput.operator !=(AgentSdk.BehaviorTree.BehaviorInput? left, AgentSdk.BehaviorTree.BehaviorInput? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorInput.operator ==(AgentSdk.BehaviorTree.BehaviorInput? left, AgentSdk.BehaviorTree.BehaviorInput? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.DeserializeDefinition(string! json) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.DeserializeInput(string! json) -> AgentSdk.BehaviorTree.BehaviorInput!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.DeserializeState(string! json) -> AgentSdk.BehaviorTree.BehaviorState!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.ExportDefinitionJsonSchema() -> string!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.Serialize(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> string!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.SerializeInput(AgentSdk.BehaviorTree.BehaviorInput! input) -> string!
+static AgentSdk.BehaviorTree.BehaviorJsonSerializer.SerializeState(AgentSdk.BehaviorTree.BehaviorState! state) -> string!
+static AgentSdk.BehaviorTree.BehaviorLimits.operator !=(AgentSdk.BehaviorTree.BehaviorLimits? left, AgentSdk.BehaviorTree.BehaviorLimits? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorLimits.operator ==(AgentSdk.BehaviorTree.BehaviorLimits? left, AgentSdk.BehaviorTree.BehaviorLimits? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorNode.operator !=(AgentSdk.BehaviorTree.BehaviorNode? left, AgentSdk.BehaviorTree.BehaviorNode? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorNode.operator ==(AgentSdk.BehaviorTree.BehaviorNode? left, AgentSdk.BehaviorTree.BehaviorNode? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorProblem.operator !=(AgentSdk.BehaviorTree.BehaviorProblem? left, AgentSdk.BehaviorTree.BehaviorProblem? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorProblem.operator ==(AgentSdk.BehaviorTree.BehaviorProblem? left, AgentSdk.BehaviorTree.BehaviorProblem? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationCase.operator !=(AgentSdk.BehaviorTree.BehaviorSimulationCase? left, AgentSdk.BehaviorTree.BehaviorSimulationCase? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationCase.operator ==(AgentSdk.BehaviorTree.BehaviorSimulationCase? left, AgentSdk.BehaviorTree.BehaviorSimulationCase? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.operator !=(AgentSdk.BehaviorTree.BehaviorSimulationCaseResult? left, AgentSdk.BehaviorTree.BehaviorSimulationCaseResult? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationCaseResult.operator ==(AgentSdk.BehaviorTree.BehaviorSimulationCaseResult? left, AgentSdk.BehaviorTree.BehaviorSimulationCaseResult? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationReport.operator !=(AgentSdk.BehaviorTree.BehaviorSimulationReport? left, AgentSdk.BehaviorTree.BehaviorSimulationReport? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorSimulationReport.operator ==(AgentSdk.BehaviorTree.BehaviorSimulationReport? left, AgentSdk.BehaviorTree.BehaviorSimulationReport? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorState.operator !=(AgentSdk.BehaviorTree.BehaviorState? left, AgentSdk.BehaviorTree.BehaviorState? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorState.operator ==(AgentSdk.BehaviorTree.BehaviorState? left, AgentSdk.BehaviorTree.BehaviorState? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorStepResult<TState>.operator !=(AgentSdk.BehaviorTree.BehaviorStepResult<TState> left, AgentSdk.BehaviorTree.BehaviorStepResult<TState> right) -> bool
+static AgentSdk.BehaviorTree.BehaviorStepResult<TState>.operator ==(AgentSdk.BehaviorTree.BehaviorStepResult<TState> left, AgentSdk.BehaviorTree.BehaviorStepResult<TState> right) -> bool
+static AgentSdk.BehaviorTree.BehaviorTapCall.operator !=(AgentSdk.BehaviorTree.BehaviorTapCall? left, AgentSdk.BehaviorTree.BehaviorTapCall? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorTapCall.operator ==(AgentSdk.BehaviorTree.BehaviorTapCall? left, AgentSdk.BehaviorTree.BehaviorTapCall? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorTreeCapabilityBinder.ApplyAgentCapabilities(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, System.Func<string!, bool>! doesAgentMutateWorkspace) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.BehaviorTreeDefinition.operator !=(AgentSdk.BehaviorTree.BehaviorTreeDefinition? left, AgentSdk.BehaviorTree.BehaviorTreeDefinition? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorTreeDefinition.operator ==(AgentSdk.BehaviorTree.BehaviorTreeDefinition? left, AgentSdk.BehaviorTree.BehaviorTreeDefinition? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorTreeDiffer.Diff(AgentSdk.BehaviorTree.BehaviorTreeDefinition! incumbent, AgentSdk.BehaviorTree.BehaviorTreeDefinition! candidate) -> AgentSdk.BehaviorTree.BehaviorDiffReport!
+static AgentSdk.BehaviorTree.BehaviorTreeRenderer.Render(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, System.Func<string!, string?>? annotateAddress = null) -> string!
+static AgentSdk.BehaviorTree.BehaviorTreeSimulator.Simulate(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorSimulationCase!>! cases, decimal initialBudgetUsd = 10.0, AgentSdk.BehaviorTree.IBehaviorTreeEngine? engine = null) -> AgentSdk.BehaviorTree.BehaviorSimulationReport!
+static AgentSdk.BehaviorTree.BehaviorTreeTap.Begin(System.Func<AgentSdk.BehaviorTree.BehaviorTapCall!, AgentSdk.BehaviorTree.BehaviorTapCall!>? substitute = null) -> AgentSdk.BehaviorTree.BehaviorTreeTap!
+static AgentSdk.BehaviorTree.BehaviorTreeValidator.Validate(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> AgentSdk.BehaviorTree.BehaviorValidationReport!
+static AgentSdk.BehaviorTree.BehaviorValidationReport.operator !=(AgentSdk.BehaviorTree.BehaviorValidationReport? left, AgentSdk.BehaviorTree.BehaviorValidationReport? right) -> bool
+static AgentSdk.BehaviorTree.BehaviorValidationReport.operator ==(AgentSdk.BehaviorTree.BehaviorValidationReport? left, AgentSdk.BehaviorTree.BehaviorValidationReport? right) -> bool
+static AgentSdk.BehaviorTree.Bt.Agent(string! agentSlug, string? id = null, string! sessionMode = "spawn", string? promptTemplate = null, bool mutatesWorkspace = false, System.Collections.Generic.IReadOnlyList<string!>? producesArtifacts = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! doneCue = "work.ok", string? failCue = "work.fail", string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null) -> AgentSdk.BehaviorTree.AgentNode!
+static AgentSdk.BehaviorTree.Bt.Await(string? gateName = null, string? reason = null, string? id = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, AgentSdk.BehaviorTree.NextTarget? otherwise = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, string? doc = null, params AgentSdk.BehaviorTree.RuleNode![]! branches) -> AgentSdk.BehaviorTree.AwaitNode!
+static AgentSdk.BehaviorTree.Bt.Count(int cap, AgentSdk.BehaviorTree.CountScope scope = AgentSdk.BehaviorTree.CountScope.Node, AgentSdk.BehaviorTree.NextTarget? exhausted = null, string? exhaustedReason = null) -> AgentSdk.BehaviorTree.BehaviorCountSpec!
+static AgentSdk.BehaviorTree.Bt.Counts(params System.ReadOnlySpan<(string! Name, AgentSdk.BehaviorTree.BehaviorCountSpec! Spec)> entries) -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>!
+static AgentSdk.BehaviorTree.Bt.Directive(AgentSdk.BehaviorTree.NextTarget then, System.Collections.Generic.IReadOnlyList<string!>? spends = null, string? markGatePassed = null, bool clearPassedGates = false, string? reason = null, string? id = null) -> AgentSdk.BehaviorTree.DirectiveNode!
+static AgentSdk.BehaviorTree.Bt.Fallback(params System.ReadOnlySpan<AgentSdk.BehaviorTree.BehaviorChild> children) -> AgentSdk.BehaviorTree.FallbackNode!
+static AgentSdk.BehaviorTree.Bt.Fallback(string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, AgentSdk.BehaviorTree.NextTarget? otherwise = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.FallbackNode!
+static AgentSdk.BehaviorTree.Bt.Gate(string! gateName, string? id = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! passCue = "verify.pass", string! failCue = "verify.fail", bool markGateOnPass = true, bool clearGatesOnFail = false, string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null) -> AgentSdk.BehaviorTree.GateNode!
+static AgentSdk.BehaviorTree.Bt.Parallel(AgentSdk.BehaviorTree.ParallelJoinMode join = AgentSdk.BehaviorTree.ParallelJoinMode.All, int quorum = 0, string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.ParallelNode!
+static AgentSdk.BehaviorTree.Bt.Select(params System.ReadOnlySpan<AgentSdk.BehaviorTree.BehaviorChild> children) -> AgentSdk.BehaviorTree.SelectNode!
+static AgentSdk.BehaviorTree.Bt.Select(string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.SelectNode!
+static AgentSdk.BehaviorTree.Bt.Sequence(params System.ReadOnlySpan<AgentSdk.BehaviorTree.BehaviorChild> children) -> AgentSdk.BehaviorTree.SequenceNode!
+static AgentSdk.BehaviorTree.Bt.Sequence(string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.SequenceNode!
+static AgentSdk.BehaviorTree.Bt.Tree(string! id, AgentSdk.BehaviorTree.BehaviorNode! root, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorNode!>? nodes = null, string! version = "1.0.0", string? parentFlowHash = null, string? doc = null, AgentSdk.BehaviorTree.BehaviorLimits? limits = null) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.Bt.Tree(string! id, AgentSdk.BehaviorTree.BehaviorNode! root, params System.ReadOnlySpan<(string! Name, AgentSdk.BehaviorTree.BehaviorNode! Node)> nodes) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.Bt.Use(string! target, string? id = null) -> AgentSdk.BehaviorTree.UseNode!
+static AgentSdk.BehaviorTree.Bt.When(AgentSdk.BehaviorTree.CuePattern cue, AgentSdk.BehaviorTree.NextTarget then, string? guard = null, System.Collections.Generic.IReadOnlyList<string!>? spends = null, AgentSdk.BehaviorTree.OnceScope once = AgentSdk.BehaviorTree.OnceScope.None, bool byOwner = false, string? requiredArtifact = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string? markGatePassed = null, bool clearPassedGates = false, decimal? budgetCostUsd = null, string? reason = null, string? id = null, string? doc = null) -> AgentSdk.BehaviorTree.RuleNode!
+static AgentSdk.BehaviorTree.CancelAgentEffect.operator !=(AgentSdk.BehaviorTree.CancelAgentEffect? left, AgentSdk.BehaviorTree.CancelAgentEffect? right) -> bool
+static AgentSdk.BehaviorTree.CancelAgentEffect.operator ==(AgentSdk.BehaviorTree.CancelAgentEffect? left, AgentSdk.BehaviorTree.CancelAgentEffect? right) -> bool
+static AgentSdk.BehaviorTree.ChoiceEvaluationResult.operator !=(AgentSdk.BehaviorTree.ChoiceEvaluationResult? left, AgentSdk.BehaviorTree.ChoiceEvaluationResult? right) -> bool
+static AgentSdk.BehaviorTree.ChoiceEvaluationResult.operator ==(AgentSdk.BehaviorTree.ChoiceEvaluationResult? left, AgentSdk.BehaviorTree.ChoiceEvaluationResult? right) -> bool
+static AgentSdk.BehaviorTree.CompleteRunEffect.operator !=(AgentSdk.BehaviorTree.CompleteRunEffect? left, AgentSdk.BehaviorTree.CompleteRunEffect? right) -> bool
+static AgentSdk.BehaviorTree.CompleteRunEffect.operator ==(AgentSdk.BehaviorTree.CompleteRunEffect? left, AgentSdk.BehaviorTree.CompleteRunEffect? right) -> bool
+static AgentSdk.BehaviorTree.CuePattern.AnyOf(params string![]! cues) -> AgentSdk.BehaviorTree.CuePattern
+static AgentSdk.BehaviorTree.CuePattern.FromCue(string! cue) -> AgentSdk.BehaviorTree.CuePattern
+static AgentSdk.BehaviorTree.CuePattern.implicit operator AgentSdk.BehaviorTree.CuePattern(string! cue) -> AgentSdk.BehaviorTree.CuePattern
+static AgentSdk.BehaviorTree.CuePattern.operator !=(AgentSdk.BehaviorTree.CuePattern left, AgentSdk.BehaviorTree.CuePattern right) -> bool
+static AgentSdk.BehaviorTree.CuePattern.operator ==(AgentSdk.BehaviorTree.CuePattern left, AgentSdk.BehaviorTree.CuePattern right) -> bool
+static AgentSdk.BehaviorTree.DirectiveNode.operator !=(AgentSdk.BehaviorTree.DirectiveNode? left, AgentSdk.BehaviorTree.DirectiveNode? right) -> bool
+static AgentSdk.BehaviorTree.DirectiveNode.operator ==(AgentSdk.BehaviorTree.DirectiveNode? left, AgentSdk.BehaviorTree.DirectiveNode? right) -> bool
+static AgentSdk.BehaviorTree.EscalateEffect.operator !=(AgentSdk.BehaviorTree.EscalateEffect? left, AgentSdk.BehaviorTree.EscalateEffect? right) -> bool
+static AgentSdk.BehaviorTree.EscalateEffect.operator ==(AgentSdk.BehaviorTree.EscalateEffect? left, AgentSdk.BehaviorTree.EscalateEffect? right) -> bool
+static AgentSdk.BehaviorTree.EvaluateGateEffect.operator !=(AgentSdk.BehaviorTree.EvaluateGateEffect? left, AgentSdk.BehaviorTree.EvaluateGateEffect? right) -> bool
+static AgentSdk.BehaviorTree.EvaluateGateEffect.operator ==(AgentSdk.BehaviorTree.EvaluateGateEffect? left, AgentSdk.BehaviorTree.EvaluateGateEffect? right) -> bool
+static AgentSdk.BehaviorTree.FallbackNode.operator !=(AgentSdk.BehaviorTree.FallbackNode? left, AgentSdk.BehaviorTree.FallbackNode? right) -> bool
+static AgentSdk.BehaviorTree.FallbackNode.operator ==(AgentSdk.BehaviorTree.FallbackNode? left, AgentSdk.BehaviorTree.FallbackNode? right) -> bool
+static AgentSdk.BehaviorTree.GateNode.operator !=(AgentSdk.BehaviorTree.GateNode? left, AgentSdk.BehaviorTree.GateNode? right) -> bool
+static AgentSdk.BehaviorTree.GateNode.operator ==(AgentSdk.BehaviorTree.GateNode? left, AgentSdk.BehaviorTree.GateNode? right) -> bool
+static AgentSdk.BehaviorTree.MermaidBehaviorTreeExporter.Export(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> string!
+static AgentSdk.BehaviorTree.NextTarget.Parse(string! token) -> AgentSdk.BehaviorTree.NextTarget
+static AgentSdk.BehaviorTree.NextTarget.implicit operator AgentSdk.BehaviorTree.NextTarget(AgentSdk.BehaviorTree.FlowDirective directive) -> AgentSdk.BehaviorTree.NextTarget
+static AgentSdk.BehaviorTree.NextTarget.implicit operator AgentSdk.BehaviorTree.NextTarget(AgentSdk.BehaviorTree.NodeRef nodeRef) -> AgentSdk.BehaviorTree.NextTarget
+static AgentSdk.BehaviorTree.NextTarget.implicit operator AgentSdk.BehaviorTree.NextTarget(string! token) -> AgentSdk.BehaviorTree.NextTarget
+static AgentSdk.BehaviorTree.NextTarget.operator !=(AgentSdk.BehaviorTree.NextTarget left, AgentSdk.BehaviorTree.NextTarget right) -> bool
+static AgentSdk.BehaviorTree.NextTarget.operator ==(AgentSdk.BehaviorTree.NextTarget left, AgentSdk.BehaviorTree.NextTarget right) -> bool
+static AgentSdk.BehaviorTree.NodeRef.implicit operator AgentSdk.BehaviorTree.NodeRef(string! name) -> AgentSdk.BehaviorTree.NodeRef
+static AgentSdk.BehaviorTree.NodeRef.operator !=(AgentSdk.BehaviorTree.NodeRef left, AgentSdk.BehaviorTree.NodeRef right) -> bool
+static AgentSdk.BehaviorTree.NodeRef.operator ==(AgentSdk.BehaviorTree.NodeRef left, AgentSdk.BehaviorTree.NodeRef right) -> bool
+static AgentSdk.BehaviorTree.ParallelNode.operator !=(AgentSdk.BehaviorTree.ParallelNode? left, AgentSdk.BehaviorTree.ParallelNode? right) -> bool
+static AgentSdk.BehaviorTree.ParallelNode.operator ==(AgentSdk.BehaviorTree.ParallelNode? left, AgentSdk.BehaviorTree.ParallelNode? right) -> bool
+static AgentSdk.BehaviorTree.ParkForHumanEffect.operator !=(AgentSdk.BehaviorTree.ParkForHumanEffect? left, AgentSdk.BehaviorTree.ParkForHumanEffect? right) -> bool
+static AgentSdk.BehaviorTree.ParkForHumanEffect.operator ==(AgentSdk.BehaviorTree.ParkForHumanEffect? left, AgentSdk.BehaviorTree.ParkForHumanEffect? right) -> bool
+static AgentSdk.BehaviorTree.RuleNode.operator !=(AgentSdk.BehaviorTree.RuleNode? left, AgentSdk.BehaviorTree.RuleNode? right) -> bool
+static AgentSdk.BehaviorTree.RuleNode.operator ==(AgentSdk.BehaviorTree.RuleNode? left, AgentSdk.BehaviorTree.RuleNode? right) -> bool
+static AgentSdk.BehaviorTree.SelectNode.operator !=(AgentSdk.BehaviorTree.SelectNode? left, AgentSdk.BehaviorTree.SelectNode? right) -> bool
+static AgentSdk.BehaviorTree.SelectNode.operator ==(AgentSdk.BehaviorTree.SelectNode? left, AgentSdk.BehaviorTree.SelectNode? right) -> bool
+static AgentSdk.BehaviorTree.SequenceNode.operator !=(AgentSdk.BehaviorTree.SequenceNode? left, AgentSdk.BehaviorTree.SequenceNode? right) -> bool
+static AgentSdk.BehaviorTree.SequenceNode.operator ==(AgentSdk.BehaviorTree.SequenceNode? left, AgentSdk.BehaviorTree.SequenceNode? right) -> bool
+static AgentSdk.BehaviorTree.SoftwareFactoryFlows.CreateAdaptiveTieredIssueToPrFlow(int maxPlanAttempts = 3, int maxFastRetries = 2, int maxReviewRevisions = 2) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.SoftwareFactoryFlows.CreateIssueToPrFlow(int maxVerifyRetries = 3, int maxReviewRetries = 2, decimal initialBudgetUsd = 10.0) -> AgentSdk.BehaviorTree.BehaviorTreeDefinition!
+static AgentSdk.BehaviorTree.SpawnAgentEffect.operator !=(AgentSdk.BehaviorTree.SpawnAgentEffect? left, AgentSdk.BehaviorTree.SpawnAgentEffect? right) -> bool
+static AgentSdk.BehaviorTree.SpawnAgentEffect.operator ==(AgentSdk.BehaviorTree.SpawnAgentEffect? left, AgentSdk.BehaviorTree.SpawnAgentEffect? right) -> bool
+static AgentSdk.BehaviorTree.UseNode.operator !=(AgentSdk.BehaviorTree.UseNode? left, AgentSdk.BehaviorTree.UseNode? right) -> bool
+static AgentSdk.BehaviorTree.UseNode.operator ==(AgentSdk.BehaviorTree.UseNode? left, AgentSdk.BehaviorTree.UseNode? right) -> bool
+virtual AgentSdk.BehaviorTree.BehaviorEffect.EqualityContract.get -> System.Type!
+virtual AgentSdk.BehaviorTree.BehaviorEffect.Equals(AgentSdk.BehaviorTree.BehaviorEffect? other) -> bool
+virtual AgentSdk.BehaviorTree.BehaviorEffect.PrintMembers(System.Text.StringBuilder! builder) -> bool
+virtual AgentSdk.BehaviorTree.BehaviorNode.EqualityContract.get -> System.Type!
+virtual AgentSdk.BehaviorTree.BehaviorNode.Equals(AgentSdk.BehaviorTree.BehaviorNode? other) -> bool
+virtual AgentSdk.BehaviorTree.BehaviorNode.PrintMembers(System.Text.StringBuilder! builder) -> bool
+~override AgentSdk.BehaviorTree.ActiveLeafCursor.Equals(object obj) -> bool
+~override AgentSdk.BehaviorTree.ActiveLeafCursor.ToString() -> string
+~override AgentSdk.BehaviorTree.BehaviorChild.Equals(object obj) -> bool
+~override AgentSdk.BehaviorTree.BehaviorChild.ToString() -> string
+~override AgentSdk.BehaviorTree.BehaviorStepResult<TState>.Equals(object obj) -> bool
+~override AgentSdk.BehaviorTree.BehaviorStepResult<TState>.ToString() -> string
+~override AgentSdk.BehaviorTree.CuePattern.Equals(object obj) -> bool
+~override AgentSdk.BehaviorTree.CuePattern.ToString() -> string
+~override AgentSdk.BehaviorTree.NextTarget.Equals(object obj) -> bool
+~override AgentSdk.BehaviorTree.NodeRef.Equals(object obj) -> bool

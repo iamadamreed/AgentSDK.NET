@@ -10,6 +10,12 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/AgentSdk.Abstractions/AgentSdk.Abstractions.csproj" />
+    <ProjectReference Include="../../gen/AgentSdk.Identifiers.SourceGenerator/AgentSdk.Identifiers.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="Analyzer"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained"
+                      PrivateAssets="all" />
     <ProjectReference Include="../../src/AgentSdk.Hosting.Processes/AgentSdk.Hosting.Processes.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.AI/AgentSdk.Extensions.AI.csproj" />
@@ -18,9 +24,21 @@
     <ProjectReference Include="../../src/AgentSdk.Harness.Claude/AgentSdk.Harness.Claude.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Harness.Grok/AgentSdk.Harness.Grok.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Mcp/AgentSdk.Mcp.csproj" />
+    <ProjectReference Include="../../gen/AgentSdk.Mcp.SourceGenerator/AgentSdk.Mcp.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="Analyzer"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained"
+                      PrivateAssets="all" />
     <ProjectReference Include="../../src/AgentSdk.Session/AgentSdk.Session.csproj" />
     <ProjectReference Include="../../src/AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
-    <ProjectReference Include="../../src/AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="../../src/AgentSdk.BehaviorTree/AgentSdk.BehaviorTree.csproj" />
+    <ProjectReference Include="../../gen/AgentSdk.BehaviorTree.SourceGenerator/AgentSdk.BehaviorTree.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="Analyzer"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained"
+                      PrivateAssets="all" />
     <ProjectReference Include="../../src/AgentSdk.Worker/AgentSdk.Worker.csproj" />
     <ProjectReference Include="../../src/AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Nats/AgentSdk.Nats.csproj" />

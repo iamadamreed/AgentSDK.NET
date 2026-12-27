@@ -1,6 +1,6 @@
 using System.Buffers;
-using System.Net.ServerSentEvents;
 using Microsoft.AspNetCore.Http;
+using Microsoft.IO;
 
 namespace AgentSdk.Mcp;
 
@@ -14,7 +14,7 @@ internal static class McpGatewayTunnelHandler
         CancellationToken ct)
     {
         byte[] requestBytes = [];
-        McpGateway.ParsedRpcRequest rpc = new(true, null, null, null);
+        ParsedMcpRpcRequest rpc = ParsedMcpRpcRequest.NonPost;
 
         if (HttpMethods.IsPost(context.Request.Method))
         {
@@ -100,12 +100,20 @@ internal static class McpGatewayTunnelHandler
 
         if (looksLikeJson && isSuccess)
         {
-            ArrayBufferWriter<byte> transformed = new(body.Length);
-            ReadOnlyMemory<byte> output = McpGateway.TryTransformJsonPayload(body, isToolsList, filter, transformed)
-                ? transformed.WrittenMemory
-                : body;
+            RecyclableMemoryStream transformed = McpRecyclableStreams.Manager.GetStream("mcp.tunnel.transformed");
+            await using (transformed.ConfigureAwait(false))
+            {
+                if (McpGateway.TryTransformJsonPayload(body, isToolsList, filter, transformed))
+                {
+                    response.ContentType = "application/json";
+                    await McpRecyclableStreams.WriteSequenceAsync(
+                        response.Body, transformed.GetReadOnlySequence(), ct).ConfigureAwait(false);
+                    return;
+                }
+            }
+
             response.ContentType = "application/json";
-            await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
+            await response.Body.WriteAsync(body, ct).ConfigureAwait(false);
             return;
         }
 
@@ -129,53 +137,65 @@ internal static class McpGatewayTunnelHandler
         bool headerWritten = false;
         string? contentType = null;
         long totalBytes = 0;
-        ArrayBufferWriter<byte>? filterBuffer = isToolsList && filter is not null ? new ArrayBufferWriter<byte>() : null;
-
-        await foreach (McpTunnelResponse frame in tunnel.SendStreamingAsync(request, ct).ConfigureAwait(false))
+        RecyclableMemoryStream? filterBuffer = isToolsList && filter is not null
+            ? McpRecyclableStreams.Manager.GetStream("mcp.tunnel.filter")
+            : null;
+        try
         {
-            if (!headerWritten)
+            await foreach (McpTunnelResponse frame in tunnel.SendStreamingAsync(request, ct).ConfigureAwait(false))
             {
-                response.StatusCode = frame.StatusCode;
-                contentType = frame.ContentType;
-                if (!string.IsNullOrWhiteSpace(contentType))
+                if (!headerWritten)
                 {
-                    response.ContentType = contentType;
+                    response.StatusCode = frame.StatusCode;
+                    contentType = frame.ContentType;
+                    if (!string.IsNullOrWhiteSpace(contentType))
+                    {
+                        response.ContentType = contentType;
+                    }
+
+                    headerWritten = true;
                 }
 
-                headerWritten = true;
+                if (frame.Body.IsEmpty)
+                {
+                    continue;
+                }
+
+                totalBytes += frame.Body.Length;
+                if (totalBytes > maxRequestBodyBytes)
+                {
+                    throw new McpGateway.PayloadTooLargeException();
+                }
+
+                if (filterBuffer is not null)
+                {
+                    filterBuffer.Write(frame.Body.Span);
+                    continue;
+                }
+
+                await response.Body.WriteAsync(frame.Body, ct).ConfigureAwait(false);
+                await response.Body.FlushAsync(ct).ConfigureAwait(false);
             }
 
-            if (frame.Body.IsEmpty)
+            if (filterBuffer is not null && filterBuffer.Length > 0)
             {
-                continue;
+                await WriteFilteredBufferedStreamResponseAsync(
+                    response, filterBuffer.GetReadOnlySequence(), contentType, filter, maxRequestBodyBytes, ct)
+                    .ConfigureAwait(false);
             }
-
-            totalBytes += frame.Body.Length;
-            if (totalBytes > maxRequestBodyBytes)
-            {
-                throw new McpGateway.PayloadTooLargeException();
-            }
-
+        }
+        finally
+        {
             if (filterBuffer is not null)
             {
-                filterBuffer.Write(frame.Body.Span);
-                continue;
+                await filterBuffer.DisposeAsync().ConfigureAwait(false);
             }
-
-            await response.Body.WriteAsync(frame.Body, ct).ConfigureAwait(false);
-            await response.Body.FlushAsync(ct).ConfigureAwait(false);
-        }
-
-        if (filterBuffer is not null && filterBuffer.WrittenCount > 0)
-        {
-            await WriteFilteredBufferedStreamResponseAsync(response, filterBuffer.WrittenMemory, contentType, filter, maxRequestBodyBytes, ct)
-                .ConfigureAwait(false);
         }
     }
 
     private static async Task WriteFilteredBufferedStreamResponseAsync(
         HttpResponse response,
-        ReadOnlyMemory<byte> bytes,
+        ReadOnlySequence<byte> bytes,
         string? contentType,
         McpGatewayFilter? filter,
         int maxRequestBodyBytes,
@@ -184,49 +204,46 @@ internal static class McpGatewayTunnelHandler
         string? mediaType = ExtractMediaType(contentType);
         if (string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
-            await RewriteSseMemoryAsync(bytes, response, isToolsList: true, filter, maxRequestBodyBytes, ct)
+            await RewriteSseSequenceAsync(bytes, response, isToolsList: true, filter, maxRequestBodyBytes, ct)
                 .ConfigureAwait(false);
             return;
         }
 
-        ArrayBufferWriter<byte> transformed = new(bytes.Length);
-        ReadOnlyMemory<byte> output = McpGateway.TryTransformJsonPayload(bytes, isToolsList: true, filter, transformed)
-            ? transformed.WrittenMemory
-            : bytes;
-        await response.Body.WriteAsync(output, ct).ConfigureAwait(false);
-        await response.Body.FlushAsync(ct).ConfigureAwait(false);
+        RecyclableMemoryStream transformed = McpRecyclableStreams.Manager.GetStream("mcp.tunnel.transformed");
+        await using (transformed.ConfigureAwait(false))
+        {
+            ReadOnlySequence<byte> output = McpGateway.TryTransformJsonPayload(bytes, isToolsList: true, filter, transformed)
+                ? transformed.GetReadOnlySequence()
+                : bytes;
+            await McpRecyclableStreams.WriteSequenceAsync(response.Body, output, ct).ConfigureAwait(false);
+            await response.Body.FlushAsync(ct).ConfigureAwait(false);
+        }
     }
 
-    private static async Task RewriteSseMemoryAsync(
+    private static Task RewriteSseMemoryAsync(
         ReadOnlyMemory<byte> sseBytes,
+        HttpResponse response,
+        bool isToolsList,
+        McpGatewayFilter? filter,
+        int maxRequestBodyBytes,
+        CancellationToken ct) =>
+        RewriteSseSequenceAsync(new ReadOnlySequence<byte>(sseBytes), response, isToolsList, filter, maxRequestBodyBytes, ct);
+
+    private static async Task RewriteSseSequenceAsync(
+        ReadOnlySequence<byte> sseBytes,
         HttpResponse response,
         bool isToolsList,
         McpGatewayFilter? filter,
         int maxRequestBodyBytes,
         CancellationToken ct)
     {
-        ReadOnlyMemoryStream stream = new(sseBytes);
+        ReadOnlySequenceStream stream = new(sseBytes);
         await using (stream.ConfigureAwait(false))
         {
             McpGateway.BoundedSseStream bounded = new(stream, maxRequestBodyBytes);
             await using (bounded.ConfigureAwait(false))
             {
-                IAsyncEnumerator<SseItem<string>> enumerator =
-                    SseParser.Create(bounded).EnumerateAsync(ct).GetAsyncEnumerator(ct);
-                await using (enumerator.ConfigureAwait(false))
-                {
-                    ArrayBufferWriter<byte> itemBuffer = new();
-                    while (await enumerator.MoveNextAsync().ConfigureAwait(false))
-                    {
-                        itemBuffer.Clear();
-                        McpJsonRpcWriter.AppendSseItemUtf8(
-                            itemBuffer,
-                            enumerator.Current,
-                            (json, dest) => McpGateway.TryTransformJsonPayload(json, isToolsList, filter, dest));
-                        await response.Body.WriteAsync(itemBuffer.WrittenMemory, ct).ConfigureAwait(false);
-                        await response.Body.FlushAsync(ct).ConfigureAwait(false);
-                    }
-                }
+                await McpGateway.RewriteSseStreamAsync(bounded, response, isToolsList, filter, ct).ConfigureAwait(false);
             }
         }
     }
@@ -246,17 +263,18 @@ internal static class McpGatewayTunnelHandler
         return (separator >= 0 ? contentType[..separator] : contentType).Trim();
     }
 
-    private sealed class ReadOnlyMemoryStream(ReadOnlyMemory<byte> memory) : Stream
+    private sealed class ReadOnlySequenceStream(ReadOnlySequence<byte> sequence) : Stream
     {
-        private int _position;
+        private SequencePosition _position = sequence.Start;
+        private long _offset;
 
         public override bool CanRead => true;
         public override bool CanSeek => false;
         public override bool CanWrite => false;
-        public override long Length => memory.Length;
+        public override long Length => sequence.Length;
         public override long Position
         {
-            get => _position;
+            get => _offset;
             set => throw new NotSupportedException();
         }
 
@@ -266,16 +284,22 @@ internal static class McpGatewayTunnelHandler
 
         public override int Read(Span<byte> buffer)
         {
-            int remaining = memory.Length - _position;
-            if (remaining <= 0)
+            int copied = 0;
+            while (copied < buffer.Length)
             {
-                return 0;
+                if (!sequence.TryGet(ref _position, out ReadOnlyMemory<byte> memory, advance: false) || memory.IsEmpty)
+                {
+                    break;
+                }
+
+                int take = Math.Min(buffer.Length - copied, memory.Length);
+                memory.Span[..take].CopyTo(buffer[copied..]);
+                copied += take;
+                _offset += take;
+                _position = sequence.GetPosition(take, _position);
             }
 
-            int copy = Math.Min(remaining, buffer.Length);
-            memory.Span.Slice(_position, copy).CopyTo(buffer);
-            _position += copy;
-            return copy;
+            return copied;
         }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)

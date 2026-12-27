@@ -446,6 +446,15 @@ AgentSdk.Nats.Mcp.NatsMcpTunnelResponder
 AgentSdk.Nats.Mcp.NatsMcpTunnelResponder.DisposeAsync() -> System.Threading.Tasks.ValueTask
 AgentSdk.Nats.Mcp.NatsMcpTunnelResponder.NatsMcpTunnelResponder(NATS.Client.Core.INatsConnection! connection, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, string! gatewayId, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.Mcp.McpGatewayUpstream!>! upstreams, AgentSdk.Abstractions.Security.ICredentialResolver? credentialResolver = null, AgentSdk.Mcp.McpGatewayOptions? gatewayOptions = null, System.Net.Http.HttpClient? httpClient = null, int maxChunkBytes = 262144) -> void
 AgentSdk.Nats.Mcp.NatsMcpTunnelResponder.StartAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.AppendInputAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorInput! input, ulong? expectedLastSubjectSequence = null, string? inputId = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.FoldAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(AgentSdk.BehaviorTree.BehaviorState! State, ulong LastSequence, int EventsReplayed)>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.NatsBehaviorTreeRunCoordinator(AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, AgentSdk.BehaviorTree.IBehaviorTreeEngine? engine = null, AgentSdk.WorkQueue.IWorkQueue? workQueue = null, System.TimeProvider? timeProvider = null, int snapshotEveryNEvents = 0) -> void
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.ReadInputsAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<(ulong Sequence, AgentSdk.Nats.Orchestration.NatsRunInputEnvelope! Envelope)>!>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.SaveSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, ulong lastFoldedSequence, AgentSdk.BehaviorTree.BehaviorState! state, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.SaveSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong lastFoldedSequence, AgentSdk.BehaviorTree.BehaviorState! state, System.Threading.CancellationToken ct) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.StepAndAppendAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition, AgentSdk.BehaviorTree.BehaviorInput! input, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, string? inputId = null, int maxAttempts = 8, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(ulong Sequence, AgentSdk.BehaviorTree.BehaviorState! State, System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>! EffectWorkItems, bool WasRejected, string? RejectionReason)>!
+AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.TryLoadSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord?>!
 AgentSdk.Nats.Orchestration.NatsGovernanceLedger
 AgentSdk.Nats.Orchestration.NatsGovernanceLedger.AddSpentTurnsAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, int deltaTurns = 1, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<int>!
 AgentSdk.Nats.Orchestration.NatsGovernanceLedger.BroadcastCancelSessionAsync(AgentSdk.Abstractions.Identifiers.RunId rootRunId, AgentSdk.Abstractions.Identifiers.SessionId sessionId, string! reason, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
@@ -505,6 +514,14 @@ AgentSdk.Nats.Orchestration.NatsHumanGateRecord.TaskDagJson.get -> string?
 AgentSdk.Nats.Orchestration.NatsHumanGateRecord.TaskDagJson.init -> void
 AgentSdk.Nats.Orchestration.NatsHumanGateRecord.Title.get -> string!
 AgentSdk.Nats.Orchestration.NatsHumanGateRecord.Title.init -> void
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.AppendInputAsync(AgentSdk.Abstractions.Identifiers.RunId runId, TInput input, ulong? expectedLastSubjectSequence = null, string? inputId = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.FoldAsync(AgentSdk.Abstractions.Identifiers.RunId runId, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(TState State, ulong LastSequence, int EventsReplayed)>!
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.NatsRunCoordinator(AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, AgentSdk.BehaviorTree.IRunReducer<TState, TInput>! reducer, AgentSdk.WorkQueue.IWorkQueue? workQueue = null, System.TimeProvider? timeProvider = null, int snapshotEveryNEvents = 0) -> void
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.ReadInputsAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<(ulong Sequence, AgentSdk.Nats.Orchestration.NatsRunInputEnvelope! Envelope)>!>!
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.SaveSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong lastFoldedSequence, TState state, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.StepAndAppendAsync(AgentSdk.Abstractions.Identifiers.RunId runId, TInput input, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, string? inputId = null, int maxAttempts = 8, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(ulong Sequence, TState State, System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>! EffectWorkItems, bool WasRejected, string? RejectionReason)>!
+AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.TryLoadSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord?>!
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.<Clone>$() -> AgentSdk.Nats.Orchestration.NatsRunInputEnvelope!
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.DefinitionId.get -> string!
@@ -521,26 +538,22 @@ AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.RunId.get -> string!
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.RunId.init -> void
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.SubmittedAtUtc.get -> System.DateTimeOffset
 AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.SubmittedAtUtc.init -> void
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.AppendInputAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineInput! input, ulong? expectedLastSubjectSequence = null, string? inputId = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<ulong>!
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.FoldAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.Statechart.MachineDefinition! definition, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(AgentSdk.Statechart.MachineState! State, ulong LastSequence, int EventsReplayed)>!
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.NatsStatechartRunCoordinator(AgentSdk.Nats.Fabric.NatsFabricProvisioner! provisioner, AgentSdk.Nats.Fabric.SubjectRegistry! subjects, AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, AgentSdk.Statechart.IStatechartEngine? engine = null, AgentSdk.WorkQueue.IWorkQueue? workQueue = null, System.TimeProvider? timeProvider = null, int snapshotEveryNEvents = 0) -> void
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.ReadInputsAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.Collections.Generic.IReadOnlyList<(ulong Sequence, AgentSdk.Nats.Orchestration.NatsRunInputEnvelope! Envelope)>!>!
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.SaveSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, ulong lastFoldedSequence, AgentSdk.Statechart.MachineState! state, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.StepAndAppendAsync(AgentSdk.Abstractions.Identifiers.RunId runId, AgentSdk.Statechart.MachineDefinition! definition, AgentSdk.Statechart.MachineInput! input, decimal initialBudgetUsd = 0, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? initialVariables = null, string? inputId = null, int maxAttempts = 8, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<(ulong Sequence, AgentSdk.Statechart.MachineState! State, System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>! EffectWorkItems, bool WasRejected, string? RejectionReason)>!
-AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.TryLoadSnapshotAsync(AgentSdk.Abstractions.Identifiers.RunId runId, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord?>!
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.<Clone>$() -> AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord!
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.Equals(AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? other) -> bool
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.LastFoldedSequence.get -> ulong
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.LastFoldedSequence.init -> void
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.NatsStatechartSnapshotRecord() -> void
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.RunId.get -> string!
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.RunId.init -> void
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.StateJson.get -> string!
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.StateJson.init -> void
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.UpdatedAtUtc.get -> System.DateTimeOffset
-AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.UpdatedAtUtc.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.<Clone>$() -> AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord!
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.CompressedStateZstdBase64.get -> string?
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.CompressedStateZstdBase64.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.Equals(AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord? other) -> bool
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.FlowHash.get -> string?
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.FlowHash.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.LastFoldedSequence.get -> ulong
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.LastFoldedSequence.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.NatsRunSnapshotRecord() -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.RunId.get -> string!
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.RunId.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.StateJson.get -> string!
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.StateJson.init -> void
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.UpdatedAtUtc.get -> System.DateTimeOffset
+AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.UpdatedAtUtc.init -> void
 AgentSdk.Nats.Queue.NatsWorkQueue
 AgentSdk.Nats.Queue.NatsWorkQueue.AckAsync(string! leaseId, AgentSdk.WorkQueue.WorkResult! result, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
 AgentSdk.Nats.Queue.NatsWorkQueue.AckProgressAsync(string! leaseId, System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<bool>!
@@ -846,6 +859,11 @@ AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.UserPublicKey.init
 AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
 AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.WorkerId.init -> void
 AgentSdk.Nats.Security.NatsScopedUserIssuer.SigningPublicKey.get -> string!
+AgentSdk.Nats.Serialization.AgentNatsSerializer<T>
+AgentSdk.Nats.Serialization.AgentNatsSerializer<T>.AgentNatsSerializer(AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer, NATS.Client.Core.INatsSerializer<T>? next = null) -> void
+AgentSdk.Nats.Serialization.AgentNatsSerializer<T>.CombineWith(NATS.Client.Core.INatsSerializer<T>! next) -> NATS.Client.Core.INatsSerializer<T>!
+AgentSdk.Nats.Serialization.AgentNatsSerializer<T>.Deserialize(in System.Buffers.ReadOnlySequence<byte> buffer) -> T?
+AgentSdk.Nats.Serialization.AgentNatsSerializer<T>.Serialize(System.Buffers.IBufferWriter<byte>! bufferWriter, T value) -> void
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope.<Clone>$() -> AgentSdk.Nats.Serialization.NatsArtifactEnvelope!
 AgentSdk.Nats.Serialization.NatsArtifactEnvelope.Content.get -> string!
@@ -1228,9 +1246,9 @@ override AgentSdk.Nats.Orchestration.NatsHumanGateRecord.ToString() -> string!
 override AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.Equals(object? obj) -> bool
 override AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.GetHashCode() -> int
 override AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.ToString() -> string!
-override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.Equals(object? obj) -> bool
-override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.GetHashCode() -> int
-override AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.ToString() -> string!
+override AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.Equals(object? obj) -> bool
+override AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.GetHashCode() -> int
+override AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.ToString() -> string!
 override AgentSdk.Nats.Registries.TopologyHealthReport.Equals(object? obj) -> bool
 override AgentSdk.Nats.Registries.TopologyHealthReport.GetHashCode() -> int
 override AgentSdk.Nats.Registries.TopologyHealthReport.ToString() -> string!
@@ -1362,14 +1380,16 @@ static AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.ReadFilterHeaders(NATS.Client
 static AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.SerializeToolSet(System.Collections.Generic.IReadOnlySet<string!>? tools) -> string?
 static AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.TryGetIntHeader(NATS.Client.Core.NatsHeaders? headers, string! headerName, out int value) -> bool
 static AgentSdk.Nats.Mcp.NatsMcpStreamChunkHeaders.TryGetStringHeader(NATS.Client.Core.NatsHeaders? headers, string! headerName, out string? value) -> bool
+static AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.BuildEffectIdempotencyKey(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, int index) -> string!
+static AgentSdk.Nats.Orchestration.NatsBehaviorTreeRunCoordinator.BuildEffectWorkItems(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! effects) -> System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>!
 static AgentSdk.Nats.Orchestration.NatsHumanGateRecord.operator !=(AgentSdk.Nats.Orchestration.NatsHumanGateRecord? left, AgentSdk.Nats.Orchestration.NatsHumanGateRecord? right) -> bool
 static AgentSdk.Nats.Orchestration.NatsHumanGateRecord.operator ==(AgentSdk.Nats.Orchestration.NatsHumanGateRecord? left, AgentSdk.Nats.Orchestration.NatsHumanGateRecord? right) -> bool
+static AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.BuildEffectIdempotencyKey(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, int index) -> string!
+static AgentSdk.Nats.Orchestration.NatsRunCoordinator<TState, TInput>.BuildEffectWorkItems(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorEffect!>! effects) -> System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>!
 static AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.operator !=(AgentSdk.Nats.Orchestration.NatsRunInputEnvelope? left, AgentSdk.Nats.Orchestration.NatsRunInputEnvelope? right) -> bool
 static AgentSdk.Nats.Orchestration.NatsRunInputEnvelope.operator ==(AgentSdk.Nats.Orchestration.NatsRunInputEnvelope? left, AgentSdk.Nats.Orchestration.NatsRunInputEnvelope? right) -> bool
-static AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.BuildEffectIdempotencyKey(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, int index) -> string!
-static AgentSdk.Nats.Orchestration.NatsStatechartRunCoordinator.BuildEffectWorkItems(AgentSdk.Abstractions.Identifiers.RunId runId, ulong sequence, System.Collections.Generic.IReadOnlyList<AgentSdk.Statechart.MachineEffect!>! effects) -> System.Collections.Generic.IReadOnlyList<AgentSdk.WorkQueue.WorkItem!>!
-static AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.operator !=(AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? right) -> bool
-static AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord.operator ==(AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord? right) -> bool
+static AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.operator !=(AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord? right) -> bool
+static AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord.operator ==(AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord? left, AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord? right) -> bool
 static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.ComputeDigest(System.ReadOnlySpan<byte> payload) -> string!
 static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.VerifyConfigImmutability(NATS.Client.JetStream.Models.StreamConfig! config) -> void
 static AgentSdk.Nats.Registries.NatsImmutableCapabilityVersionStore.VerifySpecImmutability(AgentSdk.Nats.Fabric.StreamSpec! spec) -> void
@@ -1408,6 +1428,7 @@ static AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.operator !=(Age
 static AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt.operator ==(AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.IssuedUserJwt? right) -> bool
 static AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.operator !=(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? right) -> bool
 static AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest.operator ==(AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? left, AgentSdk.Nats.Security.NatsScopedUserIssuer.ScopedUserRequest? right) -> bool
+static AgentSdk.Nats.Serialization.AgentNatsSerializer<T>.GetOrCreate(AgentSdk.Abstractions.Serialization.IAgentSerializer! serializer) -> AgentSdk.Nats.Serialization.AgentNatsSerializer<T>!
 static AgentSdk.Nats.Serialization.NatsArtifactEnvelope.operator !=(AgentSdk.Nats.Serialization.NatsArtifactEnvelope? left, AgentSdk.Nats.Serialization.NatsArtifactEnvelope? right) -> bool
 static AgentSdk.Nats.Serialization.NatsArtifactEnvelope.operator ==(AgentSdk.Nats.Serialization.NatsArtifactEnvelope? left, AgentSdk.Nats.Serialization.NatsArtifactEnvelope? right) -> bool
 static AgentSdk.Nats.Serialization.NatsClientLiveEnvelope.operator !=(AgentSdk.Nats.Serialization.NatsClientLiveEnvelope? left, AgentSdk.Nats.Serialization.NatsClientLiveEnvelope? right) -> bool
@@ -1525,6 +1546,7 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsQuotaRecord.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsQuotaRecord>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsRpcError.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsRpcError>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsRunInputEnvelope.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Orchestration.NatsRunInputEnvelope>
+~AgentSdk.Nats.Serialization.NatsJsonContext.NatsRunSnapshotRecord.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Orchestration.NatsRunSnapshotRecord>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionControlRequest.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionControlRequest>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionControlResponse.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionControlResponse>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionCreateRequest.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionCreateRequest>
@@ -1532,7 +1554,6 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionSendRequest.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionSendRequest>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionSendResponse.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionSendResponse>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsSessionSnapshotResponse.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsSessionSnapshotResponse>
-~AgentSdk.Nats.Serialization.NatsJsonContext.NatsStatechartSnapshotRecord.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Orchestration.NatsStatechartSnapshotRecord>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsStatusBroadcast.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Collaboration.NatsStatusBroadcast>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsWorkItemEnvelope.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsWorkItemEnvelope>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.NatsWorkerHeartbeatRecord.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Serialization.NatsWorkerHeartbeatRecord>

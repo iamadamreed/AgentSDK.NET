@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -7,6 +9,6 @@ namespace AgentSdk.Mcp;
 /// <param name="Label">Short display label.</param>
 /// <param name="Description">Optional longer explanation.</param>
 public sealed record HumanQuestionOption(
-    string Id,
-    string Label,
-    string? Description = null);
+    [property: JsonPropertyOrder(1)] string Id,
+    [property: JsonPropertyOrder(2)] string Label,
+    [property: JsonPropertyOrder(0)] string? Description = null);

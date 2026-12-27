@@ -12,7 +12,7 @@ using AgentSdk.Extensions.DependencyInjection;
 using AgentSdk.Hosting.Processes.Testing;
 using AgentSdk.Mcp;
 using AgentSdk.Session.Storage;
-using AgentSdk.Statechart;
+using AgentSdk.BehaviorTree;
 using AgentSdk.Testing;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
@@ -59,7 +59,7 @@ public sealed class DependencyInjectionAndTestingKitTests
             await Assert.That(sp.GetRequiredService<WorkerMcpServer>()).IsNotNull();
             await Assert.That(sp.GetRequiredService<IAgentClient>()).IsNotNull();
             await Assert.That(clientCallbackCalled).IsTrue();
-            await Assert.That(sp.GetRequiredService<IStatechartEngine>()).IsNotNull();
+            await Assert.That(sp.GetRequiredService<IBehaviorTreeEngine>()).IsNotNull();
             await Assert.That(sp.GetRequiredService<IAgentGovernor>()).IsNotNull();
             await Assert.That(sp.GetRequiredService<IRunTreeCoordinator>()).IsNotNull();
             await Assert.That(sp.GetRequiredService<IWorkQueue>()).IsNotNull();

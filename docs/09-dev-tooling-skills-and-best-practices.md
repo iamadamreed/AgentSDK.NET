@@ -88,7 +88,7 @@ When building and maintaining **AgentSDK.NET** with coding agents (**Claude Code
 | **NATS Integration Tests** | **`Testcontainers.Nats` (`4.17.0`)** + local `nats-server` fallback | `NatsBuilder` gives dynamic ports and Linux container parity; support ephemeral local `nats-server -js` when Docker is absent. |
 | **Code Coverage** | **`Microsoft.Testing.Extensions.CodeCoverage` (`18.12.0`)** | Native MTP v2 coverage (`dotnet test -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml`, excluding generated code and `[ExcludeFromCodeCoverage]`). |
 | **Mutation Testing** | **`dotnet-stryker` (`5.2.0`)** | Run with **`--test-runner mtp`** (keeps MTP runner alive across mutants with internal filtering). |
-| **Micro-Benchmarks** | **`BenchmarkDotNet` (`0.15.8` / `0.16.0-preview`)** | Benchmark `SessionFold`, `System.IO.Pipelines` NDJSON framing, and `Statechart` BFS path checking. |
+| **Micro-Benchmarks** | **`BenchmarkDotNet` (`0.15.8`)** | Benchmark `BehaviorTree` dynamic/generated folds, STJ/Protobuf serialization, `SessionFold`, `System.IO.Pipelines` NDJSON framing, MCP dispatch, and `StageGates`. |
 
 ---
 

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -7,6 +9,6 @@ namespace AgentSdk.Mcp;
 /// <param name="Description">Human- and model-readable tool description.</param>
 /// <param name="InputSchemaJson">JSON Schema describing the tool input object.</param>
 public sealed record McpToolDefinition(
-    string Name,
-    string Description,
-    string InputSchemaJson);
+    [property: JsonPropertyOrder(2)] string Name,
+    [property: JsonPropertyOrder(0)] string Description,
+    [property: JsonPropertyOrder(1)] string InputSchemaJson);

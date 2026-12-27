@@ -13,7 +13,7 @@ using AgentSdk.Hosting.Processes.Execution;
 using AgentSdk.Mcp;
 using AgentSdk.Session;
 using AgentSdk.Session.Storage;
-using AgentSdk.Statechart;
+using AgentSdk.BehaviorTree;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,7 +48,7 @@ public static class AgentSdkServiceCollectionExtensions
     /// <see cref="ISessionJournal"/> and <see cref="ISessionRegistry"/>), <see cref="IArtifactStore"/>
     /// (<see cref="InMemoryArtifactStore"/>), <see cref="WorkerMcpServer"/>,
     /// <see cref="IAgentClient"/> (<see cref="DirectAgentClient"/> customized via
-    /// <see cref="AgentSdkOptions.ConfigureClient"/>), <see cref="IStatechartEngine"/>,
+    /// <see cref="AgentSdkOptions.ConfigureClient"/>), <see cref="IBehaviorTreeEngine"/>,
     /// <see cref="IAgentGovernor"/> (using <see cref="AgentSdkOptions.DefaultGovernorPolicy"/>),
     /// <see cref="IRunTreeCoordinator"/>, and <see cref="IWorkQueue"/>
     /// (<see cref="InMemoryWorkQueue"/>).
@@ -61,7 +61,7 @@ public static class AgentSdkServiceCollectionExtensions
     /// <see cref="AddHarnessDriver(IServiceCollection, Func{IServiceProvider, IHarnessDriver})"/>.
     /// <see cref="WorkerMcpServer"/> optionally resolves <see cref="ICollaborationBusHandler"/>,
     /// <see cref="ISubagentBusHandler"/>, <see cref="IHumanGateBusHandler"/>,
-    /// <see cref="IStatechartDecisionHandler"/>, and <see cref="ICredentialResolver"/> when registered.
+    /// <see cref="IBehaviorDecisionHandler"/>, and <see cref="ICredentialResolver"/> when registered.
     /// </para>
     /// </remarks>
     /// <param name="services">The target service collection.</param>
@@ -131,12 +131,12 @@ public static class AgentSdkServiceCollectionExtensions
             collaborationHandler: sp.GetService<ICollaborationBusHandler>(),
             subagentHandler: sp.GetService<ISubagentBusHandler>(),
             humanGateHandler: sp.GetService<IHumanGateBusHandler>(),
-            statechartHandler: sp.GetService<IStatechartDecisionHandler>(),
+            behaviorHandler: sp.GetService<IBehaviorDecisionHandler>(),
             credentialResolver: sp.GetService<ICredentialResolver>(),
             timeProvider: sp.GetService<TimeProvider>()));
 
         services.TryAddSingleton<IAgentClient>(CreateDirectAgentClient);
-        services.TryAddSingleton<IStatechartEngine>(static _ => new StatechartEngine());
+        services.TryAddSingleton<IBehaviorTreeEngine>(static _ => new BehaviorTreeEngine());
         services.TryAddSingleton<IAgentGovernor>(static sp =>
             new AgentGovernor(sp.GetRequiredService<AgentSdkOptions>().DefaultGovernorPolicy));
         services.TryAddSingleton<IRunTreeCoordinator, RunTreeCoordinator>();

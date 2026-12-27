@@ -598,7 +598,7 @@ AgentSdk.Abstractions.Harness.IHarnessDriver.StageForkSessionFiles(string! sourc
 AgentSdk.Abstractions.Harness.IHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
 AgentSdk.Abstractions.Harness.IHarnessDriver.TryReadRefreshedAuthFile(string! configDirectory, AgentSdk.Abstractions.Accounts.AccountAuthMaterial! launchedAuth) -> byte[]?
 AgentSdk.Abstractions.Harness.IRuntimePermissionCallback
-AgentSdk.Abstractions.Harness.IRuntimePermissionCallback.EvaluateAsync(AgentSdk.Abstractions.Harness.ToolPermissionRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Harness.ToolPermissionDecision!>
+AgentSdk.Abstractions.Harness.IRuntimePermissionCallback.EvaluateAsync(AgentSdk.Abstractions.Harness.ToolPermissionRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<AgentSdk.Abstractions.Harness.ToolPermissionDecision>
 AgentSdk.Abstractions.Harness.MaterializedBundle
 AgentSdk.Abstractions.Harness.MaterializedBundle.<Clone>$() -> AgentSdk.Abstractions.Harness.MaterializedBundle!
 AgentSdk.Abstractions.Harness.MaterializedBundle.AgentsFilePath.get -> string?
@@ -644,15 +644,15 @@ AgentSdk.Abstractions.Harness.StartMode.New = 1 -> AgentSdk.Abstractions.Harness
 AgentSdk.Abstractions.Harness.StartMode.Resume = 2 -> AgentSdk.Abstractions.Harness.StartMode
 AgentSdk.Abstractions.Harness.StartMode.Unspecified = 0 -> AgentSdk.Abstractions.Harness.StartMode
 AgentSdk.Abstractions.Harness.ToolPermissionDecision
-AgentSdk.Abstractions.Harness.ToolPermissionDecision.<Clone>$() -> AgentSdk.Abstractions.Harness.ToolPermissionDecision!
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.Allowed.get -> bool
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.Allowed.init -> void
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.Deconstruct(out bool Allowed, out string? Reason, out string? ModifiedInputJson) -> void
-AgentSdk.Abstractions.Harness.ToolPermissionDecision.Equals(AgentSdk.Abstractions.Harness.ToolPermissionDecision? other) -> bool
+AgentSdk.Abstractions.Harness.ToolPermissionDecision.Equals(AgentSdk.Abstractions.Harness.ToolPermissionDecision other) -> bool
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.ModifiedInputJson.get -> string?
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.ModifiedInputJson.init -> void
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.Reason.get -> string?
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.Reason.init -> void
+AgentSdk.Abstractions.Harness.ToolPermissionDecision.ToolPermissionDecision() -> void
 AgentSdk.Abstractions.Harness.ToolPermissionDecision.ToolPermissionDecision(bool Allowed, string? Reason = null, string? ModifiedInputJson = null) -> void
 AgentSdk.Abstractions.Harness.ToolPermissionRequest
 AgentSdk.Abstractions.Harness.ToolPermissionRequest.<Clone>$() -> AgentSdk.Abstractions.Harness.ToolPermissionRequest!
@@ -750,7 +750,7 @@ AgentSdk.Abstractions.Hosting.ILineWriter.WriteLineAsync(System.ReadOnlyMemory<b
 AgentSdk.Abstractions.Hosting.IProcessHandle
 AgentSdk.Abstractions.Hosting.IProcessHandle.LastIoActivityUtc.get -> System.DateTimeOffset?
 AgentSdk.Abstractions.Hosting.IProcessHandle.ProcessId.get -> int
-AgentSdk.Abstractions.Hosting.IProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Abstractions.Hosting.IProcessHandle.ReadLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine>!
 AgentSdk.Abstractions.Hosting.IProcessHandle.ReadStderrAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<string!>!
 AgentSdk.Abstractions.Hosting.IProcessHandle.SignalAsync(AgentSdk.Abstractions.Hosting.ProcessSignal signal, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Abstractions.Hosting.IProcessHandle.WaitForExitAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.ProcessExitInfo!>!
@@ -769,7 +769,7 @@ AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle
 AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.DetachAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.Identity.get -> AgentSdk.Abstractions.Hosting.ProcessIdentity
 AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.LeaseExpiresAtUtc.get -> System.DateTimeOffset
-AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.ReadStderrLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine!>!
+AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.ReadStderrLinesAsync(ulong afterLine = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Hosting.TimestampedLine>!
 AgentSdk.Abstractions.Hosting.ISupervisedProcessHandle.RenewLeaseAsync(System.TimeSpan? extension = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<System.DateTimeOffset>!
 AgentSdk.Abstractions.Hosting.IWorkspaceSynchronizer
 AgentSdk.Abstractions.Hosting.IWorkspaceSynchronizer.ExportAsync(AgentSdk.Abstractions.Identifiers.RunId runId, string! workingDirectory, string? baseCommitSha = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest!>!
@@ -1000,15 +1000,15 @@ AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.SourceEncodedWorkingDire
 AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.VendorSessionId.get -> string?
 AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.VendorSessionId.init -> void
 AgentSdk.Abstractions.Hosting.TimestampedLine
-AgentSdk.Abstractions.Hosting.TimestampedLine.<Clone>$() -> AgentSdk.Abstractions.Hosting.TimestampedLine!
 AgentSdk.Abstractions.Hosting.TimestampedLine.Deconstruct(out ulong LineNumber, out System.DateTimeOffset ReadAtUtc, out System.ReadOnlyMemory<byte> Payload) -> void
-AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(AgentSdk.Abstractions.Hosting.TimestampedLine? other) -> bool
+AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(AgentSdk.Abstractions.Hosting.TimestampedLine other) -> bool
 AgentSdk.Abstractions.Hosting.TimestampedLine.LineNumber.get -> ulong
 AgentSdk.Abstractions.Hosting.TimestampedLine.LineNumber.init -> void
 AgentSdk.Abstractions.Hosting.TimestampedLine.Payload.get -> System.ReadOnlyMemory<byte>
 AgentSdk.Abstractions.Hosting.TimestampedLine.Payload.init -> void
 AgentSdk.Abstractions.Hosting.TimestampedLine.ReadAtUtc.get -> System.DateTimeOffset
 AgentSdk.Abstractions.Hosting.TimestampedLine.ReadAtUtc.init -> void
+AgentSdk.Abstractions.Hosting.TimestampedLine.TimestampedLine() -> void
 AgentSdk.Abstractions.Hosting.TimestampedLine.TimestampedLine(ulong LineNumber, System.DateTimeOffset ReadAtUtc, System.ReadOnlyMemory<byte> Payload) -> void
 AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest
 AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.<Clone>$() -> AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest!
@@ -1035,35 +1035,62 @@ AgentSdk.Abstractions.Identifiers.AccountId.AccountId() -> void
 AgentSdk.Abstractions.Identifiers.AccountId.AccountId(string! Value) -> void
 AgentSdk.Abstractions.Identifiers.AccountId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.AccountId.Equals(AgentSdk.Abstractions.Identifiers.AccountId other) -> bool
+AgentSdk.Abstractions.Identifiers.AccountId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.AccountId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.AccountId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.AccountId.Value.get -> string!
 AgentSdk.Abstractions.Identifiers.AgentProviderId
 AgentSdk.Abstractions.Identifiers.AgentProviderId.AgentProviderId() -> void
 AgentSdk.Abstractions.Identifiers.AgentProviderId.AgentProviderId(string! Value) -> void
 AgentSdk.Abstractions.Identifiers.AgentProviderId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.AgentProviderId.Equals(AgentSdk.Abstractions.Identifiers.AgentProviderId other) -> bool
+AgentSdk.Abstractions.Identifiers.AgentProviderId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.AgentProviderId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.AgentProviderId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.AgentProviderId.Value.get -> string!
 AgentSdk.Abstractions.Identifiers.ClientId
 AgentSdk.Abstractions.Identifiers.ClientId.ClientId() -> void
 AgentSdk.Abstractions.Identifiers.ClientId.ClientId(string! Value) -> void
 AgentSdk.Abstractions.Identifiers.ClientId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.ClientId.Equals(AgentSdk.Abstractions.Identifiers.ClientId other) -> bool
+AgentSdk.Abstractions.Identifiers.ClientId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.ClientId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.ClientId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.ClientId.Value.get -> string!
+AgentSdk.Abstractions.Identifiers.IStronglyTypedId<TSelf>
+AgentSdk.Abstractions.Identifiers.IStronglyTypedId<TSelf>.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out TSelf result) -> bool
+AgentSdk.Abstractions.Identifiers.IStronglyTypedId<TSelf>.Value.get -> string!
 AgentSdk.Abstractions.Identifiers.IdentifierGuard
 AgentSdk.Abstractions.Identifiers.RunId
 AgentSdk.Abstractions.Identifiers.RunId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.RunId.Equals(AgentSdk.Abstractions.Identifiers.RunId other) -> bool
 AgentSdk.Abstractions.Identifiers.RunId.RunId() -> void
 AgentSdk.Abstractions.Identifiers.RunId.RunId(string! Value) -> void
+AgentSdk.Abstractions.Identifiers.RunId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.RunId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.RunId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.RunId.Value.get -> string!
 AgentSdk.Abstractions.Identifiers.SessionId
 AgentSdk.Abstractions.Identifiers.SessionId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.SessionId.Equals(AgentSdk.Abstractions.Identifiers.SessionId other) -> bool
 AgentSdk.Abstractions.Identifiers.SessionId.SessionId() -> void
 AgentSdk.Abstractions.Identifiers.SessionId.SessionId(string! Value) -> void
+AgentSdk.Abstractions.Identifiers.SessionId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.SessionId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.SessionId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.SessionId.Value.get -> string!
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdAttribute
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdAttribute.StronglyTypedIdAttribute() -> void
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdAttribute.ValidateIdentifier.get -> bool
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdAttribute.ValidateIdentifier.init -> void
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>
+AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>.StronglyTypedIdJsonConverter() -> void
 AgentSdk.Abstractions.Identifiers.WorkerId
 AgentSdk.Abstractions.Identifiers.WorkerId.Deconstruct(out string! Value) -> void
 AgentSdk.Abstractions.Identifiers.WorkerId.Equals(AgentSdk.Abstractions.Identifiers.WorkerId other) -> bool
+AgentSdk.Abstractions.Identifiers.WorkerId.ToString(string? format, System.IFormatProvider? formatProvider) -> string!
+AgentSdk.Abstractions.Identifiers.WorkerId.TryFormat(System.Span<byte> utf8Destination, out int bytesWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
+AgentSdk.Abstractions.Identifiers.WorkerId.TryFormat(System.Span<char> destination, out int charsWritten, System.ReadOnlySpan<char> format, System.IFormatProvider? provider) -> bool
 AgentSdk.Abstractions.Identifiers.WorkerId.Value.get -> string!
 AgentSdk.Abstractions.Identifiers.WorkerId.WorkerId() -> void
 AgentSdk.Abstractions.Identifiers.WorkerId.WorkerId(string! Value) -> void
@@ -1186,8 +1213,6 @@ AgentSdk.Abstractions.Security.ICredentialResolver
 AgentSdk.Abstractions.Security.ICredentialResolver.ResolveSecretAsync(string! key, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<string?>
 AgentSdk.Abstractions.Security.SecretRedactor
 AgentSdk.Abstractions.Security.SsrfAddressClassifier
-AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter
-AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.AgentProviderIdStringJsonConverter() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext() -> void
 AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.AgentSdkJsonContext(System.Text.Json.JsonSerializerOptions! options) -> void
@@ -1659,9 +1684,9 @@ override AgentSdk.Abstractions.Harness.MaterializedBundle.ToString() -> string!
 override AgentSdk.Abstractions.Harness.McpServerConfig.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Harness.McpServerConfig.GetHashCode() -> int
 override AgentSdk.Abstractions.Harness.McpServerConfig.ToString() -> string!
-override AgentSdk.Abstractions.Harness.ToolPermissionDecision.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Harness.ToolPermissionDecision.GetHashCode() -> int
-override AgentSdk.Abstractions.Harness.ToolPermissionDecision.ToString() -> string!
+~override AgentSdk.Abstractions.Harness.ToolPermissionDecision.Equals(object obj) -> bool
+~override AgentSdk.Abstractions.Harness.ToolPermissionDecision.ToString() -> string
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.GetHashCode() -> int
 override AgentSdk.Abstractions.Harness.ToolPermissionRequest.ToString() -> string!
@@ -1711,9 +1736,9 @@ override AgentSdk.Abstractions.Hosting.SandboxPreflightResult.ToString() -> stri
 override AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.ToString() -> string!
-override AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.TimestampedLine.GetHashCode() -> int
-override AgentSdk.Abstractions.Hosting.TimestampedLine.ToString() -> string!
+~override AgentSdk.Abstractions.Hosting.TimestampedLine.Equals(object obj) -> bool
+~override AgentSdk.Abstractions.Hosting.TimestampedLine.ToString() -> string
 override AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.GetHashCode() -> int
 override AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.ToString() -> string!
@@ -1727,6 +1752,10 @@ override AgentSdk.Abstractions.Identifiers.RunId.GetHashCode() -> int
 override AgentSdk.Abstractions.Identifiers.RunId.ToString() -> string!
 override AgentSdk.Abstractions.Identifiers.SessionId.GetHashCode() -> int
 override AgentSdk.Abstractions.Identifiers.SessionId.ToString() -> string!
+override AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> TId
+override AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> TId
+override AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>.Write(System.Text.Json.Utf8JsonWriter! writer, TId value, System.Text.Json.JsonSerializerOptions! options) -> void
+override AgentSdk.Abstractions.Identifiers.StronglyTypedIdJsonConverter<TId>.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, TId value, System.Text.Json.JsonSerializerOptions! options) -> void
 override AgentSdk.Abstractions.Identifiers.WorkerId.GetHashCode() -> int
 override AgentSdk.Abstractions.Identifiers.WorkerId.ToString() -> string!
 override AgentSdk.Abstractions.Pricing.ModelPriceEntry.Equals(object? obj) -> bool
@@ -1761,6 +1790,8 @@ override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.Equals(object?
 override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.GetHashCode() -> int
 override AgentSdk.Abstractions.Resilience.CrashLoopBreakerOptions.ToString() -> string!
 override AgentSdk.Abstractions.Serialization.AgentSdkJsonContext.GetTypeInfo(System.Type! type) -> System.Text.Json.Serialization.Metadata.JsonTypeInfo?
+override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Collections.Generic.IReadOnlySet<string!>!
+override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, System.Collections.Generic.IReadOnlySet<string!>! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override AgentSdk.Abstractions.Sessions.AgentRunRequest.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Sessions.AgentRunRequest.GetHashCode() -> int
 override AgentSdk.Abstractions.Sessions.AgentRunRequest.ToString() -> string!
@@ -1798,12 +1829,6 @@ override AgentSdk.Abstractions.Sessions.TurnResult.Equals(object? obj) -> bool
 override AgentSdk.Abstractions.Sessions.TurnResult.GetHashCode() -> int
 override AgentSdk.Abstractions.Sessions.TurnResult.ToString() -> string!
 override AgentSdk.Abstractions.Sessions.TurnUsage.Equals(object? obj) -> bool
-override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
-override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.ReadAsPropertyName(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
-override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Identifiers.AgentProviderId value, System.Text.Json.JsonSerializerOptions! options) -> void
-override AgentSdk.Abstractions.Serialization.AgentProviderIdStringJsonConverter.WriteAsPropertyName(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Identifiers.AgentProviderId value, System.Text.Json.JsonSerializerOptions! options) -> void
-override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Collections.Generic.IReadOnlySet<string!>!
-override AgentSdk.Abstractions.Serialization.ReadOnlySetStringJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, System.Collections.Generic.IReadOnlySet<string!>! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override AgentSdk.Abstractions.Sessions.TurnUsage.GetHashCode() -> int
 override AgentSdk.Abstractions.Sessions.TurnUsage.ToString() -> string!
 override AgentSdk.Abstractions.Sessions.WorkerNodeInfo.Equals(object? obj) -> bool
@@ -1889,8 +1914,8 @@ static AgentSdk.Abstractions.Harness.MaterializedBundle.operator !=(AgentSdk.Abs
 static AgentSdk.Abstractions.Harness.MaterializedBundle.operator ==(AgentSdk.Abstractions.Harness.MaterializedBundle? left, AgentSdk.Abstractions.Harness.MaterializedBundle? right) -> bool
 static AgentSdk.Abstractions.Harness.McpServerConfig.operator !=(AgentSdk.Abstractions.Harness.McpServerConfig? left, AgentSdk.Abstractions.Harness.McpServerConfig? right) -> bool
 static AgentSdk.Abstractions.Harness.McpServerConfig.operator ==(AgentSdk.Abstractions.Harness.McpServerConfig? left, AgentSdk.Abstractions.Harness.McpServerConfig? right) -> bool
-static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator !=(AgentSdk.Abstractions.Harness.ToolPermissionDecision? left, AgentSdk.Abstractions.Harness.ToolPermissionDecision? right) -> bool
-static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator ==(AgentSdk.Abstractions.Harness.ToolPermissionDecision? left, AgentSdk.Abstractions.Harness.ToolPermissionDecision? right) -> bool
+static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator !=(AgentSdk.Abstractions.Harness.ToolPermissionDecision left, AgentSdk.Abstractions.Harness.ToolPermissionDecision right) -> bool
+static AgentSdk.Abstractions.Harness.ToolPermissionDecision.operator ==(AgentSdk.Abstractions.Harness.ToolPermissionDecision left, AgentSdk.Abstractions.Harness.ToolPermissionDecision right) -> bool
 static AgentSdk.Abstractions.Harness.ToolPermissionRequest.operator !=(AgentSdk.Abstractions.Harness.ToolPermissionRequest? left, AgentSdk.Abstractions.Harness.ToolPermissionRequest? right) -> bool
 static AgentSdk.Abstractions.Harness.ToolPermissionRequest.operator ==(AgentSdk.Abstractions.Harness.ToolPermissionRequest? left, AgentSdk.Abstractions.Harness.ToolPermissionRequest? right) -> bool
 static AgentSdk.Abstractions.Hosting.AdmissionDecision.Allow.get -> AgentSdk.Abstractions.Hosting.AdmissionDecision!
@@ -1927,21 +1952,53 @@ static AgentSdk.Abstractions.Hosting.SandboxPreflightResult.operator !=(AgentSdk
 static AgentSdk.Abstractions.Hosting.SandboxPreflightResult.operator ==(AgentSdk.Abstractions.Hosting.SandboxPreflightResult? left, AgentSdk.Abstractions.Hosting.SandboxPreflightResult? right) -> bool
 static AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.operator !=(AgentSdk.Abstractions.Hosting.SessionCheckpointManifest? left, AgentSdk.Abstractions.Hosting.SessionCheckpointManifest? right) -> bool
 static AgentSdk.Abstractions.Hosting.SessionCheckpointManifest.operator ==(AgentSdk.Abstractions.Hosting.SessionCheckpointManifest? left, AgentSdk.Abstractions.Hosting.SessionCheckpointManifest? right) -> bool
-static AgentSdk.Abstractions.Hosting.TimestampedLine.operator !=(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
-static AgentSdk.Abstractions.Hosting.TimestampedLine.operator ==(AgentSdk.Abstractions.Hosting.TimestampedLine? left, AgentSdk.Abstractions.Hosting.TimestampedLine? right) -> bool
+static AgentSdk.Abstractions.Hosting.TimestampedLine.operator !=(AgentSdk.Abstractions.Hosting.TimestampedLine left, AgentSdk.Abstractions.Hosting.TimestampedLine right) -> bool
+static AgentSdk.Abstractions.Hosting.TimestampedLine.operator ==(AgentSdk.Abstractions.Hosting.TimestampedLine left, AgentSdk.Abstractions.Hosting.TimestampedLine right) -> bool
 static AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.operator !=(AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest? left, AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest? right) -> bool
 static AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest.operator ==(AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest? left, AgentSdk.Abstractions.Hosting.WorkspaceBundleManifest? right) -> bool
+static AgentSdk.Abstractions.Identifiers.AccountId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.AccountId
+static AgentSdk.Abstractions.Identifiers.AccountId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.AccountId
+static AgentSdk.Abstractions.Identifiers.AccountId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.AccountId result) -> bool
+static AgentSdk.Abstractions.Identifiers.AccountId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.AccountId result) -> bool
+static AgentSdk.Abstractions.Identifiers.AccountId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.AccountId result) -> bool
 static AgentSdk.Abstractions.Identifiers.AccountId.operator !=(AgentSdk.Abstractions.Identifiers.AccountId left, AgentSdk.Abstractions.Identifiers.AccountId right) -> bool
 static AgentSdk.Abstractions.Identifiers.AccountId.operator ==(AgentSdk.Abstractions.Identifiers.AccountId left, AgentSdk.Abstractions.Identifiers.AccountId right) -> bool
+static AgentSdk.Abstractions.Identifiers.AgentProviderId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+static AgentSdk.Abstractions.Identifiers.AgentProviderId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.AgentProviderId
+static AgentSdk.Abstractions.Identifiers.AgentProviderId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.AgentProviderId result) -> bool
+static AgentSdk.Abstractions.Identifiers.AgentProviderId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.AgentProviderId result) -> bool
+static AgentSdk.Abstractions.Identifiers.AgentProviderId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.AgentProviderId result) -> bool
 static AgentSdk.Abstractions.Identifiers.AgentProviderId.operator !=(AgentSdk.Abstractions.Identifiers.AgentProviderId left, AgentSdk.Abstractions.Identifiers.AgentProviderId right) -> bool
 static AgentSdk.Abstractions.Identifiers.AgentProviderId.operator ==(AgentSdk.Abstractions.Identifiers.AgentProviderId left, AgentSdk.Abstractions.Identifiers.AgentProviderId right) -> bool
+static AgentSdk.Abstractions.Identifiers.ClientId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.ClientId
+static AgentSdk.Abstractions.Identifiers.ClientId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.ClientId
+static AgentSdk.Abstractions.Identifiers.ClientId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.ClientId result) -> bool
+static AgentSdk.Abstractions.Identifiers.ClientId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.ClientId result) -> bool
+static AgentSdk.Abstractions.Identifiers.ClientId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.ClientId result) -> bool
 static AgentSdk.Abstractions.Identifiers.ClientId.operator !=(AgentSdk.Abstractions.Identifiers.ClientId left, AgentSdk.Abstractions.Identifiers.ClientId right) -> bool
 static AgentSdk.Abstractions.Identifiers.ClientId.operator ==(AgentSdk.Abstractions.Identifiers.ClientId left, AgentSdk.Abstractions.Identifiers.ClientId right) -> bool
+static AgentSdk.Abstractions.Identifiers.IdentifierGuard.IsValid(System.ReadOnlySpan<char> value) -> bool
+static AgentSdk.Abstractions.Identifiers.IdentifierGuard.IsValidUtf8(System.ReadOnlySpan<byte> utf8) -> bool
 static AgentSdk.Abstractions.Identifiers.IdentifierGuard.Validate(string! value, string! paramName) -> string!
+static AgentSdk.Abstractions.Identifiers.RunId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.RunId
+static AgentSdk.Abstractions.Identifiers.RunId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.RunId
+static AgentSdk.Abstractions.Identifiers.RunId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.RunId result) -> bool
+static AgentSdk.Abstractions.Identifiers.RunId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.RunId result) -> bool
+static AgentSdk.Abstractions.Identifiers.RunId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.RunId result) -> bool
 static AgentSdk.Abstractions.Identifiers.RunId.operator !=(AgentSdk.Abstractions.Identifiers.RunId left, AgentSdk.Abstractions.Identifiers.RunId right) -> bool
 static AgentSdk.Abstractions.Identifiers.RunId.operator ==(AgentSdk.Abstractions.Identifiers.RunId left, AgentSdk.Abstractions.Identifiers.RunId right) -> bool
+static AgentSdk.Abstractions.Identifiers.SessionId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.SessionId
+static AgentSdk.Abstractions.Identifiers.SessionId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.SessionId
+static AgentSdk.Abstractions.Identifiers.SessionId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.SessionId result) -> bool
+static AgentSdk.Abstractions.Identifiers.SessionId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.SessionId result) -> bool
+static AgentSdk.Abstractions.Identifiers.SessionId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.SessionId result) -> bool
 static AgentSdk.Abstractions.Identifiers.SessionId.operator !=(AgentSdk.Abstractions.Identifiers.SessionId left, AgentSdk.Abstractions.Identifiers.SessionId right) -> bool
 static AgentSdk.Abstractions.Identifiers.SessionId.operator ==(AgentSdk.Abstractions.Identifiers.SessionId left, AgentSdk.Abstractions.Identifiers.SessionId right) -> bool
+static AgentSdk.Abstractions.Identifiers.WorkerId.Parse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.WorkerId
+static AgentSdk.Abstractions.Identifiers.WorkerId.Parse(string! s, System.IFormatProvider? provider) -> AgentSdk.Abstractions.Identifiers.WorkerId
+static AgentSdk.Abstractions.Identifiers.WorkerId.TryParse(System.ReadOnlySpan<char> s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.WorkerId result) -> bool
+static AgentSdk.Abstractions.Identifiers.WorkerId.TryParse(string? s, System.IFormatProvider? provider, out AgentSdk.Abstractions.Identifiers.WorkerId result) -> bool
+static AgentSdk.Abstractions.Identifiers.WorkerId.TryParseUtf8(System.ReadOnlySpan<byte> utf8, out AgentSdk.Abstractions.Identifiers.WorkerId result) -> bool
 static AgentSdk.Abstractions.Identifiers.WorkerId.operator !=(AgentSdk.Abstractions.Identifiers.WorkerId left, AgentSdk.Abstractions.Identifiers.WorkerId right) -> bool
 static AgentSdk.Abstractions.Identifiers.WorkerId.operator ==(AgentSdk.Abstractions.Identifiers.WorkerId left, AgentSdk.Abstractions.Identifiers.WorkerId right) -> bool
 static AgentSdk.Abstractions.Pricing.DefaultModelPricingCatalog.Instance.get -> AgentSdk.Abstractions.Pricing.DefaultModelPricingCatalog!

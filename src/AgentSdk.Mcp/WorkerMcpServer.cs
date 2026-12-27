@@ -55,8 +55,8 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     /// <summary>Tool pack name for human-in-the-loop gate tools.</summary>
     public const string HumanGatesPack = "human_gates";
 
-    /// <summary>Tool pack name for guarded statechart decision tools.</summary>
-    public const string StatechartPack = "statechart";
+    /// <summary>Tool pack name for guarded Behavior Tree decision tools.</summary>
+    public const string BehaviorTreePack = "behavior_tree";
 
     /// <summary>Tool pack name for shared run artifact tools.</summary>
     public const string ArtifactsPack = "artifacts";
@@ -83,7 +83,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     private readonly ICollaborationBusHandler? _collaborationHandler;
     private readonly ISubagentBusHandler? _subagentHandler;
     private readonly IHumanGateBusHandler? _humanGateHandler;
-    private readonly IStatechartDecisionHandler? _statechartHandler;
+    private readonly IBehaviorDecisionHandler? _behaviorHandler;
     private readonly HttpClient _gatewayHttpClient;
     private readonly bool _ownsHttpClient;
     private readonly McpGateway _gateway;
@@ -101,7 +101,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     /// <param name="collaborationHandler">Optional server-level collaboration bus handler.</param>
     /// <param name="subagentHandler">Optional server-level subagent bus handler.</param>
     /// <param name="humanGateHandler">Optional server-level human gate bus handler.</param>
-    /// <param name="statechartHandler">Optional server-level statechart decision handler.</param>
+    /// <param name="behaviorHandler">Optional server-level Behavior Tree decision handler.</param>
     /// <param name="credentialResolver">Optional credential resolver for gateway secret header injection.</param>
     /// <param name="gatewayHttpClient">Optional HTTP client for upstream gateway requests (caller-owned).</param>
     /// <param name="timeProvider">Optional time provider.</param>
@@ -111,7 +111,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         ICollaborationBusHandler? collaborationHandler = null,
         ISubagentBusHandler? subagentHandler = null,
         IHumanGateBusHandler? humanGateHandler = null,
-        IStatechartDecisionHandler? statechartHandler = null,
+        IBehaviorDecisionHandler? behaviorHandler = null,
         ICredentialResolver? credentialResolver = null,
         HttpClient? gatewayHttpClient = null,
         TimeProvider? timeProvider = null,
@@ -125,7 +125,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         _collaborationHandler = collaborationHandler;
         _subagentHandler = subagentHandler;
         _humanGateHandler = humanGateHandler;
-        _statechartHandler = statechartHandler;
+        _behaviorHandler = behaviorHandler;
         _ownsHttpClient = gatewayHttpClient is null;
         _gatewayHttpClient = gatewayHttpClient ?? new HttpClient(
             McpGateway.CreateSafeHttpHandler(resolvedOptions),
@@ -365,37 +365,63 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
 
     private async Task HandleAdaptedMcpPostAsync(HttpContext context, RequestDelegate next)
     {
-        byte[]? requestBytes = await TryReadBoundedMcpRequestAsync(context).ConfigureAwait(false);
-        if (requestBytes is null)
+        RecyclableMemoryStream? requestStream = await TryReadBoundedMcpRequestAsync(context).ConfigureAwait(false);
+        if (requestStream is null)
         {
             return;
         }
 
-        string acceptHeader = context.Request.Headers.Accept.ToString();
-        bool callerAcceptsSse = acceptHeader.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
-        bool callerAcceptsJson = acceptHeader.Contains("application/json", StringComparison.OrdinalIgnoreCase);
-        if (!callerAcceptsSse || !callerAcceptsJson)
+        await using (requestStream.ConfigureAwait(false))
         {
-            context.Request.Headers.Accept = "application/json, text/event-stream";
-        }
+            string acceptHeader = context.Request.Headers.Accept.ToString();
+            bool callerAcceptsSse = acceptHeader.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase);
+            bool callerAcceptsJson = acceptHeader.Contains("application/json", StringComparison.OrdinalIgnoreCase);
+            if (!callerAcceptsSse || !callerAcceptsJson)
+            {
+                context.Request.Headers.Accept = "application/json, text/event-stream";
+            }
 
-        bool isLegacyEnvelope = McpLegacyProtocolAdapter.TryAdaptLegacyRequest(
-            context,
-            requestBytes,
-            out bool isLegacyInitialize,
-            out string? initIdRawJson,
-            out byte[] forwardBytes);
-        if (isLegacyInitialize)
-        {
-            await McpLegacyProtocolAdapter.WriteLegacyInitializeResponseAsync(
-                context.Response,
-                initIdRawJson!,
-                context.RequestAborted).ConfigureAwait(false);
-            return;
-        }
+            bool isLegacyEnvelope = McpLegacyProtocolAdapter.TryAdaptLegacyRequest(
+                context,
+                requestStream,
+                out bool isLegacyInitialize,
+                out string? initIdRawJson,
+                out RecyclableMemoryStream? adaptedRequestStream);
+            try
+            {
+                if (isLegacyInitialize)
+                {
+                    await McpLegacyProtocolAdapter.WriteLegacyInitializeResponseAsync(
+                        context.Response,
+                        initIdRawJson!,
+                        context.RequestAborted).ConfigureAwait(false);
+                    return;
+                }
 
-        context.Request.Body = new MemoryStream(forwardBytes, writable: false);
-        context.Request.ContentLength = forwardBytes.Length;
+                RecyclableMemoryStream forwardStream = adaptedRequestStream ?? requestStream;
+                await ForwardAdaptedRequestAsync(
+                    context, next, forwardStream, callerAcceptsSse, isLegacyEnvelope).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (adaptedRequestStream is not null)
+                {
+                    await adaptedRequestStream.DisposeAsync().ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private static async Task ForwardAdaptedRequestAsync(
+        HttpContext context,
+        RequestDelegate next,
+        RecyclableMemoryStream forwardStream,
+        bool callerAcceptsSse,
+        bool isLegacyEnvelope)
+    {
+        forwardStream.Position = 0;
+        context.Request.Body = forwardStream;
+        context.Request.ContentLength = forwardStream.Length;
 
         Stream originalBody = context.Response.Body;
         RecyclableMemoryStream responseBuffer = McpRecyclableStreams.Manager.GetStream("mcp.response");
@@ -470,7 +496,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
             _collaborationHandler,
             _subagentHandler,
             _humanGateHandler,
-            _statechartHandler,
+            _behaviorHandler,
             GetStatus,
             ct).ConfigureAwait(false);
 
@@ -577,7 +603,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
 
     private static string GenerateToken() => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(32));
 
-    private async Task<byte[]?> TryReadBoundedMcpRequestAsync(HttpContext context)
+    private async Task<RecyclableMemoryStream?> TryReadBoundedMcpRequestAsync(HttpContext context)
     {
         try
         {
@@ -589,9 +615,10 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
                 return null;
             }
 
-            return await McpGateway.ReadBoundedStreamBytesAsync(
+            return await McpGateway.ReadBoundedStreamAsync(
                 context.Request.Body,
                 _gatewayOptions.MaxRequestBodyBytes,
+                "mcp.request",
                 context.RequestAborted).ConfigureAwait(false);
         }
         catch (McpGateway.PayloadTooLargeException)

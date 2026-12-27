@@ -39,6 +39,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<AgentWorkerService>? _logger;
     private readonly List<AgentProviderId> _supportedProviders;
+    private readonly string[] _supportedProviderCircuitKeys;
     private readonly ConcurrentDictionary<string, Task> _inFlightWorkTasks = new(StringComparer.Ordinal);
 
     private IReadOnlyList<InstalledToolchain> _installedToolchains = [];
@@ -105,6 +106,7 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         _timeProvider = timeProvider ?? TimeProvider.System;
         _logger = logger;
         _supportedProviders = CollectSupportedProviders(driverList);
+        _supportedProviderCircuitKeys = BuildProviderCircuitKeys(_supportedProviders);
 
         string cacheRoot = string.IsNullOrWhiteSpace(options.BundleCacheRootDirectory)
             ? WorkerServiceCollectionExtensions.ResolveWorkerTempPath(options, "bundles")
@@ -392,14 +394,14 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
 
     private bool AreAllSupportedProvidersCircuitOpen()
     {
-        if (_crashLoopBreaker is null || _supportedProviders.Count == 0)
+        if (_crashLoopBreaker is null || _supportedProviderCircuitKeys.Length == 0)
         {
             return false;
         }
 
-        foreach (AgentProviderId provider in _supportedProviders)
+        foreach (string key in _supportedProviderCircuitKeys)
         {
-            if (_crashLoopBreaker.GetState(string.Concat("provider:", provider.Value)) != CircuitState.Open)
+            if (_crashLoopBreaker.GetState(key) != CircuitState.Open)
             {
                 return false;
             }
@@ -592,6 +594,22 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         List<AgentProviderId> sorted = [.. unique];
         sorted.Sort(static (a, b) => string.CompareOrdinal(a.Value, b.Value));
         return sorted;
+    }
+
+    private static string[] BuildProviderCircuitKeys(List<AgentProviderId> providers)
+    {
+        if (providers.Count == 0)
+        {
+            return [];
+        }
+
+        string[] keys = new string[providers.Count];
+        for (int i = 0; i < providers.Count; i++)
+        {
+            keys[i] = string.Concat("provider:", providers[i].Value);
+        }
+
+        return keys;
     }
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Agent worker '{WorkerId}' started (profile={Profile}, maxConcurrency={MaxConcurrency}).")]

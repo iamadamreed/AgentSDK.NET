@@ -45,7 +45,7 @@
   description: "Ring 0: Abstractions, Hosting.Processes, Harnesses"
 - name: ring-1
   color: "006B75"
-  description: "Ring 1: Capabilities, MCP, Session, Gates, Statechart, WorkQueue"
+  description: "Ring 1: Capabilities, MCP, Session, Gates, BehaviorTree, WorkQueue"
 - name: ring-2
   color: "5319E7"
   description: "Ring 2: Optional feature libraries (NATS, Worker, Protobuf, AI, DI)"
@@ -78,9 +78,9 @@
 - name: mcp
   color: "0E8A16"
   description: Model Context Protocol server or gateway
-- name: statechart
+- name: behavior-tree
   color: "FBCA04"
-  description: Pure statechart engine and static path checker
+  description: Behavior Tree composite engine, verifier, and Roslyn source generator
 - name: capabilities
   color: "BFD4F2"
   description: Universal agents, skills, MCP specs, and tooling

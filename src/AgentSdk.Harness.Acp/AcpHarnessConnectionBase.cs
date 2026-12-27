@@ -41,6 +41,22 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private const string DefaultAssistantItemId = "turn-0:assistant";
     private const string DefaultThinkingItemId = "turn-0:thinking";
 
+    private static readonly SearchValues<string> s_fileReadTerms = SearchValues.Create(
+        ["read", "view"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> s_fileSearchTerms = SearchValues.Create(
+        ["search", "grep", "glob", "find"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> s_fileWriteTerms = SearchValues.Create(
+        ["write", "edit", "delete", "move", "patch"],
+        StringComparison.OrdinalIgnoreCase);
+
+    private static readonly SearchValues<string> s_shellExecTerms = SearchValues.Create(
+        ["shell", "bash", "exec", "command", "terminal"],
+        StringComparison.OrdinalIgnoreCase);
+
     private readonly HarnessStartSpec _spec;
     private readonly JsonRpcConnection _rpc;
     private readonly IRuntimePermissionCallback _permissionCallback;
@@ -340,7 +356,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         {
             await _rpc.SendNotificationAsync(
                 "session/cancel",
-                writer => AcpProtocolCodec.WriteSessionIdObject(writer, _vendorSessionId),
+                _vendorSessionId,
+                static (writer, sessionId) => AcpProtocolCodec.WriteSessionIdObject(writer, sessionId),
                 ct).ConfigureAwait(false);
         }
         catch (ObjectDisposedException)
@@ -367,7 +384,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             {
                 await _rpc.SendNotificationAsync(
                     "session/close",
-                    writer => AcpProtocolCodec.WriteSessionIdObject(writer, _vendorSessionId),
+                    _vendorSessionId,
+                    static (writer, sessionId) => AcpProtocolCodec.WriteSessionIdObject(writer, sessionId),
                     ct).ConfigureAwait(false);
             }
             catch (ObjectDisposedException)
@@ -508,46 +526,35 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return CanonicalToolKind.Unknown;
         }
 
-        if (rawToolName.StartsWith("mcp", StringComparison.OrdinalIgnoreCase))
+        ReadOnlySpan<char> span = rawToolName.AsSpan();
+        if (span.StartsWith("mcp", StringComparison.OrdinalIgnoreCase))
         {
             return CanonicalToolKind.McpTool;
         }
 
-        if (rawToolName.Contains("read", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("view", StringComparison.OrdinalIgnoreCase))
+        if (span.ContainsAny(s_fileReadTerms))
         {
             return CanonicalToolKind.FileRead;
         }
 
-        if (rawToolName.Contains("search", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("grep", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("glob", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("find", StringComparison.OrdinalIgnoreCase))
+        if (span.ContainsAny(s_fileSearchTerms))
         {
-            return rawToolName.Contains("web", StringComparison.OrdinalIgnoreCase)
+            return span.Contains("web", StringComparison.OrdinalIgnoreCase)
                 ? CanonicalToolKind.WebSearch
                 : CanonicalToolKind.FileSearch;
         }
 
-        if (rawToolName.Contains("write", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("edit", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("delete", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("move", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("patch", StringComparison.OrdinalIgnoreCase))
+        if (span.ContainsAny(s_fileWriteTerms))
         {
             return CanonicalToolKind.FileWrite;
         }
 
-        if (rawToolName.Contains("shell", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("bash", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("exec", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("command", StringComparison.OrdinalIgnoreCase)
-            || rawToolName.Contains("terminal", StringComparison.OrdinalIgnoreCase))
+        if (span.ContainsAny(s_shellExecTerms))
         {
             return CanonicalToolKind.ShellExec;
         }
 
-        if (rawToolName.Contains("fetch", StringComparison.OrdinalIgnoreCase))
+        if (span.Contains("fetch", StringComparison.OrdinalIgnoreCase))
         {
             return CanonicalToolKind.WebFetch;
         }
@@ -753,7 +760,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             CancellationToken loadToken = ReplaceHandshakeTimeout();
             Task<JsonElement> loadTask = _rpc.SendRequestAsync(
                 "session/load",
-                writer => WriteSessionOpenParams(writer, _vendorSessionId, includeMeta: false),
+                (this, _vendorSessionId),
+                static (writer, state) => state.Item1.WriteSessionOpenParams(writer, state._vendorSessionId, includeMeta: false),
                 loadToken);
             ObserveFaults(loadTask);
             _sessionOpenTask = loadTask;
@@ -803,7 +811,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             string value = kvp.Value;
             Task<JsonElement> configTask = _rpc.SendRequestAsync(
                 "session/set_config_option",
-                writer => AcpProtocolCodec.WriteSetConfigOptionParams(writer, _vendorSessionId, configId, value),
+                (_vendorSessionId, configId, value),
+                static (writer, state) => AcpProtocolCodec.WriteSetConfigOptionParams(writer, state._vendorSessionId, state.configId, state.value),
                 configToken);
             ObserveFaults(configTask);
             _pendingConfigTasks.Add(configTask);
@@ -991,25 +1000,35 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        string? updateType = AcpProtocolCodec.GetString(update, "sessionUpdate"u8);
-        string turnId = _activeTurnId ?? "turn-0";
-        switch (updateType)
+        if (!update.TryGetProperty("sessionUpdate"u8, out JsonElement updateTypeElement)
+            || updateTypeElement.ValueKind != JsonValueKind.String)
         {
-            case "agent_message_chunk":
-                EmitMessageChunk(update, lineNumber, readAtUtc, events);
-                break;
-            case "agent_thought_chunk":
-                EmitThoughtChunk(update, lineNumber, readAtUtc, events);
-                break;
-            case "tool_call":
-                EmitToolCall(update, lineNumber, readAtUtc, events);
-                break;
-            case "tool_call_update":
-                EmitToolCallUpdate(update, lineNumber, readAtUtc, events);
-                break;
-            case "usage_update" when TryExtractUsage(update, turnId, isTurnTotal: false, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage):
+            return;
+        }
+
+        if (updateTypeElement.ValueEquals("agent_message_chunk"u8))
+        {
+            EmitMessageChunk(update, lineNumber, readAtUtc, events);
+        }
+        else if (updateTypeElement.ValueEquals("agent_thought_chunk"u8))
+        {
+            EmitThoughtChunk(update, lineNumber, readAtUtc, events);
+        }
+        else if (updateTypeElement.ValueEquals("tool_call"u8))
+        {
+            EmitToolCall(update, lineNumber, readAtUtc, events);
+        }
+        else if (updateTypeElement.ValueEquals("tool_call_update"u8))
+        {
+            EmitToolCallUpdate(update, lineNumber, readAtUtc, events);
+        }
+        else if (updateTypeElement.ValueEquals("usage_update"u8))
+        {
+            string turnId = _activeTurnId ?? "turn-0";
+            if (TryExtractUsage(update, turnId, isTurnTotal: false, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage))
+            {
                 events.Add(usage!);
-                break;
+            }
         }
     }
 
@@ -1266,7 +1285,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         Task<JsonElement> promptTask = _rpc.SendRequestAsync(
             "session/prompt",
-            writer => AcpProtocolCodec.WritePromptParams(writer, _vendorSessionId, prompt),
+            (_vendorSessionId, prompt),
+            static (writer, state) => AcpProtocolCodec.WritePromptParams(writer, state._vendorSessionId, state.prompt),
             ct.CanBeCanceled ? ct : _connectionCts.Token);
         ObserveFaults(promptTask);
         _activePromptTask = promptTask;
@@ -1651,13 +1671,34 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
     private sealed class LazyEventList : IList<AgentEvent>
     {
+        private const int MaxRetainedCapacity = 64;
         private List<AgentEvent>? _inner;
 
-        public void Reset() => _inner = null;
+        public void Reset()
+        {
+            if (_inner is null)
+            {
+                return;
+            }
+
+            if (_inner.Capacity > MaxRetainedCapacity)
+            {
+                _inner = null;
+            }
+            else
+            {
+                _inner.Clear();
+            }
+        }
 
         public List<AgentEvent>? Detach()
         {
-            List<AgentEvent>? result = _inner;
+            if (_inner is null || _inner.Count == 0)
+            {
+                return null;
+            }
+
+            List<AgentEvent> result = _inner;
             _inner = null;
             return result;
         }

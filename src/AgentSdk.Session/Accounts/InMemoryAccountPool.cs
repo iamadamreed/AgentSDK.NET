@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
@@ -19,6 +20,9 @@ public sealed class InMemoryAccountPool : IAccountPool
     private readonly Dictionary<string, List<AccountEntryState>> _entriesByProvider = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _lastPickedAccountId = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, LeaseRecord> _activeLeases = [];
+    private int _activeReservationCount;
+    private int _activeCooldownCount;
+    private long _earliestExpirationUtcTicks = long.MaxValue;
 
     /// <summary>
     /// Initializes a new instance of <see cref="InMemoryAccountPool"/>.
@@ -119,18 +123,23 @@ public sealed class InMemoryAccountPool : IAccountPool
 
         lock (_lock)
         {
-            if (!_activeLeases.TryGetValue(lease.LeaseId, out LeaseRecord record) || record.Confirmed)
+            ref LeaseRecord record = ref CollectionsMarshal.GetValueRefOrNullRef(_activeLeases, lease.LeaseId);
+            if (Unsafe.IsNullRef(ref record) || record.Confirmed)
             {
                 return;
             }
 
             if (_entries.TryGetValue(record.Key, out AccountEntryState? entry))
             {
-                RemoveReservation(entry, lease.LeaseId);
+                if (RemoveReservation(entry, lease.LeaseId))
+                {
+                    _activeReservationCount--;
+                }
+
                 entry.ActiveSessions++;
             }
 
-            _activeLeases[lease.LeaseId] = record with { Confirmed = true };
+            record = record with { Confirmed = true };
         }
     }
 
@@ -158,9 +167,9 @@ public sealed class InMemoryAccountPool : IAccountPool
                     entry.ActiveSessions--;
                 }
             }
-            else
+            else if (RemoveReservation(entry, lease.LeaseId))
             {
-                RemoveReservation(entry, lease.LeaseId);
+                _activeReservationCount--;
             }
         }
     }
@@ -235,6 +244,11 @@ public sealed class InMemoryAccountPool : IAccountPool
             entry.Status = status;
             if (status == AccountStatus.Ready)
             {
+                if (entry.Cooldown is not null)
+                {
+                    _activeCooldownCount--;
+                }
+
                 entry.Cooldown = null;
             }
         }
@@ -248,13 +262,32 @@ public sealed class InMemoryAccountPool : IAccountPool
             DateTimeOffset nowUtc = _timeProvider.GetUtcNow();
             PruneExpiredReservationsLocked(nowUtc);
 
-            List<AccountEntryState> items = [];
+            if (provider is { } specificProvider)
+            {
+                if (!_entriesByProvider.TryGetValue(specificProvider.Value, out List<AccountEntryState>? providerEntries)
+                    || providerEntries.Count == 0)
+                {
+                    return [];
+                }
+
+                AccountPoolEntry[] providerSnapshot = new AccountPoolEntry[providerEntries.Count];
+                for (int i = 0; i < providerEntries.Count; i++)
+                {
+                    providerSnapshot[i] = ToSnapshotEntry(providerEntries[i]);
+                }
+
+                return providerSnapshot;
+            }
+
+            if (_entries.Count == 0)
+            {
+                return [];
+            }
+
+            List<AccountEntryState> items = new(_entries.Count);
             foreach (AccountEntryState entry in _entries.Values)
             {
-                if (provider is null || string.Equals(entry.Provider.Value, provider.Value.Value, StringComparison.Ordinal))
-                {
-                    items.Add(entry);
-                }
+                items.Add(entry);
             }
 
             items.Sort(static (a, b) =>
@@ -263,25 +296,28 @@ public sealed class InMemoryAccountPool : IAccountPool
                 return cmp != 0 ? cmp : string.CompareOrdinal(a.AccountId.Value, b.AccountId.Value);
             });
 
-            List<AccountPoolEntry> snapshot = new(items.Count);
-            foreach (AccountEntryState entry in items)
+            AccountPoolEntry[] snapshot = new AccountPoolEntry[items.Count];
+            for (int i = 0; i < items.Count; i++)
             {
-                snapshot.Add(new AccountPoolEntry
-                {
-                    Provider = entry.Provider,
-                    AccountId = entry.AccountId,
-                    Status = entry.Status,
-                    ActiveSessions = entry.ActiveSessions,
-                    InFlightLaunches = entry.Reservations.Count,
-                    Quota = entry.Quota,
-                    Cooldown = entry.Cooldown,
-                    LastPickedAtUtc = entry.LastPickedAtUtc,
-                });
+                snapshot[i] = ToSnapshotEntry(items[i]);
             }
 
             return snapshot;
         }
     }
+
+    private static AccountPoolEntry ToSnapshotEntry(AccountEntryState entry) =>
+        new()
+        {
+            Provider = entry.Provider,
+            AccountId = entry.AccountId,
+            Status = entry.Status,
+            ActiveSessions = entry.ActiveSessions,
+            InFlightLaunches = entry.Reservations.Count,
+            Quota = entry.Quota,
+            Cooldown = entry.Cooldown,
+            LastPickedAtUtc = entry.LastPickedAtUtc,
+        };
 
     private AccountEntryState GetOrCreateEntryLocked(AgentProviderId provider, AccountId accountId)
     {
@@ -317,14 +353,24 @@ public sealed class InMemoryAccountPool : IAccountPool
         list.Insert(insertIndex, entry);
     }
 
-    private static void MarkCooldownLocked(AccountEntryState entry, DateTimeOffset blockedUntilUtc, string? reason)
+    private void MarkCooldownLocked(AccountEntryState entry, DateTimeOffset blockedUntilUtc, string? reason)
     {
         int nextBackoff = (entry.Cooldown?.BackoffLevel ?? 0) + 1;
         DateTimeOffset effectiveUntil = entry.Cooldown is { } existing && existing.BlockedUntilUtc > blockedUntilUtc
             ? existing.BlockedUntilUtc
             : blockedUntilUtc;
 
+        if (entry.Cooldown is null)
+        {
+            _activeCooldownCount++;
+        }
+
         entry.Cooldown = new AccountCooldownState(effectiveUntil, reason, nextBackoff);
+        if (effectiveUntil.UtcTicks < _earliestExpirationUtcTicks)
+        {
+            _earliestExpirationUtcTicks = effectiveUntil.UtcTicks;
+        }
+
         if (entry.Status == AccountStatus.Ready)
         {
             entry.Status = AccountStatus.CoolingDown;
@@ -333,27 +379,51 @@ public sealed class InMemoryAccountPool : IAccountPool
 
     private void PruneExpiredReservationsLocked(DateTimeOffset nowUtc)
     {
+        if ((_activeReservationCount == 0 && _activeCooldownCount == 0)
+            || nowUtc.UtcTicks < _earliestExpirationUtcTicks)
+        {
+            return;
+        }
+
+        long nowTicks = nowUtc.UtcTicks;
+        long nextEarliest = long.MaxValue;
+
         foreach (AccountEntryState entry in _entries.Values)
         {
             for (int i = entry.Reservations.Count - 1; i >= 0; i--)
             {
                 PendingReservation reservation = entry.Reservations[i];
-                if (nowUtc >= reservation.ExpiresAtUtc)
+                if (nowTicks >= reservation.ExpiresAtUtc.UtcTicks)
                 {
                     entry.Reservations.RemoveAt(i);
                     _activeLeases.Remove(reservation.LeaseId);
+                    _activeReservationCount--;
+                }
+                else if (reservation.ExpiresAtUtc.UtcTicks < nextEarliest)
+                {
+                    nextEarliest = reservation.ExpiresAtUtc.UtcTicks;
                 }
             }
 
-            if (entry.Cooldown is { } cooldown && nowUtc >= cooldown.BlockedUntilUtc)
+            if (entry.Cooldown is { } cooldown)
             {
-                entry.Cooldown = null;
-                if (entry.Status == AccountStatus.CoolingDown)
+                if (nowTicks >= cooldown.BlockedUntilUtc.UtcTicks)
                 {
-                    entry.Status = AccountStatus.Ready;
+                    entry.Cooldown = null;
+                    _activeCooldownCount--;
+                    if (entry.Status == AccountStatus.CoolingDown)
+                    {
+                        entry.Status = AccountStatus.Ready;
+                    }
+                }
+                else if (cooldown.BlockedUntilUtc.UtcTicks < nextEarliest)
+                {
+                    nextEarliest = cooldown.BlockedUntilUtc.UtcTicks;
                 }
             }
         }
+
+        _earliestExpirationUtcTicks = nextEarliest;
     }
 
     private bool TryAcquirePreferredLocked(
@@ -464,6 +534,7 @@ public sealed class InMemoryAccountPool : IAccountPool
         if (entry.Cooldown is { } cooldown && nowUtc >= cooldown.BlockedUntilUtc)
         {
             entry.Cooldown = null;
+            _activeCooldownCount--;
             if (entry.Status == AccountStatus.CoolingDown)
             {
                 entry.Status = AccountStatus.Ready;
@@ -494,7 +565,14 @@ public sealed class InMemoryAccountPool : IAccountPool
     private AccountLease AcquireEntryLocked(AccountEntryState entry, DateTimeOffset nowUtc)
     {
         Guid leaseId = Guid.NewGuid();
-        entry.Reservations.Add(new PendingReservation(leaseId, nowUtc + _options.InFlightLaunchReservationTimeout));
+        DateTimeOffset expiresAtUtc = nowUtc + _options.InFlightLaunchReservationTimeout;
+        entry.Reservations.Add(new PendingReservation(leaseId, expiresAtUtc));
+        _activeReservationCount++;
+        if (expiresAtUtc.UtcTicks < _earliestExpirationUtcTicks)
+        {
+            _earliestExpirationUtcTicks = expiresAtUtc.UtcTicks;
+        }
+
         _activeLeases[leaseId] = new LeaseRecord(new AccountKey(entry.Provider.Value, entry.AccountId.Value), Confirmed: false);
         entry.LastPickedAtUtc = nowUtc;
         _lastPickedAccountId[entry.Provider.Value] = entry.AccountId.Value;
@@ -562,16 +640,18 @@ public sealed class InMemoryAccountPool : IAccountPool
             || limitingWindow.Contains("7d", StringComparison.OrdinalIgnoreCase)
             || limitingWindow.Contains("weekly", StringComparison.OrdinalIgnoreCase));
 
-    private static void RemoveReservation(AccountEntryState entry, Guid leaseId)
+    private static bool RemoveReservation(AccountEntryState entry, Guid leaseId)
     {
         for (int i = entry.Reservations.Count - 1; i >= 0; i--)
         {
             if (entry.Reservations[i].LeaseId == leaseId)
             {
                 entry.Reservations.RemoveAt(i);
-                return;
+                return true;
             }
         }
+
+        return false;
     }
 
     private readonly struct AccountKey(string provider, string accountId) : IEquatable<AccountKey>

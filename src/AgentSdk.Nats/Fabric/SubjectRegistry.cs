@@ -1,4 +1,4 @@
-using System.Text;
+using System.Buffers;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.WorkQueue;
 
@@ -10,6 +10,19 @@ namespace AgentSdk.Nats.Fabric;
 /// </summary>
 public sealed class SubjectRegistry
 {
+    private static readonly SearchValues<char> SafeTokenChars =
+        SearchValues.Create("-_0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz");
+
+    private readonly string _eventsAllWildcard;
+    private readonly string _inboxAllWildcard;
+    private readonly string _gatesAllWildcard;
+    private readonly string _schedulesAllWildcard;
+    private readonly string _capVersionsAllWildcard;
+    private readonly string _sessionCreateSubject;
+    private readonly string _sessionListSubject;
+    private readonly string _workQueueAllWildcard;
+    private readonly string _maxDeliveriesAdvisorySubject;
+
     /// <summary>
     /// Initializes a new instance of <see cref="SubjectRegistry"/> from explicit prefix tokens.
     /// </summary>
@@ -22,6 +35,32 @@ public sealed class SubjectRegistry
         StreamPrefix = string.IsNullOrWhiteSpace(streamPrefix)
             ? SubjectPrefix.ToUpperInvariant()
             : SanitizeToken(streamPrefix.Trim());
+
+        EventsStream = $"{StreamPrefix}_EVENTS";
+        InboxStream = $"{StreamPrefix}_INBOX";
+        GatesStream = $"{StreamPrefix}_GATES";
+        SchedulesStream = $"{StreamPrefix}_SCHEDULES";
+        CapVersionsStream = $"{StreamPrefix}_CAP_VERSIONS";
+        SendsStream = $"{StreamPrefix}_SENDS";
+        WorkQueueStream = $"{StreamPrefix}_FX";
+        RunInputStream = $"{StreamPrefix}_RUN_IN";
+
+        SessionsBucket = $"{StreamPrefix}_SESSIONS";
+        WorkersBucket = $"{StreamPrefix}_WORKERS";
+        CapabilitiesBucket = $"{StreamPrefix}_CAPABILITIES";
+        LeasesBucket = $"{StreamPrefix}_LEASES";
+        MetaBucket = $"{StreamPrefix}_META";
+        ArtifactsBucket = $"{StreamPrefix}_ARTIFACTS";
+
+        _eventsAllWildcard = $"{SubjectPrefix}.ev.>";
+        _inboxAllWildcard = $"{SubjectPrefix}.inbox.>";
+        _gatesAllWildcard = $"{SubjectPrefix}.gate.>";
+        _schedulesAllWildcard = $"{SubjectPrefix}.sched.>";
+        _capVersionsAllWildcard = $"{SubjectPrefix}.capver.>";
+        _sessionCreateSubject = $"{SubjectPrefix}.session.create";
+        _sessionListSubject = $"{SubjectPrefix}.session.list";
+        _workQueueAllWildcard = $"{SubjectPrefix}.fx.>";
+        _maxDeliveriesAdvisorySubject = $"$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.{WorkQueueStream}.>";
     }
 
     /// <summary>
@@ -42,53 +81,53 @@ public sealed class SubjectRegistry
     public string StreamPrefix { get; }
 
     /// <summary>Gets the consolidated durable session event stream name (<c>&lt;P&gt;_EVENTS</c>).</summary>
-    public string EventsStream => $"{StreamPrefix}_EVENTS";
+    public string EventsStream { get; }
 
     /// <summary>Gets the durable agent-to-agent inbox stream name (<c>&lt;P&gt;_INBOX</c>).</summary>
-    public string InboxStream => $"{StreamPrefix}_INBOX";
+    public string InboxStream { get; }
 
     /// <summary>Gets the durable human-gate stream name (<c>&lt;P&gt;_GATES</c>).</summary>
-    public string GatesStream => $"{StreamPrefix}_GATES";
+    public string GatesStream { get; }
 
     /// <summary>Gets the durable scheduled-messages stream name (<c>&lt;P&gt;_SCHEDULES</c>).</summary>
-    public string SchedulesStream => $"{StreamPrefix}_SCHEDULES";
+    public string SchedulesStream { get; }
 
     /// <summary>Gets the immutable capability-versions stream name (<c>&lt;P&gt;_CAP_VERSIONS</c>).</summary>
-    public string CapVersionsStream => $"{StreamPrefix}_CAP_VERSIONS";
+    public string CapVersionsStream { get; }
 
     /// <summary>Gets the durable send-inbox stream name (<c>&lt;P&gt;_SENDS</c>).</summary>
-    public string SendsStream => $"{StreamPrefix}_SENDS";
+    public string SendsStream { get; }
 
     /// <summary>Gets the durable work-queue stream name (<c>&lt;P&gt;_FX</c>).</summary>
-    public string WorkQueueStream => $"{StreamPrefix}_FX";
+    public string WorkQueueStream { get; }
 
     /// <summary>Gets the durable run-input log stream name (<c>&lt;P&gt;_RUN_IN</c>).</summary>
-    public string RunInputStream => $"{StreamPrefix}_RUN_IN";
+    public string RunInputStream { get; }
 
     /// <summary>Gets the session registry KV bucket name (<c>&lt;P&gt;_SESSIONS</c>).</summary>
-    public string SessionsBucket => $"{StreamPrefix}_SESSIONS";
+    public string SessionsBucket { get; }
 
     /// <summary>Gets the worker presence KV bucket name (<c>&lt;P&gt;_WORKERS</c>).</summary>
-    public string WorkersBucket => $"{StreamPrefix}_WORKERS";
+    public string WorkersBucket { get; }
 
     /// <summary>Gets the capability registry KV bucket name (<c>&lt;P&gt;_CAPABILITIES</c>).</summary>
-    public string CapabilitiesBucket => $"{StreamPrefix}_CAPABILITIES";
+    public string CapabilitiesBucket { get; }
 
     /// <summary>Gets the distributed account/session lease KV bucket name (<c>&lt;P&gt;_LEASES</c>).</summary>
-    public string LeasesBucket => $"{StreamPrefix}_LEASES";
+    public string LeasesBucket { get; }
 
     /// <summary>Gets the metadata, locks, and quota KV bucket name (<c>&lt;P&gt;_META</c>).</summary>
-    public string MetaBucket => $"{StreamPrefix}_META";
+    public string MetaBucket { get; }
 
     /// <summary>Gets the content-addressed artifact Object Store bucket name (<c>&lt;P&gt;_ARTIFACTS</c>).</summary>
-    public string ArtifactsBucket => $"{StreamPrefix}_ARTIFACTS";
+    public string ArtifactsBucket { get; }
 
     /// <summary>Returns the JetStream event stream name for <paramref name="sessionId"/>.</summary>
     public string SessionEventStream(SessionId sessionId) =>
         $"{StreamPrefix}_EV_{SanitizeToken(sessionId.Value)}";
 
     /// <summary>Returns the wildcard subject covering every durable session event stream publish.</summary>
-    public string EventsAllWildcard() => $"{SubjectPrefix}.ev.>";
+    public string EventsAllWildcard() => _eventsAllWildcard;
 
     /// <summary>Returns the durable agent-to-agent inbox subject for <paramref name="sessionId"/> and <paramref name="lane"/>.</summary>
     public string InboxSubject(SessionId sessionId, string lane = "p1")
@@ -102,10 +141,10 @@ public sealed class SubjectRegistry
         $"{SubjectPrefix}.inbox.{SanitizeToken(sessionId.Value)}.*";
 
     /// <summary>Returns the wildcard subject covering every agent inbox message.</summary>
-    public string InboxAllWildcard() => $"{SubjectPrefix}.inbox.>";
+    public string InboxAllWildcard() => _inboxAllWildcard;
 
     /// <summary>Returns the wildcard subject covering every durable human gate message.</summary>
-    public string GatesAllWildcard() => $"{SubjectPrefix}.gate.>";
+    public string GatesAllWildcard() => _gatesAllWildcard;
 
     /// <summary>Returns the durable human gate subject for <paramref name="runId"/> and <paramref name="gateId"/>.</summary>
     public string GateSubject(RunId runId, string gateId)
@@ -131,20 +170,20 @@ public sealed class SubjectRegistry
     }
 
     /// <summary>Returns the wildcard subject covering every scheduled message publish.</summary>
-    public string SchedulesAllWildcard() => $"{SubjectPrefix}.sched.>";
+    public string SchedulesAllWildcard() => _schedulesAllWildcard;
 
     /// <summary>Returns the wildcard subject covering every immutable capability version publish.</summary>
-    public string CapVersionsAllWildcard() => $"{SubjectPrefix}.capver.>";
+    public string CapVersionsAllWildcard() => _capVersionsAllWildcard;
 
     /// <summary>Returns the durable event subject for <paramref name="sessionId"/>.</summary>
     public string SessionEventSubject(SessionId sessionId) =>
         $"{SubjectPrefix}.ev.{SanitizeToken(sessionId.Value)}";
 
     /// <summary>Returns the Core NATS session-create RPC subject.</summary>
-    public string SessionCreateSubject() => $"{SubjectPrefix}.session.create";
+    public string SessionCreateSubject() => _sessionCreateSubject;
 
     /// <summary>Returns the Core NATS session-list RPC subject.</summary>
-    public string SessionListSubject() => $"{SubjectPrefix}.session.list";
+    public string SessionListSubject() => _sessionListSubject;
 
     /// <summary>Returns the worker-targeted session-create RPC subject.</summary>
     public string WorkerSessionCreateSubject(WorkerId workerId) =>
@@ -199,11 +238,10 @@ public sealed class SubjectRegistry
     }
 
     /// <summary>Returns the wildcard subject covering every work-queue publish.</summary>
-    public string WorkQueueAllWildcard() => $"{SubjectPrefix}.fx.>";
+    public string WorkQueueAllWildcard() => _workQueueAllWildcard;
 
     /// <summary>Returns the JetStream max-deliveries advisory wildcard subject for <see cref="WorkQueueStream"/>.</summary>
-    public string MaxDeliveriesAdvisorySubject() =>
-        $"$JS.EVENT.ADVISORY.CONSUMER.MAX_DELIVERIES.{WorkQueueStream}.>";
+    public string MaxDeliveriesAdvisorySubject() => _maxDeliveriesAdvisorySubject;
 
     /// <summary>
     /// Sanitizes an arbitrary identifier into a NATS subject and JetStream stream-safe token
@@ -215,17 +253,26 @@ public sealed class SubjectRegistry
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
 
-        StringBuilder builder = new(value.Length);
-        foreach (char ch in value)
+        int firstInvalid = value.AsSpan().IndexOfAnyExcept(SafeTokenChars);
+        if (firstInvalid < 0)
         {
-            bool safe = ch is '-' or '_'
-                || ch is >= '0' and <= '9'
-                || ch is >= 'a' and <= 'z'
-                || ch is >= 'A' and <= 'Z';
-            builder.Append(safe ? ch : '_');
+            return value;
         }
 
-        return builder.ToString();
+        return string.Create(
+            value.Length,
+            (value, firstInvalid),
+            static (dst, state) =>
+            {
+                ReadOnlySpan<char> src = state.value.AsSpan();
+                src[..state.firstInvalid].CopyTo(dst);
+                dst[state.firstInvalid] = '_';
+                for (int i = state.firstInvalid + 1; i < src.Length; i++)
+                {
+                    char ch = src[i];
+                    dst[i] = SafeTokenChars.Contains(ch) ? ch : '_';
+                }
+            });
     }
 
     /// <summary>Returns the lowercase lane token (<c>"p0"</c>, <c>"p1"</c>, or <c>"p2"</c>).</summary>

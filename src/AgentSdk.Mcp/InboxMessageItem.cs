@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -9,8 +11,8 @@ namespace AgentSdk.Mcp;
 /// <param name="HopCount">Observed message hop count.</param>
 /// <param name="Content">Message body text.</param>
 public sealed record InboxMessageItem(
-    string Id,
-    string From,
-    DateTimeOffset SentAtUtc,
-    int HopCount,
-    string Content);
+    [property: JsonPropertyOrder(3)] string Id,
+    [property: JsonPropertyOrder(1)] string From,
+    [property: JsonPropertyOrder(4)] DateTimeOffset SentAtUtc,
+    [property: JsonPropertyOrder(2)] int HopCount,
+    [property: JsonPropertyOrder(0)] string Content);

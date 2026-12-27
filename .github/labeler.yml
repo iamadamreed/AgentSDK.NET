@@ -12,7 +12,8 @@ ring-1:
           - src/AgentSdk.Mcp/**
           - src/AgentSdk.Session/**
           - src/AgentSdk.StageGates/**
-          - src/AgentSdk.Statechart/**
+          - src/AgentSdk.BehaviorTree/**
+          - gen/AgentSdk.BehaviorTree.SourceGenerator/**
           - src/AgentSdk.WorkQueue/**
 
 ring-2:
@@ -71,11 +72,12 @@ mcp:
       - any-glob-to-any-file:
           - src/AgentSdk.Mcp/**
 
-statechart:
+behavior-tree:
   - changed-files:
       - any-glob-to-any-file:
-          - src/AgentSdk.Statechart/**
-          - tests/AgentSdk.Statechart.Tests/**
+          - src/AgentSdk.BehaviorTree/**
+          - gen/AgentSdk.BehaviorTree.SourceGenerator/**
+          - tests/AgentSdk.BehaviorTree.Tests/**
 
 testing:
   - changed-files:

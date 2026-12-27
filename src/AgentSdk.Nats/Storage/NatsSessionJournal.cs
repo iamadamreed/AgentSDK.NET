@@ -196,16 +196,15 @@ public sealed class NatsSessionJournal : ISessionJournal
             .CreateOrderedConsumerAsync(_subjects.EventsStream, opts, ct)
             .ConfigureAwait(false);
 
-        await foreach (INatsJSMsg<byte[]> msg in consumer
-            .ConsumeAsync(NatsRawSerializer<byte[]>.Default, opts: null, ct)
+        await foreach (INatsJSMsg<AgentEvent> msg in consumer
+            .ConsumeAsync(AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer), opts: null, ct)
             .ConfigureAwait(false))
         {
-            if (msg.Data is null)
+            if (msg.Data is not { } deserialized)
             {
                 continue;
             }
 
-            AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
             ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
                 ?? (deserialized.Sequence > 0 ? deserialized.Sequence : msg.Metadata?.Sequence.Stream ?? 0);
 
@@ -214,7 +213,7 @@ public sealed class NatsSessionJournal : ISessionJournal
                 continue;
             }
 
-            yield return deserialized with { Sequence = logicalSeq };
+            yield return deserialized.Sequence == logicalSeq ? deserialized : deserialized with { Sequence = logicalSeq };
         }
     }
 
@@ -373,9 +372,8 @@ public sealed class NatsSessionJournal : ISessionJournal
         bool allowStaleHintRetry,
         CancellationToken ct)
     {
-        ReadOnlyMemory<byte> payload = _serializer.Serialize(stamped);
         PubAckResponse ack = await _provisioner.JetStream
-            .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts, headers, ct)
+            .PublishAsync(subject, stamped, AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer), opts, headers, ct)
             .ConfigureAwait(false);
 
         if (ack.Error is not null)
@@ -420,15 +418,14 @@ public sealed class NatsSessionJournal : ISessionJournal
     {
         if (duplicateStreamSeq > 0 && stream.Info.Config.AllowDirect)
         {
-            NatsMsg<byte[]> existing = await stream
-                .GetDirectAsync(new StreamMsgGetRequest { Seq = duplicateStreamSeq }, NatsRawSerializer<byte[]>.Default, ct)
+            NatsMsg<AgentEvent> existing = await stream
+                .GetDirectAsync(new StreamMsgGetRequest { Seq = duplicateStreamSeq }, AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer), ct)
                 .ConfigureAwait(false);
-            if (existing.Headers?.Code is null or < 400 && existing.Data is { Length: > 0 } data)
+            if (existing.Headers?.Code is null or < 400 && existing.Data is { } landed)
             {
-                AgentEvent landed = _serializer.Deserialize<AgentEvent>(data);
                 ulong landedLogicalSeq = TryReadUlongHeader(existing.Headers, SessionSequenceHeader)
                     ?? (landed.Sequence > 0 ? landed.Sequence : Math.Max(1UL, expectedLogicalSeq));
-                return landed with { Sequence = landedLogicalSeq };
+                return landed.Sequence == landedLogicalSeq ? landed : landed with { Sequence = landedLogicalSeq };
             }
         }
 
@@ -443,12 +440,12 @@ public sealed class NatsSessionJournal : ISessionJournal
         CancellationToken ct)
     {
         string batchId = Guid.NewGuid().ToString("N");
+        AgentNatsSerializer<AgentEvent> eventSerializer = AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer);
 
         for (int i = 0; i < stamped.Count - 1; i++)
         {
             AgentEvent item = stamped[i];
             string msgId = BuildMessageId(item);
-            ReadOnlyMemory<byte> payload = _serializer.Serialize(item);
             NatsHeaders headers = CreateEventHeaders(msgId, item.Sequence);
             headers[NatsBatchIdHeader] = batchId;
             headers[NatsBatchSeqHeader] = (i + 1).ToString(CultureInfo.InvariantCulture);
@@ -458,26 +455,25 @@ public sealed class NatsSessionJournal : ISessionJournal
             }
 
             await _connection
-                .PublishAsync(subject, payload, headers, serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default, cancellationToken: ct)
+                .PublishAsync(subject, item, headers, serializer: eventSerializer, cancellationToken: ct)
                 .ConfigureAwait(false);
         }
 
         AgentEvent lastItem = stamped[^1];
         string lastMsgId = BuildMessageId(lastItem);
-        ReadOnlyMemory<byte> lastPayload = _serializer.Serialize(lastItem);
         NatsHeaders lastHeaders = CreateEventHeaders(lastMsgId, lastItem.Sequence);
         lastHeaders[NatsBatchIdHeader] = batchId;
         lastHeaders[NatsBatchSeqHeader] = stamped.Count.ToString(CultureInfo.InvariantCulture);
         lastHeaders[NatsBatchCommitHeader] = "1";
 
-        await CommitAtomicBatchMessageAsync(sessionId, subject, lastPayload, lastHeaders, lastItem.Sequence, ct)
+        await CommitAtomicBatchMessageAsync(sessionId, subject, lastItem, lastHeaders, lastItem.Sequence, ct)
             .ConfigureAwait(false);
     }
 
     private async Task CommitAtomicBatchMessageAsync(
         SessionId sessionId,
         string subject,
-        ReadOnlyMemory<byte> payload,
+        AgentEvent lastItem,
         NatsHeaders headers,
         ulong finalLogicalSeq,
         CancellationToken ct)
@@ -485,7 +481,7 @@ public sealed class NatsSessionJournal : ISessionJournal
         try
         {
             PubAckResponse ack = await _provisioner.JetStream
-                .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, headers, ct)
+                .PublishAsync(subject, lastItem, AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer), opts: null, headers, ct)
                 .ConfigureAwait(false);
 
             if (ack.Error is not null)
@@ -534,16 +530,17 @@ public sealed class NatsSessionJournal : ISessionJournal
     {
         List<AgentEvent> results = [];
         ulong nextStreamSeq = startStreamSeq;
+        AgentNatsSerializer<AgentEvent> eventSerializer = AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer);
 
         while (results.Count < maxCount)
         {
             ct.ThrowIfCancellationRequested();
-            NatsMsg<byte[]> msg = await stream.GetDirectAsync(
+            NatsMsg<AgentEvent> msg = await stream.GetDirectAsync(
                 new StreamMsgGetRequest { Seq = nextStreamSeq, NextBySubj = subject },
-                NatsRawSerializer<byte[]>.Default,
+                eventSerializer,
                 ct).ConfigureAwait(false);
 
-            if (msg.Headers?.Code == StreamNotFoundHttpCode || msg.Data is null)
+            if (msg.Headers?.Code == StreamNotFoundHttpCode || msg.Data is not { } deserialized)
             {
                 break;
             }
@@ -556,7 +553,6 @@ public sealed class NatsSessionJournal : ISessionJournal
             }
 
             ulong streamSeq = TryReadUlongHeader(msg.Headers, NatsSequenceHeader) ?? nextStreamSeq;
-            AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
             ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
                 ?? (deserialized.Sequence > 0 ? deserialized.Sequence : streamSeq);
 
@@ -566,7 +562,7 @@ public sealed class NatsSessionJournal : ISessionJournal
                 continue;
             }
 
-            results.Add(deserialized with { Sequence = logicalSeq });
+            results.Add(deserialized.Sequence == logicalSeq ? deserialized : deserialized with { Sequence = logicalSeq });
             _cursorHints[sessionId.Value] = new CursorHint(logicalSeq, streamSeq);
         }
 
@@ -593,21 +589,20 @@ public sealed class NatsSessionJournal : ISessionJournal
         try
         {
             List<AgentEvent> results = [];
-            await foreach (INatsJSMsg<byte[]> msg in consumer
-                .FetchNoWaitAsync(new NatsJSFetchOpts { MaxMsgs = maxCount }, NatsRawSerializer<byte[]>.Default, ct)
+            await foreach (INatsJSMsg<AgentEvent> msg in consumer
+                .FetchNoWaitAsync(new NatsJSFetchOpts { MaxMsgs = maxCount }, AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer), ct)
                 .ConfigureAwait(false))
             {
-                if (msg.Data is null)
+                if (msg.Data is not { } deserialized)
                 {
                     continue;
                 }
 
-                AgentEvent deserialized = _serializer.Deserialize<AgentEvent>(msg.Data);
                 ulong logicalSeq = TryReadUlongHeader(msg.Headers, SessionSequenceHeader)
                     ?? (deserialized.Sequence > 0 ? deserialized.Sequence : msg.Metadata?.Sequence.Stream ?? 0);
                 if (logicalSeq > afterSequence)
                 {
-                    results.Add(deserialized with { Sequence = logicalSeq });
+                    results.Add(deserialized.Sequence == logicalSeq ? deserialized : deserialized with { Sequence = logicalSeq });
                 }
             }
 

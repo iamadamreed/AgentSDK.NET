@@ -69,6 +69,7 @@ public sealed class LockfileAdmissionStageGate : IStageGate
     private readonly TimeProvider _timeProvider;
     private readonly Dictionary<string, string> _privateScopeRegistries;
     private readonly FrozenSet<string> _knownPopularPackages;
+    private readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> _knownPopularPackagesLookup;
     private readonly List<string> _allowedSourcePrefixes;
     private readonly bool _requireIntegrity;
     private readonly TimeSpan _holdAgeThreshold;
@@ -103,6 +104,7 @@ public sealed class LockfileAdmissionStageGate : IStageGate
         _knownPopularPackages = knownPopularPackages is null
             ? DefaultPopularPackages
             : knownPopularPackages.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+        _knownPopularPackagesLookup = _knownPopularPackages.GetAlternateLookup<ReadOnlySpan<char>>();
         _allowedSourcePrefixes = allowedSourcePrefixes is null ? [] : [.. allowedSourcePrefixes];
         _requireIntegrity = requireIntegrity;
         _holdAgeThreshold = holdAgeThreshold ?? DefaultHoldAge;
@@ -132,19 +134,8 @@ public sealed class LockfileAdmissionStageGate : IStageGate
             return null;
         }
 
-        string fileName = Path.GetFileName(GlobMatcher.NormalizePath(path));
-        return fileName.ToLowerInvariant() switch
-        {
-            "directory.packages.props" => "nuget",
-            "packages.lock.json" => "nuget",
-            "package-lock.json" => "npm",
-            "pnpm-lock.yaml" => "pnpm",
-            "cargo.lock" => "cargo",
-            "go.sum" => "go",
-            "poetry.lock" => "python",
-            "uv.lock" => "python",
-            _ => null,
-        };
+        ReadOnlySpan<char> fileName = Path.GetFileName(path.AsSpan());
+        return LockfileDiffScanner.DetectFormat(fileName).Ecosystem;
     }
 
     /// <summary>
@@ -218,26 +209,21 @@ public sealed class LockfileAdmissionStageGate : IStageGate
     {
         ArgumentNullException.ThrowIfNull(entry);
 
-        List<string> denyReasons = [];
-        List<string> holdReasons = [];
-        List<string> reviewReasons = [];
-
-        EvaluateDenyRules(entry, denyReasons);
-        EvaluateAgeRules(entry, holdReasons, reviewReasons);
-        EvaluateReviewRules(entry, reviewReasons);
+        List<string>? reasons = null;
+        bool hasDeny = EvaluateDenyRules(entry, ref reasons);
+        bool hasHold = EvaluateAgeRules(entry, ref reasons, out bool hasAgeReview);
+        bool hasReview = hasAgeReview | EvaluateReviewRules(entry, ref reasons);
 
         string? routedRegistry = ResolveMirrorRegistry(entry);
-        List<string> allReasons = [.. denyReasons, .. holdReasons, .. reviewReasons];
-
-        string decision = denyReasons.Count > 0
+        string decision = hasDeny
             ? LockfileAdmissionVerdict.Deny
-            : holdReasons.Count > 0
+            : hasHold
                 ? LockfileAdmissionVerdict.Hold
-                : reviewReasons.Count > 0
+                : hasReview
                     ? LockfileAdmissionVerdict.Review
                     : LockfileAdmissionVerdict.Allow;
 
-        return new LockfileAdmissionVerdict(entry, decision, allReasons, routedRegistry);
+        return new LockfileAdmissionVerdict(entry, decision, reasons ?? [], routedRegistry);
     }
 
     /// <summary>
@@ -312,91 +298,112 @@ public sealed class LockfileAdmissionStageGate : IStageGate
         return Task.FromResult(new GateVerdict(Name, status, findings, _timeProvider.GetElapsedMs(startTimestamp), summary));
     }
 
-    private void EvaluateDenyRules(LockfilePackageEntry entry, List<string> denyReasons)
+    private bool EvaluateDenyRules(LockfilePackageEntry entry, ref List<string>? reasons)
     {
+        bool hasDeny = false;
         if (string.IsNullOrWhiteSpace(entry.Name))
         {
-            denyReasons.Add("missing_name");
+            (reasons ??= []).Add("missing_name");
+            hasDeny = true;
         }
 
         if (string.IsNullOrWhiteSpace(entry.Version))
         {
-            denyReasons.Add("missing_version");
+            (reasons ??= []).Add("missing_version");
+            hasDeny = true;
         }
         else if (IsSecurityHolderVersion(entry.Version))
         {
-            denyReasons.Add("security_holder");
+            (reasons ??= []).Add("security_holder");
+            hasDeny = true;
         }
         else if (IsFloatingWildcardVersion(entry.Version))
         {
-            denyReasons.Add("floating_version");
+            (reasons ??= []).Add("floating_version");
+            hasDeny = true;
         }
 
-        if (entry.IsSecurityHolder && !denyReasons.Contains("security_holder", StringComparer.Ordinal))
+        if (entry.IsSecurityHolder && (reasons is null || !reasons.Contains("security_holder", StringComparer.Ordinal)))
         {
-            denyReasons.Add("security_holder");
+            (reasons ??= []).Add("security_holder");
+            hasDeny = true;
         }
 
         if (entry.IntegrityRemoved)
         {
-            denyReasons.Add("integrity_removed");
+            (reasons ??= []).Add("integrity_removed");
+            hasDeny = true;
         }
         else if (_requireIntegrity && RequiresIntegrityHash(entry) && string.IsNullOrWhiteSpace(entry.Integrity))
         {
-            denyReasons.Add("missing_integrity");
+            (reasons ??= []).Add("missing_integrity");
+            hasDeny = true;
         }
 
         if (!string.IsNullOrWhiteSpace(entry.ResolvedUrl) && IsUnapprovedResolvedUrl(entry.ResolvedUrl))
         {
-            denyReasons.Add("unapproved_source_url");
+            (reasons ??= []).Add("unapproved_source_url");
+            hasDeny = true;
         }
+
+        return hasDeny;
     }
 
-    private void EvaluateAgeRules(
+    private bool EvaluateAgeRules(
         LockfilePackageEntry entry,
-        List<string> holdReasons,
-        List<string> reviewReasons)
+        ref List<string>? reasons,
+        out bool hasReview)
     {
+        hasReview = false;
         if (entry.PublishedAtUtc is not { } publishedAt)
         {
-            return;
+            return false;
         }
 
         TimeSpan age = _timeProvider.GetUtcNow() - publishedAt;
         if (age < _holdAgeThreshold)
         {
-            holdReasons.Add("package_age_hold");
+            (reasons ??= []).Add("package_age_hold");
+            return true;
         }
-        else if (age < _reviewAgeThreshold)
+
+        if (age < _reviewAgeThreshold)
         {
-            reviewReasons.Add("package_age_review");
+            (reasons ??= []).Add("package_age_review");
+            hasReview = true;
         }
+
+        return false;
     }
 
-    private void EvaluateReviewRules(LockfilePackageEntry entry, List<string> reviewReasons)
+    private bool EvaluateReviewRules(LockfilePackageEntry entry, ref List<string>? reasons)
     {
+        bool hasReview = false;
         if (entry.HasInstallScripts)
         {
-            reviewReasons.Add("has_install_scripts");
+            (reasons ??= []).Add("has_install_scripts");
+            hasReview = true;
         }
 
         if (!string.IsNullOrWhiteSpace(entry.Name) && IsPotentialTyposquat(entry.Name, out string? target))
         {
-            reviewReasons.Add($"typosquat_near:{target}");
+            (reasons ??= []).Add($"typosquat_near:{target}");
+            hasReview = true;
         }
+
+        return hasReview;
     }
 
     private bool IsPotentialTyposquat(string packageName, out string? matchedPopular)
     {
-        string normalized = packageName.Trim();
-        string unscoped = StripScope(normalized);
-        if (_knownPopularPackages.Contains(normalized) || _knownPopularPackages.Contains(unscoped))
+        ReadOnlySpan<char> normalized = packageName.AsSpan().Trim();
+        ReadOnlySpan<char> unscopedSpan = StripScope(normalized);
+        if (_knownPopularPackagesLookup.Contains(normalized) || _knownPopularPackagesLookup.Contains(unscopedSpan))
         {
             matchedPopular = null;
             return false;
         }
 
-        ReadOnlySpan<char> unscopedSpan = unscoped.AsSpan();
         foreach (string popular in _knownPopularPackages)
         {
             if (popular.Length < 4)
@@ -404,13 +411,12 @@ public sealed class LockfileAdmissionStageGate : IStageGate
                 continue;
             }
 
-            string popularUnscoped = StripScope(popular);
-            if (Math.Abs(unscopedSpan.Length - popularUnscoped.Length) > 1)
+            ReadOnlySpan<char> popularSpan = StripScope(popular.AsSpan());
+            if (Math.Abs(unscopedSpan.Length - popularSpan.Length) > 1)
             {
                 continue;
             }
 
-            ReadOnlySpan<char> popularSpan = popularUnscoped.AsSpan();
             if (ComputeLevenshteinDistance(unscopedSpan, popularSpan) == 1
                 || IsSingleAdjacentTransposition(unscopedSpan, popularSpan))
             {
@@ -464,7 +470,7 @@ public sealed class LockfileAdmissionStageGate : IStageGate
 
     private bool IsUnapprovedResolvedUrl(string url)
     {
-        string trimmed = url.Trim();
+        ReadOnlySpan<char> trimmed = url.AsSpan().Trim();
         foreach (string allowed in _allowedSourcePrefixes)
         {
             if (trimmed.StartsWith(allowed, StringComparison.OrdinalIgnoreCase))
@@ -473,16 +479,19 @@ public sealed class LockfileAdmissionStageGate : IStageGate
             }
         }
 
-        foreach (string scheme in UnapprovedUrlSchemes)
+        if (!trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
         {
-            if (trimmed.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+            foreach (string scheme in UnapprovedUrlSchemes)
             {
-                return true;
+                if (trimmed.StartsWith(scheme, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
             }
         }
 
-        int queryOrHash = trimmed.IndexOfAny(['?', '#']);
-        ReadOnlySpan<char> urlPath = queryOrHash >= 0 ? trimmed.AsSpan(0, queryOrHash) : trimmed.AsSpan();
+        int queryOrHash = trimmed.IndexOfAny('?', '#');
+        ReadOnlySpan<char> urlPath = queryOrHash >= 0 ? trimmed[..queryOrHash] : trimmed;
         return urlPath.EndsWith(".git", StringComparison.OrdinalIgnoreCase);
     }
 
@@ -493,7 +502,11 @@ public sealed class LockfileAdmissionStageGate : IStageGate
             return null;
         }
 
-        string name = entry.Name.Trim();
+        ReadOnlySpan<char> name = entry.Name.AsSpan().Trim();
+        ReadOnlySpan<char> scopeTrimmed = string.IsNullOrWhiteSpace(entry.Scope)
+            ? ReadOnlySpan<char>.Empty
+            : entry.Scope.AsSpan().Trim().TrimEnd('/');
+
         foreach (KeyValuePair<string, string> pair in _privateScopeRegistries)
         {
             if (name.StartsWith(pair.Key, StringComparison.OrdinalIgnoreCase))
@@ -501,10 +514,10 @@ public sealed class LockfileAdmissionStageGate : IStageGate
                 return pair.Value;
             }
 
-            if (!string.IsNullOrWhiteSpace(entry.Scope))
+            if (!scopeTrimmed.IsEmpty)
             {
-                string normalizedScope = entry.Scope.Trim().TrimEnd('/') + "/";
-                if (string.Equals(normalizedScope, pair.Key, StringComparison.OrdinalIgnoreCase))
+                ReadOnlySpan<char> keyWithoutSlash = pair.Key.AsSpan().TrimEnd('/');
+                if (scopeTrimmed.Equals(keyWithoutSlash, StringComparison.OrdinalIgnoreCase))
                 {
                     return pair.Value;
                 }
@@ -521,8 +534,8 @@ public sealed class LockfileAdmissionStageGate : IStageGate
             return true;
         }
 
-        string fileName = Path.GetFileName(GlobMatcher.NormalizePath(entry.LockfilePath));
-        return !string.Equals(fileName, DirectoryPackagesPropsName, StringComparison.OrdinalIgnoreCase);
+        ReadOnlySpan<char> fileName = Path.GetFileName(entry.LockfilePath.AsSpan());
+        return !fileName.Equals(DirectoryPackagesPropsName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsSecurityHolderVersion(string version)
@@ -555,11 +568,11 @@ public sealed class LockfileAdmissionStageGate : IStageGate
         return false;
     }
 
-    private static string StripScope(string packageName)
+    private static ReadOnlySpan<char> StripScope(ReadOnlySpan<char> packageName)
     {
         if (packageName.StartsWith('@'))
         {
-            int slash = packageName.IndexOf('/', StringComparison.Ordinal);
+            int slash = packageName.IndexOf('/');
             if (slash > 1)
             {
                 return packageName[(slash + 1)..];

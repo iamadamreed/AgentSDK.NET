@@ -25,14 +25,9 @@ namespace AgentSdk.Nats.Serialization;
 /// </summary>
 [JsonSourceGenerationOptions(
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
-    UseStringEnumConverter = true,
-    Converters =
-    [
-        typeof(AgentProviderIdStringJsonConverter),
-        typeof(ReadOnlySetStringJsonConverter),
-        typeof(NatsReadOnlySetAccountIdJsonConverter),
-    ])]
+    UseStringEnumConverter = true)]
 [JsonSerializable(typeof(NatsRpcError))]
 [JsonSerializable(typeof(NatsSessionCreateRequest))]
 [JsonSerializable(typeof(NatsSessionCreateResponse))]
@@ -84,7 +79,7 @@ namespace AgentSdk.Nats.Serialization;
 [JsonSerializable(typeof(NatsBarrierState))]
 [JsonSerializable(typeof(NatsStatusBroadcast))]
 [JsonSerializable(typeof(NatsRunInputEnvelope))]
-[JsonSerializable(typeof(NatsStatechartSnapshotRecord))]
+[JsonSerializable(typeof(NatsRunSnapshotRecord))]
 [JsonSerializable(typeof(NatsHumanGateRecord))]
 [JsonSerializable(typeof(HumanQuestionOption))]
 [JsonSerializable(typeof(GovernanceRunState))]

@@ -251,6 +251,61 @@ public sealed class CompiledToolPermissionPolicyTests
         }
     }
 
+    [Test]
+    public async Task EvaluateAsync_Streams_Large_Json_Payload_And_Respects_Recursion_Depth()
+    {
+        string workspace = CreateWorkspace();
+        try
+        {
+            CompiledToolPermissionPolicy policy = new(
+                new ToolPolicySpec
+                {
+                    Allowed = [ToolCapability.FileRead, ToolCapability.FileWrite, ToolCapability.ShellExec],
+                    ProtectedPaths = ["secrets/**"],
+                },
+                workspace);
+
+            // Large payload (> 512 bytes) exercising ArrayPool<byte>.Shared fallback with nested matching field.
+            string padding = new('x', 900);
+            string largeAllowed = $"{{\"ignored\":\"{padding}\",\"items\":[{{\"file_path\":\"src/ok.cs\"}}]}}";
+            ToolPermissionDecision allowed = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r1", "Read", CanonicalToolKind.FileRead, largeAllowed))
+                .ConfigureAwait(false);
+            await Assert.That(allowed.Allowed).IsTrue();
+
+            string largeDenied = $"{{\"ignored\":\"{padding}\",\"items\":[{{\"file_path\":[\"src/ok.cs\",\"secrets/key.pem\"]}}]}}";
+            ToolPermissionDecision denied = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r2", "Read", CanonicalToolKind.FileRead, largeDenied))
+                .ConfigureAwait(false);
+            await Assert.That(denied.Allowed).IsFalse();
+
+            // Escaped property name (\u0070ath -> path) must still be matched via ValueTextEquals.
+            ToolPermissionDecision escapedKeyDenied = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r3", "Read", CanonicalToolKind.FileRead, """{"\u0070ath":"secrets/token.txt"}"""))
+                .ConfigureAwait(false);
+            await Assert.That(escapedKeyDenied.Allowed).IsFalse();
+
+            // Beyond MaxJsonRecursionDepth (32): valid JSON completes cleanly without stack overflow.
+            string deepOpen = new string('[', 36);
+            string deepClose = new string(']', 36);
+            string deepJson = $"{deepOpen}{{\"path\":\"secrets/deep.txt\"}}{deepClose}";
+            ToolPermissionDecision deepDecision = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r4", "Read", CanonicalToolKind.FileRead, deepJson))
+                .ConfigureAwait(false);
+            await Assert.That(deepDecision.Allowed).IsTrue();
+
+            // Malformed JSON fails closed.
+            ToolPermissionDecision invalidJson = await policy
+                .EvaluateAsync(new ToolPermissionRequest("r5", "Read", CanonicalToolKind.FileRead, "{\"path\":\"ok.cs\""))
+                .ConfigureAwait(false);
+            await Assert.That(invalidJson.Allowed).IsFalse();
+        }
+        finally
+        {
+            DeleteSafe(workspace);
+        }
+    }
+
     private static string CreateWorkspace()
     {
         string dir = Path.Combine(Path.GetTempPath(), $"agentsdk-perm-{Guid.NewGuid():N}");

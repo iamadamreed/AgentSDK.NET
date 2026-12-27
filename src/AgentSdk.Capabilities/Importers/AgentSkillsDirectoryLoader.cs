@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using AgentSdk.Capabilities.Skills;
@@ -79,18 +80,83 @@ public static class AgentSkillsDirectoryLoader
     {
         ArgumentNullException.ThrowIfNull(files);
 
-        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        string mdSha = Convert.ToHexStringLower(SHA256.HashData(skillMarkdownBytes));
-        AppendLine(hash, string.Concat("SKILL.md:", mdSha));
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
+        Span<byte> hexUtf8 = stackalloc byte[SHA256.HashSizeInBytes * 2];
 
-        List<SkillFileEntry> sorted = [.. files];
-        sorted.Sort(static (a, b) => string.CompareOrdinal(a.RelativePath, b.RelativePath));
-        foreach (SkillFileEntry entry in sorted)
+        using IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        SHA256.HashData(skillMarkdownBytes, digest);
+        WriteLowerHexUtf8(digest, hexUtf8);
+        hash.AppendData("SKILL.md:"u8);
+        hash.AppendData(hexUtf8);
+        hash.AppendData("\n"u8);
+
+        IReadOnlyList<SkillFileEntry> ordered = IsSortedByRelativePath(files) ? files : SortEntriesCopy(files);
+        for (int i = 0; i < ordered.Count; i++)
         {
-            AppendLine(hash, string.Concat(entry.RelativePath, ":", entry.Sha256));
+            SkillFileEntry entry = ordered[i];
+            AppendUtf8(hash, entry.RelativePath);
+            hash.AppendData(":"u8);
+            AppendUtf8(hash, entry.Sha256);
+            hash.AppendData("\n"u8);
         }
 
-        return Convert.ToHexStringLower(hash.GetHashAndReset());
+        hash.GetHashAndReset(digest);
+        return Convert.ToHexStringLower(digest);
+    }
+
+    private static bool IsSortedByRelativePath(IReadOnlyList<SkillFileEntry> files)
+    {
+        for (int i = 1; i < files.Count; i++)
+        {
+            if (string.CompareOrdinal(files[i - 1].RelativePath, files[i].RelativePath) > 0)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static List<SkillFileEntry> SortEntriesCopy(IReadOnlyList<SkillFileEntry> files)
+    {
+        List<SkillFileEntry> sorted = [.. files];
+        sorted.Sort(static (a, b) => string.CompareOrdinal(a.RelativePath, b.RelativePath));
+        return sorted;
+    }
+
+    private static void WriteLowerHexUtf8(ReadOnlySpan<byte> bytes, Span<byte> destination)
+    {
+        ReadOnlySpan<byte> hex = "0123456789abcdef"u8;
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            byte b = bytes[i];
+            destination[i * 2] = hex[b >> 4];
+            destination[(i * 2) + 1] = hex[b & 0x0F];
+        }
+    }
+
+    private static void AppendUtf8(IncrementalHash hash, ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty)
+        {
+            return;
+        }
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        byte[]? rented = maxBytes > 256 ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+        try
+        {
+            Span<byte> dest = rented is null ? stackalloc byte[256] : rented.AsSpan(0, maxBytes);
+            int written = Encoding.UTF8.GetBytes(text, dest);
+            hash.AppendData(dest[..written]);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
     }
 
     private static void WalkForSkills(string currentDirectory, List<SkillPackage> skills)
@@ -122,6 +188,7 @@ public static class AgentSkillsDirectoryLoader
         List<SkillFileEntry> entries,
         Dictionary<string, ReadOnlyMemory<byte>> contents)
     {
+        Span<byte> digest = stackalloc byte[SHA256.HashSizeInBytes];
         string[] files = Directory.GetFiles(currentDirectory);
         Array.Sort(files, StringComparer.Ordinal);
         foreach (string file in files)
@@ -139,7 +206,8 @@ public static class AgentSkillsDirectoryLoader
             }
 
             byte[] bytes = File.ReadAllBytes(file);
-            string sha256 = Convert.ToHexStringLower(SHA256.HashData(bytes));
+            SHA256.HashData(bytes, digest);
+            string sha256 = Convert.ToHexStringLower(digest);
             bool isExecutable = IsExecutable(relativePath, file);
 
             entries.Add(new SkillFileEntry(relativePath, isExecutable, sha256, bytes.LongLength));
@@ -180,11 +248,5 @@ public static class AgentSkillsDirectoryLoader
         }
 
         return false;
-    }
-
-    private static void AppendLine(IncrementalHash hash, string line)
-    {
-        hash.AppendData(Encoding.UTF8.GetBytes(line));
-        hash.AppendData("\n"u8);
     }
 }

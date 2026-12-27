@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Prompts;
+using AgentSdk.Hosting.Processes.Execution;
 using AgentSdk.Hosting.Processes.Rpc;
 
 namespace AgentSdk.Harness.Acp;
@@ -169,7 +170,7 @@ internal static class AcpProtocolCodec
 
     public static ReadOnlyMemory<byte> BuildPermissionOutcomePayload(string optionId)
     {
-        ArrayBufferWriter<byte> buffer = new();
+        using PooledBufferWriter buffer = new(128);
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
@@ -181,7 +182,7 @@ internal static class AcpProtocolCodec
             writer.WriteEndObject();
         }
 
-        return buffer.WrittenMemory;
+        return buffer.WrittenSpan.ToArray();
     }
 
     public static (AgentCapabilities Capabilities, bool SupportsSessionClose) NegotiateCapabilities(

@@ -1,7 +1,10 @@
+using System.Buffers;
 using System.Buffers.Text;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Unicode;
 using AgentSdk.Abstractions.Identifiers;
 
 namespace AgentSdk.WorkQueue.Governance;
@@ -28,20 +31,20 @@ public sealed record GovernanceAuthToken(
     /// <summary>Canonical issuer identifier for authenticated human replies.</summary>
     public const string HumanIssuer = "human";
 
-    /// <summary>Canonical issuer identifier for statechart stage transitions.</summary>
+    /// <summary>Canonical issuer identifier for Behavior Tree stage transitions.</summary>
     public const string StageIssuer = "stage";
 
-    /// <summary>Canonical issuer identifier for statechart engine transitions.</summary>
-    public const string StatechartIssuer = "statechart";
+    /// <summary>Canonical issuer identifier for Behavior Tree engine transitions.</summary>
+    public const string BehaviorTreeIssuer = "behavior_tree";
 
     /// <summary>Default set of issuers permitted to authorize hop-count resets.</summary>
     public static readonly IReadOnlySet<string> DefaultAuthorizedIssuers =
-        new HashSet<string>(StringComparer.Ordinal)
+        new[]
         {
             HumanIssuer,
             StageIssuer,
-            StatechartIssuer,
-        };
+            BehaviorTreeIssuer,
+        }.ToFrozenSet(StringComparer.Ordinal);
 
     /// <summary>
     /// Issues a signed <see cref="GovernanceAuthToken"/> bound to <paramref name="rootRunId"/>,
@@ -63,7 +66,8 @@ public sealed record GovernanceAuthToken(
         ArgumentException.ThrowIfNullOrWhiteSpace(issuer);
         ValidateSigningKey(signingKey);
 
-        byte[] mac = ComputeSignatureBytes(rootRunId, sessionId, issuer, expiresAtUtc, signingKey);
+        Span<byte> mac = stackalloc byte[HMACSHA256.HashSizeInBytes];
+        ComputeSignatureBytes(rootRunId, sessionId, issuer, expiresAtUtc, signingKey, mac);
         return new GovernanceAuthToken(
             rootRunId,
             sessionId,
@@ -138,19 +142,35 @@ public sealed record GovernanceAuthToken(
         ReadOnlySpan<byte> signingKey,
         out string? failureReason)
     {
-        byte[] provided;
-        try
-        {
-            provided = Base64Url.DecodeFromChars(Signature.AsSpan());
-        }
-        catch (FormatException)
+        Span<byte> provided = stackalloc byte[HMACSHA256.HashSizeInBytes];
+        OperationStatus status = Base64Url.DecodeFromChars(Signature.AsSpan(), provided, out _, out int bytesWritten);
+        if (status == OperationStatus.InvalidData)
         {
             failureReason = "Governance auth token signature encoding is invalid.";
             return false;
         }
 
-        byte[] expected = ComputeSignatureBytes(expectedRootRunId, expectedSessionId, Issuer, ExpiresAtUtc, signingKey);
-        if (provided.Length != expected.Length || !CryptographicOperations.FixedTimeEquals(provided, expected))
+        if (status != OperationStatus.Done)
+        {
+            if (!Base64Url.IsValid(Signature.AsSpan()))
+            {
+                failureReason = "Governance auth token signature encoding is invalid.";
+                return false;
+            }
+
+            failureReason = "Governance auth token signature verification failed.";
+            return false;
+        }
+
+        if (bytesWritten != HMACSHA256.HashSizeInBytes)
+        {
+            failureReason = "Governance auth token signature verification failed.";
+            return false;
+        }
+
+        Span<byte> expected = stackalloc byte[HMACSHA256.HashSizeInBytes];
+        ComputeSignatureBytes(expectedRootRunId, expectedSessionId, Issuer, ExpiresAtUtc, signingKey, expected);
+        if (!CryptographicOperations.FixedTimeEquals(provided, expected))
         {
             failureReason = "Governance auth token signature verification failed.";
             return false;
@@ -160,21 +180,56 @@ public sealed record GovernanceAuthToken(
         return true;
     }
 
-    private static byte[] ComputeSignatureBytes(
+    private static void ComputeSignatureBytes(
         RunId rootRunId,
         SessionId sessionId,
         string issuer,
         DateTimeOffset expiresAtUtc,
-        ReadOnlySpan<byte> signingKey)
+        ReadOnlySpan<byte> signingKey,
+        Span<byte> destination)
     {
         string runValue = rootRunId.Value ?? string.Empty;
         string sessionValue = sessionId.Value ?? string.Empty;
-        string canonical = string.Create(
-            CultureInfo.InvariantCulture,
-            $"v1|{runValue.Length}:{runValue}|{sessionValue.Length}:{sessionValue}|{issuer.Length}:{issuer}|{expiresAtUtc.UtcTicks}");
-        byte[] payload = Encoding.UTF8.GetBytes(canonical);
-        return HMACSHA256.HashData(signingKey, payload);
+
+        Span<byte> stackBuffer = stackalloc byte[512];
+        if (TryWriteCanonicalUtf8(stackBuffer, runValue, sessionValue, issuer, expiresAtUtc.UtcTicks, out int written))
+        {
+            _ = HMACSHA256.TryHashData(signingKey, stackBuffer[..written], destination, out _);
+            return;
+        }
+
+        int maxBytes = 64
+            + Encoding.UTF8.GetMaxByteCount(runValue.Length)
+            + Encoding.UTF8.GetMaxByteCount(sessionValue.Length)
+            + Encoding.UTF8.GetMaxByteCount(issuer.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            if (!TryWriteCanonicalUtf8(rented, runValue, sessionValue, issuer, expiresAtUtc.UtcTicks, out written))
+            {
+                throw new InvalidOperationException("Failed to format canonical governance token payload.");
+            }
+
+            _ = HMACSHA256.TryHashData(signingKey, rented.AsSpan(0, written), destination, out _);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
+
+    private static bool TryWriteCanonicalUtf8(
+        Span<byte> buffer,
+        string runValue,
+        string sessionValue,
+        string issuer,
+        long utcTicks,
+        out int bytesWritten) =>
+        Utf8.TryWrite(
+            buffer,
+            CultureInfo.InvariantCulture,
+            $"v1|{runValue.Length}:{runValue}|{sessionValue.Length}:{sessionValue}|{issuer.Length}:{issuer}|{utcTicks}",
+            out bytesWritten);
 
     private static void ValidateSigningKey(ReadOnlySpan<byte> signingKey)
     {

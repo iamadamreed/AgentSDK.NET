@@ -7,8 +7,17 @@ internal sealed class HashingWriteStream(Stream inner) : Stream
     private readonly IncrementalHash _hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
     private string? _finalHash;
 
-    public string GetFinalSha256Hex() =>
-        _finalHash ??= Convert.ToHexStringLower(_hasher.GetHashAndReset());
+    public string GetFinalSha256Hex()
+    {
+        if (_finalHash is not null)
+        {
+            return _finalHash;
+        }
+
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        _hasher.GetHashAndReset(hash);
+        return _finalHash = Convert.ToHexStringLower(hash);
+    }
 
     public override bool CanRead => false;
 

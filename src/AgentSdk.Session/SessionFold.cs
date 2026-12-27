@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using System.Runtime.InteropServices;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Sessions;
@@ -82,6 +84,80 @@ public static class SessionFold
         Replay(initial, events, treatProcessCostAsCumulative: false);
 
     /// <summary>
+    /// Replays a contiguous span of events starting from <paramref name="initial"/> without allocating an enumerator.
+    /// </summary>
+    /// <param name="initial">The starting snapshot.</param>
+    /// <param name="events">The ordered events to apply.</param>
+    /// <returns>The resulting immutable session snapshot.</returns>
+    public static SessionSnapshot Replay(SessionSnapshot initial, ReadOnlySpan<AgentEvent> events) =>
+        Replay(initial, events, treatProcessCostAsCumulative: false, DefaultMaxAdmittedSendKeys);
+
+    /// <summary>
+    /// Replays a contiguous span of events starting from <paramref name="initial"/> without allocating an enumerator.
+    /// </summary>
+    /// <param name="initial">The starting snapshot.</param>
+    /// <param name="events">The ordered events to apply.</param>
+    /// <param name="treatProcessCostAsCumulative">
+    /// When <see langword="true"/>, turn-total <see cref="UsageObservedEvent.EstimatedCostUsd"/> values are
+    /// normalized as deltas against <see cref="SessionSnapshot.LastCumulativeProcessCostUsd"/> within an agent epoch.
+    /// </param>
+    /// <returns>The resulting immutable session snapshot.</returns>
+    public static SessionSnapshot Replay(
+        SessionSnapshot initial,
+        ReadOnlySpan<AgentEvent> events,
+        bool treatProcessCostAsCumulative) =>
+        Replay(initial, events, treatProcessCostAsCumulative, DefaultMaxAdmittedSendKeys);
+
+    /// <summary>
+    /// Replays a contiguous span of events starting from <paramref name="initial"/> without allocating an enumerator.
+    /// </summary>
+    /// <param name="initial">The starting snapshot.</param>
+    /// <param name="events">The ordered events to apply.</param>
+    /// <param name="treatProcessCostAsCumulative">
+    /// When <see langword="true"/>, turn-total <see cref="UsageObservedEvent.EstimatedCostUsd"/> values are
+    /// normalized as deltas against <see cref="SessionSnapshot.LastCumulativeProcessCostUsd"/> within an agent epoch.
+    /// </param>
+    /// <param name="maxAdmittedSendKeys">Maximum number of send keys retained in <see cref="SessionSnapshot.AdmittedSendKeys"/>.</param>
+    /// <returns>The resulting immutable session snapshot.</returns>
+    public static SessionSnapshot Replay(
+        SessionSnapshot initial,
+        ReadOnlySpan<AgentEvent> events,
+        bool treatProcessCostAsCumulative,
+        int maxAdmittedSendKeys)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+
+        if (events.IsEmpty)
+        {
+            return initial;
+        }
+
+        SessionFoldAccumulator accumulator = new(initial, treatProcessCostAsCumulative, maxAdmittedSendKeys);
+        foreach (AgentEvent evt in events)
+        {
+            accumulator.Apply(evt);
+        }
+
+        return accumulator.ToSnapshot();
+    }
+
+    /// <summary>
+    /// Replays a sequence of events starting from <paramref name="initial"/>.
+    /// </summary>
+    /// <param name="initial">The starting snapshot.</param>
+    /// <param name="events">The ordered events to apply.</param>
+    /// <param name="treatProcessCostAsCumulative">
+    /// When <see langword="true"/>, turn-total <see cref="UsageObservedEvent.EstimatedCostUsd"/> values are
+    /// normalized as deltas against <see cref="SessionSnapshot.LastCumulativeProcessCostUsd"/> within an agent epoch.
+    /// </param>
+    /// <returns>The resulting immutable session snapshot.</returns>
+    public static SessionSnapshot Replay(
+        SessionSnapshot initial,
+        IEnumerable<AgentEvent> events,
+        bool treatProcessCostAsCumulative) =>
+        Replay(initial, events, treatProcessCostAsCumulative, DefaultMaxAdmittedSendKeys);
+
+    /// <summary>
     /// Replays a sequence of events starting from <paramref name="initial"/>.
     /// </summary>
     /// <param name="initial">The starting snapshot.</param>
@@ -96,10 +172,20 @@ public static class SessionFold
         SessionSnapshot initial,
         IEnumerable<AgentEvent> events,
         bool treatProcessCostAsCumulative,
-        int maxAdmittedSendKeys = DefaultMaxAdmittedSendKeys)
+        int maxAdmittedSendKeys)
     {
         ArgumentNullException.ThrowIfNull(initial);
         ArgumentNullException.ThrowIfNull(events);
+
+        if (events is AgentEvent[] array)
+        {
+            return Replay(initial, array.AsSpan(), treatProcessCostAsCumulative, maxAdmittedSendKeys);
+        }
+
+        if (events is List<AgentEvent> list)
+        {
+            return Replay(initial, CollectionsMarshal.AsSpan(list), treatProcessCostAsCumulative, maxAdmittedSendKeys);
+        }
 
         SessionFoldAccumulator accumulator = new(initial, treatProcessCostAsCumulative, maxAdmittedSendKeys);
         foreach (AgentEvent evt in events)
@@ -255,11 +341,20 @@ public static class SessionFold
         ProcessIdentity? resolvedIdentity = proc.ProcessIdentity
             ?? (proc.ProcessId is { } pid ? new ProcessIdentity(pid, 0) : state.ActiveProcess);
 
-        return proc.Phase.ToLowerInvariant() switch
+        if (string.Equals(proc.Phase, "spawned", StringComparison.OrdinalIgnoreCase))
         {
-            "spawned" => ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: true, resetFailures: false, detail: null),
-            "ready" or "reattached" => ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: false, resetFailures: true, detail: null),
-            "exited" => state with
+            return ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: true, resetFailures: false, detail: null);
+        }
+
+        if (string.Equals(proc.Phase, "ready", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(proc.Phase, "reattached", StringComparison.OrdinalIgnoreCase))
+        {
+            return ApplyMetadataWithProcess(state, in meta, vendorSessionId, resolvedIdentity, resetCumulativeCost: false, resetFailures: true, detail: null);
+        }
+
+        if (string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase))
+        {
+            return state with
             {
                 LastSequence = meta.LastSequence,
                 JournalEpoch = meta.JournalEpoch,
@@ -271,21 +366,39 @@ public static class SessionFold
                 VendorSessionId = vendorSessionId,
                 ActiveProcess = null,
                 ConsecutiveProcessFailures = ComputeExitFailures(state.ConsecutiveProcessFailures, proc.ExitReason),
-                LastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")"),
-            },
-            _ => state with
-            {
-                LastSequence = meta.LastSequence,
-                JournalEpoch = meta.JournalEpoch,
-                WorkerEpoch = meta.WorkerEpoch,
-                AgentEpoch = meta.AgentEpoch,
-                LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
-                LastProcessedSourceLine = meta.LastProcessedSourceLine,
-                UpdatedAtUtc = meta.UpdatedAtUtc,
-                VendorSessionId = vendorSessionId,
-            },
+                LastDetail = FormatProcessExitedDetail(proc.ExitReason),
+            };
+        }
+
+        return state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            VendorSessionId = vendorSessionId,
         };
     }
+
+    private static string FormatProcessExitedDetail(ProcessExitReason exitReason) =>
+        exitReason switch
+        {
+            ProcessExitReason.Normal => "Process exited (Normal)",
+            ProcessExitReason.NonZeroExit => "Process exited (NonZeroExit)",
+            ProcessExitReason.Signaled => "Process exited (Signaled)",
+            ProcessExitReason.Timeout => "Process exited (Timeout)",
+            ProcessExitReason.Crash => "Process exited (Crash)",
+            ProcessExitReason.Oom => "Process exited (Oom)",
+            ProcessExitReason.WatchdogKilled => "Process exited (WatchdogKilled)",
+            ProcessExitReason.LeaseExpired => "Process exited (LeaseExpired)",
+            ProcessExitReason.HolderLost => "Process exited (HolderLost)",
+            ProcessExitReason.MemoryLimitExceeded => "Process exited (MemoryLimitExceeded)",
+            ProcessExitReason.OutputLimitExceeded => "Process exited (OutputLimitExceeded)",
+            _ => string.Concat("Process exited (", exitReason.ToString(), ")"),
+        };
 
     private static SessionSnapshot ApplyMetadataWithProcess(
         SessionSnapshot state,
@@ -505,35 +618,27 @@ public static class SessionFold
         return copy;
     }
 
-    private static Dictionary<string, PendingInteraction> RemovePendingInteraction(
+    private static IReadOnlyDictionary<string, PendingInteraction> RemovePendingInteraction(
         IReadOnlyDictionary<string, PendingInteraction> existing,
         string interactionId)
     {
         if (!existing.ContainsKey(interactionId))
         {
-            return existing as Dictionary<string, PendingInteraction>
-                ?? CopyDictionary(existing);
+            return existing;
         }
 
-        Dictionary<string, PendingInteraction> copy = new(Math.Max(0, existing.Count - 1), StringComparer.Ordinal);
+        if (existing.Count == 1)
+        {
+            return FrozenDictionary<string, PendingInteraction>.Empty;
+        }
+
+        Dictionary<string, PendingInteraction> copy = new(existing.Count - 1, StringComparer.Ordinal);
         foreach (KeyValuePair<string, PendingInteraction> kvp in existing)
         {
             if (!string.Equals(kvp.Key, interactionId, StringComparison.Ordinal))
             {
                 copy[kvp.Key] = kvp.Value;
             }
-        }
-
-        return copy;
-    }
-
-    private static Dictionary<string, PendingInteraction> CopyDictionary(
-        IReadOnlyDictionary<string, PendingInteraction> source)
-    {
-        Dictionary<string, PendingInteraction> copy = new(source.Count, StringComparer.Ordinal);
-        foreach (KeyValuePair<string, PendingInteraction> kvp in source)
-        {
-            copy[kvp.Key] = kvp.Value;
         }
 
         return copy;
@@ -560,11 +665,24 @@ public static class SessionFold
             : 0;
         HashSet<string> copy = new(Math.Min(existing.Count + requiredNew, limit), StringComparer.Ordinal);
         int index = 0;
-        foreach (string key in existing)
+        if (existing is HashSet<string> existingSet)
         {
-            if (index++ >= skip)
+            foreach (string key in existingSet)
             {
-                copy.Add(key);
+                if (index++ >= skip)
+                {
+                    copy.Add(key);
+                }
+            }
+        }
+        else
+        {
+            foreach (string key in existing)
+            {
+                if (index++ >= skip)
+                {
+                    copy.Add(key);
+                }
             }
         }
 
@@ -585,7 +703,7 @@ public static class SessionFold
         ulong LastProcessedSourceLine,
         DateTimeOffset UpdatedAtUtc);
 
-    internal sealed class SessionFoldAccumulator
+    private ref struct SessionFoldAccumulator
     {
         private readonly SessionSnapshot _initial;
         private readonly bool _treatProcessCostAsCumulative;
@@ -706,7 +824,11 @@ public static class SessionFold
                     UnknownEventCount = _unknownEventCount,
                     LastDetail = _lastDetail,
                     UpdatedAtUtc = _updatedAtUtc,
-                    PendingInteractions = _pendingInteractions ?? _initial.PendingInteractions,
+                    PendingInteractions = _pendingInteractions is { Count: > 0 }
+                        ? _pendingInteractions
+                        : _pendingInteractions is not null
+                            ? FrozenDictionary<string, PendingInteraction>.Empty
+                            : _initial.PendingInteractions,
                     AdmittedSendKeys = _admittedSendKeys ?? _initial.AdmittedSendKeys,
                 };
 
@@ -924,7 +1046,7 @@ public static class SessionFold
             {
                 _activeProcess = null;
                 _consecutiveProcessFailures = ComputeExitFailures(_consecutiveProcessFailures, proc.ExitReason);
-                _lastDetail = string.Concat("Process exited (", proc.ExitReason.ToString(), ")");
+                _lastDetail = FormatProcessExitedDetail(proc.ExitReason);
             }
         }
 

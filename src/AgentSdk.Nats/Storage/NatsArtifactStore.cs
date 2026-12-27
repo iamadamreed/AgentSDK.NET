@@ -77,8 +77,7 @@ public sealed class NatsArtifactStore : IArtifactStore
         ArgumentException.ThrowIfNullOrWhiteSpace(contentType);
         ArgumentNullException.ThrowIfNull(content);
 
-        byte[] contentBytes = Encoding.UTF8.GetBytes(content);
-        string sha256Hex = ComputeSha256Hex(contentBytes);
+        (string sha256Hex, long contentByteCount) = ComputeUtf8Sha256HexAndByteCount(content.AsSpan());
         string artifactId = $"{scope}:{name}:{sha256Hex[..12]}";
 
         ArtifactMetadata metadata = new(
@@ -87,7 +86,7 @@ public sealed class NatsArtifactStore : IArtifactStore
             Name: name,
             ContentType: contentType,
             Sha256: sha256Hex,
-            Bytes: contentBytes.LongLength,
+            Bytes: contentByteCount,
             CreatedBy: createdBy,
             CreatedAtUtc: _timeProvider.GetUtcNow());
 
@@ -136,7 +135,7 @@ public sealed class NatsArtifactStore : IArtifactStore
         }
 
         NatsArtifactEnvelope envelope = Serializer.Deserialize<NatsArtifactEnvelope>(envelopeBytes);
-        string actualSha256 = ComputeSha256Hex(Encoding.UTF8.GetBytes(envelope.Content));
+        (string actualSha256, _) = ComputeUtf8Sha256HexAndByteCount(envelope.Content.AsSpan());
         if (!string.Equals(actualSha256, envelope.Metadata.Sha256, StringComparison.OrdinalIgnoreCase))
         {
             throw new AgentProtocolException(
@@ -749,6 +748,62 @@ public sealed class NatsArtifactStore : IArtifactStore
 
     private static string BuildArchiveKey(string sha256Hex) =>
         $"archive.{SubjectRegistry.SanitizeToken(sha256Hex)}";
+
+    internal static (string Sha256Hex, long ByteCount) ComputeUtf8Sha256HexAndByteCount(ReadOnlySpan<char> text)
+    {
+        if (text.IsEmpty)
+        {
+            return (ComputeSha256Hex([]), 0L);
+        }
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        if (maxBytes <= 512)
+        {
+            Span<byte> stackBuffer = stackalloc byte[512];
+            int written = Encoding.UTF8.GetBytes(text, stackBuffer);
+            return (ComputeSha256Hex(stackBuffer[..written]), written);
+        }
+
+        using IncrementalHash hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(4096);
+        long totalBytes = 0;
+        try
+        {
+            Encoder encoder = Encoding.UTF8.GetEncoder();
+            ReadOnlySpan<char> remaining = text;
+            while (!remaining.IsEmpty)
+            {
+                encoder.Convert(remaining, chunk, flush: false, out int charsUsed, out int bytesUsed, out _);
+                if (bytesUsed > 0)
+                {
+                    hasher.AppendData(chunk.AsSpan(0, bytesUsed));
+                    totalBytes += bytesUsed;
+                }
+
+                remaining = remaining[charsUsed..];
+            }
+
+            bool completed;
+            do
+            {
+                encoder.Convert([], chunk, flush: true, out _, out int bytesUsed, out completed);
+                if (bytesUsed > 0)
+                {
+                    hasher.AppendData(chunk.AsSpan(0, bytesUsed));
+                    totalBytes += bytesUsed;
+                }
+            }
+            while (!completed);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        hasher.GetHashAndReset(hash);
+        return (Convert.ToHexStringLower(hash), totalBytes);
+    }
 
     private static string ComputeSha256Hex(ReadOnlySpan<byte> bytes)
     {

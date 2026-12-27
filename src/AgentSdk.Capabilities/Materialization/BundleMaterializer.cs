@@ -375,7 +375,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
         using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
         {
             writer.WriteStartObject();
-            writer.WriteStartObject("mcpServers");
+            writer.WriteStartObject("mcpServers"u8);
 
             foreach (McpServerConfig server in sortedServers)
             {
@@ -386,7 +386,8 @@ public sealed class BundleMaterializer : IBundleMaterializer
             writer.WriteEndObject();
         }
 
-        return AppendTrailingNewline(buffer.WrittenSpan);
+        AppendNewline(buffer);
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static void WriteMcpServerEntry(Utf8JsonWriter writer, McpServerConfig server, bool includeTypeField)
@@ -398,11 +399,11 @@ public sealed class BundleMaterializer : IBundleMaterializer
             case McpTransportKind.Stdio:
                 if (includeTypeField)
                 {
-                    writer.WriteString("type", "stdio");
+                    writer.WriteString("type"u8, "stdio"u8);
                 }
 
-                writer.WriteString("command", server.Command ?? string.Empty);
-                writer.WriteStartArray("args");
+                writer.WriteString("command"u8, server.Command ?? string.Empty);
+                writer.WriteStartArray("args"u8);
                 foreach (string arg in server.Args)
                 {
                     writer.WriteStringValue(arg);
@@ -411,7 +412,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
                 writer.WriteEndArray();
                 if (server.Env.Count > 0)
                 {
-                    WriteSortedStringMap(writer, "env", server.Env);
+                    WriteSortedStringMap(writer, "env"u8, server.Env);
                 }
 
                 break;
@@ -420,14 +421,15 @@ public sealed class BundleMaterializer : IBundleMaterializer
             case McpTransportKind.LegacySse:
                 if (includeTypeField)
                 {
-                    string typeLabel = server.Transport == McpTransportKind.StreamableHttp ? "http" : "sse";
-                    writer.WriteString("type", typeLabel);
+                    writer.WriteString(
+                        "type"u8,
+                        server.Transport == McpTransportKind.StreamableHttp ? "http"u8 : "sse"u8);
                 }
 
-                writer.WriteString("url", server.Endpoint?.ToString() ?? string.Empty);
+                writer.WriteString("url"u8, server.Endpoint?.ToString() ?? string.Empty);
                 if (server.Headers.Count > 0)
                 {
-                    WriteSortedStringMap(writer, "headers", server.Headers);
+                    WriteSortedStringMap(writer, "headers"u8, server.Headers);
                 }
 
                 break;
@@ -445,23 +447,24 @@ public sealed class BundleMaterializer : IBundleMaterializer
         using (Utf8JsonWriter writer = new(buffer, CreateJsonWriterOptions()))
         {
             writer.WriteStartObject();
-            writer.WriteStartArray("skills");
+            writer.WriteStartArray("skills"u8);
             for (int i = 0; i < sortedSkills.Count; i++)
             {
                 SkillPackage skill = sortedSkills[i];
                 writer.WriteStartObject();
-                writer.WriteString("description", skill.Description);
-                writer.WriteString("name", skill.Name);
-                writer.WriteString("path", stagedSkillPaths[i]);
+                writer.WriteString("description"u8, skill.Description);
+                writer.WriteString("name"u8, skill.Name);
+                writer.WriteString("path"u8, stagedSkillPaths[i]);
                 writer.WriteEndObject();
             }
 
             writer.WriteEndArray();
-            writer.WriteString("skillsDir", skillsDir);
+            writer.WriteString("skillsDir"u8, skillsDir);
             writer.WriteEndObject();
         }
 
-        return AppendTrailingNewline(buffer.WrittenSpan);
+        AppendNewline(buffer);
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static byte[] BuildAgentsJson(
@@ -476,21 +479,21 @@ public sealed class BundleMaterializer : IBundleMaterializer
             foreach (AgentPackage agent in sortedSubagents)
             {
                 writer.WriteStartObject(agent.Slug);
-                writer.WriteString("description", agent.Description);
+                writer.WriteString("description"u8, agent.Description);
 
                 string? model = ResolveSubagentModel(provider, agent.Model);
                 if (!string.IsNullOrWhiteSpace(model))
                 {
-                    writer.WriteString("model", model);
+                    writer.WriteString("model"u8, model);
                 }
 
-                writer.WriteString("prompt", agent.SystemPrompt);
+                writer.WriteString("prompt"u8, agent.SystemPrompt);
 
                 List<string> sortedSkills = [.. agent.Skills];
                 sortedSkills.Sort(StringComparer.Ordinal);
                 if (sortedSkills.Count > 0)
                 {
-                    WriteStringArray(writer, "skills", sortedSkills);
+                    WriteStringArray(writer, "skills"u8, sortedSkills);
                 }
 
                 CompiledLaunchToolPolicy? compiledTools = CompileSubagentTools(provider, agent, toolPolicyCompiler);
@@ -498,12 +501,12 @@ public sealed class BundleMaterializer : IBundleMaterializer
                 {
                     if (compiledTools.AllowedTools.Count > 0)
                     {
-                        WriteStringArray(writer, "tools", compiledTools.AllowedTools);
+                        WriteStringArray(writer, "tools"u8, compiledTools.AllowedTools);
                     }
 
                     if (compiledTools.DisallowedTools.Count > 0)
                     {
-                        WriteStringArray(writer, "disallowedTools", compiledTools.DisallowedTools);
+                        WriteStringArray(writer, "disallowedTools"u8, compiledTools.DisallowedTools);
                     }
                 }
 
@@ -513,15 +516,18 @@ public sealed class BundleMaterializer : IBundleMaterializer
             writer.WriteEndObject();
         }
 
-        return AppendTrailingNewline(buffer.WrittenSpan);
+        AppendNewline(buffer);
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static string RenderAgentMarkdown(AgentPackage agent, IToolPolicyCompiler toolPolicyCompiler)
     {
+        CompiledLaunchToolPolicy? compiledTools = CompileSubagentTools(AgentProviderId.Grok, agent, toolPolicyCompiler);
+
         StringBuilder sb = new();
         sb.Append("---\n");
         sb.Append("description: ").Append(YamlScalarFormatter.Format(agent.Description)).Append('\n');
-        AppendYamlList(sb, "disallowedTools", CompileSubagentTools(AgentProviderId.Grok, agent, toolPolicyCompiler)?.DisallowedTools);
+        AppendYamlList(sb, "disallowedTools", compiledTools?.DisallowedTools);
 
         string? model = ResolveSubagentModel(AgentProviderId.Grok, agent.Model);
         if (!string.IsNullOrWhiteSpace(model))
@@ -537,15 +543,27 @@ public sealed class BundleMaterializer : IBundleMaterializer
             AppendYamlList(sb, "skills", sortedSkills);
         }
 
-        AppendYamlList(sb, "tools", CompileSubagentTools(AgentProviderId.Grok, agent, toolPolicyCompiler)?.AllowedTools);
+        AppendYamlList(sb, "tools", compiledTools?.AllowedTools);
 
         sb.Append("---\n\n");
-        string prompt = agent.SystemPrompt.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Trim();
-        if (prompt.Length > 0)
+        ReadOnlySpan<char> promptSpan = agent.SystemPrompt.AsSpan();
+        if (promptSpan.Contains('\r'))
         {
-            sb.Append(prompt).Append('\n');
+            string prompt = agent.SystemPrompt.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n')
+                .Trim();
+            if (prompt.Length > 0)
+            {
+                sb.Append(prompt).Append('\n');
+            }
+        }
+        else
+        {
+            ReadOnlySpan<char> trimmed = promptSpan.Trim();
+            if (!trimmed.IsEmpty)
+            {
+                sb.Append(trimmed).Append('\n');
+            }
         }
 
         return sb.ToString();
@@ -593,7 +611,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
             mcpServerNames: agent.McpServers);
     }
 
-    private static void WriteStringArray(Utf8JsonWriter writer, string propertyName, IReadOnlyList<string> values)
+    private static void WriteStringArray(Utf8JsonWriter writer, ReadOnlySpan<byte> propertyName, IReadOnlyList<string> values)
     {
         writer.WriteStartArray(propertyName);
         foreach (string value in values)
@@ -620,7 +638,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
 
     private static void WriteSortedStringMap(
         Utf8JsonWriter writer,
-        string propertyName,
+        ReadOnlySpan<byte> propertyName,
         IReadOnlyDictionary<string, string> values)
     {
         writer.WriteStartObject(propertyName);
@@ -650,12 +668,11 @@ public sealed class BundleMaterializer : IBundleMaterializer
         NewLine = "\n",
     };
 
-    private static byte[] AppendTrailingNewline(ReadOnlySpan<byte> jsonBytes)
+    private static void AppendNewline(ArrayBufferWriter<byte> buffer)
     {
-        byte[] result = new byte[jsonBytes.Length + 1];
-        jsonBytes.CopyTo(result);
-        result[^1] = (byte)'\n';
-        return result;
+        Span<byte> dest = buffer.GetSpan(1);
+        dest[0] = (byte)'\n';
+        buffer.Advance(1);
     }
 
     private static string? GetSkillBinDirectoryIfPresent(string configRoot)

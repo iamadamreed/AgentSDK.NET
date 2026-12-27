@@ -9,8 +9,17 @@ internal sealed class HashingReadStream(Stream inner) : Stream
 
     public long BytesRead { get; private set; }
 
-    public string GetFinalSha256Hex() =>
-        _finalHash ??= Convert.ToHexStringLower(_hasher.GetHashAndReset());
+    public string GetFinalSha256Hex()
+    {
+        if (_finalHash is not null)
+        {
+            return _finalHash;
+        }
+
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        _hasher.GetHashAndReset(hash);
+        return _finalHash = Convert.ToHexStringLower(hash);
+    }
 
     public override bool CanRead => true;
 
@@ -31,7 +40,19 @@ internal sealed class HashingReadStream(Stream inner) : Stream
         int read = inner.Read(buffer, offset, count);
         if (read > 0)
         {
-            _hasher.AppendData(buffer, offset, read);
+            _hasher.AppendData(buffer.AsSpan(offset, read));
+            BytesRead += read;
+        }
+
+        return read;
+    }
+
+    public override int Read(Span<byte> buffer)
+    {
+        int read = inner.Read(buffer);
+        if (read > 0)
+        {
+            _hasher.AppendData(buffer[..read]);
             BytesRead += read;
         }
 

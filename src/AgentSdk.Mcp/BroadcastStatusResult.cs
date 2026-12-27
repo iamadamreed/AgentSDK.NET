@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -5,4 +7,6 @@ namespace AgentSdk.Mcp;
 /// </summary>
 /// <param name="Status">Published status token.</param>
 /// <param name="PublishedAtUtc">UTC timestamp when the status snapshot was persisted.</param>
-public sealed record BroadcastStatusResult(string Status, DateTimeOffset PublishedAtUtc);
+public sealed record BroadcastStatusResult(
+    [property: JsonPropertyOrder(1)] string Status,
+    [property: JsonPropertyOrder(0)] DateTimeOffset PublishedAtUtc);

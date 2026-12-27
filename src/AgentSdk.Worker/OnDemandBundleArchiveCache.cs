@@ -23,6 +23,7 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
     private const long DefaultMaxTotalCachedBytes = 1024L * 1024L * 1024L;
     private const int StripeCount = 64;
     private const int StripeMask = StripeCount - 1;
+    private static readonly SearchValues<char> PathSeparators = SearchValues.Create(['/', '\\']);
     private static readonly TimeSpan DefaultEntryTtl = TimeSpan.FromHours(24);
 
     private readonly NatsArtifactStore _artifactStore;
@@ -502,7 +503,9 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        return (Convert.ToHexStringLower(hasher.GetHashAndReset()), totalBytes);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        hasher.GetHashAndReset(hash);
+        return (Convert.ToHexStringLower(hash), totalBytes);
     }
 
     private static async Task VerifyExtractedManifestAsync(
@@ -576,10 +579,11 @@ public sealed class OnDemandBundleArchiveCache : IDisposable
             throw new InvalidDataException($"Archive entry '{rawName}' uses a drive-qualified path (rejected).");
         }
 
-        string[] segments = rawName.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> nameSpan = rawName.AsSpan();
+        foreach (Range range in nameSpan.SplitAny(PathSeparators))
         {
-            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            ReadOnlySpan<char> segment = nameSpan[range];
+            if (!segment.IsEmpty && segment.Equals("..", StringComparison.Ordinal))
             {
                 throw new InvalidDataException($"Archive entry '{rawName}' contains a parent-directory segment (rejected).");
             }

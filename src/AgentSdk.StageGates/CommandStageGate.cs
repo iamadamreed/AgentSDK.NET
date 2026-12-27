@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -411,7 +412,7 @@ public sealed partial class CommandStageGate : IStageGate
             // Keep draining even after truncation so the child process pipe never blocks.
             if (!buffer.Truncated)
             {
-                buffer.AppendLine(Encoding.UTF8.GetString(line.Payload.Span));
+                buffer.AppendUtf8Line(line.Payload.Span);
             }
         }
     }
@@ -427,6 +428,10 @@ public sealed partial class CommandStageGate : IStageGate
         }
     }
 
+    private static readonly SearchValues<string> DiagnosticPreFilter = SearchValues.Create(
+        ["error", "warning"],
+        StringComparison.OrdinalIgnoreCase);
+
     private static void ParseDiagnosticsInto(string text, List<GateFinding> findings)
     {
         if (string.IsNullOrEmpty(text))
@@ -437,7 +442,7 @@ public sealed partial class CommandStageGate : IStageGate
         foreach (ReadOnlySpan<char> rawLine in text.AsSpan().EnumerateLines())
         {
             ReadOnlySpan<char> trimmed = rawLine.Trim();
-            if (trimmed.IsEmpty)
+            if (trimmed.IsEmpty || !trimmed.ContainsAny(DiagnosticPreFilter))
             {
                 continue;
             }
@@ -488,6 +493,45 @@ public sealed partial class CommandStageGate : IStageGate
         private long _bytesWritten;
 
         public bool Truncated { get; private set; }
+
+        public void AppendUtf8Line(ReadOnlySpan<byte> utf8Line)
+        {
+            if (Truncated)
+            {
+                return;
+            }
+
+            int byteCount = utf8Line.Length + 1;
+            if (_bytesWritten + byteCount > maxBytes)
+            {
+                Truncated = true;
+                return;
+            }
+
+            _bytesWritten += byteCount;
+            if (utf8Line.IsEmpty)
+            {
+                _builder.AppendLine();
+                return;
+            }
+
+            int maxChars = Encoding.UTF8.GetMaxCharCount(utf8Line.Length);
+            char[]? rented = maxChars > 256 ? ArrayPool<char>.Shared.Rent(maxChars) : null;
+            try
+            {
+                Span<char> dest = rented is null ? stackalloc char[256] : rented.AsSpan(0, maxChars);
+                int charsWritten = Encoding.UTF8.GetChars(utf8Line, dest);
+                _builder.Append(dest[..charsWritten]);
+                _builder.AppendLine();
+            }
+            finally
+            {
+                if (rented is not null)
+                {
+                    ArrayPool<char>.Shared.Return(rented);
+                }
+            }
+        }
 
         public void AppendLine(string line)
         {

@@ -2,4 +2,20 @@
   <PropertyGroup>
     <Description>Core zero-dependency contracts, strongly-typed identifiers, events, and errors for AgentSDK.NET.</Description>
   </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../gen/AgentSdk.Identifiers.SourceGenerator/AgentSdk.Identifiers.SourceGenerator.csproj"
+                      ReferenceOutputAssembly="false"
+                      OutputItemType="Analyzer"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained"
+                      PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(ArtifactsPath)/bin/AgentSdk.Identifiers.SourceGenerator/$(Configuration.ToLowerInvariant())/AgentSdk.Identifiers.SourceGenerator.dll"
+          Pack="true"
+          PackagePath="analyzers/dotnet/cs"
+          Visible="false" />
+  </ItemGroup>
 </Project>

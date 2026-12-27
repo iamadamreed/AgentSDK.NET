@@ -45,6 +45,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     private readonly string _defaultWorkingDirectory;
 
     private readonly ConcurrentDictionary<string, OwnedSessionEntry> _ownedSessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, string> _providerCircuitKeys = new(StringComparer.Ordinal);
     private readonly List<SubscriptionPump> _globalPumps = [];
     private readonly Lock _lifecycleGate = new();
 
@@ -475,13 +476,14 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         CancellationToken ct)
     {
         TurnResultAccumulator accumulator = new(session.Id, sendOptions.IdempotencyKey ?? string.Empty);
+        string liveSubject = _subjects.ClientLiveSubject(clientId);
 
         await foreach (AgentEvent evt in session.StreamTurnAsync(prompt, sendOptions, ct).ConfigureAwait(false))
         {
             accumulator.Observe(evt);
             if (evt is ContentDeltaEvent or FlowControlEvent)
             {
-                await PublishLiveEventAsync(clientId, session.Id, evt, ct).ConfigureAwait(false);
+                await PublishLiveEventAsync(liveSubject, session.Id, evt, ct).ConfigureAwait(false);
             }
         }
 
@@ -489,23 +491,22 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     }
 
     private async Task PublishLiveEventAsync(
-        string clientId,
+        string liveSubject,
         SessionId sessionId,
         AgentEvent evt,
         CancellationToken ct)
     {
         string kind = evt is ContentDeltaEvent ? "delta" : "flow";
-        ReadOnlyMemory<byte> eventBytes = _serializer.Serialize(evt);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         headers["X-AgentSdk-Session-Id"] = sessionId.Value;
         headers["X-AgentSdk-Live-Kind"] = kind;
 
         await _connection
             .PublishAsync(
-                _subjects.ClientLiveSubject(clientId),
-                eventBytes,
+                liveSubject,
+                evt,
                 headers,
-                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
+                serializer: AgentNatsSerializer<AgentEvent>.GetOrCreate(_serializer),
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -686,14 +687,13 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             return;
         }
 
-        ReadOnlyMemory<byte> payload = _serializer.Serialize(response);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         await _connection
             .PublishAsync(
                 requestMsg.ReplyTo,
-                payload,
+                response,
                 headers,
-                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
+                serializer: AgentNatsSerializer<TResponse>.GetOrCreate(_serializer),
                 cancellationToken: ct)
             .ConfigureAwait(false);
     }
@@ -715,9 +715,16 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         }
     }
 
-    private bool IsProviderCircuitOpen(string providerId) =>
-        _crashLoopBreaker is not null
-        && _crashLoopBreaker.GetState(string.Concat("provider:", providerId)) == CircuitState.Open;
+    private bool IsProviderCircuitOpen(string providerId)
+    {
+        if (_crashLoopBreaker is null)
+        {
+            return false;
+        }
+
+        string key = _providerCircuitKeys.GetOrAdd(providerId, static id => string.Concat("provider:", id));
+        return _crashLoopBreaker.GetState(key) == CircuitState.Open;
+    }
 
     private CancellationToken GetLifetimeToken()
     {
@@ -771,8 +778,10 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
 
     private sealed class TurnResultAccumulator(SessionId sessionId, string sendKey)
     {
-        private readonly StringBuilder _assistantText = new();
-        private readonly StringBuilder _deltaFallback = new();
+        private string? _assistantFirst;
+        private StringBuilder? _assistantText;
+        private string? _deltaFirst;
+        private StringBuilder? _deltaFallback;
         private string _turnId = string.Empty;
         private string _sendKey = sendKey;
         private TurnOutcome _outcome = TurnOutcome.Success;
@@ -803,11 +812,11 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
                 case TranscriptItemEvent item when item.IsCompleted
                     && string.Equals(item.Kind, "assistant_text", StringComparison.Ordinal)
                     && !string.IsNullOrEmpty(item.Text):
-                    _assistantText.Append(item.Text);
+                    AppendText(ref _assistantFirst, ref _assistantText, item.Text);
                     break;
 
                 case ContentDeltaEvent delta when !string.IsNullOrEmpty(delta.DeltaText):
-                    _deltaFallback.Append(delta.DeltaText);
+                    AppendText(ref _deltaFirst, ref _deltaFallback, delta.DeltaText);
                     break;
 
                 case UsageObservedEvent usage when usage.IsTurnTotal:
@@ -829,11 +838,33 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             TurnId = string.IsNullOrEmpty(_turnId) ? _sendKey : _turnId,
             SendKey = _sendKey,
             Outcome = _outcome,
-            ResponseText = _assistantText.Length > 0 ? _assistantText.ToString() : _deltaFallback.ToString(),
+            ResponseText = ResolveText(_assistantFirst, _assistantText)
+                ?? ResolveText(_deltaFirst, _deltaFallback)
+                ?? string.Empty,
             StructuredOutputJson = _structuredOutputJson,
             DurationMs = _durationMs,
             Usage = _usage,
             PendingInteractions = [.. snapshot.PendingInteractions.Values],
         };
+
+        private static void AppendText(ref string? first, ref StringBuilder? builder, string text)
+        {
+            if (builder is not null)
+            {
+                builder.Append(text);
+            }
+            else if (first is null)
+            {
+                first = text;
+            }
+            else
+            {
+                builder = new StringBuilder(first.Length + text.Length);
+                builder.Append(first).Append(text);
+            }
+        }
+
+        private static string? ResolveText(string? first, StringBuilder? builder) =>
+            builder is not null ? builder.ToString() : first;
     }
 }

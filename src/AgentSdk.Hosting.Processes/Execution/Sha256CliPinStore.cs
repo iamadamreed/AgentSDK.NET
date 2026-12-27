@@ -1,7 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Text;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 
@@ -262,12 +262,10 @@ public sealed class Sha256CliPinStore
         }
     }
 
-    private static bool DigestMatches(string expectedLowerHex, string actualLowerHex)
-    {
-        byte[] expectedBytes = Encoding.ASCII.GetBytes(expectedLowerHex);
-        byte[] actualBytes = Encoding.ASCII.GetBytes(actualLowerHex);
-        return CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
-    }
+    private static bool DigestMatches(string expectedLowerHex, string actualLowerHex) =>
+        CryptographicOperations.FixedTimeEquals(
+            MemoryMarshal.AsBytes(expectedLowerHex.AsSpan()),
+            MemoryMarshal.AsBytes(actualLowerHex.AsSpan()));
 
     private static CliPinEntry NormalizeEntry(CliPinEntry entry, string paramName)
     {

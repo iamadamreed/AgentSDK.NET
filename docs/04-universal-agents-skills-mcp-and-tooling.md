@@ -161,7 +161,7 @@ var dotnetExpert = new AgentPackage
         FallbackOrder: [AgentProviderId.Claude, AgentProviderId.Grok, AgentProviderId.Antigravity]),
     Skills = ["bitwarden", "otel-diagnostics", "distributed-events"],
     McpServers = ["db-inspector"],
-    SdkToolPacks = ["artifacts", "human_gates", "collaboration", "statechart"],
+    SdkToolPacks = ["artifacts", "human_gates", "collaboration", "behavior_tree"],
     Tools = new ToolPolicySpec
     {
         Allowed = [
@@ -196,7 +196,7 @@ var prReviewer = new AgentPackage
         ["github"] = new(AllowedTools: ["pull_request_read", "list_pull_requests", "create_review_comment"]),
         ["db-inspector"] = new(AllowedTools: ["describe_table", "query_logs"]),
     },
-    SdkToolPacks = ["artifacts", "statechart"],
+    SdkToolPacks = ["artifacts", "behavior_tree"],
     Tools = new ToolPolicySpec
     {
         Allowed = [ToolCapability.FileRead, ToolCapability.FileSearch, ToolCapability.ShellExec],

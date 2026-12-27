@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text;
 using AgentSdk.Abstractions.Diagnostics;
 using NATS.Client.Core;
@@ -117,36 +119,56 @@ public static class NatsTracePropagator
     /// <returns>A dictionary of decoded baggage key/value pairs.</returns>
     public static IReadOnlyDictionary<string, string> ExtractBaggage(NatsHeaders? headers)
     {
-        Dictionary<string, string> result = new(StringComparer.Ordinal);
-        if (headers is null || !headers.TryGetLastValue(BaggageHeader, out string? rawHeader) || string.IsNullOrWhiteSpace(rawHeader))
+        if (headers is null
+            || !headers.TryGetLastValue(BaggageHeader, out string? rawHeader)
+            || string.IsNullOrWhiteSpace(rawHeader))
         {
-            return result;
+            return FrozenDictionary<string, string>.Empty;
         }
 
-        string[] members = rawHeader.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        foreach (string member in members)
+        Dictionary<string, string>? result = null;
+        ReadOnlySpan<char> headerSpan = rawHeader.AsSpan();
+        foreach (Range range in headerSpan.Split(','))
         {
-            int semiIndex = member.IndexOf(';', StringComparison.Ordinal);
-            string pair = semiIndex >= 0 ? member[..semiIndex].Trim() : member;
-            int eqIndex = pair.IndexOf('=', StringComparison.Ordinal);
+            ReadOnlySpan<char> member = headerSpan[range].Trim();
+            if (member.IsEmpty)
+            {
+                continue;
+            }
+
+            int semiIndex = member.IndexOf(';');
+            ReadOnlySpan<char> pair = semiIndex >= 0 ? member[..semiIndex].Trim() : member;
+            int eqIndex = pair.IndexOf('=');
             if (eqIndex <= 0)
             {
                 continue;
             }
 
-            string rawKey = pair[..eqIndex].Trim();
-            string rawValue = pair[(eqIndex + 1)..].Trim();
-            if (rawKey.Length == 0)
+            ReadOnlySpan<char> rawKey = pair[..eqIndex].Trim();
+            if (rawKey.IsEmpty)
             {
                 continue;
             }
 
-            string key = Uri.UnescapeDataString(rawKey);
-            string value = Uri.UnescapeDataString(rawValue);
+            ReadOnlySpan<char> rawValue = pair[(eqIndex + 1)..].Trim();
+            string key = UnescapeIfNeeded(rawKey);
+            string value = UnescapeIfNeeded(rawValue);
+            result ??= new Dictionary<string, string>(StringComparer.Ordinal);
             result[key] = value;
         }
 
-        return result;
+        return result ?? (IReadOnlyDictionary<string, string>)FrozenDictionary<string, string>.Empty;
+    }
+
+    private static string UnescapeIfNeeded(ReadOnlySpan<char> span)
+    {
+        if (span.IsEmpty)
+        {
+            return string.Empty;
+        }
+
+        string text = span.ToString();
+        return text.Contains('%', StringComparison.Ordinal) ? Uri.UnescapeDataString(text) : text;
     }
 
     private static string? FormatTraceParent(Activity activity)
@@ -169,11 +191,15 @@ public static class NatsTracePropagator
                 span[0] = '0';
                 span[1] = '0';
                 span[2] = '-';
-                state.TraceId.ToHexString().AsSpan().CopyTo(span[3..35]);
+                Span<byte> traceBytes = stackalloc byte[16];
+                state.TraceId.CopyTo(traceBytes);
+                _ = Convert.TryToHexStringLower(traceBytes, span[3..35], out _);
                 span[35] = '-';
-                state.SpanId.ToHexString().AsSpan().CopyTo(span[36..52]);
+                Span<byte> spanBytes = stackalloc byte[8];
+                state.SpanId.CopyTo(spanBytes);
+                _ = Convert.TryToHexStringLower(spanBytes, span[36..52], out _);
                 span[52] = '-';
-                state.Item3.TryFormat(span[53..55], out _, "x2", System.Globalization.CultureInfo.InvariantCulture);
+                state.Item3.TryFormat(span[53..55], out _, "x2", CultureInfo.InvariantCulture);
             });
     }
 
@@ -184,20 +210,48 @@ public static class NatsTracePropagator
             return null;
         }
 
-        Dictionary<string, string?> merged = new(StringComparer.Ordinal);
+        string? firstKey = null;
+        string? firstValue = null;
+        Dictionary<string, string?>? merged = null;
+
         foreach (KeyValuePair<string, string?> entry in activity.Baggage)
         {
-            if (!string.IsNullOrWhiteSpace(entry.Key))
+            if (string.IsNullOrWhiteSpace(entry.Key))
             {
+                continue;
+            }
+
+            if (merged is not null)
+            {
+                merged.TryAdd(entry.Key, entry.Value);
+            }
+            else if (firstKey is null)
+            {
+                firstKey = entry.Key;
+                firstValue = entry.Value;
+            }
+            else if (!string.Equals(firstKey, entry.Key, StringComparison.Ordinal))
+            {
+                merged = new Dictionary<string, string?>(StringComparer.Ordinal)
+                {
+                    [firstKey] = firstValue,
+                };
                 merged.TryAdd(entry.Key, entry.Value);
             }
         }
 
-        if (merged.Count == 0)
+        if (firstKey is null)
         {
             return null;
         }
 
+        return merged is null
+            ? string.Concat(Uri.EscapeDataString(firstKey), "=", Uri.EscapeDataString(firstValue ?? string.Empty))
+            : FormatBaggageDictionary(merged);
+    }
+
+    private static string FormatBaggageDictionary(Dictionary<string, string?> merged)
+    {
         StringBuilder builder = new();
         foreach (KeyValuePair<string, string?> entry in merged)
         {

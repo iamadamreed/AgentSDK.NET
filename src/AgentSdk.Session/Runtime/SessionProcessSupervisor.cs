@@ -28,6 +28,9 @@ internal sealed class SessionProcessSupervisor(
 {
     private static readonly TimeSpan FastCrashThreshold = TimeSpan.FromSeconds(2);
 
+    private readonly string _providerCircuitKey = $"provider:{provider.Value}";
+    private readonly string _sessionCircuitKey = $"session:{sessionId.Value}";
+
     private IProcessHandle? _processHandle;
     private IHarnessConnection? _connection;
     private CancellationTokenSource? _processPumpCts;
@@ -112,17 +115,15 @@ internal sealed class SessionProcessSupervisor(
             return;
         }
 
-        string providerKey = $"provider:{provider.Value}";
-        if (!breaker.TryAcquireAttempt(providerKey, out CircuitLease? providerLease, out DateTimeOffset? providerRetry))
+        if (!breaker.TryAcquireAttempt(_providerCircuitKey, out CircuitLease? providerLease, out DateTimeOffset? providerRetry))
         {
             throw new ProcessCircuitOpenException(
-                providerKey,
+                _providerCircuitKey,
                 providerRetry,
                 $"Crash-loop circuit breaker is open for provider '{provider.Value}'.");
         }
 
-        string sessionKey = $"session:{sessionId.Value}";
-        if (!breaker.TryAcquireAttempt(sessionKey, out CircuitLease? sessionLease, out DateTimeOffset? sessionRetry))
+        if (!breaker.TryAcquireAttempt(_sessionCircuitKey, out CircuitLease? sessionLease, out DateTimeOffset? sessionRetry))
         {
             if (providerLease is not null)
             {
@@ -130,7 +131,7 @@ internal sealed class SessionProcessSupervisor(
             }
 
             throw new ProcessCircuitOpenException(
-                sessionKey,
+                _sessionCircuitKey,
                 sessionRetry,
                 $"Crash-loop circuit breaker is open for session '{sessionId.Value}'.");
         }

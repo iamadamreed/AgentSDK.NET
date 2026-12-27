@@ -355,10 +355,11 @@ internal static class SessionCheckpointArchiver
             throw new InvalidDataException($"Checkpoint entry '{raw}' uses an unsafe path.");
         }
 
-        string[] segments = raw.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> remaining = raw.AsSpan();
+        foreach (Range range in remaining.SplitAny(['/', '\\']))
         {
-            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            ReadOnlySpan<char> segment = remaining[range];
+            if (segment.SequenceEqual(".."))
             {
                 throw new InvalidDataException($"Checkpoint entry '{raw}' contains a parent-directory segment.");
             }
@@ -406,34 +407,64 @@ internal static class SessionCheckpointArchiver
 
     private static string EncodeWorkingDirectory(string workingDirectory)
     {
-        string normalized = Path.GetFullPath(workingDirectory).TrimEnd('/', '\\');
-        StringBuilder builder = new(normalized.Length);
-        foreach (char ch in normalized)
+        string full = Path.GetFullPath(workingDirectory);
+        int end = full.Length;
+        while (end > 0 && (full[end - 1] == '/' || full[end - 1] == '\\'))
         {
-            bool replace = ch is '/' or '\\' or ':' or '.' || char.IsWhiteSpace(ch);
-            builder.Append(replace ? '-' : ch);
+            end--;
         }
 
-        return builder.ToString();
+        bool needsReplace = false;
+        for (int i = 0; i < end; i++)
+        {
+            char ch = full[i];
+            if (ch is '/' or '\\' or ':' or '.' || char.IsWhiteSpace(ch))
+            {
+                needsReplace = true;
+                break;
+            }
+        }
+
+        if (!needsReplace)
+        {
+            return end == full.Length ? full : full[..end];
+        }
+
+        return string.Create(end, full, static (span, src) =>
+        {
+            for (int i = 0; i < span.Length; i++)
+            {
+                char ch = src[i];
+                span[i] = ch is '/' or '\\' or ':' or '.' || char.IsWhiteSpace(ch) ? '-' : ch;
+            }
+        });
     }
 
     private static bool ShouldExclude(string relativePath)
     {
-        string normalized = relativePath.Replace('\\', '/');
-        string[] segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> path = relativePath.AsSpan();
+        ReadOnlySpan<char> lastSegment = ReadOnlySpan<char>.Empty;
+        foreach (Range range in path.SplitAny(['/', '\\']))
         {
-            if (string.Equals(segment, "skill-bin", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(segment, "logs", StringComparison.OrdinalIgnoreCase))
+            ReadOnlySpan<char> segment = path[range];
+            if (segment.IsEmpty)
+            {
+                continue;
+            }
+
+            if (segment.Equals("skill-bin", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("logs", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
+
+            lastSegment = segment;
         }
 
-        string fileName = segments.Length > 0 ? segments[^1] : normalized;
+        ReadOnlySpan<char> fileName = lastSegment.IsEmpty ? path : lastSegment;
         return fileName.Contains(".oauth", StringComparison.OrdinalIgnoreCase)
             || fileName.StartsWith(".credentials", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, "auth.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("auth.json", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
             || fileName.Contains(".log.", StringComparison.OrdinalIgnoreCase);

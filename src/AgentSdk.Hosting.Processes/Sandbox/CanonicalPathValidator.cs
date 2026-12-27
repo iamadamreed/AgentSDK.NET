@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -286,18 +287,25 @@ public static partial class CanonicalPathValidator
 
     private static unsafe string? TryNativeRealpath(string path)
     {
-        byte[] buffer = new byte[RealpathBufferSize];
-        fixed (byte* bufferPtr = buffer)
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(RealpathBufferSize);
+        try
         {
-            IntPtr result = NativeRealpath(path, bufferPtr);
-            if (result == IntPtr.Zero)
+            fixed (byte* bufferPtr = buffer)
             {
-                return null;
-            }
+                IntPtr result = NativeRealpath(path, bufferPtr);
+                if (result == IntPtr.Zero)
+                {
+                    return null;
+                }
 
-            int nullIndex = Array.IndexOf(buffer, (byte)0);
-            int length = nullIndex >= 0 ? nullIndex : buffer.Length;
-            return Encoding.UTF8.GetString(buffer, 0, length);
+                int nullIndex = buffer.AsSpan(0, RealpathBufferSize).IndexOf((byte)0);
+                int length = nullIndex >= 0 ? nullIndex : RealpathBufferSize;
+                return Encoding.UTF8.GetString(buffer, 0, length);
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
         }
     }
 

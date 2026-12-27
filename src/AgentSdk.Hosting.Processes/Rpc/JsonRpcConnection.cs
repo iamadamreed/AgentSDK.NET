@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Text.Json;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Rpc;
 
@@ -27,6 +28,7 @@ public sealed class JsonRpcConnection : IDisposable
 
     private static readonly JsonElement s_emptyObject = ParseStaticElement("{}"u8);
     private static readonly ReadOnlyMemory<byte> s_nullJson = "null"u8.ToArray();
+    private static readonly SearchValues<byte> s_jsonWhitespace = SearchValues.Create(" \t\r\n"u8);
 
     private readonly ILineWriter _writer;
     private readonly IJsonRpcRequestHandler? _requestHandler;
@@ -36,7 +38,7 @@ public sealed class JsonRpcConnection : IDisposable
     private readonly ConcurrentDictionary<long, PendingRequest> _pending = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
 
-    private ArrayBufferWriter<byte> _writeBuffer = new(InitialWriteBufferBytes);
+    private PooledBufferWriter _writeBuffer = new(InitialWriteBufferBytes);
     private Utf8JsonWriter _jsonWriter;
     private long _nextId;
     private int _pendingCount;
@@ -50,7 +52,11 @@ public sealed class JsonRpcConnection : IDisposable
     /// </summary>
     /// <param name="writer">The line writer used to transmit outbound JSON-RPC frames.</param>
     /// <param name="requestHandler">Optional handler invoked for inbound JSON-RPC requests.</param>
-    /// <param name="notificationHandler">Optional callback invoked for inbound JSON-RPC notifications.</param>
+    /// <param name="notificationHandler">
+    /// Optional callback invoked for inbound JSON-RPC notifications. The <see cref="JsonElement"/> passed to
+    /// <paramref name="requestHandler"/> or <paramref name="notificationHandler"/> is only valid for the duration
+    /// of the callback invocation; callers that retain it past callback return must call <see cref="JsonElement.Clone"/>.
+    /// </param>
     /// <param name="maxPendingRequests">Maximum number of concurrent in-flight outbound requests permitted.</param>
     /// <param name="defaultRequestTimeout">Optional default timeout applied to each outbound request.</param>
     public JsonRpcConnection(
@@ -90,10 +96,33 @@ public sealed class JsonRpcConnection : IDisposable
     /// <param name="writeParams">Optional callback writing the <c>params</c> value via <see cref="Utf8JsonWriter"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A cloned <see cref="JsonElement"/> containing the peer's <c>result</c> payload.</returns>
-    public async Task<JsonElement> SendRequestAsync(
+#pragma warning disable RS0027 // Unshipped API: optional parameters remain on the convenience overload alongside SendRequestAsync<TState>.
+    public Task<JsonElement> SendRequestAsync(
         string method,
         Action<Utf8JsonWriter>? writeParams = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+#pragma warning restore RS0027
+        SendRequestAsync(
+            method,
+            writeParams,
+            writeParams is null ? null : static (json, callback) => callback!(json),
+            ct);
+
+    /// <summary>
+    /// Sends a JSON-RPC 2.0 request using a state-passing callback (avoiding closure allocations)
+    /// and awaits the peer's cloned <c>result</c> element.
+    /// </summary>
+    /// <typeparam name="TState">Type of caller state passed to <paramref name="writeParams"/>.</typeparam>
+    /// <param name="method">The RPC method name.</param>
+    /// <param name="state">State forwarded to <paramref name="writeParams"/>.</param>
+    /// <param name="writeParams">Optional callback writing the <c>params</c> value via <see cref="Utf8JsonWriter"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A cloned <see cref="JsonElement"/> containing the peer's <c>result</c> payload.</returns>
+    public async Task<JsonElement> SendRequestAsync<TState>(
+        string method,
+        TState state,
+        Action<Utf8JsonWriter, TState>? writeParams,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -108,16 +137,17 @@ public sealed class JsonRpcConnection : IDisposable
         try
         {
             await SerializeAndWriteFrameAsync(
-                json =>
+                (pending.Id, method, state, writeParams),
+                static (json, s) =>
                 {
                     json.WriteStartObject();
                     json.WriteString("jsonrpc"u8, "2.0"u8);
-                    json.WriteNumber("id"u8, pending.Id);
-                    json.WriteString("method"u8, method);
-                    if (writeParams is not null)
+                    json.WriteNumber("id"u8, s.Id);
+                    json.WriteString("method"u8, s.method);
+                    if (s.writeParams is not null)
                     {
                         json.WritePropertyName("params"u8);
-                        writeParams(json);
+                        s.writeParams(json, s.state);
                     }
 
                     json.WriteEndObject();
@@ -144,24 +174,46 @@ public sealed class JsonRpcConnection : IDisposable
     /// <param name="method">The notification method name.</param>
     /// <param name="writeParams">Optional callback writing the <c>params</c> value via <see cref="Utf8JsonWriter"/>.</param>
     /// <param name="ct">Cancellation token.</param>
+#pragma warning disable RS0027 // Unshipped API: optional parameters remain on the convenience overload alongside SendNotificationAsync<TState>.
     public ValueTask SendNotificationAsync(
         string method,
         Action<Utf8JsonWriter>? writeParams = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+#pragma warning restore RS0027
+        SendNotificationAsync(
+            method,
+            writeParams,
+            writeParams is null ? null : static (json, callback) => callback!(json),
+            ct);
+
+    /// <summary>
+    /// Sends a JSON-RPC 2.0 notification using a state-passing callback (avoiding closure allocations).
+    /// </summary>
+    /// <typeparam name="TState">Type of caller state passed to <paramref name="writeParams"/>.</typeparam>
+    /// <param name="method">The notification method name.</param>
+    /// <param name="state">State forwarded to <paramref name="writeParams"/>.</param>
+    /// <param name="writeParams">Optional callback writing the <c>params</c> value via <see cref="Utf8JsonWriter"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public ValueTask SendNotificationAsync<TState>(
+        string method,
+        TState state,
+        Action<Utf8JsonWriter, TState>? writeParams,
+        CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(method);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         return SerializeAndWriteFrameAsync(
-            json =>
+            (method, state, writeParams),
+            static (json, s) =>
             {
                 json.WriteStartObject();
                 json.WriteString("jsonrpc"u8, "2.0"u8);
-                json.WriteString("method"u8, method);
-                if (writeParams is not null)
+                json.WriteString("method"u8, s.method);
+                if (s.writeParams is not null)
                 {
                     json.WritePropertyName("params"u8);
-                    writeParams(json);
+                    s.writeParams(json, s.state);
                 }
 
                 json.WriteEndObject();
@@ -249,6 +301,7 @@ public sealed class JsonRpcConnection : IDisposable
 
         FailAllPending(new ObjectDisposedException(nameof(JsonRpcConnection)));
         _jsonWriter.Dispose();
+        _writeBuffer.Dispose();
         _writeLock.Dispose();
     }
 
@@ -335,13 +388,12 @@ public sealed class JsonRpcConnection : IDisposable
 
         string method = methodElement.GetString() ?? string.Empty;
         JsonElement parameters = root.TryGetProperty("params"u8, out JsonElement paramsElement)
-            ? paramsElement.Clone()
+            ? paramsElement
             : s_emptyObject;
 
         if (hasId)
         {
-            JsonElement clonedId = idElement.Clone();
-            await HandleInboundRequestAsync(clonedId, method, parameters, ct).ConfigureAwait(false);
+            await HandleInboundRequestAsync(idElement, method, parameters, ct).ConfigureAwait(false);
         }
         else
         {
@@ -437,34 +489,36 @@ public sealed class JsonRpcConnection : IDisposable
 
     private ValueTask WriteResultResponseAsync(JsonElement idElement, ReadOnlyMemory<byte> resultJson, CancellationToken ct) =>
         SerializeAndWriteFrameAsync(
-            json =>
+            (idElement, resultJson),
+            static (json, state) =>
             {
                 json.WriteStartObject();
                 json.WriteString("jsonrpc"u8, "2.0"u8);
                 json.WritePropertyName("id"u8);
-                idElement.WriteTo(json);
+                state.idElement.WriteTo(json);
                 json.WritePropertyName("result"u8);
-                json.WriteRawValue(resultJson.Span, skipInputValidation: false);
+                json.WriteRawValue(state.resultJson.Span, skipInputValidation: false);
                 json.WriteEndObject();
             },
             ct);
 
     private ValueTask WriteErrorResponseAsync(JsonElement idElement, JsonRpcError error, CancellationToken ct) =>
         SerializeAndWriteFrameAsync(
-            json =>
+            (idElement, error),
+            static (json, state) =>
             {
                 json.WriteStartObject();
                 json.WriteString("jsonrpc"u8, "2.0"u8);
                 json.WritePropertyName("id"u8);
-                idElement.WriteTo(json);
+                state.idElement.WriteTo(json);
                 json.WritePropertyName("error"u8);
                 json.WriteStartObject();
-                json.WriteNumber("code"u8, error.Code);
-                json.WriteString("message"u8, error.Message);
-                if (!string.IsNullOrWhiteSpace(error.DataJson))
+                json.WriteNumber("code"u8, state.error.Code);
+                json.WriteString("message"u8, state.error.Message);
+                if (!string.IsNullOrWhiteSpace(state.error.DataJson))
                 {
                     json.WritePropertyName("data"u8);
-                    json.WriteRawValue(error.DataJson, skipInputValidation: false);
+                    json.WriteRawValue(state.error.DataJson, skipInputValidation: false);
                 }
 
                 json.WriteEndObject();
@@ -472,15 +526,21 @@ public sealed class JsonRpcConnection : IDisposable
             },
             ct);
 
-    private async ValueTask SerializeAndWriteFrameAsync(Action<Utf8JsonWriter> writePayload, CancellationToken ct)
+    private async ValueTask SerializeAndWriteFrameAsync<TState>(
+        TState state,
+        Action<Utf8JsonWriter, TState> writePayload,
+        CancellationToken ct)
     {
         await _writeLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
             _writeBuffer.Clear();
             _jsonWriter.Reset(_writeBuffer);
-            writePayload(_jsonWriter);
-            await _jsonWriter.FlushAsync(ct).ConfigureAwait(false);
+            writePayload(_jsonWriter, state);
+            // _jsonWriter targets an in-memory PooledBufferWriter; Flush performs zero I/O blocking.
+#pragma warning disable VSTHRD103
+            _jsonWriter.Flush();
+#pragma warning restore VSTHRD103
 
             await _writer.WriteLineAsync(_writeBuffer.WrittenMemory, ct).ConfigureAwait(false);
         }
@@ -488,7 +548,8 @@ public sealed class JsonRpcConnection : IDisposable
         {
             if (_writeBuffer.Capacity > MaxRetainedWriteBufferBytes)
             {
-                _writeBuffer = new ArrayBufferWriter<byte>(InitialWriteBufferBytes);
+                _writeBuffer.Dispose();
+                _writeBuffer = new PooledBufferWriter(InitialWriteBufferBytes);
                 _jsonWriter.Reset(_writeBuffer);
             }
             else
@@ -517,23 +578,13 @@ public sealed class JsonRpcConnection : IDisposable
         return false;
     }
 
-    private static bool IsWhitespaceOnly(ReadOnlySpan<byte> span)
-    {
-        foreach (byte b in span)
-        {
-            if (b is not (byte)' ' and not (byte)'\t' and not (byte)'\r' and not (byte)'\n')
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static bool IsWhitespaceOnly(ReadOnlySpan<byte> span) =>
+        span.IndexOfAnyExcept(s_jsonWhitespace) < 0;
 
     private static JsonElement ParseStaticElement(ReadOnlySpan<byte> utf8)
     {
-        using JsonDocument doc = JsonDocument.Parse(utf8.ToArray());
-        return doc.RootElement.Clone();
+        Utf8JsonReader reader = new(utf8);
+        return JsonElement.ParseValue(ref reader);
     }
 
     private sealed class PendingRequest : TaskCompletionSource<JsonElement>

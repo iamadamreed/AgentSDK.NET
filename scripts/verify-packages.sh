@@ -85,6 +85,12 @@ for pkg_id in expected_ids:
             f"lib/net11.0/{pkg_id}.dll",
             f"lib/net11.0/{pkg_id}.xml",
         ]
+        if pkg_id == "AgentSdk.Abstractions":
+            required_nupkg.append("analyzers/dotnet/cs/AgentSdk.Identifiers.SourceGenerator.dll")
+        elif pkg_id == "AgentSdk.Mcp":
+            required_nupkg.append("analyzers/dotnet/cs/AgentSdk.Mcp.SourceGenerator.dll")
+        elif pkg_id == "AgentSdk.BehaviorTree":
+            required_nupkg.append("analyzers/dotnet/cs/AgentSdk.BehaviorTree.SourceGenerator.dll")
         for req in required_nupkg:
             if req not in names:
                 errors.append(f"{nupkg_by_id[pkg_id].name} missing '{req}'")

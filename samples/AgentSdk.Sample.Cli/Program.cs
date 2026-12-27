@@ -1,7 +1,7 @@
 // AgentSdk.Sample.Cli — local, broker-free end-to-end sample demonstrating:
 //   1. Core DI registration via AddAgentSdk(...) with sample agents and skills.
 //   2. Registering all three concrete harness drivers (Claude, Antigravity, Grok).
-//   3. Validating the built-in Issue-to-PR workflow statechart with StatechartPathChecker.
+//   3. Validating the built-in Issue-to-PR Behavior Tree flow with BehaviorTreeValidator.
 //   4. Probing local toolchains (dotnet >=10.0.0, git) via WorkerToolchainProbe.
 //   5. Materializing isolated scratch bundles for each provider in a temporary directory
 //      and removing the scratch directory on exit (without touching user config directories).
@@ -23,7 +23,7 @@ using AgentSdk.Extensions.DependencyInjection;
 using AgentSdk.Harness.Antigravity;
 using AgentSdk.Harness.Claude;
 using AgentSdk.Harness.Grok;
-using AgentSdk.Statechart;
+using AgentSdk.BehaviorTree;
 using Microsoft.Extensions.DependencyInjection;
 
 // 1. Register core AgentSDK.NET services and in-memory sample capabilities.
@@ -59,19 +59,32 @@ Console.WriteLine(string.Create(
     CultureInfo.InvariantCulture,
     $"Registered {registry.ListAgents().Count} agents and {registry.ListSkills().Count} skills."));
 
-// 3. Statically verify the built-in Issue-to-PR workflow statechart for reachability and invariants.
-MachineDefinition workflow = SoftwareFactoryMachines.CreateIssueToPrMachine();
-StatechartPathChecker pathChecker = new();
-PathCheckReport pathReport = pathChecker.Check(workflow);
-if (!pathReport.IsValid)
+// 3. Statically verify the built-in Issue-to-PR Behavior Tree flow for soundness and bounds.
+BehaviorTreeDefinition workflow = SoftwareFactoryFlows.CreateIssueToPrFlow();
+BehaviorValidationReport validationReport = BehaviorTreeValidator.Validate(workflow);
+if (!validationReport.IsValid)
 {
-    string details = string.Join("; ", pathReport.Violations.Select(static v => $"{v.Code}@{v.StateId}: {v.Message}"));
-    throw new InvalidOperationException($"Workflow '{workflow.Id}' failed path check: {details}");
+    string details = string.Join("; ", validationReport.Problems.Select(static p => $"{p.Code}@{p.Address}: {p.Message}"));
+    throw new InvalidOperationException($"Flow '{workflow.Id}' failed validation: {details}");
 }
 
 Console.WriteLine(string.Create(
     CultureInfo.InvariantCulture,
-    $"Statechart '{workflow.Id}' v{workflow.Version} verified valid ({pathReport.ExploredStates} explored states, {pathReport.Violations.Count} violations)."));
+    $"BehaviorTree '{workflow.Id}' v{workflow.Version} verified valid (max tick step bound: {validationReport.MaxTickStepBound}, {validationReport.Problems.Count} problems)."));
+
+string blueprint = BehaviorTreeRenderer.Render(workflow);
+string[] blueprintLines = blueprint.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+Console.WriteLine("Flow blueprint summary:");
+foreach (string line in blueprintLines.Take(8))
+{
+    Console.WriteLine($"  {line}");
+}
+if (blueprintLines.Length > 8)
+{
+    Console.WriteLine(string.Create(
+        CultureInfo.InvariantCulture,
+        $"  ... ({blueprintLines.Length - 8} more lines)"));
+}
 
 // 4. Probe local toolchains required by the sample agent definition.
 WorkerToolchainProbe toolchainProbe = serviceProvider.GetRequiredService<WorkerToolchainProbe>();

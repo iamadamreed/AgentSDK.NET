@@ -12,6 +12,8 @@ internal sealed class WorkItemMatcher(
     NatsWorkerRegistry workerRegistry,
     ICrashLoopBreaker? crashLoopBreaker)
 {
+    private readonly ConcurrentDictionary<string, string> _providerCircuitKeys = new(StringComparer.Ordinal);
+
     internal readonly record struct ProviderAccountKey(string Provider, string AccountId);
 
     internal readonly record struct WorkMatchResult(bool Matched, AgentProviderId? AssignedProvider, bool WasAffinityFailover)
@@ -128,9 +130,16 @@ internal sealed class WorkItemMatcher(
         && !IsAccountThrottled(provider, pinnedAccount, quotas, now)
         && !IsProviderCircuitOpen(provider);
 
-    private bool IsProviderCircuitOpen(AgentProviderId provider) =>
-        crashLoopBreaker is not null
-        && crashLoopBreaker.GetState(string.Concat("provider:", provider.Value)) == CircuitState.Open;
+    private bool IsProviderCircuitOpen(AgentProviderId provider)
+    {
+        if (crashLoopBreaker is null)
+        {
+            return false;
+        }
+
+        string key = _providerCircuitKeys.GetOrAdd(provider.Value, static id => string.Concat("provider:", id));
+        return crashLoopBreaker.GetState(key) == CircuitState.Open;
+    }
 
     private static bool IsAccountThrottled(
         AgentProviderId provider,

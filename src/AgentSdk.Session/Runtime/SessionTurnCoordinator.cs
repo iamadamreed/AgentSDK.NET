@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
 using AgentSdk.Abstractions.Diagnostics;
@@ -22,12 +24,15 @@ internal sealed class SessionTurnCoordinator(
     decimal? initialLastCumulativeProcessCostUsd)
 {
     private const int DefaultMaxTurnOutputBytes = 8 * 1024 * 1024;
+    private const int MaxRetainedResponseBuilderChars = 32 * 1024; // 64 KB UTF-16
+    private const int ResolveKeyStackLimit = 128;
 
     private readonly Lock _cacheLock = new();
     private readonly Dictionary<string, TurnResult> _cachedTurnResults = new(StringComparer.Ordinal);
     private readonly Queue<string> _cachedTurnOrder = new();
     private readonly HashSet<string> _resolvedInteractionIds = new(StringComparer.Ordinal);
     private readonly Queue<string> _resolvedInteractionOrder = new();
+    private StringBuilder? _reusableResponseBuilder;
     private decimal? _lastCumulativeProcessCostUsd = initialLastCumulativeProcessCostUsd;
 
     public ActiveTurnState? ActiveTurn { get; private set; }
@@ -50,6 +55,8 @@ internal sealed class SessionTurnCoordinator(
         string? agentSlug)
     {
         Activity? activity = StartTurnActivity(agentSlug);
+        StringBuilder responseBuilder = Interlocked.Exchange(ref _reusableResponseBuilder, null) ?? new StringBuilder();
+        responseBuilder.Clear();
         ActiveTurnState turnState = new(
             turnId,
             sendKey,
@@ -58,7 +65,8 @@ internal sealed class SessionTurnCoordinator(
             activity,
             checkCacheMissOnResume,
             timeProvider.GetTimestamp(),
-            timeProvider.GetUtcNow())
+            timeProvider.GetUtcNow(),
+            responseBuilder)
         {
             LastPrompt = prompt,
             LastSendOptions = sendOptions,
@@ -71,6 +79,13 @@ internal sealed class SessionTurnCoordinator(
     {
         ActiveTurn = null;
         turn.Activity?.Dispose();
+
+        StringBuilder builder = turn.ResponseText;
+        if (builder.Capacity <= MaxRetainedResponseBuilderChars)
+        {
+            builder.Clear();
+            Volatile.Write(ref _reusableResponseBuilder, builder);
+        }
 
         if (exception is null)
         {
@@ -132,7 +147,7 @@ internal sealed class SessionTurnCoordinator(
                 EstimatedCostUsd = turn.EstimatedCostUsd,
             },
             DurationMs = durationMs,
-            PendingInteractions = [.. pendingInteractions.Values],
+            PendingInteractions = pendingInteractions.Count == 0 ? [] : [.. pendingInteractions.Values],
         };
     }
 
@@ -144,9 +159,43 @@ internal sealed class SessionTurnCoordinator(
         }
     }
 
-    public bool IsInteractionAlreadyResolved(string interactionId, IReadOnlySet<string> admittedSendKeys) =>
-        _resolvedInteractionIds.Contains(interactionId)
-        || admittedSendKeys.Contains(string.Concat("resolve:", interactionId));
+    public bool IsInteractionAlreadyResolved(string interactionId, IReadOnlySet<string> admittedSendKeys)
+    {
+        if (_resolvedInteractionIds.Contains(interactionId))
+        {
+            return true;
+        }
+
+        if (admittedSendKeys.Count == 0)
+        {
+            return false;
+        }
+
+        const string prefix = "resolve:";
+        int totalLen = prefix.Length + interactionId.Length;
+        if (totalLen <= ResolveKeyStackLimit)
+        {
+            if (admittedSendKeys is HashSet<string> hashSet
+                && hashSet.TryGetAlternateLookup(out HashSet<string>.AlternateLookup<ReadOnlySpan<char>> hsLookup))
+            {
+                Span<char> keyBuf = stackalloc char[ResolveKeyStackLimit];
+                prefix.AsSpan().CopyTo(keyBuf);
+                interactionId.AsSpan().CopyTo(keyBuf[prefix.Length..]);
+                return hsLookup.Contains(keyBuf[..totalLen]);
+            }
+
+            if (admittedSendKeys is FrozenSet<string> frozenSet
+                && frozenSet.TryGetAlternateLookup(out FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> fsLookup))
+            {
+                Span<char> keyBuf = stackalloc char[ResolveKeyStackLimit];
+                prefix.AsSpan().CopyTo(keyBuf);
+                interactionId.AsSpan().CopyTo(keyBuf[prefix.Length..]);
+                return fsLookup.Contains(keyBuf[..totalLen]);
+            }
+        }
+
+        return admittedSendKeys.Contains(string.Concat(prefix, interactionId));
+    }
 
     public void TrackResolvedInteraction(string interactionId)
     {
@@ -289,12 +338,13 @@ internal sealed class SessionTurnCoordinator(
 
         lock (_cacheLock)
         {
-            if (!_cachedTurnResults.ContainsKey(sendKey))
+            ref TurnResult? slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_cachedTurnResults, sendKey, out bool exists);
+            if (!exists)
             {
                 _cachedTurnOrder.Enqueue(sendKey);
             }
 
-            _cachedTurnResults[sendKey] = result;
+            slot = result;
             while (_cachedTurnOrder.Count > max)
             {
                 string oldest = _cachedTurnOrder.Dequeue();
@@ -378,6 +428,13 @@ internal sealed class SessionTurnCoordinator(
         return activity;
     }
 
+    internal static string NewPrefixedId(string prefix) =>
+        string.Create(prefix.Length + 32, prefix, static (span, p) =>
+        {
+            p.AsSpan().CopyTo(span);
+            Guid.NewGuid().TryFormat(span[p.Length..], out _, "N");
+        });
+
     internal sealed class ActiveTurnState(
         string turnId,
         string sendKey,
@@ -386,8 +443,11 @@ internal sealed class SessionTurnCoordinator(
         Activity? activity,
         bool checkCacheMissOnResume,
         long startedTimestamp,
-        DateTimeOffset startedAtUtc)
+        DateTimeOffset startedAtUtc,
+        StringBuilder responseText)
     {
+        private HashSet<AccountId>? _excludedAccounts;
+
         public string TurnId { get; } = turnId;
         public string SendKey { get; } = sendKey;
         public TaskCompletionSource<TurnResult>? Completion { get; } = completion;
@@ -396,7 +456,7 @@ internal sealed class SessionTurnCoordinator(
         public bool CheckCacheMissOnResume { get; } = checkCacheMissOnResume;
         public long StartedTimestamp { get; } = startedTimestamp;
         public DateTimeOffset StartedAtUtc { get; } = startedAtUtc;
-        public StringBuilder ResponseText { get; } = new();
+        public StringBuilder ResponseText { get; } = responseText;
         public ulong InputTokens { get; set; }
         public ulong OutputTokens { get; set; }
         public ulong CacheReadTokens { get; set; }
@@ -409,8 +469,14 @@ internal sealed class SessionTurnCoordinator(
         public bool OutputLimitExceeded { get; set; }
         public bool EmittedOutput { get; set; }
         public bool HasAttemptedAccountFailover { get; set; }
-        public HashSet<AccountId> ExcludedAccounts { get; } = [];
+        public IReadOnlySet<AccountId>? ExcludedAccounts => _excludedAccounts;
         public PromptInput? LastPrompt { get; init; }
         public SendOptions? LastSendOptions { get; init; }
+
+        public void AddExcludedAccount(AccountId accountId)
+        {
+            _excludedAccounts ??= [];
+            _excludedAccounts.Add(accountId);
+        }
     }
 }

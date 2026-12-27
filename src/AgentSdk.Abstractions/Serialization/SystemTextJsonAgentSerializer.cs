@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
 namespace AgentSdk.Abstractions.Serialization;
@@ -15,7 +16,25 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
     /// <summary>The default wire schema version.</summary>
     public const string DefaultSchemaVersion = "1.0";
 
+    private static readonly JsonWriterOptions DefaultWriterOptions = new()
+    {
+        Encoder = AgentSdkJsonContext.Default.Options.Encoder,
+        Indented = AgentSdkJsonContext.Default.Options.WriteIndented,
+        IndentCharacter = AgentSdkJsonContext.Default.Options.IndentCharacter,
+        IndentSize = AgentSdkJsonContext.Default.Options.IndentSize,
+        MaxDepth = AgentSdkJsonContext.Default.Options.MaxDepth,
+        NewLine = AgentSdkJsonContext.Default.Options.NewLine,
+        SkipValidation = true,
+    };
+
+    [ThreadStatic]
+    private static Utf8JsonWriter? t_cachedWriter;
+
     private readonly JsonSerializerOptions _options;
+    private readonly JsonSerializerContext[] _contexts;
+    private readonly bool _isDefaultContextOnly;
+    private readonly bool _useDefaultWriterOptions;
+    private readonly JsonWriterOptions _writerOptions;
 
     /// <summary>
     /// Initializes a new instance using <see cref="AgentSdkJsonContext.Default"/> and any additional resolvers.
@@ -25,15 +44,33 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
     {
         ArgumentNullException.ThrowIfNull(additionalResolvers);
 
-        IJsonTypeInfoResolver resolver = additionalResolvers.Length == 0
-            ? AgentSdkJsonContext.Default
-            : JsonTypeInfoResolver.Combine([.. additionalResolvers, AgentSdkJsonContext.Default]);
-
-        _options = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+        List<JsonSerializerContext> contexts = new(additionalResolvers.Length + 1);
+        foreach (IJsonTypeInfoResolver resolver in additionalResolvers)
         {
-            TypeInfoResolver = resolver,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-        };
+            if (resolver is JsonSerializerContext ctx)
+            {
+                contexts.Add(ctx);
+            }
+        }
+
+        contexts.Add(AgentSdkJsonContext.Default);
+        _contexts = [.. contexts];
+
+        if (additionalResolvers.Length == 0)
+        {
+            _options = AgentSdkJsonContext.Default.Options;
+            _isDefaultContextOnly = true;
+        }
+        else
+        {
+            _options = new JsonSerializerOptions(AgentSdkJsonContext.Default.Options)
+            {
+                TypeInfoResolver = JsonTypeInfoResolver.Combine([.. additionalResolvers, AgentSdkJsonContext.Default]),
+            };
+        }
+
+        _writerOptions = CreateWriterOptions(_options);
+        _useDefaultWriterOptions = MatchesDefaultWriterOptions(_options);
     }
 
     /// <summary>
@@ -44,6 +81,9 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
+        _contexts = options.TypeInfoResolver is JsonSerializerContext ctx ? [ctx] : [];
+        _writerOptions = CreateWriterOptions(options);
+        _useDefaultWriterOptions = MatchesDefaultWriterOptions(options);
     }
 
     /// <inheritdoc />
@@ -65,17 +105,33 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
         ArgumentNullException.ThrowIfNull(writer);
 
         JsonTypeInfo<T> typeInfo = GetRequiredTypeInfo<T>();
-        JsonWriterOptions writerOptions = new()
+        if (_useDefaultWriterOptions)
         {
-            Encoder = _options.Encoder,
-            Indented = _options.WriteIndented,
-            IndentCharacter = _options.IndentCharacter,
-            IndentSize = _options.IndentSize,
-            MaxDepth = _options.MaxDepth,
-            NewLine = _options.NewLine,
-        };
+            Utf8JsonWriter? cached = t_cachedWriter;
+            if (cached is not null)
+            {
+                t_cachedWriter = null;
+                cached.Reset(writer);
+            }
+            else
+            {
+                cached = new Utf8JsonWriter(writer, DefaultWriterOptions);
+            }
 
-        using Utf8JsonWriter jsonWriter = new(writer, writerOptions);
+            try
+            {
+                JsonSerializer.Serialize(cached, value, typeInfo);
+            }
+            finally
+            {
+                cached.Reset();
+                t_cachedWriter = cached;
+            }
+
+            return;
+        }
+
+        using Utf8JsonWriter jsonWriter = new(writer, _writerOptions);
         JsonSerializer.Serialize(jsonWriter, value, typeInfo);
     }
 
@@ -87,14 +143,63 @@ public sealed class SystemTextJsonAgentSerializer : IAgentSerializer
         return result ?? throw new JsonException($"Deserialized '{typeof(T).Name}' payload was null.");
     }
 
+    private static JsonWriterOptions CreateWriterOptions(JsonSerializerOptions options)
+        => new()
+        {
+            Encoder = options.Encoder,
+            Indented = options.WriteIndented,
+            IndentCharacter = options.IndentCharacter,
+            IndentSize = options.IndentSize,
+            MaxDepth = options.MaxDepth,
+            NewLine = options.NewLine,
+            SkipValidation = true,
+        };
+
+    private static bool MatchesDefaultWriterOptions(JsonSerializerOptions options)
+    {
+        JsonSerializerOptions defaultOptions = AgentSdkJsonContext.Default.Options;
+        return ReferenceEquals(options.Encoder, defaultOptions.Encoder)
+            && options.WriteIndented == defaultOptions.WriteIndented
+            && options.IndentCharacter == defaultOptions.IndentCharacter
+            && options.IndentSize == defaultOptions.IndentSize
+            && options.MaxDepth == defaultOptions.MaxDepth
+            && string.Equals(options.NewLine, defaultOptions.NewLine, StringComparison.Ordinal);
+    }
+
     private JsonTypeInfo<T> GetRequiredTypeInfo<T>()
     {
-        if (!_options.TryGetTypeInfo(typeof(T), out JsonTypeInfo? info) || info is not JsonTypeInfo<T> typed)
+        if (_isDefaultContextOnly && DefaultTypeInfoCache<T>.TypeInfo is { } defaultTypeInfo)
         {
-            throw new InvalidOperationException(
-                $"No source-generated JsonTypeInfo is registered for '{typeof(T).FullName}'.");
+            return defaultTypeInfo;
         }
 
-        return typed;
+        foreach (JsonSerializerContext context in _contexts)
+        {
+            if (context.GetTypeInfo(typeof(T)) is JsonTypeInfo<T> contextTypeInfo)
+            {
+                return contextTypeInfo;
+            }
+        }
+
+#if NET11_0_OR_GREATER
+        if (_options.TryGetTypeInfo<T>(out JsonTypeInfo<T>? typed))
+        {
+            return typed;
+        }
+#else
+        if (_options.TryGetTypeInfo(typeof(T), out JsonTypeInfo? info) && info is JsonTypeInfo<T> typed)
+        {
+            return typed;
+        }
+#endif
+
+        throw new InvalidOperationException(
+            $"No source-generated JsonTypeInfo is registered for '{typeof(T).FullName}'.");
+    }
+
+    private static class DefaultTypeInfoCache<T>
+    {
+        public static readonly JsonTypeInfo<T>? TypeInfo =
+            AgentSdkJsonContext.Default.GetTypeInfo(typeof(T)) as JsonTypeInfo<T>;
     }
 }

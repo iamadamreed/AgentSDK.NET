@@ -31,6 +31,9 @@ public static class ClaudeMarkdownImporter
             ["WebSearch"] = ToolCapability.WebSearch,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly FrozenDictionary<string, ToolCapability>.AlternateLookup<ReadOnlySpan<char>> s_toolCapabilitiesLookup =
+        s_toolCapabilities.GetAlternateLookup<ReadOnlySpan<char>>();
+
     /// <summary>
     /// Parses a Claude agent Markdown document (<c>.claude/agents/*.md</c>) into an <see cref="AgentPackage"/>.
     /// </summary>
@@ -241,55 +244,58 @@ public static class ClaudeMarkdownImporter
         StringBuilder sb = new(input.Length);
         int index = 0;
 
-        while (index < input.Length)
+        ReadOnlySpan<char> inputSpan = input.AsSpan();
+        while (index < inputSpan.Length)
         {
-            int found = input.IndexOf(ClaudeSkillsPrefix, index, StringComparison.Ordinal);
-            if (found < 0)
+            int relFound = inputSpan[index..].IndexOf(ClaudeSkillsPrefix, StringComparison.Ordinal);
+            if (relFound < 0)
             {
-                sb.Append(input, index, input.Length - index);
+                sb.Append(inputSpan[index..]);
                 break;
             }
 
-            sb.Append(input, index, found - index);
-
-            int nameStart = found + ClaudeSkillsPrefix.Length;
-            int slashAfterName = input.IndexOf('/', nameStart);
-            if (slashAfterName <= nameStart || !IsValidPathSegment(input.AsSpan(nameStart, slashAfterName - nameStart)))
-            {
-                sb.Append(ClaudeSkillsPrefix);
-                index = nameStart;
-                continue;
-            }
-
-            string skillName = input[nameStart..slashAfterName];
-            int afterSkillSlash = slashAfterName + 1;
-
-            if (input.AsSpan(afterSkillSlash).StartsWith("bin/", StringComparison.Ordinal))
-            {
-                int exeStart = afterSkillSlash + 4;
-                int exeEnd = exeStart;
-                while (exeEnd < input.Length && IsExecutableNameChar(input[exeEnd]))
-                {
-                    exeEnd++;
-                }
-
-                if (exeEnd > exeStart)
-                {
-                    sb.Append(input, exeStart, exeEnd - exeStart);
-                    index = exeEnd;
-                    continue;
-                }
-            }
-
-            sb.Append('$')
-              .Append(SkillMaterializer.SkillsDirectoryEnvironmentVariable)
-              .Append('/')
-              .Append(skillName)
-              .Append('/');
-            index = afterSkillSlash;
+            int found = index + relFound;
+            sb.Append(inputSpan.Slice(index, found - index));
+            index = AppendRewrittenSkillPath(sb, inputSpan, found + ClaudeSkillsPrefix.Length);
         }
 
         return sb.ToString();
+    }
+
+    private static int AppendRewrittenSkillPath(StringBuilder sb, ReadOnlySpan<char> inputSpan, int nameStart)
+    {
+        int relSlash = inputSpan[nameStart..].IndexOf('/');
+        int slashAfterName = relSlash >= 0 ? nameStart + relSlash : -1;
+        if (slashAfterName <= nameStart || !IsValidPathSegment(inputSpan.Slice(nameStart, slashAfterName - nameStart)))
+        {
+            sb.Append(ClaudeSkillsPrefix);
+            return nameStart;
+        }
+
+        ReadOnlySpan<char> skillName = inputSpan.Slice(nameStart, slashAfterName - nameStart);
+        int afterSkillSlash = slashAfterName + 1;
+        if (inputSpan[afterSkillSlash..].StartsWith("bin/", StringComparison.Ordinal))
+        {
+            int exeStart = afterSkillSlash + 4;
+            int exeEnd = exeStart;
+            while (exeEnd < inputSpan.Length && IsExecutableNameChar(inputSpan[exeEnd]))
+            {
+                exeEnd++;
+            }
+
+            if (exeEnd > exeStart)
+            {
+                sb.Append(inputSpan.Slice(exeStart, exeEnd - exeStart));
+                return exeEnd;
+            }
+        }
+
+        sb.Append('$')
+          .Append(SkillMaterializer.SkillsDirectoryEnvironmentVariable)
+          .Append('/')
+          .Append(skillName)
+          .Append('/');
+        return afterSkillSlash;
     }
 
     private static (string Body, List<SkillStatusProbe> Probes) ExtractInlinePreprocessors(string input)
@@ -371,9 +377,9 @@ public static class ClaudeMarkdownImporter
             : string.Create(CultureInfo.InvariantCulture, $"probe-{ordinal}");
     }
 
-    private static bool IsSimpleToken(string value)
+    private static bool IsSimpleToken(ReadOnlySpan<char> value)
     {
-        if (value.Length == 0 || value.StartsWith('-'))
+        if (value.IsEmpty || value.StartsWith('-'))
         {
             return false;
         }
@@ -391,23 +397,23 @@ public static class ClaudeMarkdownImporter
 
     private static ToolCapabilityGrant? ParseAllowedToolEntry(string rawEntry)
     {
-        string trimmed = rawEntry.Trim();
-        if (trimmed.Length == 0)
+        ReadOnlySpan<char> trimmed = rawEntry.AsSpan().Trim();
+        if (trimmed.IsEmpty)
         {
             return null;
         }
 
-        int openParen = trimmed.IndexOf('(', StringComparison.Ordinal);
+        int openParen = trimmed.IndexOf('(');
         if (openParen > 0 && trimmed.EndsWith(')'))
         {
-            string toolName = trimmed[..openParen].Trim();
-            string innerPattern = trimmed[(openParen + 1)..^1].Trim();
+            ReadOnlySpan<char> toolName = trimmed[..openParen].Trim();
             ToolCapability? capability = MapToolTokenToCapability(toolName);
             if (!capability.HasValue)
             {
                 return null;
             }
 
+            string innerPattern = trimmed[(openParen + 1)..^1].Trim().ToString();
             string normalizedPattern = RewriteClaudeSkillPaths(innerPattern);
             if (normalizedPattern.EndsWith(":*", StringComparison.Ordinal))
             {
@@ -421,24 +427,24 @@ public static class ClaudeMarkdownImporter
             return new ToolCapabilityGrant(
                 Capability: capability.Value,
                 Pattern: normalizedPattern.Length > 0 ? normalizedPattern : null,
-                RawDeclaration: trimmed);
+                RawDeclaration: trimmed.ToString());
         }
 
         ToolCapability? plainCapability = MapToolTokenToCapability(trimmed);
         return plainCapability.HasValue
-            ? new ToolCapabilityGrant(plainCapability.Value, Pattern: null, RawDeclaration: trimmed)
+            ? new ToolCapabilityGrant(plainCapability.Value, Pattern: null, RawDeclaration: trimmed.ToString())
             : null;
     }
 
-    private static ToolCapability? MapToolTokenToCapability(string token)
+    private static ToolCapability? MapToolTokenToCapability(ReadOnlySpan<char> token)
     {
-        string name = token.Trim();
+        ReadOnlySpan<char> name = token.Trim();
         if (name.StartsWith("mcp__", StringComparison.OrdinalIgnoreCase))
         {
             return ToolCapability.McpAccess;
         }
 
-        return s_toolCapabilities.TryGetValue(name, out ToolCapability capability)
+        return s_toolCapabilitiesLookup.TryGetValue(name, out ToolCapability capability)
             ? capability
             : null;
     }

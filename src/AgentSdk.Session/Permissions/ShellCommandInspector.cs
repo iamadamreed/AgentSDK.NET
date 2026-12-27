@@ -38,6 +38,18 @@ internal sealed partial class ShellCommandInspector
         ["python", "python3", "node"],
         StringComparer.OrdinalIgnoreCase);
 
+    private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> MutatingSingleCommandsLookup =
+        MutatingSingleCommands.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> MutatingGitSubcommandsLookup =
+        MutatingGitSubcommands.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> ShellInterpretersLookup =
+        ShellInterpreters.GetAlternateLookup<ReadOnlySpan<char>>();
+
+    private static readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> CodeInterpretersLookup =
+        CodeInterpreters.GetAlternateLookup<ReadOnlySpan<char>>();
+
     private readonly bool _readOnlyWorkspace;
     private readonly bool _allowContainerRuntimeSockets;
     private readonly string[] _allowedShellPrefixes;
@@ -59,8 +71,8 @@ internal sealed partial class ShellCommandInspector
 
     public ToolPermissionDecision ValidateCommand(string command)
     {
-        string trimmed = command.Trim();
-        if (trimmed.Length == 0)
+        ReadOnlySpan<char> trimmed = command.AsSpan().Trim();
+        if (trimmed.IsEmpty)
         {
             return _allowedShellPrefixes.Length > 0
                 ? Deny("Empty shell command is not allowed.")
@@ -83,9 +95,9 @@ internal sealed partial class ShellCommandInspector
         }
 
         ToolPermissionDecision? socketDecision = CheckDeniedContainerSocketInShell(trimmed);
-        if (socketDecision is not null)
+        if (socketDecision is { } deniedSocket)
         {
-            return socketDecision;
+            return deniedSocket;
         }
 
         if ((_readOnlyWorkspace || _allowedShellPrefixes.Length > 0)
@@ -107,7 +119,7 @@ internal sealed partial class ShellCommandInspector
         return new ToolPermissionDecision(Allowed: true);
     }
 
-    private ToolPermissionDecision? CheckDeniedContainerSocketInShell(string trimmedCommand)
+    private ToolPermissionDecision? CheckDeniedContainerSocketInShell(ReadOnlySpan<char> trimmedCommand)
     {
         if (_allowContainerRuntimeSockets)
         {
@@ -126,11 +138,11 @@ internal sealed partial class ShellCommandInspector
         }
     }
 
-    private bool MatchesAllowedPrefix(string trimmedCommand)
+    private bool MatchesAllowedPrefix(ReadOnlySpan<char> trimmedCommand)
     {
         foreach (string prefix in _allowedShellPrefixes)
         {
-            if (!trimmedCommand.StartsWith(prefix, StringComparison.Ordinal))
+            if (!trimmedCommand.StartsWith(prefix.AsSpan(), StringComparison.Ordinal))
             {
                 continue;
             }
@@ -146,7 +158,7 @@ internal sealed partial class ShellCommandInspector
         return false;
     }
 
-    private static bool IsMutatingShellCommand(string trimmedCommand, int depth)
+    private static bool IsMutatingShellCommand(ReadOnlySpan<char> trimmedCommand, int depth)
     {
         if (depth > MaxShellInspectionDepth)
         {
@@ -156,7 +168,7 @@ internal sealed partial class ShellCommandInspector
         try
         {
             List<ShellToken> tokens = TokenizeShellCommand(trimmedCommand);
-            return tokens.Count > 0 && HasMutatingInvocation(tokens, depth);
+            return tokens.Count > 0 && HasMutatingInvocation(trimmedCommand, tokens, depth);
         }
         catch (RegexMatchTimeoutException)
         {
@@ -164,7 +176,7 @@ internal sealed partial class ShellCommandInspector
         }
     }
 
-    private static bool HasMutatingInvocation(List<ShellToken> tokens, int depth)
+    private static bool HasMutatingInvocation(ReadOnlySpan<char> command, List<ShellToken> tokens, int depth)
     {
         for (int i = 0; i < tokens.Count; i++)
         {
@@ -174,10 +186,10 @@ internal sealed partial class ShellCommandInspector
                 continue;
             }
 
-            string cmdName = StripLeadingCommandPath(token.Value);
-            if (MutatingSingleCommands.Contains(cmdName)
-                || IsMutatingCompositeCommand(tokens, i, cmdName)
-                || IsMutatingInterpreterPayload(tokens, i, cmdName, depth))
+            ReadOnlySpan<char> cmdName = StripLeadingCommandPath(token.AsSpan(command));
+            if (MutatingSingleCommandsLookup.Contains(cmdName)
+                || IsMutatingCompositeCommand(command, tokens, i, cmdName)
+                || IsMutatingInterpreterPayload(command, tokens, i, cmdName, depth))
             {
                 return true;
             }
@@ -186,14 +198,18 @@ internal sealed partial class ShellCommandInspector
         return false;
     }
 
-    private static bool IsMutatingCompositeCommand(List<ShellToken> tokens, int index, string cmdName)
+    private static bool IsMutatingCompositeCommand(
+        ReadOnlySpan<char> command,
+        List<ShellToken> tokens,
+        int index,
+        ReadOnlySpan<char> cmdName)
     {
         if (index + 1 >= tokens.Count)
         {
             return false;
         }
 
-        string next = tokens[index + 1].Value;
+        ReadOnlySpan<char> next = tokens[index + 1].AsSpan(command);
         return (cmdName.Equals("pip", StringComparison.OrdinalIgnoreCase) && next.Equals("install", StringComparison.OrdinalIgnoreCase))
             || (cmdName.Equals("npm", StringComparison.OrdinalIgnoreCase) && (next.Equals("install", StringComparison.OrdinalIgnoreCase) || next.Equals("ci", StringComparison.OrdinalIgnoreCase)))
             || (cmdName.Equals("pnpm", StringComparison.OrdinalIgnoreCase) && next.Equals("install", StringComparison.OrdinalIgnoreCase))
@@ -201,13 +217,18 @@ internal sealed partial class ShellCommandInspector
             || (cmdName.Equals("dotnet", StringComparison.OrdinalIgnoreCase) && next.Equals("add", StringComparison.OrdinalIgnoreCase))
             || (cmdName.Equals("sed", StringComparison.OrdinalIgnoreCase) && next.StartsWith("-i", StringComparison.Ordinal))
             || (cmdName.Equals("perl", StringComparison.OrdinalIgnoreCase) && next.StartsWith("-i", StringComparison.Ordinal))
-            || (cmdName.Equals("git", StringComparison.OrdinalIgnoreCase) && MutatingGitSubcommands.Contains(next));
+            || (cmdName.Equals("git", StringComparison.OrdinalIgnoreCase) && MutatingGitSubcommandsLookup.Contains(next));
     }
 
-    private static bool IsMutatingInterpreterPayload(List<ShellToken> tokens, int index, string cmdName, int depth)
+    private static bool IsMutatingInterpreterPayload(
+        ReadOnlySpan<char> command,
+        List<ShellToken> tokens,
+        int index,
+        ReadOnlySpan<char> cmdName,
+        int depth)
     {
-        bool isShell = ShellInterpreters.Contains(cmdName);
-        bool isCode = CodeInterpreters.Contains(cmdName);
+        bool isShell = ShellInterpretersLookup.Contains(cmdName);
+        bool isCode = CodeInterpretersLookup.Contains(cmdName);
         if (!isShell && !isCode)
         {
             return false;
@@ -215,19 +236,19 @@ internal sealed partial class ShellCommandInspector
 
         for (int j = index + 1; j < tokens.Count - 1; j++)
         {
-            string flag = tokens[j].Value;
+            ReadOnlySpan<char> flag = tokens[j].AsSpan(command);
             bool isEvalFlag = isShell
                 ? flag.StartsWith('-') && flag.EndsWith('c')
                 : cmdName.Equals("node", StringComparison.OrdinalIgnoreCase)
-                    ? string.Equals(flag, "-e", StringComparison.Ordinal) || string.Equals(flag, "--eval", StringComparison.Ordinal)
-                    : string.Equals(flag, "-c", StringComparison.Ordinal);
+                    ? flag.Equals("-e", StringComparison.Ordinal) || flag.Equals("--eval", StringComparison.Ordinal)
+                    : flag.Equals("-c", StringComparison.Ordinal);
 
             if (!isEvalFlag)
             {
                 continue;
             }
 
-            string payload = tokens[j + 1].Value;
+            ReadOnlySpan<char> payload = tokens[j + 1].AsSpan(command);
             if (isShell)
             {
                 if (ContainsUnquotedChainingOrSubstitution(payload) || IsMutatingShellCommand(payload, depth + 1))
@@ -244,72 +265,102 @@ internal sealed partial class ShellCommandInspector
         return false;
     }
 
-    private static string StripLeadingCommandPath(string token)
+    private static ReadOnlySpan<char> StripLeadingCommandPath(ReadOnlySpan<char> token)
     {
-        int sep = Math.Max(token.LastIndexOf('/'), token.LastIndexOf('\\'));
+        int sep = token.LastIndexOfAny('/', '\\');
         return sep >= 0 && sep + 1 < token.Length
             ? token[(sep + 1)..]
             : token;
     }
 
-    private static List<ShellToken> TokenizeShellCommand(string command)
+    private static List<ShellToken> TokenizeShellCommand(ReadOnlySpan<char> command)
     {
         List<ShellToken> tokens = [];
-        StringBuilder current = new();
+        StringBuilder? current = null;
         ShellQuoteState quoteState = default;
         bool hasToken = false;
         bool wasQuoted = false;
+        bool needsBuilder = false;
+        int sliceStart = -1;
 
         for (int i = 0; i < command.Length; i++)
         {
             char c = command[i];
             QuoteTransition transition = quoteState.Advance(c);
-            if (transition == QuoteTransition.Consumed)
+            if (transition is QuoteTransition.Consumed or QuoteTransition.QuoteToggled)
             {
+                EnsureBuilder(command, i, sliceStart, hasToken, ref needsBuilder, ref current);
                 hasToken = true;
-                continue;
+                wasQuoted |= transition == QuoteTransition.QuoteToggled;
             }
-
-            if (transition == QuoteTransition.QuoteToggled)
+            else if (transition == QuoteTransition.LiteralFromEscape)
             {
+                current!.Append(c);
                 hasToken = true;
-                wasQuoted = true;
-                continue;
             }
-
-            if (transition == QuoteTransition.LiteralFromEscape)
+            else if (!quoteState.IsQuoted && char.IsWhiteSpace(c))
             {
-                current.Append(c);
-                hasToken = true;
-                continue;
+                FlushToken(tokens, command, i, current, ref hasToken, ref wasQuoted, ref needsBuilder, ref sliceStart);
             }
-
-            if (!quoteState.IsQuoted && char.IsWhiteSpace(c))
+            else
             {
-                if (hasToken)
-                {
-                    tokens.Add(new ShellToken(current.ToString(), wasQuoted));
-                    current.Clear();
-                    hasToken = false;
-                    wasQuoted = false;
-                }
-
-                continue;
+                if (!hasToken) { sliceStart = i; hasToken = true; }
+                if (needsBuilder) { current!.Append(c); }
             }
-
-            current.Append(c);
-            hasToken = true;
         }
 
-        if (hasToken)
-        {
-            tokens.Add(new ShellToken(current.ToString(), wasQuoted));
-        }
-
+        FlushToken(tokens, command, command.Length, current, ref hasToken, ref wasQuoted, ref needsBuilder, ref sliceStart);
         return tokens;
     }
 
-    private static bool ContainsUnquotedChainingOrSubstitution(string command)
+    private static void EnsureBuilder(
+        ReadOnlySpan<char> command,
+        int index,
+        int sliceStart,
+        bool hasToken,
+        ref bool needsBuilder,
+        ref StringBuilder? current)
+    {
+        if (needsBuilder)
+        {
+            return;
+        }
+
+        current ??= new StringBuilder();
+        current.Clear();
+        if (hasToken && sliceStart >= 0)
+        {
+            current.Append(command[sliceStart..index]);
+        }
+
+        needsBuilder = true;
+    }
+
+    private static void FlushToken(
+        List<ShellToken> tokens,
+        ReadOnlySpan<char> command,
+        int endIndex,
+        StringBuilder? current,
+        ref bool hasToken,
+        ref bool wasQuoted,
+        ref bool needsBuilder,
+        ref int sliceStart)
+    {
+        if (!hasToken)
+        {
+            return;
+        }
+
+        tokens.Add(needsBuilder
+            ? new ShellToken(current!.ToString(), 0, 0, wasQuoted)
+            : new ShellToken(null, sliceStart, endIndex - sliceStart, wasQuoted));
+        hasToken = false;
+        wasQuoted = false;
+        needsBuilder = false;
+        sliceStart = -1;
+    }
+
+    private static bool ContainsUnquotedChainingOrSubstitution(ReadOnlySpan<char> command)
     {
         ShellQuoteState quoteState = default;
 
@@ -447,5 +498,9 @@ internal sealed partial class ShellCommandInspector
         }
     }
 
-    private readonly record struct ShellToken(string Value, bool WasQuoted);
+    private readonly record struct ShellToken(string? Materialized, int Start, int Length, bool WasQuoted)
+    {
+        public ReadOnlySpan<char> AsSpan(ReadOnlySpan<char> command) =>
+            Materialized is not null ? Materialized.AsSpan() : command.Slice(Start, Length);
+    }
 }

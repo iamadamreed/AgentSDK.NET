@@ -329,7 +329,7 @@ public sealed class M10RuntimeAndAccountingTests
                 await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
 
                 await Assert.That(captured[0]).IsNotNull();
-                await Assert.That(captured[0]!.Allowed).IsFalse();
+                await Assert.That(captured[0]!.Value.Allowed).IsFalse();
                 TurnResult turn = await turnTask.WaitAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
                 await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Interrupted);
 

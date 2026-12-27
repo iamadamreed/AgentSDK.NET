@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
@@ -10,7 +11,7 @@ namespace AgentSdk.Abstractions.Security;
 /// </summary>
 public static class SsrfAddressClassifier
 {
-    private static readonly Lazy<HashSet<IPAddress>> s_localInterfaceAddresses = new(CollectLocalInterfaceAddresses);
+    private static readonly Lazy<FrozenSet<IPAddress>> s_localInterfaceAddresses = new(CollectLocalInterfaceAddresses);
 
     /// <summary>
     /// Determines whether <paramref name="address"/> is a blocked non-public, transition, or host-local IP address.
@@ -125,7 +126,7 @@ public static class SsrfAddressClassifier
         }
 
         // IPv4-compatible ::/96 (deprecated)
-        if (IsZeroPrefix(b, 12))
+        if (!b[..12].ContainsAnyExcept((byte)0))
         {
             return true;
         }
@@ -175,20 +176,7 @@ public static class SsrfAddressClassifier
         return s_localInterfaceAddresses.Value.Contains(normalized);
     }
 
-    private static bool IsZeroPrefix(ReadOnlySpan<byte> bytes, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            if (bytes[i] != 0)
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
-    private static HashSet<IPAddress> CollectLocalInterfaceAddresses()
+    private static FrozenSet<IPAddress> CollectLocalInterfaceAddresses()
     {
         HashSet<IPAddress> result = [];
         try
@@ -216,6 +204,6 @@ public static class SsrfAddressClassifier
             // Sandbox or restricted container environments may deny interface enumeration.
         }
 
-        return result;
+        return result.ToFrozenSet();
     }
 }

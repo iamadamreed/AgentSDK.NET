@@ -217,7 +217,7 @@ internal static partial class TestResultParser
                 continue;
             }
 
-            GoTestJsonEvent? evt = TryDeserializeGoEvent(trimmed.ToString());
+            GoTestJsonEvent? evt = TryDeserializeGoEvent(trimmed);
             if (evt is null || string.IsNullOrWhiteSpace(evt.Action))
             {
                 continue;
@@ -292,7 +292,7 @@ internal static partial class TestResultParser
         }
     }
 
-    private static GoTestJsonEvent? TryDeserializeGoEvent(string line)
+    private static GoTestJsonEvent? TryDeserializeGoEvent(ReadOnlySpan<char> line)
     {
         try
         {
@@ -333,37 +333,28 @@ internal static partial class TestResultParser
 
         foreach (ReadOnlySpan<char> rawLine in text.AsSpan().EnumerateLines())
         {
-            ReadOnlySpan<char> trimmed = rawLine.Trim();
-            if (trimmed.IsEmpty)
+            if (!TryParseMtpCounterLine(rawLine.Trim(), out ReadOnlySpan<char> key, out int value))
             {
                 continue;
             }
 
-            string line = trimmed.ToString();
-            Match kv = MtpCounterLineRegex().Match(line);
-            if (!kv.Success)
+            if (key.Equals("total", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("total tests", StringComparison.OrdinalIgnoreCase))
             {
-                continue;
+                total = value;
             }
-
-            string key = kv.Groups["key"].Value.ToLowerInvariant();
-            int value = int.Parse(kv.Groups["val"].Value, NumberStyles.Integer, CultureInfo.InvariantCulture);
-            switch (key)
+            else if (key.Equals("failed", StringComparison.OrdinalIgnoreCase))
             {
-                case "total":
-                case "total tests":
-                    total = value;
-                    break;
-                case "failed":
-                    failed = value;
-                    break;
-                case "succeeded":
-                case "passed":
-                    succeeded = value;
-                    break;
-                case "skipped":
-                    skipped = value;
-                    break;
+                failed = value;
+            }
+            else if (key.Equals("succeeded", StringComparison.OrdinalIgnoreCase)
+                || key.Equals("passed", StringComparison.OrdinalIgnoreCase))
+            {
+                succeeded = value;
+            }
+            else if (key.Equals("skipped", StringComparison.OrdinalIgnoreCase))
+            {
+                skipped = value;
             }
         }
 
@@ -381,23 +372,73 @@ internal static partial class TestResultParser
         return new TestResultSummary("mtp", finalTotal, finalExecuted, finalPassed, finalFailed, finalSkipped, CollectSkippedTextNames(text), []);
     }
 
+    private static bool TryParseMtpCounterLine(
+        ReadOnlySpan<char> trimmed,
+        out ReadOnlySpan<char> key,
+        out int value)
+    {
+        key = default;
+        value = 0;
+        int colon = trimmed.IndexOf(':');
+        if (colon <= 0 || colon + 1 >= trimmed.Length)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> afterColon = trimmed[(colon + 1)..].TrimStart();
+        int digitEnd = 0;
+        while (digitEnd < afterColon.Length && char.IsAsciiDigit(afterColon[digitEnd]))
+        {
+            digitEnd++;
+        }
+
+        if (digitEnd == 0
+            || (digitEnd < afterColon.Length && char.IsLetterOrDigit(afterColon[digitEnd]))
+            || !int.TryParse(afterColon[..digitEnd], NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+        {
+            return false;
+        }
+
+        key = trimmed[..colon].TrimEnd();
+        return true;
+    }
+
     private static List<string> CollectSkippedTextNames(string text)
     {
         List<string> skipped = [];
         foreach (ReadOnlySpan<char> rawLine in text.AsSpan().EnumerateLines())
         {
-            Match match = SkippedLineRegex().Match(rawLine.Trim().ToString());
-            if (match.Success)
+            ReadOnlySpan<char> trimmed = rawLine.Trim();
+            if (!trimmed.StartsWith("Skipped", StringComparison.Ordinal) || trimmed.Length < 10)
             {
-                skipped.Add(match.Groups["name"].Value.Trim());
+                continue;
             }
+
+            int idx = "Skipped".Length;
+            while (idx < trimmed.Length && trimmed[idx] is ' ' or '\t')
+            {
+                idx++;
+            }
+
+            if (idx == "Skipped".Length || idx >= trimmed.Length)
+            {
+                continue;
+            }
+
+            ReadOnlySpan<char> name = trimmed[idx..];
+            if (name[0] == ':' || name.Length < 2 || name.Length > 201)
+            {
+                continue;
+            }
+
+            skipped.Add(name.TrimEnd().ToString());
         }
 
         return skipped;
     }
 
     private static int ParseGroup(Match match, string groupName) =>
-        int.TryParse(match.Groups[groupName].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value >= 0
+        int.TryParse(match.Groups[groupName].ValueSpan, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) && value >= 0
             ? value
             : 0;
 
@@ -406,16 +447,4 @@ internal static partial class TestResultParser
         RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
         matchTimeoutMilliseconds: 1000)]
     private static partial Regex VsTestSummaryRegex();
-
-    [GeneratedRegex(
-        @"^(?<key>total tests|total|failed|succeeded|passed|skipped)\s*:\s*(?<val>\d+)\b",
-        RegexOptions.IgnoreCase | RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex MtpCounterLineRegex();
-
-    [GeneratedRegex(
-        @"^Skipped\s+(?<name>[^\s:][^\r\n]{1,200})$",
-        RegexOptions.ExplicitCapture | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        matchTimeoutMilliseconds: 1000)]
-    private static partial Regex SkippedLineRegex();
 }

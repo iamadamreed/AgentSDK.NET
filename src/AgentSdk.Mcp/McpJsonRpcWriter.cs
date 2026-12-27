@@ -3,6 +3,7 @@ using System.Net.ServerSentEvents;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
+using Microsoft.IO;
 
 namespace AgentSdk.Mcp;
 
@@ -15,8 +16,24 @@ internal static class McpJsonRpcWriter
         string message,
         CancellationToken ct)
     {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        RecyclableMemoryStream buffer = McpRecyclableStreams.Manager.GetStream("mcp.error");
+        await using (buffer.ConfigureAwait(false))
+        {
+            WriteErrorPayload(buffer, idRawJson, code, message);
+            response.ContentType = "application/json";
+            await McpRecyclableStreams.WriteSequenceAsync(response.Body, buffer.GetReadOnlySequence(), ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private static void WriteErrorPayload(
+        RecyclableMemoryStream buffer,
+        string? idRawJson,
+        int code,
+        string message)
+    {
+        Utf8JsonWriter writer = McpRecyclableStreams.RentWriter(buffer);
+        try
         {
             writer.WriteStartObject();
             writer.WritePropertyName("error"u8);
@@ -36,50 +53,48 @@ internal static class McpJsonRpcWriter
 
             writer.WriteString("jsonrpc"u8, "2.0"u8);
             writer.WriteEndObject();
+            writer.Flush();
         }
-
-        response.ContentType = "application/json";
-        await response.Body.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+        finally
+        {
+            McpRecyclableStreams.ReturnWriter(writer);
+        }
     }
 
     public static void AppendSseItemUtf8(
-        ArrayBufferWriter<byte> buffer,
-        SseItem<string> item,
-        Func<ReadOnlyMemory<byte>, ArrayBufferWriter<byte>, bool>? tryTransformJson)
+        IBufferWriter<byte> buffer,
+        string? eventType,
+        string? eventId,
+        ReadOnlySequence<byte> data)
     {
-        if (!string.IsNullOrEmpty(item.EventType)
-            && !string.Equals(item.EventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
+        if (!string.IsNullOrEmpty(eventType)
+            && !string.Equals(eventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
         {
-            WriteUtf8(buffer, "event: "u8);
-            WriteUtf8(buffer, item.EventType);
+            buffer.Write("event: "u8);
+            WriteUtf8(buffer, eventType);
             WriteNewLine(buffer);
         }
 
-        if (!string.IsNullOrEmpty(item.EventId))
+        if (!string.IsNullOrEmpty(eventId))
         {
-            WriteUtf8(buffer, "id: "u8);
-            WriteUtf8(buffer, item.EventId);
+            buffer.Write("id: "u8);
+            WriteUtf8(buffer, eventId);
             WriteNewLine(buffer);
         }
 
-        string data = item.Data;
-        if (tryTransformJson is not null && !string.IsNullOrWhiteSpace(data) && data[0] is '{' or '[')
+        if (data.IsSingleSegment)
         {
-            byte[] utf8Bytes = Encoding.UTF8.GetBytes(data);
-            ArrayBufferWriter<byte> transformed = new(utf8Bytes.Length);
-            if (tryTransformJson(utf8Bytes, transformed))
-            {
-                AppendSseDataLinesUtf8(buffer, transformed.WrittenSpan);
-                WriteNewLine(buffer);
-                return;
-            }
+            AppendSseDataLinesUtf8(buffer, data.FirstSpan);
+        }
+        else
+        {
+            AppendSseDataLinesUtf8(buffer, data);
         }
 
-        AppendSseDataLines(buffer, data);
         WriteNewLine(buffer);
     }
 
-    public static void AppendSseDataLinesUtf8(ArrayBufferWriter<byte> buffer, ReadOnlySpan<byte> data)
+    public static void AppendSseDataLinesUtf8(IBufferWriter<byte> buffer, ReadOnlySpan<byte> data)
     {
         int start = 0;
         while (true)
@@ -93,7 +108,7 @@ internal static class McpJsonRpcWriter
                     tail = tail[..^1];
                 }
 
-                WriteUtf8(buffer, "data: "u8);
+                buffer.Write("data: "u8);
                 buffer.Write(tail);
                 WriteNewLine(buffer);
                 return;
@@ -105,50 +120,57 @@ internal static class McpJsonRpcWriter
                 line = line[..^1];
             }
 
-            WriteUtf8(buffer, "data: "u8);
+            buffer.Write("data: "u8);
             buffer.Write(line);
             WriteNewLine(buffer);
             start += newline + 1;
         }
     }
 
-    private static void AppendSseDataLines(ArrayBufferWriter<byte> buffer, string data)
+    private static void AppendSseDataLinesUtf8(IBufferWriter<byte> buffer, ReadOnlySequence<byte> data)
     {
-        int start = 0;
-        while (true)
+        SequenceReader<byte> reader = new(data);
+        while (!reader.End)
         {
-            int newline = data.IndexOf('\n', start);
-            if (newline < 0)
+            buffer.Write("data: "u8);
+            if (reader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
             {
-                ReadOnlySpan<char> tail = data.AsSpan(start);
-                if (tail.EndsWith("\r", StringComparison.Ordinal))
-                {
-                    tail = tail[..^1];
-                }
-
-                WriteUtf8(buffer, "data: "u8);
-                WriteUtf8(buffer, tail);
+                WriteSequenceTrimmingTrailingCr(buffer, line);
+                WriteNewLine(buffer);
+            }
+            else
+            {
+                ReadOnlySequence<byte> tail = reader.UnreadSequence;
+                WriteSequenceTrimmingTrailingCr(buffer, tail);
                 WriteNewLine(buffer);
                 return;
             }
-
-            ReadOnlySpan<char> line = data.AsSpan(start, newline - start);
-            if (line.EndsWith("\r", StringComparison.Ordinal))
-            {
-                line = line[..^1];
-            }
-
-            WriteUtf8(buffer, "data: "u8);
-            WriteUtf8(buffer, line);
-            WriteNewLine(buffer);
-            start = newline + 1;
         }
     }
 
-    private static void WriteUtf8(ArrayBufferWriter<byte> buffer, ReadOnlySpan<byte> utf8) =>
-        buffer.Write(utf8);
+    private static void WriteSequenceTrimmingTrailingCr(IBufferWriter<byte> buffer, ReadOnlySequence<byte> line)
+    {
+        if (line.IsEmpty)
+        {
+            return;
+        }
 
-    private static void WriteUtf8(ArrayBufferWriter<byte> buffer, ReadOnlySpan<char> text)
+        long length = line.Length;
+        if (line.Slice(length - 1, 1).FirstSpan[0] == (byte)'\r')
+        {
+            line = line.Slice(0, length - 1);
+        }
+
+        foreach (ReadOnlyMemory<byte> segment in line)
+        {
+            if (!segment.IsEmpty)
+            {
+                buffer.Write(segment.Span);
+            }
+        }
+    }
+
+    private static void WriteUtf8(IBufferWriter<byte> buffer, ReadOnlySpan<char> text)
     {
         if (text.IsEmpty)
         {
@@ -161,7 +183,7 @@ internal static class McpJsonRpcWriter
         buffer.Advance(written);
     }
 
-    private static void WriteNewLine(ArrayBufferWriter<byte> buffer)
+    private static void WriteNewLine(IBufferWriter<byte> buffer)
     {
         Span<byte> dest = buffer.GetSpan(1);
         dest[0] = (byte)'\n';

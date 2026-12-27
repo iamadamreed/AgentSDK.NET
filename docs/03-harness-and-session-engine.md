@@ -39,7 +39,7 @@ public sealed record AgentLaunchPlan
     public IReadOnlyList<CredentialBinding> Credentials { get; init; } = [];
 }
 
-public sealed record TimestampedLine(ulong LineNumber, DateTimeOffset ReadAtUtc, ReadOnlyMemory<byte> Payload);
+public readonly record struct TimestampedLine(ulong LineNumber, DateTimeOffset ReadAtUtc, ReadOnlyMemory<byte> Payload);
 
 public interface ILineWriter
 {
@@ -94,7 +94,7 @@ public sealed record ToolPermissionRequest(
     ToolCapability? CanonicalCapability,
     string InputJson);
 
-public sealed record ToolPermissionDecision(
+public readonly record struct ToolPermissionDecision(
     bool Allowed,
     string? Reason = null,
     string? ModifiedInputJson = null);

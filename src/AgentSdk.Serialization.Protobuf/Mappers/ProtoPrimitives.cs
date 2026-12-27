@@ -1,8 +1,12 @@
+using System.Buffers;
+using System.Buffers.Binary;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Serialization.Protobuf.Generated.Session.V1;
 using Google.Protobuf;
@@ -304,7 +308,7 @@ internal static class ProtoPrimitives
         return size;
     }
 
-    internal static bool TryReadLengthDelimited(ReadOnlySpan<byte> data, ref int offset, out ReadOnlySpan<byte> slice)
+    internal static bool TryReadLengthDelimited(ReadOnlySpan<byte> data, scoped ref int offset, out ReadOnlySpan<byte> slice)
     {
         if (!TryReadVarint(data, ref offset, out ulong length) || length > (ulong)(data.Length - offset))
         {
@@ -330,52 +334,435 @@ internal static class ProtoPrimitives
         return true;
     }
 
-    internal static void WriteContentDeltaFast(Span<byte> destination, ContentDeltaEvent value)
+    internal static bool TryReadBool(ReadOnlySpan<byte> data, ref int offset, out bool value)
     {
-        int offset = WriteContentDeltaHeader(destination, value);
-        WriteContentDeltaBody(destination, ref offset, value);
+        if (!TryReadVarint(data, ref offset, out ulong raw))
+        {
+            value = false;
+            return false;
+        }
+
+        value = raw != 0;
+        return true;
     }
 
-    private static int WriteContentDeltaHeader(Span<byte> destination, ContentDeltaEvent value)
+    internal static bool TryReadInt32(ReadOnlySpan<byte> data, ref int offset, out int value)
     {
-        int offset = 0;
-        WriteStringField(destination, ref offset, 0x0A, value.SessionId.Value);
+        if (!TryReadVarint(data, ref offset, out ulong raw))
+        {
+            value = 0;
+            return false;
+        }
+
+        value = unchecked((int)raw);
+        return true;
+    }
+
+    internal static bool TryReadInt64(ReadOnlySpan<byte> data, ref int offset, out long value)
+    {
+        if (!TryReadVarint(data, ref offset, out ulong raw))
+        {
+            value = 0;
+            return false;
+        }
+
+        value = unchecked((long)raw);
+        return true;
+    }
+
+    internal static bool TryReadDouble(ReadOnlySpan<byte> data, ref int offset, out double value)
+    {
+        if (data.Length - offset < 8)
+        {
+            value = 0;
+            return false;
+        }
+
+        value = BinaryPrimitives.ReadDoubleLittleEndian(data.Slice(offset, 8));
+        offset += 8;
+        return true;
+    }
+
+    internal static bool TryReadTimestampField(
+        ReadOnlySpan<byte> payload,
+        ref int offset,
+        ref long utcTicks,
+        ref int offsetMinutes)
+    {
+        if (!TryReadLengthDelimited(payload, ref offset, out ReadOnlySpan<byte> sub))
+        {
+            return false;
+        }
+
+        int subOffset = 0;
+        while (subOffset < sub.Length)
+        {
+            if (!TryReadVarint(sub, ref subOffset, out ulong tag) || tag == 0)
+            {
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x08:
+                    if (!TryReadVarint(sub, ref subOffset, out ulong rawTicks))
+                    {
+                        return false;
+                    }
+
+                    utcTicks = unchecked((long)rawTicks);
+                    break;
+                case 0x10:
+                    if (!TryReadVarint(sub, ref subOffset, out ulong rawMinutes))
+                    {
+                        return false;
+                    }
+
+                    offsetMinutes = unchecked((int)rawMinutes);
+                    break;
+                default:
+                    if (!TrySkipField(sub, ref subOffset, (int)(tag & 0x7)))
+                    {
+                        return false;
+                    }
+
+                    break;
+            }
+        }
+
+        return true;
+    }
+
+    internal static decimal ParseRequiredDecimalUtf8(ReadOnlySpan<byte> raw, string fieldName)
+    {
+        if (decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal parsed))
+        {
+            return parsed;
+        }
+
+        throw new InvalidDataException($"Invalid decimal value '{Encoding.UTF8.GetString(raw)}' for field '{fieldName}'.");
+    }
+
+    internal static string DecodeString(ReadOnlySpan<byte> utf8) =>
+        utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
+
+    internal static SessionId DecodeSessionId(ReadOnlySpan<byte> utf8) =>
+        new(DecodeString(utf8));
+
+    internal static int GetUtf8ByteCount(string? value) =>
+        string.IsNullOrEmpty(value) ? 0 : Encoding.UTF8.GetByteCount(value);
+
+    internal static int ComputeStringFieldSize(int tagSize, int utf8ByteCount) =>
+        utf8ByteCount == 0 ? 0 : tagSize + CodedOutputStream.ComputeLengthSize(utf8ByteCount) + utf8ByteCount;
+
+    internal static int ComputeOptionalStringFieldSize(int tagSize, string? value, int utf8ByteCount) =>
+        value is null ? 0 : tagSize + CodedOutputStream.ComputeLengthSize(utf8ByteCount) + utf8ByteCount;
+
+    internal static int ComputeVarintFieldSize(int tagSize, ulong value) =>
+        value == 0 ? 0 : tagSize + CodedOutputStream.ComputeUInt64Size(value);
+
+    internal static int ComputeTimestampFieldSize(int tagSize, long utcTicks, int offsetMinutes, out int bodySize)
+    {
+        bodySize = ComputeTimestampSize(utcTicks, offsetMinutes);
+        return tagSize + CodedOutputStream.ComputeLengthSize(bodySize) + bodySize;
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly struct EventHeaderSizes
+    {
+        public readonly int SessionIdBytes;
+        public readonly int JournalEpochBytes;
+        public readonly int EventIdBytes;
+        public readonly long SrcUtcTicks;
+        public readonly int SrcOffsetMinutes;
+        public readonly int SrcTsBodySize;
+        public readonly long PubUtcTicks;
+        public readonly int PubOffsetMinutes;
+        public readonly int PubTsBodySize;
+        public readonly int TotalSize;
+
+        public EventHeaderSizes(AgentEvent value)
+        {
+            SessionIdBytes = GetUtf8ByteCount(value.SessionId.Value);
+            JournalEpochBytes = GetUtf8ByteCount(value.JournalEpoch);
+            EventIdBytes = GetUtf8ByteCount(value.EventId);
+            SrcUtcTicks = value.SourceTimestampUtc.UtcTicks;
+            SrcOffsetMinutes = (int)value.SourceTimestampUtc.Offset.TotalMinutes;
+            PubUtcTicks = value.PublishedAtUtc.UtcTicks;
+            PubOffsetMinutes = (int)value.PublishedAtUtc.Offset.TotalMinutes;
+
+            TotalSize = ComputeStringFieldSize(1, SessionIdBytes)
+                + ComputeVarintFieldSize(1, value.Sequence)
+                + ComputeStringFieldSize(1, JournalEpochBytes)
+                + ComputeVarintFieldSize(1, value.WorkerEpoch)
+                + ComputeVarintFieldSize(1, value.AgentEpoch)
+                + ComputeVarintFieldSize(1, value.SourceLine)
+                + ComputeTimestampFieldSize(1, SrcUtcTicks, SrcOffsetMinutes, out SrcTsBodySize)
+                + ComputeTimestampFieldSize(1, PubUtcTicks, PubOffsetMinutes, out PubTsBodySize)
+                + ComputeStringFieldSize(1, EventIdBytes);
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly struct ContentDeltaSizes
+    {
+        public readonly EventHeaderSizes Header;
+        public readonly int ItemIdBytes;
+        public readonly int DeltaTextBytes;
+        public readonly int PayloadSize;
+        public readonly int TotalSize;
+
+        public ContentDeltaSizes(ContentDeltaEvent value)
+        {
+            Header = new EventHeaderSizes(value);
+            ItemIdBytes = GetUtf8ByteCount(value.ItemId);
+            DeltaTextBytes = GetUtf8ByteCount(value.DeltaText);
+            PayloadSize = ComputeStringFieldSize(1, ItemIdBytes)
+                + ComputeVarintFieldSize(1, value.ByteOffset)
+                + ComputeStringFieldSize(1, DeltaTextBytes);
+            TotalSize = Header.TotalSize + 1 + CodedOutputStream.ComputeLengthSize(PayloadSize) + PayloadSize;
+        }
+    }
+
+    [StructLayout(LayoutKind.Auto)]
+    internal readonly struct TurnEventSizes
+    {
+        public readonly EventHeaderSizes Header;
+        public readonly int TurnIdBytes;
+        public readonly int PromptKeyBytes;
+        public readonly int StopReasonBytes;
+        public readonly int StructuredOutputJsonBytes;
+        public readonly long QuotaResetUtcTicks;
+        public readonly int QuotaResetOffsetMinutes;
+        public readonly int QuotaResetTsBodySize;
+        public readonly bool HasQuotaReset;
+        public readonly int PayloadSize;
+        public readonly int TotalSize;
+
+        public TurnEventSizes(TurnEvent value)
+        {
+            Header = new EventHeaderSizes(value);
+            TurnIdBytes = GetUtf8ByteCount(value.TurnId);
+            PromptKeyBytes = GetUtf8ByteCount(value.PromptKey);
+            StopReasonBytes = GetUtf8ByteCount(value.StopReason);
+            StructuredOutputJsonBytes = GetUtf8ByteCount(value.StructuredOutputJson);
+            HasQuotaReset = value.QuotaResetAtUtc.HasValue;
+            if (value.QuotaResetAtUtc is { } reset)
+            {
+                QuotaResetUtcTicks = reset.UtcTicks;
+                QuotaResetOffsetMinutes = (int)reset.Offset.TotalMinutes;
+                QuotaResetTsBodySize = ComputeTimestampSize(QuotaResetUtcTicks, QuotaResetOffsetMinutes);
+            }
+            else
+            {
+                QuotaResetUtcTicks = 0;
+                QuotaResetOffsetMinutes = 0;
+                QuotaResetTsBodySize = 0;
+            }
+
+            PayloadSize = ComputeStringFieldSize(1, TurnIdBytes)
+                + (value.IsCompleted ? 2 : 0)
+                + ComputeOptionalStringFieldSize(1, value.PromptKey, PromptKeyBytes)
+                + ComputeVarintFieldSize(1, (ulong)ToTurnOutcomeProto(value.Outcome))
+                + ComputeOptionalStringFieldSize(1, value.StopReason, StopReasonBytes)
+                + ComputeVarintFieldSize(1, unchecked((ulong)value.DurationMs))
+                + (HasQuotaReset ? 1 + CodedOutputStream.ComputeLengthSize(QuotaResetTsBodySize) + QuotaResetTsBodySize : 0)
+                + ComputeOptionalStringFieldSize(1, value.StructuredOutputJson, StructuredOutputJsonBytes);
+            TotalSize = Header.TotalSize + 1 + CodedOutputStream.ComputeLengthSize(PayloadSize) + PayloadSize;
+        }
+    }
+
+    internal static void WriteEventHeader(Span<byte> destination, ref int offset, AgentEvent value, in EventHeaderSizes sizes)
+    {
+        WriteStringFieldSized(destination, ref offset, 0x0A, value.SessionId.Value, sizes.SessionIdBytes);
         WriteUInt64Field(destination, ref offset, 0x10, value.Sequence);
-        WriteStringField(destination, ref offset, 0x1A, value.JournalEpoch);
+        WriteStringFieldSized(destination, ref offset, 0x1A, value.JournalEpoch, sizes.JournalEpochBytes);
         WriteUInt64Field(destination, ref offset, 0x20, value.WorkerEpoch);
         WriteUInt64Field(destination, ref offset, 0x28, value.AgentEpoch);
         WriteUInt64Field(destination, ref offset, 0x30, value.SourceLine);
-        WriteTimestampSpanField(destination, ref offset, 0x3A, value.SourceTimestampUtc.UtcTicks, (int)value.SourceTimestampUtc.Offset.TotalMinutes);
-        WriteTimestampSpanField(destination, ref offset, 0x42, value.PublishedAtUtc.UtcTicks, (int)value.PublishedAtUtc.Offset.TotalMinutes);
-        WriteStringField(destination, ref offset, 0x4A, value.EventId);
-        return offset;
+        WriteTimestampSpanFieldSized(destination, ref offset, 0x3A, sizes.SrcUtcTicks, sizes.SrcOffsetMinutes, sizes.SrcTsBodySize);
+        WriteTimestampSpanFieldSized(destination, ref offset, 0x42, sizes.PubUtcTicks, sizes.PubOffsetMinutes, sizes.PubTsBodySize);
+        WriteStringFieldSized(destination, ref offset, 0x4A, value.EventId, sizes.EventIdBytes);
     }
 
-    private static void WriteContentDeltaBody(Span<byte> destination, ref int offset, ContentDeltaEvent value)
+    internal static void WriteContentDeltaFast(Span<byte> destination, ContentDeltaEvent value, in ContentDeltaSizes sizes)
     {
-        int payloadSize = ComputeContentDeltaPayloadSize(value);
+        int offset = 0;
+        WriteEventHeader(destination, ref offset, value, in sizes.Header);
         destination[offset++] = 0x6A; // field 13
-        WriteVarint(destination, ref offset, (ulong)payloadSize);
-        WriteStringField(destination, ref offset, 0x0A, value.ItemId);
+        WriteVarint(destination, ref offset, (ulong)sizes.PayloadSize);
+        WriteStringFieldSized(destination, ref offset, 0x0A, value.ItemId, sizes.ItemIdBytes);
         WriteUInt64Field(destination, ref offset, 0x10, value.ByteOffset);
-        WriteStringField(destination, ref offset, 0x1A, value.DeltaText);
+        WriteStringFieldSized(destination, ref offset, 0x1A, value.DeltaText, sizes.DeltaTextBytes);
     }
 
-    private static void WriteStringField(Span<byte> destination, ref int offset, byte tag, string value)
+    internal static void WriteTurnEventFast(Span<byte> destination, TurnEvent value, in TurnEventSizes sizes)
     {
-        if (value.Length == 0)
+        int offset = 0;
+        WriteEventHeader(destination, ref offset, value, in sizes.Header);
+        destination[offset++] = 0x5A; // field 11
+        WriteVarint(destination, ref offset, (ulong)sizes.PayloadSize);
+        WriteStringFieldSized(destination, ref offset, 0x0A, value.TurnId, sizes.TurnIdBytes);
+        WriteBoolField(destination, ref offset, 0x10, value.IsCompleted);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x1A, value.PromptKey, sizes.PromptKeyBytes);
+        WriteUInt64Field(destination, ref offset, 0x20, (ulong)ToTurnOutcomeProto(value.Outcome));
+        WriteOptionalStringFieldSized(destination, ref offset, 0x2A, value.StopReason, sizes.StopReasonBytes);
+        WriteUInt64Field(destination, ref offset, 0x30, unchecked((ulong)value.DurationMs));
+        if (sizes.HasQuotaReset)
+        {
+            WriteTimestampSpanFieldSized(destination, ref offset, 0x3A, sizes.QuotaResetUtcTicks, sizes.QuotaResetOffsetMinutes, sizes.QuotaResetTsBodySize);
+        }
+
+        WriteOptionalStringFieldSized(destination, ref offset, 0x42, value.StructuredOutputJson, sizes.StructuredOutputJsonBytes);
+    }
+
+    internal static int FormatCostUtf8(decimal cost, Span<byte> buffer)
+    {
+        if (cost.TryFormat(buffer, out int bytesWritten, default, CultureInfo.InvariantCulture))
+        {
+            return bytesWritten;
+        }
+
+        return Encoding.UTF8.GetBytes(FormatDecimal(cost), buffer);
+    }
+
+    internal static int ComputeUsageObservedEnvelopeSize(
+        UsageObservedEvent value,
+        ReadOnlySpan<byte> costUtf8,
+        out EventHeaderSizes headerSizes,
+        out int turnIdBytes,
+        out int modelBytes,
+        out int payloadSize)
+    {
+        headerSizes = new EventHeaderSizes(value);
+        turnIdBytes = GetUtf8ByteCount(value.TurnId);
+        modelBytes = GetUtf8ByteCount(value.Model);
+
+        payloadSize = ComputeStringFieldSize(1, turnIdBytes)
+            + ComputeStringFieldSize(1, modelBytes)
+            + ComputeVarintFieldSize(1, value.InputTokens)
+            + ComputeVarintFieldSize(1, value.OutputTokens)
+            + ComputeVarintFieldSize(1, value.CacheReadTokens)
+            + ComputeVarintFieldSize(1, value.CacheWrite5mTokens)
+            + ComputeVarintFieldSize(1, value.CacheWrite1hTokens)
+            + ComputeVarintFieldSize(1, value.ContextWindowTokens)
+            + (value.EstimatedCostUsd.HasValue
+                ? ComputeStringFieldSize(1, costUtf8.Length) + 2
+                : 0)
+            + (value.IsTurnTotal ? 2 : 0);
+
+        // Field 17 tag is 2 bytes (0x8A, 0x01).
+        return headerSizes.TotalSize + 2 + CodedOutputStream.ComputeLengthSize(payloadSize) + payloadSize;
+    }
+
+    internal static void WriteUsageObservedFast(
+        Span<byte> destination,
+        UsageObservedEvent value,
+        ReadOnlySpan<byte> costUtf8,
+        in EventHeaderSizes headerSizes,
+        int turnIdBytes,
+        int modelBytes,
+        int payloadSize)
+    {
+        int offset = 0;
+        WriteEventHeader(destination, ref offset, value, in headerSizes);
+        destination[offset++] = 0x8A; // field 17, wire type 2
+        destination[offset++] = 0x01;
+        WriteVarint(destination, ref offset, (ulong)payloadSize);
+        WriteStringFieldSized(destination, ref offset, 0x0A, value.TurnId, turnIdBytes);
+        WriteStringFieldSized(destination, ref offset, 0x12, value.Model, modelBytes);
+        WriteUInt64Field(destination, ref offset, 0x18, value.InputTokens);
+        WriteUInt64Field(destination, ref offset, 0x20, value.OutputTokens);
+        WriteUInt64Field(destination, ref offset, 0x28, value.CacheReadTokens);
+        WriteUInt64Field(destination, ref offset, 0x30, value.CacheWrite5mTokens);
+        WriteUInt64Field(destination, ref offset, 0x38, value.CacheWrite1hTokens);
+        WriteUInt64Field(destination, ref offset, 0x40, value.ContextWindowTokens);
+        if (value.EstimatedCostUsd.HasValue)
+        {
+            WriteUtf8BytesField(destination, ref offset, 0x4A, costUtf8);
+            WriteBoolField(destination, ref offset, 0x50, true);
+        }
+
+        WriteBoolField(destination, ref offset, 0x58, value.IsTurnTotal);
+    }
+
+    internal static void WriteStringFieldSized(Span<byte> destination, ref int offset, byte tag, string value, int utf8ByteCount)
+    {
+        if (utf8ByteCount == 0)
         {
             return;
         }
 
         destination[offset++] = tag;
-        int byteCount = Encoding.UTF8.GetByteCount(value);
-        WriteVarint(destination, ref offset, (ulong)byteCount);
-        Encoding.UTF8.GetBytes(value, destination.Slice(offset, byteCount));
-        offset += byteCount;
+        WriteVarint(destination, ref offset, (ulong)utf8ByteCount);
+        Encoding.UTF8.GetBytes(value, destination.Slice(offset, utf8ByteCount));
+        offset += utf8ByteCount;
     }
 
-    private static void WriteUInt64Field(Span<byte> destination, ref int offset, byte tag, ulong value)
+    internal static void WriteOptionalStringFieldSized(Span<byte> destination, ref int offset, byte tag, string? value, int utf8ByteCount)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        destination[offset++] = tag;
+        WriteVarint(destination, ref offset, (ulong)utf8ByteCount);
+        if (utf8ByteCount > 0)
+        {
+            Encoding.UTF8.GetBytes(value, destination.Slice(offset, utf8ByteCount));
+            offset += utf8ByteCount;
+        }
+    }
+
+    internal static void WriteRepeatedStringField(Span<byte> destination, ref int offset, byte tag, string value, int utf8ByteCount)
+    {
+        destination[offset++] = tag;
+        WriteVarint(destination, ref offset, (ulong)utf8ByteCount);
+        if (utf8ByteCount > 0)
+        {
+            Encoding.UTF8.GetBytes(value, destination.Slice(offset, utf8ByteCount));
+            offset += utf8ByteCount;
+        }
+    }
+
+    internal static void WriteUtf8BytesField(Span<byte> destination, ref int offset, byte tag, ReadOnlySpan<byte> utf8Bytes)
+    {
+        if (utf8Bytes.IsEmpty)
+        {
+            return;
+        }
+
+        destination[offset++] = tag;
+        WriteVarint(destination, ref offset, (ulong)utf8Bytes.Length);
+        utf8Bytes.CopyTo(destination.Slice(offset, utf8Bytes.Length));
+        offset += utf8Bytes.Length;
+    }
+
+    internal static void WriteBoolField(Span<byte> destination, ref int offset, byte tag, bool value)
+    {
+        if (!value)
+        {
+            return;
+        }
+
+        destination[offset++] = tag;
+        destination[offset++] = 1;
+    }
+
+    internal static void WriteBoolField(Span<byte> destination, ref int offset, byte tag0, byte tag1, bool value)
+    {
+        if (!value)
+        {
+            return;
+        }
+
+        destination[offset++] = tag0;
+        destination[offset++] = tag1;
+        destination[offset++] = 1;
+    }
+
+    internal static void WriteUInt64Field(Span<byte> destination, ref int offset, byte tag, ulong value)
     {
         if (value == 0)
         {
@@ -386,16 +773,28 @@ internal static class ProtoPrimitives
         WriteVarint(destination, ref offset, value);
     }
 
-    private static void WriteTimestampSpanField(
+    internal static void WriteUInt64Field(Span<byte> destination, ref int offset, byte tag0, byte tag1, ulong value)
+    {
+        if (value == 0)
+        {
+            return;
+        }
+
+        destination[offset++] = tag0;
+        destination[offset++] = tag1;
+        WriteVarint(destination, ref offset, value);
+    }
+
+    internal static void WriteTimestampSpanFieldSized(
         Span<byte> destination,
         ref int offset,
         byte tag,
         long utcTicks,
-        int offsetMinutes)
+        int offsetMinutes,
+        int bodySize)
     {
-        int size = ComputeTimestampSize(utcTicks, offsetMinutes);
         destination[offset++] = tag;
-        WriteVarint(destination, ref offset, (ulong)size);
+        WriteVarint(destination, ref offset, (ulong)bodySize);
         if (utcTicks != 0)
         {
             destination[offset++] = 0x08;
@@ -409,7 +808,32 @@ internal static class ProtoPrimitives
         }
     }
 
-    private static void WriteVarint(Span<byte> destination, ref int offset, ulong value)
+    internal static void WriteTimestampSpanFieldSized(
+        Span<byte> destination,
+        ref int offset,
+        byte tag0,
+        byte tag1,
+        long utcTicks,
+        int offsetMinutes,
+        int bodySize)
+    {
+        destination[offset++] = tag0;
+        destination[offset++] = tag1;
+        WriteVarint(destination, ref offset, (ulong)bodySize);
+        if (utcTicks != 0)
+        {
+            destination[offset++] = 0x08;
+            WriteVarint(destination, ref offset, unchecked((ulong)utcTicks));
+        }
+
+        if (offsetMinutes != 0)
+        {
+            destination[offset++] = 0x10;
+            WriteVarint(destination, ref offset, unchecked((ulong)offsetMinutes));
+        }
+    }
+
+    internal static void WriteVarint(Span<byte> destination, ref int offset, ulong value)
     {
         while (value >= 0x80)
         {
@@ -418,75 +842,5 @@ internal static class ProtoPrimitives
         }
 
         destination[offset++] = (byte)value;
-    }
-
-    internal static int ComputeContentDeltaPayloadSize(ContentDeltaEvent delta)
-    {
-        int size = 0;
-        if (delta.ItemId.Length != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeStringSize(delta.ItemId);
-        }
-
-        if (delta.ByteOffset != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeUInt64Size(delta.ByteOffset);
-        }
-
-        if (delta.DeltaText.Length != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeStringSize(delta.DeltaText);
-        }
-
-        return size;
-    }
-
-    internal static int ComputeContentDeltaEnvelopeSize(ContentDeltaEvent value)
-    {
-        int size = 0;
-        if (value.SessionId.Value.Length != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeStringSize(value.SessionId.Value);
-        }
-
-        if (value.Sequence != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeUInt64Size(value.Sequence);
-        }
-
-        if (value.JournalEpoch.Length != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeStringSize(value.JournalEpoch);
-        }
-
-        if (value.WorkerEpoch != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeUInt64Size(value.WorkerEpoch);
-        }
-
-        if (value.AgentEpoch != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeUInt64Size(value.AgentEpoch);
-        }
-
-        if (value.SourceLine != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeUInt64Size(value.SourceLine);
-        }
-
-        int srcTsSize = ComputeTimestampSize(value.SourceTimestampUtc.UtcTicks, (int)value.SourceTimestampUtc.Offset.TotalMinutes);
-        size += 1 + CodedOutputStream.ComputeLengthSize(srcTsSize) + srcTsSize;
-
-        int pubTsSize = ComputeTimestampSize(value.PublishedAtUtc.UtcTicks, (int)value.PublishedAtUtc.Offset.TotalMinutes);
-        size += 1 + CodedOutputStream.ComputeLengthSize(pubTsSize) + pubTsSize;
-
-        if (value.EventId.Length != 0)
-        {
-            size += 1 + CodedOutputStream.ComputeStringSize(value.EventId);
-        }
-
-        int payloadSize = ComputeContentDeltaPayloadSize(value);
-        size += 1 + CodedOutputStream.ComputeLengthSize(payloadSize) + payloadSize;
-        return size;
     }
 }

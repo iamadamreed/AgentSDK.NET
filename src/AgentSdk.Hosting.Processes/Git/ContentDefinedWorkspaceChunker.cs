@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using AgentSdk.Abstractions.Security;
@@ -469,7 +470,8 @@ public sealed class ContentDefinedWorkspaceChunker
     /// <param name="Offset">Zero-based byte offset within the parent file.</param>
     /// <param name="Length">Chunk byte length.</param>
     /// <param name="Sha256">Lowercase hex SHA-256 hash of the chunk bytes.</param>
-    public sealed record ChunkDescriptor(int Offset, int Length, string Sha256);
+    [StructLayout(LayoutKind.Auto)]
+    public readonly record struct ChunkDescriptor(int Offset, int Length, string Sha256);
 
     /// <summary>Chunk manifest and POSIX nanosecond metadata for a single file.</summary>
     /// <param name="RelativePath">Normalized forward-slash relative file path.</param>

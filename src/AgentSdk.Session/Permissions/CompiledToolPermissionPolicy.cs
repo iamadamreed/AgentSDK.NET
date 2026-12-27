@@ -1,4 +1,6 @@
+using System.Buffers;
 using System.Net;
+using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Identifiers;
@@ -13,42 +15,17 @@ namespace AgentSdk.Session.Permissions;
 public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
 {
     private const int MaxJsonRecursionDepth = 32;
+    private const int StackAllocJsonByteLimit = 512;
 
-    private static readonly string[] FilePathFieldNames =
-    [
-        "path",
-        "file_path",
-        "filePath",
-        "target_file",
-        "Path",
-        "notebook_path",
-        "cwd",
-        "directory",
-        "old_path",
-        "new_path",
-        "source",
-        "destination",
-    ];
+    private enum FieldKind
+    {
+        FilePath = 0,
+        WebUrl = 1,
+        ShellCommand = 2,
+    }
 
-    private static readonly string[] WebUrlFieldNames =
-    [
-        "url",
-        "uri",
-        "href",
-        "endpoint",
-        "target_url",
-        "Url",
-    ];
-
-    private static readonly string[] ShellCommandFieldNames =
-    [
-        "command",
-        "cmd",
-        "CommandLine",
-    ];
-
-    private readonly HashSet<ToolCapability> _allowed;
-    private readonly HashSet<ToolCapability> _denied;
+    private readonly uint _allowedMask;
+    private readonly uint _deniedMask;
     private readonly bool _readOnlyWorkspace;
     private readonly WorkspacePathGuard _pathGuard;
     private readonly WebFetchUrlValidator _webFetchValidator;
@@ -99,20 +76,25 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         _compiler = compiler ?? new ToolPolicyCompiler();
         _provider = provider;
         _readOnlyWorkspace = policy.ReadOnlyWorkspace;
-        _denied = [.. policy.Denied];
-        if (_readOnlyWorkspace)
+        uint deniedMask = 0;
+        foreach (ToolCapability capability in policy.Denied)
         {
-            _denied.Add(ToolCapability.FileWrite);
+            deniedMask |= ToCapabilityBit(capability);
         }
 
-        _allowed = [];
+        if (_readOnlyWorkspace)
+        {
+            deniedMask |= ToCapabilityBit(ToolCapability.FileWrite);
+        }
+
+        uint allowedMask = 0;
         foreach (ToolCapability capability in policy.Allowed)
         {
-            if (!_denied.Contains(capability))
-            {
-                _allowed.Add(capability);
-            }
+            allowedMask |= ToCapabilityBit(capability);
         }
+
+        _deniedMask = deniedMask;
+        _allowedMask = allowedMask & ~deniedMask;
 
         _pathGuard = new WorkspacePathGuard(policy, workingDirectory, allowContainerRuntimeSockets);
         _webFetchValidator = new WebFetchUrlValidator(dnsResolver);
@@ -144,12 +126,13 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         }
 
         ToolCapability cap = capability.Value;
-        if (_denied.Contains(cap))
+        uint capBit = ToCapabilityBit(cap);
+        if ((_deniedMask & capBit) != 0)
         {
             return ValueTask.FromResult(Deny($"Capability '{cap}' is denied by policy."));
         }
 
-        if (!_allowed.Contains(cap))
+        if ((_allowedMask & capBit) == 0)
         {
             return ValueTask.FromResult(Deny($"Capability '{cap}' is not in the allowed policy list."));
         }
@@ -196,15 +179,21 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
                 : new ToolPermissionDecision(Allowed: true);
         }
 
-        List<string> paths;
+        List<string>? paths;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(inputJson);
-            paths = ExtractStringFieldsRecursive(doc.RootElement, FilePathFieldNames, depth: 0);
+            paths = ExtractStringFields(inputJson, FieldKind.FilePath);
         }
         catch (JsonException ex)
         {
             return Deny($"Fail-closed: invalid JSON tool input ({ex.Message}).");
+        }
+
+        if (paths is null || paths.Count == 0)
+        {
+            return capability == ToolCapability.FileWrite
+                ? Deny("Fail-closed: FileWrite requires a recognized target path.")
+                : new ToolPermissionDecision(Allowed: true);
         }
 
         if (capability == ToolCapability.FileWrite && !HasNonEmptyPath(paths))
@@ -231,18 +220,17 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             return Deny("Fail-closed: WebFetch requires a URL.");
         }
 
-        List<string> urls;
+        List<string>? urls;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(inputJson);
-            urls = ExtractStringFieldsRecursive(doc.RootElement, WebUrlFieldNames, depth: 0);
+            urls = ExtractStringFields(inputJson, FieldKind.WebUrl);
         }
         catch (JsonException ex)
         {
             return Deny($"Fail-closed: invalid JSON WebFetch input ({ex.Message}).");
         }
 
-        if (urls.Count == 0)
+        if (urls is null || urls.Count == 0)
         {
             return Deny("Fail-closed: WebFetch requires a recognized URL field.");
         }
@@ -268,18 +256,17 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
                 : new ToolPermissionDecision(Allowed: true);
         }
 
-        List<string> commands;
+        List<string>? commands;
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(inputJson);
-            commands = ExtractStringFieldsRecursive(doc.RootElement, ShellCommandFieldNames, depth: 0);
+            commands = ExtractStringFields(inputJson, FieldKind.ShellCommand);
         }
         catch (JsonException ex)
         {
             return Deny($"Fail-closed: invalid JSON shell input ({ex.Message}).");
         }
 
-        if (commands.Count == 0)
+        if (commands is null || commands.Count == 0)
         {
             return _shellInspector.HasAllowlist
                 ? Deny("Missing shell command field for allowlisted policy.")
@@ -298,88 +285,138 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
         return new ToolPermissionDecision(Allowed: true);
     }
 
-    private static List<string> ExtractStringFieldsRecursive(JsonElement element, string[] fieldNames, int depth)
+    private static uint ToCapabilityBit(ToolCapability capability) =>
+        (uint)capability < 32 ? (1u << (int)capability) : 0u;
+
+    private static List<string>? ExtractStringFields(string inputJson, FieldKind kind)
     {
-        List<string> values = [];
-        ExtractStringFieldsCore(element, fieldNames, depth, values);
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(inputJson.Length);
+        if (maxBytes <= StackAllocJsonByteLimit)
+        {
+            Span<byte> utf8Buf = stackalloc byte[StackAllocJsonByteLimit];
+            int written = Encoding.UTF8.GetBytes(inputJson, utf8Buf);
+            return ExtractStringFieldsUtf8(utf8Buf[..written], kind);
+        }
+
+        int exactBytes = Encoding.UTF8.GetByteCount(inputJson);
+        if (exactBytes <= StackAllocJsonByteLimit)
+        {
+            Span<byte> utf8Buf = stackalloc byte[StackAllocJsonByteLimit];
+            int written = Encoding.UTF8.GetBytes(inputJson, utf8Buf);
+            return ExtractStringFieldsUtf8(utf8Buf[..written], kind);
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(exactBytes);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(inputJson, rented);
+            return ExtractStringFieldsUtf8(rented.AsSpan(0, written), kind);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static List<string>? ExtractStringFieldsUtf8(ReadOnlySpan<byte> utf8Json, FieldKind kind)
+    {
+        Utf8JsonReader reader = new(utf8Json);
+        List<string>? values = null;
+        int containerDepth = 0;
+        ulong arrayCollectMask = 0;
+        bool pendingMatch = false;
+
+        while (reader.Read())
+        {
+            ProcessJsonToken(ref reader, kind, ref containerDepth, ref arrayCollectMask, ref pendingMatch, ref values);
+        }
+
         return values;
     }
 
-    private static void ExtractStringFieldsCore(JsonElement element, string[] fieldNames, int depth, List<string> values)
+    private static void ProcessJsonToken(
+        ref Utf8JsonReader reader,
+        FieldKind kind,
+        ref int containerDepth,
+        ref ulong arrayCollectMask,
+        ref bool pendingMatch,
+        ref List<string>? values)
     {
-        if (depth > MaxJsonRecursionDepth)
+        switch (reader.TokenType)
         {
-            return;
-        }
+            case JsonTokenType.StartObject:
+                pendingMatch = false;
+                if (containerDepth >= MaxJsonRecursionDepth) { reader.Skip(); return; }
+                containerDepth++;
+                arrayCollectMask &= ~(1UL << containerDepth);
+                return;
+            case JsonTokenType.StartArray:
+                bool collectArray = pendingMatch || (containerDepth > 0 && (arrayCollectMask & (1UL << containerDepth)) != 0);
+                pendingMatch = false;
+                if (containerDepth >= MaxJsonRecursionDepth) { reader.Skip(); return; }
+                containerDepth++;
+                arrayCollectMask = collectArray
+                    ? arrayCollectMask | (1UL << containerDepth)
+                    : arrayCollectMask & ~(1UL << containerDepth);
+                return;
+            case JsonTokenType.EndObject:
+            case JsonTokenType.EndArray:
+                if (containerDepth > 0)
+                {
+                    arrayCollectMask &= ~(1UL << containerDepth);
+                    containerDepth--;
+                }
 
-        if (element.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement item in element.EnumerateArray())
-            {
-                ExtractStringFieldsCore(item, fieldNames, depth + 1, values);
-            }
+                pendingMatch = false;
+                return;
+            case JsonTokenType.PropertyName:
+                pendingMatch = IsMatchingField(ref reader, kind);
+                return;
+            case JsonTokenType.String:
+                if (containerDepth <= MaxJsonRecursionDepth
+                    && (pendingMatch || (containerDepth > 0 && (arrayCollectMask & (1UL << containerDepth)) != 0))
+                    && reader.GetString() is { } str)
+                {
+                    (values ??= []).Add(str);
+                }
 
-            return;
-        }
-
-        if (element.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        foreach (JsonProperty property in element.EnumerateObject())
-        {
-            if (IsMatchingField(property.Name, fieldNames))
-            {
-                CollectMatchingStrings(property.Value, fieldNames, depth + 1, values);
-            }
-            else if (property.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array)
-            {
-                ExtractStringFieldsCore(property.Value, fieldNames, depth + 1, values);
-            }
+                pendingMatch = false;
+                return;
+            default:
+                pendingMatch = false;
+                return;
         }
     }
 
-    private static void CollectMatchingStrings(JsonElement value, string[] fieldNames, int depth, List<string> values)
-    {
-        if (depth > MaxJsonRecursionDepth)
+    private static bool IsMatchingField(ref Utf8JsonReader reader, FieldKind kind) =>
+        kind switch
         {
-            return;
-        }
-
-        if (value.ValueKind == JsonValueKind.String)
-        {
-            string? str = value.GetString();
-            if (str is not null)
-            {
-                values.Add(str);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Array)
-        {
-            foreach (JsonElement item in value.EnumerateArray())
-            {
-                CollectMatchingStrings(item, fieldNames, depth + 1, values);
-            }
-        }
-        else if (value.ValueKind == JsonValueKind.Object)
-        {
-            ExtractStringFieldsCore(value, fieldNames, depth + 1, values);
-        }
-    }
-
-    private static bool IsMatchingField(string propertyName, string[] fieldNames)
-    {
-        foreach (string fieldName in fieldNames)
-        {
-            if (string.Equals(propertyName, fieldName, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+            FieldKind.FilePath =>
+                reader.ValueTextEquals("path"u8)
+                || reader.ValueTextEquals("file_path"u8)
+                || reader.ValueTextEquals("filePath"u8)
+                || reader.ValueTextEquals("target_file"u8)
+                || reader.ValueTextEquals("Path"u8)
+                || reader.ValueTextEquals("notebook_path"u8)
+                || reader.ValueTextEquals("cwd"u8)
+                || reader.ValueTextEquals("directory"u8)
+                || reader.ValueTextEquals("old_path"u8)
+                || reader.ValueTextEquals("new_path"u8)
+                || reader.ValueTextEquals("source"u8)
+                || reader.ValueTextEquals("destination"u8),
+            FieldKind.WebUrl =>
+                reader.ValueTextEquals("url"u8)
+                || reader.ValueTextEquals("uri"u8)
+                || reader.ValueTextEquals("href"u8)
+                || reader.ValueTextEquals("endpoint"u8)
+                || reader.ValueTextEquals("target_url"u8)
+                || reader.ValueTextEquals("Url"u8),
+            FieldKind.ShellCommand =>
+                reader.ValueTextEquals("command"u8)
+                || reader.ValueTextEquals("cmd"u8)
+                || reader.ValueTextEquals("CommandLine"u8),
+            _ => false,
+        };
 
     private static bool HasNonEmptyPath(List<string> paths)
     {

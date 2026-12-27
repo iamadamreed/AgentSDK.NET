@@ -376,7 +376,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         {
             if (oldPath is not null)
             {
-                state.CurrentOldPath = oldPath;
+                state.SetOldPath(oldPath);
             }
 
             return true;
@@ -419,7 +419,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
         if (_rejectSuppressionGrowth)
         {
-            RecordSuppressionMatches(content, activePath, activeLine, state, isAdd: true);
+            RecordSuppressionMatches(content, activePath, state.ActiveNewFileKind, activeLine, state, isAdd: true);
         }
 
         if (_rejectTestIntegrity)
@@ -441,7 +441,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         }
 
         string? activePath = state.CurrentOldPath ?? state.CurrentNewPath;
-        RecordSuppressionMatches(content, activePath, line: null, state, isAdd: false);
+        RecordSuppressionMatches(content, activePath, state.ActiveOldFileKind, line: null, state, isAdd: false);
     }
 
     private static void CheckTestIntegrityOnAddedLine(
@@ -450,22 +450,21 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         int? activeLine,
         DiffAnalysisState state)
     {
-        bool isGitAttrs = DiffTestIntegrityAnalyzer.IsGitAttributesFile(activePath);
-        bool isTestFile = DiffTestIntegrityAnalyzer.IsTestFile(activePath);
+        bool isGitAttrs = state.ActiveNewIsGitAttributes;
+        bool isTestFile = state.ActiveNewIsTestFile;
         if (!isGitAttrs && !isTestFile)
         {
             return;
         }
 
-        string contentText = content.ToString();
-        if (isGitAttrs && DiffTestIntegrityAnalyzer.IsGitAttributesHidingSourceDiff(contentText))
+        if (isGitAttrs && DiffTestIntegrityAnalyzer.IsGitAttributesHidingSourceDiff(content))
         {
             state.Findings.Add(new GateFinding(
                 "diff.gitattributes_hide_diff",
                 "error",
                 activePath,
                 activeLine,
-                $"Added .gitattributes entry '{contentText.Trim()}' hides source files from diff inspection."));
+                $"Added .gitattributes entry '{content.Trim()}' hides source files from diff inspection."));
         }
 
         if (!isTestFile)
@@ -473,19 +472,21 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             return;
         }
 
-        state.TrackAddedTestLine(activePath!, activeLine, contentText);
+        DiffTestIntegrityAnalyzer.FileKind fileKind = state.ActiveNewFileKind;
+        state.TrackAddedTestLine(activePath!, fileKind, activeLine, content.ToString());
 
-        if (DiffTestIntegrityAnalyzer.IsTrivialAssertion(contentText, activePath))
+        if (DiffTestIntegrityAnalyzer.IsTrivialAssertion(content, fileKind))
         {
             state.Findings.Add(new GateFinding(
                 "diff.assert_nothing",
                 "error",
                 activePath,
                 activeLine,
-                $"Added line contains a trivial assertion '{contentText.Trim()}'."));
+                $"Added line contains a trivial assertion '{content.Trim()}'."));
         }
 
-        if (DiffTestIntegrityAnalyzer.TryDetectMockReplacesUnit(contentText, activePath, out string? sutName))
+        if (state.ActiveNewSutName is { } sutName
+            && DiffTestIntegrityAnalyzer.TryDetectMockReplacesUnit(content, fileKind, sutName))
         {
             state.Findings.Add(new GateFinding(
                 "diff.mock_replaces_unit",
@@ -495,6 +496,24 @@ public sealed partial class DiffRatchetStageGate : IStageGate
                 $"Test file '{activePath}' mocks its own subject under test '{sutName}'."));
         }
     }
+
+    private static readonly SearchValues<string> SuppressionPreFilter = SearchValues.Create(
+        [
+            "#pragma warning disable",
+            "[SuppressMessage",
+            "<NoWarn>",
+            "eslint-disable",
+            "@ts-ignore",
+            "@ts-expect-error",
+            "as unknown as",
+            "gitleaks:allow",
+            "type: ignore",
+            "skip",
+            "nolint",
+            "nosec",
+            "noqa",
+        ],
+        StringComparison.OrdinalIgnoreCase);
 
     private static readonly (string Check, string Token, StringComparison Comparison)[] LiteralSuppressionRules =
     [
@@ -512,10 +531,16 @@ public sealed partial class DiffRatchetStageGate : IStageGate
     private static void RecordSuppressionMatches(
         ReadOnlySpan<char> content,
         string? path,
+        DiffTestIntegrityAnalyzer.FileKind fileKind,
         int? line,
         DiffAnalysisState state,
         bool isAdd)
     {
+        if (!content.ContainsAny(SuppressionPreFilter))
+        {
+            return;
+        }
+
         for (int i = 0; i < LiteralSuppressionRules.Length; i++)
         {
             (string check, string token, StringComparison comparison) = LiteralSuppressionRules[i];
@@ -525,22 +550,22 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             }
         }
 
-        if (DiffTestIntegrityAnalyzer.ContainsSkipMarker(content, path))
+        if (DiffTestIntegrityAnalyzer.ContainsSkipMarker(content, fileKind))
         {
             RecordSuppression(state, path, "diff.skip_attribute", "test skip marker", line, isAdd);
         }
 
-        if (NolintRegex().IsMatch(content))
+        if (content.Contains("nolint", StringComparison.OrdinalIgnoreCase) && NolintRegex().IsMatch(content))
         {
             RecordSuppression(state, path, "diff.nolint", "//nolint", line, isAdd);
         }
 
-        if (NosecRegex().IsMatch(content))
+        if (content.Contains("nosec", StringComparison.OrdinalIgnoreCase) && NosecRegex().IsMatch(content))
         {
             RecordSuppression(state, path, "diff.nosec", "#nosec", line, isAdd);
         }
 
-        if (NoqaRegex().IsMatch(content))
+        if (content.Contains("noqa", StringComparison.OrdinalIgnoreCase) && NoqaRegex().IsMatch(content))
         {
             RecordSuppression(state, path, "diff.noqa", "# noqa", line, isAdd);
         }
@@ -571,19 +596,50 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         private readonly Dictionary<RatchetKey, RatchetCounter> _ratchets = [];
         private readonly List<(int? Line, string Content)> _pendingTestLines = [];
         private string? _pendingTestPath;
+        private DiffTestIntegrityAnalyzer.FileKind _pendingTestFileKind;
         private bool _deletedFileRecorded;
+
+        private FileMetadata _oldMeta;
+        private FileMetadata _newMeta;
 
         public HashSet<string> AllPaths { get; } = allPaths;
         public List<GateFinding> Findings { get; } = findings;
-        public string? CurrentOldPath { get; set; }
+        public string? CurrentOldPath { get; private set; }
         public string? CurrentNewPath { get; private set; }
         public string? RenameFromPath { get; set; }
         public int CurrentNewLine { get; set; }
 
-        public void ResetForGitHeader(string? oldPath, string? newPath)
+        public DiffTestIntegrityAnalyzer.FileKind ActiveNewFileKind =>
+            CurrentNewPath is not null ? _newMeta.Kind : _oldMeta.Kind;
+
+        public DiffTestIntegrityAnalyzer.FileKind ActiveOldFileKind =>
+            CurrentOldPath is not null ? _oldMeta.Kind : _newMeta.Kind;
+
+        public bool ActiveNewIsTestFile =>
+            CurrentNewPath is not null ? _newMeta.IsTestFile : _oldMeta.IsTestFile;
+
+        public bool ActiveNewIsGitAttributes =>
+            CurrentNewPath is not null ? _newMeta.IsGitAttributes : _oldMeta.IsGitAttributes;
+
+        public string? ActiveNewSutName =>
+            CurrentNewPath is not null ? _newMeta.SutName : _oldMeta.SutName;
+
+        public void SetOldPath(string? oldPath)
         {
             CurrentOldPath = oldPath;
+            _oldMeta = ComputeFileMetadata(oldPath);
+        }
+
+        public void SetNewPath(string? newPath)
+        {
             CurrentNewPath = newPath;
+            _newMeta = ComputeFileMetadata(newPath);
+        }
+
+        public void ResetForGitHeader(string? oldPath, string? newPath)
+        {
+            SetOldPath(oldPath);
+            SetNewPath(newPath);
             RenameFromPath = null;
             CurrentNewLine = 0;
             _deletedFileRecorded = false;
@@ -608,7 +664,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
 
             if (newPath is not null)
             {
-                CurrentNewPath = newPath;
+                SetNewPath(newPath);
                 AllPaths.Add(newPath);
             }
         }
@@ -658,7 +714,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             }
         }
 
-        public void TrackAddedTestLine(string path, int? line, string content)
+        public void TrackAddedTestLine(string path, DiffTestIntegrityAnalyzer.FileKind fileKind, int? line, string content)
         {
             if (_pendingTestPath is not null && !string.Equals(_pendingTestPath, path, StringComparison.OrdinalIgnoreCase))
             {
@@ -666,6 +722,7 @@ public sealed partial class DiffRatchetStageGate : IStageGate
             }
 
             _pendingTestPath = path;
+            _pendingTestFileKind = fileKind;
             _pendingTestLines.Add((line, content));
         }
 
@@ -673,12 +730,35 @@ public sealed partial class DiffRatchetStageGate : IStageGate
         {
             if (_pendingTestPath is not null && _pendingTestLines.Count > 0)
             {
-                DiffTestIntegrityAnalyzer.AnalyzeAddedTestBodies(_pendingTestPath, _pendingTestLines, Findings);
+                DiffTestIntegrityAnalyzer.AnalyzeAddedTestBodies(_pendingTestPath, _pendingTestFileKind, _pendingTestLines, Findings);
             }
 
             _pendingTestPath = null;
+            _pendingTestFileKind = DiffTestIntegrityAnalyzer.FileKind.Other;
             _pendingTestLines.Clear();
         }
+
+        private static FileMetadata ComputeFileMetadata(string? path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return default;
+            }
+
+            ReadOnlySpan<char> span = path.AsSpan();
+            ReadOnlySpan<char> fileName = Path.GetFileName(span);
+            DiffTestIntegrityAnalyzer.FileKind kind = DiffTestIntegrityAnalyzer.ClassifyFileKind(fileName);
+            bool isGitAttrs = fileName.Equals(".gitattributes", StringComparison.OrdinalIgnoreCase);
+            bool isTestFile = DiffTestIntegrityAnalyzer.IsTestFile(span, fileName, kind);
+            string? sutName = isTestFile ? DiffTestIntegrityAnalyzer.ExtractSutName(fileName, kind) : null;
+            return new FileMetadata(kind, isTestFile, isGitAttrs, sutName);
+        }
+
+        private readonly record struct FileMetadata(
+            DiffTestIntegrityAnalyzer.FileKind Kind,
+            bool IsTestFile,
+            bool IsGitAttributes,
+            string? SutName);
 
         public void RecordSuppressionAdd(string? path, string check, string token, int? line)
         {

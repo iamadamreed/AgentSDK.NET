@@ -19,6 +19,10 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
 {
     private const int MaxFrameBytes = 1024 * 1024;
     private static readonly TimeSpan s_maxCheckTimeout = TimeSpan.FromSeconds(3);
+    private static readonly NullBufferWriter s_nullBufferWriter = new();
+
+    [ThreadStatic]
+    private static Utf8JsonWriter? t_jsonWriter;
 
     private readonly LoopbackSocketServer _server;
     private readonly KeyValuePair<string, byte[]?>[] _protectedBaselines;
@@ -107,14 +111,26 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         NetworkStream stream = new(client, ownsSocket: false);
         await using (stream.ConfigureAwait(false))
         {
-            await WriteFrameAsync(stream, SerializeEvent(hookEvent), ct).ConfigureAwait(false);
-            byte[]? responseBytes = await ReadLineAsync(stream, ct).ConfigureAwait(false);
-            if (responseBytes is null)
+            await WriteJsonLineAsync(stream, hookEvent, static (writer, ev) => WriteEventJson(writer, ev), ct)
+                .ConfigureAwait(false);
+            PipeReader reader = PipeReader.Create(stream, new StreamPipeReaderOptions(leaveOpen: true));
+            try
             {
-                return ToolHookVerdict.Deny("Hook shim closed the connection without returning a verdict.");
-            }
+                (bool hasLine, ToolHookVerdict verdict) = await ReadAndParseLineAsync(
+                    reader,
+                    static (in line) => DeserializeVerdict(in line),
+                    ct).ConfigureAwait(false);
+                if (!hasLine)
+                {
+                    return ToolHookVerdict.Deny("Hook shim closed the connection without returning a verdict.");
+                }
 
-            return DeserializeVerdict(responseBytes);
+                return verdict;
+            }
+            finally
+            {
+                await reader.CompleteAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -133,8 +149,8 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
             return ToolHookVerdict.Deny("Unsupported hook event type.");
         }
 
-        List<string> tampered = DetectTamperedFiles();
-        if (tampered.Count > 0)
+        List<string>? tampered = DetectTamperedFiles();
+        if (tampered is not null)
         {
             return ToolHookVerdict.Deny("Protected file integrity check failed.", tampered);
         }
@@ -162,36 +178,36 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
 
     internal static byte[] SerializeEvent(ToolHookEvent hookEvent)
     {
-        ArrayBufferWriter<byte> buffer = new(128);
-        using (Utf8JsonWriter writer = new(buffer))
+        using PooledBufferWriter buffer = new(128);
+        WriteJsonWithReusableWriter(buffer, hookEvent, static (writer, ev) => WriteEventJson(writer, ev));
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteEventJson(Utf8JsonWriter writer, ToolHookEvent hookEvent)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("eventType"u8, hookEvent.EventType);
+        if (hookEvent.ToolName is not null)
         {
-            writer.WriteStartObject();
-            writer.WriteString("eventType"u8, hookEvent.EventType);
-            if (hookEvent.ToolName is not null)
-            {
-                writer.WriteString("toolName"u8, hookEvent.ToolName);
-            }
-
-            if (hookEvent.ToolCallId is not null)
-            {
-                writer.WriteString("toolCallId"u8, hookEvent.ToolCallId);
-            }
-
-            if (hookEvent.InputJson is not null)
-            {
-                writer.WriteString("inputJson"u8, hookEvent.InputJson);
-            }
-
-            if (hookEvent.OutputJson is not null)
-            {
-                writer.WriteString("outputJson"u8, hookEvent.OutputJson);
-            }
-
-            writer.WriteEndObject();
-            writer.Flush();
+            writer.WriteString("toolName"u8, hookEvent.ToolName);
         }
 
-        return buffer.WrittenMemory.ToArray();
+        if (hookEvent.ToolCallId is not null)
+        {
+            writer.WriteString("toolCallId"u8, hookEvent.ToolCallId);
+        }
+
+        if (hookEvent.InputJson is not null)
+        {
+            writer.WriteString("inputJson"u8, hookEvent.InputJson);
+        }
+
+        if (hookEvent.OutputJson is not null)
+        {
+            writer.WriteString("outputJson"u8, hookEvent.OutputJson);
+        }
+
+        writer.WriteEndObject();
     }
 
     internal static ToolHookEvent? DeserializeEvent(ReadOnlySpan<byte> utf8Json)
@@ -199,56 +215,7 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         try
         {
             Utf8JsonReader reader = new(utf8Json);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            {
-                return null;
-            }
-
-            string? eventType = null;
-            string? toolName = null;
-            string? toolCallId = null;
-            string? inputJson = null;
-            string? outputJson = null;
-
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-            {
-                if (reader.TokenType != JsonTokenType.PropertyName)
-                {
-                    return null;
-                }
-
-                if (reader.ValueTextEquals("eventType"u8))
-                {
-                    eventType = ReadNullableString(ref reader);
-                }
-                else if (reader.ValueTextEquals("toolName"u8))
-                {
-                    toolName = ReadNullableString(ref reader);
-                }
-                else if (reader.ValueTextEquals("toolCallId"u8))
-                {
-                    toolCallId = ReadNullableString(ref reader);
-                }
-                else if (reader.ValueTextEquals("inputJson"u8))
-                {
-                    inputJson = ReadNullableString(ref reader);
-                }
-                else if (reader.ValueTextEquals("outputJson"u8))
-                {
-                    outputJson = ReadNullableString(ref reader);
-                }
-                else
-                {
-                    if (!reader.Read())
-                    {
-                        return null;
-                    }
-
-                    reader.Skip();
-                }
-            }
-
-            return eventType is null ? null : new ToolHookEvent(eventType, toolName, toolCallId, inputJson, outputJson);
+            return DeserializeEventCore(ref reader);
         }
         catch (JsonException)
         {
@@ -256,35 +223,102 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         }
     }
 
-    internal static byte[] SerializeVerdict(ToolHookVerdict verdict)
+    internal static ToolHookEvent? DeserializeEvent(in ReadOnlySequence<byte> utf8Json)
     {
-        ArrayBufferWriter<byte> buffer = new(128);
-        using (Utf8JsonWriter writer = new(buffer))
+        try
         {
-            writer.WriteStartObject();
-            writer.WriteBoolean("allowed"u8, verdict.Allowed);
-            if (verdict.Reason is not null)
-            {
-                writer.WriteString("reason"u8, verdict.Reason);
-            }
+            Utf8JsonReader reader = new(utf8Json);
+            return DeserializeEventCore(ref reader);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
-            if (verdict.TamperedFiles is not null && verdict.TamperedFiles.Count > 0)
-            {
-                writer.WritePropertyName("tamperedFiles"u8);
-                writer.WriteStartArray();
-                foreach (string file in verdict.TamperedFiles)
-                {
-                    writer.WriteStringValue(file);
-                }
-
-                writer.WriteEndArray();
-            }
-
-            writer.WriteEndObject();
-            writer.Flush();
+    private static ToolHookEvent? DeserializeEventCore(ref Utf8JsonReader reader)
+    {
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            return null;
         }
 
-        return buffer.WrittenMemory.ToArray();
+        string? eventType = null;
+        string? toolName = null;
+        string? toolCallId = null;
+        string? inputJson = null;
+        string? outputJson = null;
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return null;
+            }
+
+            if (reader.ValueTextEquals("eventType"u8))
+            {
+                eventType = ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals("toolName"u8))
+            {
+                toolName = ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals("toolCallId"u8))
+            {
+                toolCallId = ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals("inputJson"u8))
+            {
+                inputJson = ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals("outputJson"u8))
+            {
+                outputJson = ReadNullableString(ref reader);
+            }
+            else
+            {
+                if (!reader.Read())
+                {
+                    return null;
+                }
+
+                reader.Skip();
+            }
+        }
+
+        return eventType is null ? null : new ToolHookEvent(eventType, toolName, toolCallId, inputJson, outputJson);
+    }
+
+    internal static byte[] SerializeVerdict(ToolHookVerdict verdict)
+    {
+        using PooledBufferWriter buffer = new(128);
+        WriteJsonWithReusableWriter(buffer, verdict, static (writer, v) => WriteVerdictJson(writer, v));
+        return buffer.WrittenSpan.ToArray();
+    }
+
+    private static void WriteVerdictJson(Utf8JsonWriter writer, ToolHookVerdict verdict)
+    {
+        writer.WriteStartObject();
+        writer.WriteBoolean("allowed"u8, verdict.Allowed);
+        if (verdict.Reason is not null)
+        {
+            writer.WriteString("reason"u8, verdict.Reason);
+        }
+
+        if (verdict.TamperedFiles is not null && verdict.TamperedFiles.Count > 0)
+        {
+            writer.WritePropertyName("tamperedFiles"u8);
+            writer.WriteStartArray();
+            foreach (string file in verdict.TamperedFiles)
+            {
+                writer.WriteStringValue(file);
+            }
+
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndObject();
     }
 
     internal static ToolHookVerdict DeserializeVerdict(ReadOnlySpan<byte> utf8Json)
@@ -292,53 +326,7 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         try
         {
             Utf8JsonReader reader = new(utf8Json);
-            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
-            {
-                return ToolHookVerdict.Deny("Malformed hook verdict payload.");
-            }
-
-            bool? allowed = null;
-            string? reason = null;
-            List<string>? tampered = null;
-
-            while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
-            {
-                if (reader.TokenType != JsonTokenType.PropertyName)
-                {
-                    return ToolHookVerdict.Deny("Malformed hook verdict payload.");
-                }
-
-                if (reader.ValueTextEquals("allowed"u8))
-                {
-                    if (!reader.Read() || reader.TokenType is not (JsonTokenType.True or JsonTokenType.False))
-                    {
-                        return ToolHookVerdict.Deny("Malformed hook verdict payload.");
-                    }
-
-                    allowed = reader.GetBoolean();
-                }
-                else if (reader.ValueTextEquals("reason"u8))
-                {
-                    reason = ReadNullableString(ref reader);
-                }
-                else if (reader.ValueTextEquals("tamperedFiles"u8))
-                {
-                    tampered = ReadOptionalStringArray(ref reader);
-                }
-                else
-                {
-                    if (!reader.Read())
-                    {
-                        return ToolHookVerdict.Deny("Malformed hook verdict payload.");
-                    }
-
-                    reader.Skip();
-                }
-            }
-
-            return allowed is { } isAllowed
-                ? new ToolHookVerdict(isAllowed, reason, tampered)
-                : ToolHookVerdict.Deny("Malformed hook verdict payload.");
+            return DeserializeVerdictCore(ref reader);
         }
         catch (JsonException)
         {
@@ -346,9 +334,107 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         }
     }
 
+    internal static ToolHookVerdict DeserializeVerdict(in ReadOnlySequence<byte> utf8Json)
+    {
+        try
+        {
+            Utf8JsonReader reader = new(utf8Json);
+            return DeserializeVerdictCore(ref reader);
+        }
+        catch (JsonException)
+        {
+            return ToolHookVerdict.Deny("Malformed hook verdict JSON.");
+        }
+    }
+
+    private static ToolHookVerdict DeserializeVerdictCore(ref Utf8JsonReader reader)
+    {
+        if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+        {
+            return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+        }
+
+        bool? allowed = null;
+        string? reason = null;
+        List<string>? tampered = null;
+
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+            }
+
+            if (reader.ValueTextEquals("allowed"u8))
+            {
+                if (!reader.Read() || reader.TokenType is not (JsonTokenType.True or JsonTokenType.False))
+                {
+                    return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+                }
+
+                allowed = reader.GetBoolean();
+            }
+            else if (reader.ValueTextEquals("reason"u8))
+            {
+                reason = ReadNullableString(ref reader);
+            }
+            else if (reader.ValueTextEquals("tamperedFiles"u8))
+            {
+                tampered = ReadOptionalStringArray(ref reader);
+            }
+            else
+            {
+                if (!reader.Read())
+                {
+                    return ToolHookVerdict.Deny("Malformed hook verdict payload.");
+                }
+
+                reader.Skip();
+            }
+        }
+
+        return allowed is { } isAllowed
+            ? new ToolHookVerdict(isAllowed, reason, tampered)
+            : ToolHookVerdict.Deny("Malformed hook verdict payload.");
+    }
+
+    private static async Task WriteJsonLineAsync<TState>(
+        Stream stream,
+        TState state,
+        Action<Utf8JsonWriter, TState> writeAction,
+        CancellationToken ct)
+    {
+        using PooledBufferWriter buffer = new(128);
+        WriteJsonWithReusableWriter(buffer, state, writeAction);
+        Span<byte> nl = buffer.GetSpan(1);
+        nl[0] = (byte)'\n';
+        buffer.Advance(1);
+
+        await stream.WriteAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+        await stream.FlushAsync(ct).ConfigureAwait(false);
+    }
+
+    private static void WriteJsonWithReusableWriter<TState>(
+        PooledBufferWriter buffer,
+        TState state,
+        Action<Utf8JsonWriter, TState> writeAction)
+    {
+        Utf8JsonWriter writer = t_jsonWriter ??= new Utf8JsonWriter(buffer);
+        try
+        {
+            writer.Reset(buffer);
+            writeAction(writer, state);
+            writer.Flush();
+        }
+        finally
+        {
+            writer.Reset(s_nullBufferWriter);
+        }
+    }
+
     internal static async Task WriteFrameAsync(Stream stream, byte[] payload, CancellationToken ct)
     {
-        ArrayBufferWriter<byte> writer = new(payload.Length + 1);
+        using PooledBufferWriter writer = new(payload.Length + 1);
         writer.Write(payload);
         Span<byte> nl = writer.GetSpan(1);
         nl[0] = (byte)'\n';
@@ -371,59 +457,111 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         }
     }
 
-    private static async Task<byte[]?> ReadLineFromPipeAsync(PipeReader reader, CancellationToken ct)
+    private delegate T SequenceParser<out T>(in ReadOnlySequence<byte> line);
+
+    private static async Task<(bool HasLine, T Value)> ReadAndParseLineAsync<T>(
+        PipeReader reader,
+        SequenceParser<T> parser,
+        CancellationToken ct)
     {
         while (true)
         {
             ReadResult result = await reader.ReadAsync(ct).ConfigureAwait(false);
             ReadOnlySequence<byte> buffer = result.Buffer;
 
-            SequenceReader<byte> seqReader = new(buffer);
-            if (seqReader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+            if (TryParseLineFromBuffer(in buffer, result.IsCompleted, parser, out SequencePosition consumed, out bool hasLine, out bool exceeded, out T? value))
             {
-                if (line.Length > 0 && line.Slice(line.Length - 1, 1).FirstSpan[0] == (byte)'\r')
-                {
-                    line = line.Slice(0, line.Length - 1);
-                }
-
-                if (line.Length > MaxFrameBytes)
-                {
-                    reader.AdvanceTo(buffer.End);
-                    return null;
-                }
-
-                byte[] payload = line.IsEmpty ? [] : line.ToArray();
-                reader.AdvanceTo(seqReader.Position);
-                return payload;
-            }
-
-            if (buffer.Length > MaxFrameBytes + 1)
-            {
-                reader.AdvanceTo(buffer.End);
-                return null;
-            }
-
-            if (result.IsCompleted)
-            {
-                if (buffer.IsEmpty)
-                {
-                    reader.AdvanceTo(buffer.End);
-                    return null;
-                }
-
-                ReadOnlySequence<byte> tail = buffer;
-                if (tail.Length > 0 && tail.Slice(tail.Length - 1, 1).FirstSpan[0] == (byte)'\r')
-                {
-                    tail = tail.Slice(0, tail.Length - 1);
-                }
-
-                byte[] payload = tail.Length > MaxFrameBytes ? [] : tail.ToArray();
-                reader.AdvanceTo(buffer.End);
-                return tail.Length > MaxFrameBytes ? null : payload;
+                reader.AdvanceTo(consumed);
+                return exceeded ? (false, default!) : (hasLine, value!);
             }
 
             reader.AdvanceTo(buffer.Start, buffer.End);
         }
+    }
+
+    private static bool TryParseLineFromBuffer<T>(
+        in ReadOnlySequence<byte> buffer,
+        bool isCompleted,
+        SequenceParser<T> parser,
+        out SequencePosition consumed,
+        out bool hasLine,
+        out bool exceeded,
+        out T? value)
+    {
+        consumed = buffer.End;
+        hasLine = false;
+        exceeded = false;
+        value = default;
+
+        SequenceReader<byte> seqReader = new(buffer);
+        if (seqReader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+        {
+            line = TrimTrailingCarriageReturn(line);
+            if (line.Length > MaxFrameBytes)
+            {
+                exceeded = true;
+                return true;
+            }
+
+            value = parser(in line);
+            consumed = seqReader.Position;
+            hasLine = true;
+            return true;
+        }
+
+        if (buffer.Length > MaxFrameBytes + 1)
+        {
+            exceeded = true;
+            return true;
+        }
+
+        if (isCompleted)
+        {
+            if (buffer.IsEmpty)
+            {
+                return true;
+            }
+
+            ReadOnlySequence<byte> tail = TrimTrailingCarriageReturn(buffer);
+            if (tail.Length > MaxFrameBytes)
+            {
+                exceeded = true;
+                return true;
+            }
+
+            value = parser(in tail);
+            hasLine = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static ReadOnlySequence<byte> TrimTrailingCarriageReturn(ReadOnlySequence<byte> line)
+    {
+        if (line.Length == 0)
+        {
+            return line;
+        }
+
+        if (line.IsSingleSegment)
+        {
+            ReadOnlySpan<byte> span = line.FirstSpan;
+            return span[^1] == (byte)'\r' ? line.Slice(0, span.Length - 1) : line;
+        }
+
+        return line.Slice(line.Length - 1, 1).FirstSpan[0] == (byte)'\r'
+            ? line.Slice(0, line.Length - 1)
+            : line;
+    }
+
+    private static async Task<byte[]?> ReadLineFromPipeAsync(PipeReader reader, CancellationToken ct)
+    {
+        (bool hasLine, byte[]? payload) = await ReadAndParseLineAsync(
+            reader,
+            static (in line) => line.IsEmpty ? [] : line.ToArray(),
+            ct).ConfigureAwait(false);
+        return hasLine ? payload : null;
     }
 
     private static string? ReadNullableString(ref Utf8JsonReader reader)
@@ -498,38 +636,47 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
         return snapshots;
     }
 
-    private static byte[]? TryHashFile(string fullPath)
+    private static bool TryHashFile(string fullPath, Span<byte> destination)
     {
         if (!File.Exists(fullPath))
         {
-            return null;
+            return false;
         }
 
         using FileStream fs = new(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return SHA256.HashData(fs);
+        SHA256.HashData(fs, destination);
+        return true;
     }
 
-    private List<string> DetectTamperedFiles()
+    private static byte[]? TryHashFile(string fullPath)
     {
-        List<string> tampered = [];
+        byte[] digest = new byte[SHA256.HashSizeInBytes];
+        return TryHashFile(fullPath, digest) ? digest : null;
+    }
+
+    private List<string>? DetectTamperedFiles()
+    {
+        List<string>? tampered = null;
+        Span<byte> hashBuffer = stackalloc byte[SHA256.HashSizeInBytes];
+
         foreach (KeyValuePair<string, byte[]?> baseline in _protectedBaselines)
         {
-            byte[]? current;
+            bool exists;
             try
             {
-                current = TryHashFile(baseline.Key);
+                exists = TryHashFile(baseline.Key, hashBuffer);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                tampered.Add(baseline.Key);
+                (tampered ??= []).Add(baseline.Key);
                 continue;
             }
 
-            bool unchanged = (baseline.Value is null && current is null)
-                || (baseline.Value is not null && current is not null && CryptographicOperations.FixedTimeEquals(baseline.Value, current));
+            bool unchanged = (baseline.Value is null && !exists)
+                || (baseline.Value is not null && exists && CryptographicOperations.FixedTimeEquals(baseline.Value, hashBuffer));
             if (!unchanged)
             {
-                tampered.Add(baseline.Key);
+                (tampered ??= []).Add(baseline.Key);
             }
         }
 
@@ -603,18 +750,21 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
                     {
                         while (!ct.IsCancellationRequested)
                         {
-                            byte[]? line = await ReadLineFromPipeAsync(reader, ct).ConfigureAwait(false);
-                            if (line is null)
+                            (bool hasLine, ToolHookEvent? hookEvent) = await ReadAndParseLineAsync(
+                                reader,
+                                static (in line) => DeserializeEvent(in line),
+                                ct).ConfigureAwait(false);
+                            if (!hasLine)
                             {
                                 break;
                             }
 
-                            ToolHookEvent? hookEvent = DeserializeEvent(line);
                             ToolHookVerdict verdict = hookEvent is null
                                 ? ToolHookVerdict.Deny("Malformed hook event JSON.")
                                 : await EvaluateAsync(hookEvent, ct).ConfigureAwait(false);
 
-                            await WriteFrameAsync(stream, SerializeVerdict(verdict), ct).ConfigureAwait(false);
+                            await WriteJsonLineAsync(stream, verdict, static (writer, v) => WriteVerdictJson(writer, v), ct)
+                                .ConfigureAwait(false);
                         }
                     }
                     finally
@@ -627,5 +777,16 @@ public sealed class UnixSocketToolHookShim : IAsyncDisposable
             {
             }
         }
+    }
+
+    private sealed class NullBufferWriter : IBufferWriter<byte>
+    {
+        public void Advance(int count)
+        {
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0) => Memory<byte>.Empty;
+
+        public Span<byte> GetSpan(int sizeHint = 0) => Span<byte>.Empty;
     }
 }

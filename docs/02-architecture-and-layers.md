@@ -39,19 +39,23 @@ AgentSDK.NET/
 │   ├── coverage.settings.xml                # Merged hand-written Cobertura coverage filter
 │   ├── probes/                              # Milestone 0 live CLI probe harnesses
 │   └── scripts/                             # Dev skills sync/lock & GitHub label sync scripts
+├── gen/
+│   ├── AgentSdk.Identifiers.SourceGenerator/  # Roslyn generator packed into AgentSdk.Abstractions ([StronglyTypedId])
+│   ├── AgentSdk.Mcp.SourceGenerator/          # Roslyn generator packed into AgentSdk.Mcp ([GeneratedMcpToolPack])
+│   └── AgentSdk.BehaviorTree.SourceGenerator/ # Roslyn generator packed into AgentSdk.BehaviorTree ([GeneratedBehaviorTree])
 ├── src/
-│   ├── AgentSdk.Abstractions/               # Ring 0: ZERO external deps (contracts, events, value objects, errors)
+│   ├── AgentSdk.Abstractions/               # Ring 0: ZERO external deps (contracts, events, value objects, errors, bundled ID generator)
 │   ├── AgentSdk.Hosting.Processes/          # Ring 0: IProcessHost, LocalProcessHost, LineTransport, JsonRpcConnection
 │   ├── AgentSdk.Harness.Acp/                # Ring 0: Shared ACP v1 driver & connection base
 │   ├── AgentSdk.Harness.Antigravity/        # Ring 0: agy acp adapter
 │   ├── AgentSdk.Harness.Grok/               # Ring 0: grok agent stdio adapter
 │   ├── AgentSdk.Harness.Claude/             # Ring 0: claude stream-json adapter
-│   ├── AgentSdk.Mcp/                        # Ring 1: Worker HTTP MCP server, McpGateway proxy, 7 tool packs (incl. diagnostics/mcp_status)
+│   ├── AgentSdk.Mcp/                        # Ring 1: Worker HTTP MCP server, McpGateway proxy, 7 tool packs, bundled MCP tool generator
 │   ├── AgentSdk.Capabilities/               # Ring 1: Universal Agents, Skills, MCP specs, Tooling, importers & bundle materializer
 │   ├── AgentSdk.Session/                    # Ring 1: SessionFold, SessionRuntime actor, PermissionPolicy, DirectAgentClient
 │   ├── AgentSdk.StageGates/                 # Ring 1: IStageGate, build/test/diff/ratchet/schema/review/human gates
-│   ├── AgentSdk.Statechart/                 # Ring 1: Pure statechart engine, fluent DSL, JSON IR, BFS Path Checker
-│   ├── AgentSdk.WorkQueue/                  # Ring 1: IWorkQueue, IAgentGovernor, InMemoryWorkQueue, routing contracts
+│   ├── AgentSdk.BehaviorTree/               # Ring 1: Pure Behavior Tree engine, taint/gate verifier, blueprint renderer & bundled source generator
+│   ├── AgentSdk.WorkQueue/                  # Ring 1: IWorkQueue, IAgentGovernor, InMemoryWorkQueue, typed payloads & routing contracts
 │   ├── AgentSdk.Nats/                       # Ring 2 [Feature]: JetStream/KV/ObjStore/Core NATS, Governor, NatsAgentClient
 │   ├── AgentSdk.Worker/                     # Ring 2 [Feature]: Distributed host daemon, registrar, dispatcher, drain
 │   ├── AgentSdk.Serialization.Protobuf/     # Ring 2 [Feature]: Optional Protobuf v3 wire interop (agentsdk.*.v1)
@@ -66,7 +70,7 @@ AgentSDK.NET/
     ├── AgentSdk.Extensions.Tests/           # Extensions.AI & Extensions.DependencyInjection tests
     ├── AgentSdk.Harness.Tests/              # Shared HarnessConformanceSuite + 7 golden wire fixtures
     ├── AgentSdk.Session.Tests/              # SessionFold, actor, Yield-and-Hibernate, MCP & cache tests
-    ├── AgentSdk.Statechart.Tests/           # Engine, parallel/history, gates, BFS Path Checker, in-memory factory
+    ├── AgentSdk.BehaviorTree.Tests/         # Behavior Tree engine, parallel/cancel, taint/gate verifier, source gen & in-memory factory
     ├── AgentSdk.LiveProbes.Tests/           # Opt-in scratch-isolated live CLI conformance tests
     └── AgentSdk.Nats.Tests/                 # Ephemeral nats-server -js & Testcontainers.Nats integration tests
 ```
@@ -87,7 +91,7 @@ flowchart BT
     Caps["AgentSdk.Capabilities"]
     Session["AgentSdk.Session"]
     Gates["AgentSdk.StageGates"]
-    Chart["AgentSdk.Statechart"]
+    Bt["AgentSdk.BehaviorTree"]
     Queue["AgentSdk.WorkQueue"]
     Nats["AgentSdk.Nats (Feature)"]
     Worker["AgentSdk.Worker (Feature)"]
@@ -105,111 +109,52 @@ flowchart BT
     Caps --> Abs
     Session --> Proc & Mcp & Caps
     Gates --> Abs & Caps
-    Chart --> Abs
+    Bt --> Abs
     Queue --> Abs & Caps & Session
-    Nats --> Abs & Proc & Mcp & Gates & Session & Caps & Queue & Chart
+    Nats --> Abs & Proc & Mcp & Gates & Session & Caps & Queue & Bt
     Worker --> Nats & Proc & Mcp & Gates
     Proto --> Abs
     ExtAi --> Abs
     Testing --> Proc & Session
-    DI --> Session & Mcp & Caps & Gates & Chart & Queue
+    DI --> Session & Mcp & Caps & Gates & Bt & Queue
 ```
 
 | Package | Allowed Project/Package Dependencies | Forbidden Dependencies (CI Fail) |
 |---|---|---|
-| `AgentSdk.Abstractions` | BCL only | Any `NATS.*`, `Protobuf`, DI, ASP.NET, concrete harnesses |
-| `AgentSdk.Hosting.Processes` | `Abstractions` | `NATS.*`, `Session`, `Statechart`, concrete harnesses |
+| `AgentSdk.Abstractions` | BCL only (+ bundled `AgentSdk.Identifiers.SourceGenerator` analyzer, `PrivateAssets="all"`) | Any `NATS.*`, `Protobuf`, DI, ASP.NET, concrete harnesses |
+| `AgentSdk.Hosting.Processes` | `Abstractions` | `NATS.*`, `Session`, `BehaviorTree`, concrete harnesses |
 | `AgentSdk.Harness.Acp` | `Abstractions`, `Hosting.Processes` | `NATS.*`, `Session`, `Antigravity`, `Grok`, `Claude` |
 | `AgentSdk.Harness.{Antigravity,Grok}` | `Abstractions`, `Hosting.Processes`, `Harness.Acp` | `NATS.*`, `Session`, sibling harnesses |
 | `AgentSdk.Harness.Claude` | `Abstractions`, `Hosting.Processes` | `NATS.*`, `Session`, `Harness.Acp`, sibling harnesses |
-| `AgentSdk.Mcp` | `Abstractions` (+ BCL HTTP listener) | `NATS.*`, concrete harnesses, `Worker` |
+| `AgentSdk.Mcp` | `Abstractions` (+ BCL HTTP listener & bundled `AgentSdk.Mcp.SourceGenerator` analyzer, `PrivateAssets="all"`) | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Capabilities` | `Abstractions` | `NATS.*`, EF Core/DB drivers, concrete harnesses |
 | `AgentSdk.Session` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Capabilities` | `NATS.*`, `Protobuf`, concrete harnesses |
 | `AgentSdk.StageGates` | `Abstractions`, `Capabilities` | `NATS.*`, concrete harnesses |
-| `AgentSdk.Statechart` | `Abstractions` | `NATS.*`, `Hosting.Processes`, `Session`, I/O libraries |
+| `AgentSdk.BehaviorTree` | `Abstractions` (+ bundled `AgentSdk.BehaviorTree.SourceGenerator` analyzer, `PrivateAssets="all"`) | `NATS.*`, `Hosting.Processes`, `Session`, I/O libraries |
 | `AgentSdk.WorkQueue` | `Abstractions`, `Capabilities`, `Session` | `NATS.*`, concrete harnesses |
-| `AgentSdk.Nats` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `Capabilities`, `StageGates`, `WorkQueue`, `Statechart`, `NATS.Net`, `NATS.Jwt`, `NATS.NKeys` | Concrete harnesses (`Claude`/`Agy`/`Grok`), `Protobuf` |
-| `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Capabilities`, `Session`, `StageGates`, `Statechart`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
+| `AgentSdk.Nats` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Session`, `Capabilities`, `StageGates`, `WorkQueue`, `BehaviorTree`, `NATS.Net`, `NATS.Jwt`, `NATS.NKeys` | Concrete harnesses (`Claude`/`Agy`/`Grok`), `Protobuf` |
+| `AgentSdk.Worker` | `Abstractions`, `Hosting.Processes`, `Mcp`, `Capabilities`, `Session`, `StageGates`, `BehaviorTree`, `WorkQueue`, `Nats` | Hardcoded concrete harnesses (resolved via `IEnumerable<IHarnessDriver>`) |
 | `AgentSdk.Serialization.Protobuf` | `Abstractions`, `Google.Protobuf` | `NATS.*`, concrete harnesses, `Worker` |
 | `AgentSdk.Extensions.AI` | `Abstractions`, `Microsoft.Extensions.AI.Abstractions` | `NATS.*`, concrete harnesses, `Worker` |
-| `AgentSdk.Extensions.DependencyInjection` | `Abstractions`, `Hosting.Processes`, `Session`, `Mcp`, `Capabilities`, `StageGates`, `Statechart`, `WorkQueue` (+ `Microsoft.Extensions.DependencyInjection.Abstractions` on `net10.0`) | `NATS.*`, `Protobuf`, concrete harnesses, `Worker` |
+| `AgentSdk.Extensions.DependencyInjection` | `Abstractions`, `Hosting.Processes`, `Session`, `Mcp`, `Capabilities`, `StageGates`, `BehaviorTree`, `WorkQueue` (+ `Microsoft.Extensions.DependencyInjection.Abstractions` on `net10.0`) | `NATS.*`, `Protobuf`, concrete harnesses, `Worker` |
 | `AgentSdk.Testing` | `Abstractions`, `Hosting.Processes`, `Session` | `NATS.*`, concrete harnesses, test frameworks |
 
 ---
 
 ## 3. Core Value Objects & Exception Hierarchy
 
-### 3.1 Strongly-Typed Identifiers
+### 3.1 Strongly-Typed Identifiers & Source-Generated Wire Serialization
 
-Every identifier that may appear in a NATS subject token, JetStream stream name, KV key, or directory slot is validated at construction time (`^[A-Za-z0-9_-]{1,64}$`). Invalid IDs fail immediately at the type boundary and can never inject wildcards (`.` / `*` / `>`) or path traversal characters.
+Every identifier that may appear in a NATS subject token, JetStream stream name, KV key, or directory slot is annotated with **`[StronglyTypedId]`** (`AgentSdk.Abstractions.Identifiers.StronglyTypedIdAttribute`, `ValidateIdentifier = true` by default) and generated at compile time by `gen/AgentSdk.Identifiers.SourceGenerator`:
 
-```csharp
-namespace AgentSdk.Abstractions.Identifiers;
+- Validated at construction time (`^[A-Za-z0-9_-]{1,64}$`). Invalid IDs fail immediately at the type boundary and can never inject wildcards (`.` / `*` / `>`) or path traversal characters.
+- Compact **bare-string JSON** wire format (both object values and dictionary keys via `ReadAsPropertyName`/`WriteAsPropertyName`) using the shared NativeAOT-safe generic `StronglyTypedIdJsonConverter<TId>` backed by `IStronglyTypedId<TSelf>` and zero-alloc `TryParseUtf8(ReadOnlySpan<byte>, out TSelf)` (returning cached static singletons for `AgentProviderId`).
+- Implements `IStronglyTypedId<T>`, `ISpanParsable<T>`, `ISpanFormattable`, and `IUtf8SpanFormattable` with zero reflection and SIMD `SearchValues` validation in `IdentifierGuard` (`IsValid` / `IsValidUtf8`).
+- If a `[StronglyTypedId]` type is serialized by a `JsonSerializerContext` in the **same compilation**, Roslyn emits diagnostic **`AGID002`** unless `[JsonConverter(typeof(StronglyTypedIdJsonConverter<MyId>))]` is placed directly on the struct (because `System.Text.Json`'s source generator runs in parallel and cannot observe generated attributes).
+- `AgentSdkJsonContext` keeps `Options.Converters.Count == 0` (property-level `[JsonConverter]` on `SessionSnapshot.AdmittedSendKeys` with pooled `ArrayPool<string>` sorting) so STJ enables `CanUseSerializeHandler == true` across core DTOs; `SystemTextJsonAgentSerializer` sets `SkipValidation = true`, caches default type info via `DefaultTypeInfoCache<T>`, and pools a `[ThreadStatic] Utf8JsonWriter`.
+- Hot return/envelope types `TimestampedLine` and `ToolPermissionDecision` are `[StructLayout(LayoutKind.Auto)] readonly record struct`s to eliminate per-line and per-permission-check heap allocations.
 
-public static class IdentifierGuard
-{
-    public const int MaxLength = 64;
-
-    public static string Validate(string value, string paramName)
-    {
-        if (string.IsNullOrEmpty(value) || value.Length > MaxLength)
-            throw new ArgumentException($"{paramName} must be 1..{MaxLength} characters.", paramName);
-
-        foreach (var ch in value)
-        {
-            var valid = ch is '-' or '_'
-                || ch is >= '0' and <= '9'
-                || ch is >= 'a' and <= 'z'
-                || ch is >= 'A' and <= 'Z';
-            if (!valid)
-                throw new ArgumentException(
-                    $"{paramName} '{value}' may contain only ASCII letters, digits, '-' and '_'.", paramName);
-        }
-
-        return value;
-    }
-}
-
-public readonly record struct SessionId(string Value)
-{
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-
-public readonly record struct RunId(string Value)
-{
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-
-public readonly record struct WorkerId(string Value)
-{
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-
-public readonly record struct ClientId(string Value)
-{
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-
-public readonly record struct AccountId(string Value)
-{
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-
-public readonly record struct AgentProviderId(string Value)
-{
-    public static readonly AgentProviderId Claude = new("claude");
-    public static readonly AgentProviderId Antigravity = new("antigravity");
-    public static readonly AgentProviderId Grok = new("grok");
-
-    public string Value { get; } = IdentifierGuard.Validate(Value, nameof(Value));
-    public override string ToString() => Value;
-}
-```
+Built-in `[StronglyTypedId]` types: `SessionId`, `RunId`, `WorkerId`, `ClientId`, `AccountId`, and `AgentProviderId` (with static constants `Claude`, `Antigravity`, and `Grok`).
 
 ### 3.2 Exception Hierarchy
 

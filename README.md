@@ -21,7 +21,7 @@ AgentSDK.NET runs the coding-agent CLIs you already have and gives your app type
 - 💤 **Pay no RAM for idle agents.** Sleeping sessions use `0 MB`. Resume or fork them later and keep the prompt cache working for you.
 - 🛡️ **Put checks in code, not prompts.** Use build, test, and lockfile-admission gates, SHA-256 CLI pinning, guarded workflows, cross-model review, and OS sandboxing.
 - 🚀 **Go from laptop to fleet.** Start with no broker. Add zero-trust NATS (Auth Callout & edge leaf nodes) when you need more machines, and Protobuf when you need other languages.
-- ⚡ **Feel at home in .NET.** Every package is NativeAOT-compatible, and any agent can act as a `Microsoft.Extensions.AI` `IChatClient`.
+- ⚡ **Feel at home in .NET.** NativeAOT-compatible across all 18 packages, with 3 bundled Roslyn source generators (`[StronglyTypedId]`, `[GeneratedMcpToolPack]`, `[GeneratedBehaviorTree]`), stack-first `Span<T>` hot paths, and `Microsoft.Extensions.AI` `IChatClient` support.
 
 ## 60-second quickstart
 
@@ -140,7 +140,7 @@ Install only what you need. Dependencies point inward, and the core never depend
 
 | Ring | Package | What it gives you |
 |---|---|---|
-| **0 · Core** | `AgentSdk.Abstractions` | Contracts, events, IDs, and errors |
+| **0 · Core** | `AgentSdk.Abstractions` | Contracts, events, bare-string `[StronglyTypedId]` IDs (`IStronglyTypedId<TSelf>`, `TryParseUtf8`, bundled generator), fast-path STJ serializer (`CanUseSerializeHandler`), and errors |
 | | `AgentSdk.Hosting.Processes` | Process hosting, containment, OS sandboxing, crash recovery, SHA-256 CLI pinning, hook shim & credential-swap proxy |
 | | `AgentSdk.Harness.Claude` | Claude Code driver |
 | | `AgentSdk.Harness.Antigravity` | Antigravity driver |
@@ -148,15 +148,15 @@ Install only what you need. Dependencies point inward, and the core never depend
 | | `AgentSdk.Harness.Acp` | Shared base for ACP drivers |
 | **1 · Building blocks** | `AgentSdk.Session` | Local client, sessions, and in-memory storage |
 | | `AgentSdk.Capabilities` | Portable agents, skills, MCP specs, tool policies, status probes & cache-safe tail context |
-| | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), secure gateway & NATS tunneling hooks |
+| | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), `[GeneratedMcpToolPack]` generator, zero-transcoding `SseParser`, dictionary dispatch fast path & zero-DOM RPC scanner |
 | | `AgentSdk.StageGates` | Build/test, diff-ratchet, lockfile admission, schema, cross-model review, human-approval, `UndoWindow` & triage gates |
-| | `AgentSdk.Statechart` | Guarded workflows with static path checking |
-| | `AgentSdk.WorkQueue` | Priority queues, budgets, and subagent limits |
+| | `AgentSdk.BehaviorTree` | Deterministic Behavior Tree composite workflows, zero-alloc `readonly record struct` results/cursors, taint/gate verifier, and bundled Roslyn source generator (`0 B` generated fold) |
+| | `AgentSdk.WorkQueue` | Priority queues, typed `WorkItemPayloadSerializer` (`ReadOnlySpan<byte>`), zero-alloc `GovernanceAuthToken.TryVerify`, budgets, and subagent limits |
 | **2 · Add-ons** | `AgentSdk.Extensions.DependencyInjection` | `AddAgentSdk()` and `AddHarnessDriver()` |
 | | `AgentSdk.Extensions.AI` | `IChatClient` adapter |
-| | `AgentSdk.Nats` | Distributed sessions (`<P>_EVENTS`), KV/Object Store, queues, ADR-51 schedules, immutable `pbver` versions, Auth Callout & edge leaves |
+| | `AgentSdk.Nats` | Distributed sessions (`<P>_EVENTS`), `AgentNatsSerializer<T>` direct buffer-writer codec, `CanUseSerializeHandler` `NatsJsonContext`, KV/Object Store, queues, ADR-51 schedules, immutable `pbver` versions, Auth Callout & edge leaves |
 | | `AgentSdk.Worker` | Worker daemon for fleet machines |
-| | `AgentSdk.Serialization.Protobuf` | Protobuf v3 messages for other languages |
+| | `AgentSdk.Serialization.Protobuf` | Zero-reflection Protobuf v3 wire interop with single-pass span encoding/decoding for hot events |
 | | `AgentSdk.Testing` | Fakes, in-memory harness, and fault injection |
 
 </details>
@@ -180,8 +180,9 @@ Install only what you need. Dependencies point inward, and the core never depend
 | [08 · Integration patterns](docs/08-integration-patterns-and-roadmap.md) | Three reference designs and the roadmap |
 | [09 · Developer tooling](docs/09-dev-tooling-skills-and-best-practices.md) | Build, test, and packaging conventions |
 | [09b · Testing & pin-bump workflow](docs/09-testing-and-verification.md) | SHA-256 CLI pin-bump re-probe checklist & offline toolchain presets |
-| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed) and verified test baseline |
+| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed), `1,464` passing tests, `18` packages + `3` bundled Roslyn generators & benchmarks |
 | [ADR 0001](docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md) | Why we adopted or skipped upstream SDKs |
+| [ADR 0002](docs/adr/0002-behavior-tree-composites-and-source-generation.md) | Why we replaced raw statecharts with Behavior Tree composites and source generation |
 | [Templates](templates/README.md) | [Chat gateway](templates/chat-gateway-mcp-bridge/README.md) and [issue-to-PR factory](templates/issue-to-pr-factory/README.md) |
 | [Observability](deploy/observability/README.md) | OpenTelemetry, Prometheus alerts, and Grafana dashboard |
 | [Engineering rules](CLAUDE.md) | Standing rules for contributors and coding agents |

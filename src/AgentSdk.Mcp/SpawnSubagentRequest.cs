@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -8,7 +10,7 @@ namespace AgentSdk.Mcp;
 /// <param name="ArtifactRefs">Optional artifact names referenced by the child run.</param>
 /// <param name="Branch">Optional git branch for isolated workspace execution.</param>
 public sealed record SpawnSubagentRequest(
-    string Agent,
-    string Brief,
-    IReadOnlyList<string>? ArtifactRefs = null,
-    string? Branch = null);
+    [property: JsonPropertyOrder(0)] string Agent,
+    [property: JsonPropertyOrder(3)] string Brief,
+    [property: JsonPropertyOrder(1)] IReadOnlyList<string>? ArtifactRefs = null,
+    [property: JsonPropertyOrder(2)] string? Branch = null);

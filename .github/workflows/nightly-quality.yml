@@ -48,12 +48,12 @@ jobs:
       - name: Run full test suite with Cobertura coverage
         run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --coverage --coverage-output-format cobertura --coverage-settings eng/coverage.settings.xml --timeout 5m
 
-      - name: Run Stryker mutation testing (AgentSdk.Statechart)
-        working-directory: tests/AgentSdk.Statechart.Tests
+      - name: Run Stryker mutation testing (AgentSdk.BehaviorTree)
+        working-directory: tests/AgentSdk.BehaviorTree.Tests
         run: |
           dotnet stryker \
             --test-runner mtp \
-            --project AgentSdk.Statechart.csproj \
+            --project AgentSdk.BehaviorTree.csproj \
             --target-framework net10.0 \
             --output ../../StrykerOutput \
             --reporter json --reporter html

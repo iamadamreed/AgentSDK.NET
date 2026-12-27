@@ -1,8 +1,7 @@
-using System.Buffers;
-using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Security;
+using Microsoft.IO;
 using ModelContextProtocol.Protocol;
 
 namespace AgentSdk.Mcp;
@@ -12,80 +11,44 @@ internal static class WorkerToolPackDispatcher
     private const string YieldWaitSuffix = "End turn cleanly now.";
     private const string EmptyObjectSchema = """{"additionalProperties":false,"properties":{},"type":"object"}""";
 
-    private const string BroadcastStatusSchema =
-        """{"additionalProperties":false,"properties":{"progressPct":{"maximum":100,"minimum":0,"type":"integer"},"status":{"type":"string"},"summary":{"type":"string"}},"required":["status","summary"],"type":"object"}""";
-
-    private const string SendMessageSchema =
-        """{"additionalProperties":false,"properties":{"content":{"type":"string"},"to":{"type":"string"},"urgent":{"default":false,"type":"boolean"}},"required":["to","content"],"type":"object"}""";
-
-    private const string SpawnSubagentSchema =
-        """{"additionalProperties":false,"properties":{"agent":{"type":"string"},"artifactRefs":{"items":{"type":"string"},"type":"array"},"branch":{"type":"string"},"brief":{"type":"string"}},"required":["agent","brief"],"type":"object"}""";
-
-    private const string ForkSubagentSchema =
-        """{"additionalProperties":false,"properties":{"branchName":{"type":"string"},"taskPrompt":{"type":"string"}},"required":["branchName","taskPrompt"],"type":"object"}""";
-
-    private const string SpawnParallelSchema =
-        """{"additionalProperties":false,"properties":{"joinPolicy":{"enum":["all","quorum"],"type":"string"},"quorum":{"type":"integer"},"tasks":{"items":{"additionalProperties":false,"properties":{"agent":{"type":"string"},"artifactRefs":{"items":{"type":"string"},"type":"array"},"brief":{"type":"string"},"fork":{"default":false,"type":"boolean"}},"required":["agent","brief"],"type":"object"},"type":"array"}},"required":["tasks","joinPolicy"],"type":"object"}""";
-
-    private const string AwaitSubagentsSchema =
-        """{"additionalProperties":false,"properties":{"childIds":{"items":{"type":"string"},"type":"array"}},"required":["childIds"],"type":"object"}""";
-
-    private const string AskHumanSchema =
-        """{"additionalProperties":false,"properties":{"allowFreeText":{"default":true,"type":"boolean"},"options":{"items":{"additionalProperties":false,"properties":{"description":{"type":"string"},"id":{"type":"string"},"label":{"type":"string"}},"required":["id","label"],"type":"object"},"type":"array"},"question":{"type":"string"}},"required":["question"],"type":"object"}""";
-
-    private const string SubmitPlanSchema =
-        """{"additionalProperties":false,"properties":{"planMarkdown":{"type":"string"},"taskDagJson":{"type":"string"},"title":{"type":"string"}},"required":["title","planMarkdown"],"type":"object"}""";
-
-    private const string RequestApprovalSchema =
-        """{"additionalProperties":false,"properties":{"action":{"type":"string"},"detailsJson":{"type":"string"}},"required":["action","detailsJson"],"type":"object"}""";
-
-    private const string ChooseTransitionSchema =
-        """{"additionalProperties":false,"properties":{"payloadJson":{"type":"string"},"transitionEvent":{"type":"string"}},"required":["transitionEvent"],"type":"object"}""";
-
-    private const string WriteArtifactSchema =
-        """{"additionalProperties":false,"properties":{"content":{"type":"string"},"contentType":{"type":"string"},"name":{"type":"string"}},"required":["name","contentType","content"],"type":"object"}""";
-
-    private const string ReadArtifactSchema =
-        """{"additionalProperties":false,"properties":{"name":{"type":"string"}},"required":["name"],"type":"object"}""";
-
     // Pre-parsed canonical built-in tool descriptors cached once per process.
     private static readonly Tool[] s_collaborationTools =
     [
-        CreateTool("broadcast_status", "Publishes a latest-value status snapshot for this session.", BroadcastStatusSchema),
-        CreateTool("read_inbox", "Drains unread governed messages delivered to this session.", EmptyObjectSchema),
-        CreateTool("send_message", "Routes a governed message to another session or agent.", SendMessageSchema),
+        CreateCanonicalTool("broadcast_status", "Publishes a latest-value status snapshot for this session.", BuiltInMcpToolSchemas.BroadcastStatusInputSchemaJson),
+        CreateCanonicalTool("read_inbox", "Drains unread governed messages delivered to this session.", EmptyObjectSchema),
+        CreateCanonicalTool("send_message", "Routes a governed message to another session or agent.", BuiltInMcpToolSchemas.SendMessageInputSchemaJson),
     ];
 
     private static readonly Tool[] s_subagentTools =
     [
-        CreateTool("await_subagents", "Records a durable wait for child subagents and yields cleanly.", AwaitSubagentsSchema),
-        CreateTool("fork_subagent", "Forks the current session onto a new isolated branch.", ForkSubagentSchema),
-        CreateTool("spawn_parallel", "Enqueues multiple child subagents concurrently.", SpawnParallelSchema),
-        CreateTool("spawn_subagent", "Creates a fresh child subagent session for an agent package.", SpawnSubagentSchema),
+        CreateCanonicalTool("await_subagents", "Records a durable wait for child subagents and yields cleanly.", BuiltInMcpToolSchemas.AwaitSubagentsInputSchemaJson),
+        CreateCanonicalTool("fork_subagent", "Forks the current session onto a new isolated branch.", BuiltInMcpToolSchemas.ForkSubagentInputSchemaJson),
+        CreateCanonicalTool("spawn_parallel", "Enqueues multiple child subagents concurrently.", BuiltInMcpToolSchemas.SpawnParallelInputSchemaJson),
+        CreateCanonicalTool("spawn_subagent", "Creates a fresh child subagent session for an agent package.", BuiltInMcpToolSchemas.SpawnSubagentInputSchemaJson),
     ];
 
     private static readonly Tool[] s_humanGateTools =
     [
-        CreateTool("ask_human", "Asks a human responder a question and yields cleanly.", AskHumanSchema),
-        CreateTool("submit_plan", "Stores a plan artifact, requests approval, and yields cleanly.", SubmitPlanSchema),
-        CreateTool("request_approval", "Requests human approval for a sensitive action and yields cleanly.", RequestApprovalSchema),
+        CreateCanonicalTool("ask_human", "Asks a human responder a question and yields cleanly.", BuiltInMcpToolSchemas.AskHumanInputSchemaJson),
+        CreateCanonicalTool("submit_plan", "Stores a plan artifact, requests approval, and yields cleanly.", BuiltInMcpToolSchemas.SubmitPlanInputSchemaJson),
+        CreateCanonicalTool("request_approval", "Requests human approval for a sensitive action and yields cleanly.", BuiltInMcpToolSchemas.RequestApprovalInputSchemaJson),
     ];
 
-    private static readonly Tool[] s_statechartTools =
+    private static readonly Tool[] s_behaviorTreeTools =
     [
-        CreateTool("choose_transition", "Evaluates a guarded statechart transition synchronously.", ChooseTransitionSchema),
+        CreateCanonicalTool("choose_branch", "Evaluates a guarded Behavior Tree branch decision synchronously.", BuiltInMcpToolSchemas.ChooseBranchInputSchemaJson),
     ];
 
     private static readonly Tool[] s_artifactTools =
     [
-        CreateTool("write_artifact", "Persists a named handoff artifact in the current run scope.", WriteArtifactSchema),
-        CreateTool("read_artifact", "Reads a named artifact from the current run scope.", ReadArtifactSchema),
-        CreateTool("list_artifacts", "Lists all artifacts stored in the current run scope.", EmptyObjectSchema),
+        CreateCanonicalTool("write_artifact", "Persists a named handoff artifact in the current run scope.", BuiltInMcpToolSchemas.WriteArtifactInputSchemaJson),
+        CreateCanonicalTool("read_artifact", "Reads a named artifact from the current run scope.", BuiltInMcpToolSchemas.ReadArtifactInputSchemaJson),
+        CreateCanonicalTool("list_artifacts", "Lists all artifacts stored in the current run scope.", EmptyObjectSchema),
     ];
 
     private static readonly Tool[] s_diagnosticsTools =
     [
-        CreateTool("mcp_status", "Returns a diagnostics snapshot of MCP server status and registered upstreams.", EmptyObjectSchema),
+        CreateCanonicalTool("mcp_status", "Returns a diagnostics snapshot of MCP server status and registered upstreams.", EmptyObjectSchema),
     ];
 
     public static ListToolsResult BuildListToolsResult(
@@ -109,9 +72,9 @@ internal static class WorkerToolPackDispatcher
             tools.AddRange(s_humanGateTools);
         }
 
-        if (packs.Contains(WorkerMcpServer.StatechartPack))
+        if (packs.Contains(WorkerMcpServer.BehaviorTreePack))
         {
-            tools.AddRange(s_statechartTools);
+            tools.AddRange(s_behaviorTreeTools);
         }
 
         if (packs.Contains(WorkerMcpServer.ArtifactsPack))
@@ -128,7 +91,10 @@ internal static class WorkerToolPackDispatcher
         {
             foreach (ICustomMcpTool tool in customTools.Values)
             {
-                tools.Add(CreateTool(tool.Name, tool.Description, tool.InputSchemaJson));
+                tools.Add(CreateCanonicalTool(
+                    tool.Name,
+                    tool.Description,
+                    DeterministicSchemaWriter.CanonicalizeJson(tool.InputSchemaJson)));
             }
         }
 
@@ -146,7 +112,7 @@ internal static class WorkerToolPackDispatcher
         ICollaborationBusHandler? defaultCollaborationHandler,
         ISubagentBusHandler? defaultSubagentHandler,
         IHumanGateBusHandler? defaultHumanGateHandler,
-        IStatechartDecisionHandler? defaultStatechartHandler,
+        IBehaviorDecisionHandler? defaultBehaviorHandler,
         Func<McpStatusSnapshot> getStatus,
         CancellationToken ct)
     {
@@ -174,8 +140,8 @@ internal static class WorkerToolPackDispatcher
                     await ExecuteSubmitPlanAsync(registration, defaultHumanGateHandler, defaultArtifactStore, arguments, ct).ConfigureAwait(false),
                 "request_approval" when packs.Contains(WorkerMcpServer.HumanGatesPack) =>
                     await ExecuteRequestApprovalAsync(registration, defaultHumanGateHandler, arguments, ct).ConfigureAwait(false),
-                "choose_transition" when packs.Contains(WorkerMcpServer.StatechartPack) =>
-                    await ExecuteChooseTransitionAsync(registration, defaultStatechartHandler, arguments, ct).ConfigureAwait(false),
+                "choose_branch" when packs.Contains(WorkerMcpServer.BehaviorTreePack) =>
+                    await ExecuteChooseBranchAsync(registration, defaultBehaviorHandler, arguments, ct).ConfigureAwait(false),
                 "write_artifact" when packs.Contains(WorkerMcpServer.ArtifactsPack) =>
                     await ExecuteWriteArtifactAsync(registration, defaultArtifactStore, arguments, ct).ConfigureAwait(false),
                 "read_artifact" when packs.Contains(WorkerMcpServer.ArtifactsPack) =>
@@ -199,9 +165,8 @@ internal static class WorkerToolPackDispatcher
         }
     }
 
-    private static Tool CreateTool(string name, string description, string inputSchemaJson)
+    private static Tool CreateCanonicalTool(string name, string description, string canonicalSchema)
     {
-        string canonicalSchema = DeterministicSchemaWriter.CanonicalizeJson(inputSchemaJson);
         using JsonDocument schemaDoc = JsonDocument.Parse(canonicalSchema);
         return new Tool
         {
@@ -223,20 +188,13 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Collaboration bus handler is not configured.", isError: true);
         }
 
-        string status = GetRequiredString(arguments, "status");
-        string summary = GetRequiredString(arguments, "summary");
-        int? progressPct = GetOptionalInt32(arguments, "progressPct");
-        if (progressPct is < 0 or > 100)
-        {
-            return McpToolCallResult.Text("Parameter 'progressPct' must be between 0 and 100.", isError: true);
-        }
+        BuiltInMcpToolSchemas.BindBroadcastStatusArgs(arguments, out string status, out string summary, out int? progressPct);
 
         BroadcastStatusResult result = await handler
             .BroadcastStatusAsync(registration.SessionId, status, summary, progressPct, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.BroadcastStatusResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.BroadcastStatusResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteSendMessageAsync(
@@ -251,16 +209,13 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Collaboration bus handler is not configured.", isError: true);
         }
 
-        string to = GetRequiredString(arguments, "to");
-        string content = GetRequiredString(arguments, "content");
-        bool urgent = GetOptionalBoolean(arguments, "urgent", defaultValue: false);
+        BuiltInMcpToolSchemas.BindSendMessageArgs(arguments, out string to, out string content, out bool urgent);
 
         CollaborationMessageResult result = await handler
             .SendMessageAsync(registration.SessionId, to, content, urgent, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.CollaborationMessageResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.CollaborationMessageResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteReadInboxAsync(
@@ -278,16 +233,8 @@ internal static class WorkerToolPackDispatcher
             .ReadInboxAsync(registration.SessionId, ct)
             .ConfigureAwait(false);
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WritePropertyName("messages"u8);
-            JsonSerializer.Serialize(writer, messages, McpJsonContext.Default.IReadOnlyListInboxMessageItem);
-            writer.WriteEndObject();
-        }
-
-        return McpToolCallResult.Text(Encoding.UTF8.GetString(DeterministicSchemaWriter.CanonicalizeUtf8(buffer.WrittenSpan)));
+        InboxMessagesEnvelope envelope = new(messages);
+        return McpToolCallResult.Text(JsonSerializer.Serialize(envelope, McpJsonContext.Default.InboxMessagesEnvelope));
     }
 
     private static async Task<McpToolCallResult> ExecuteSpawnSubagentAsync(
@@ -302,18 +249,20 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Subagent bus handler is not configured.", isError: true);
         }
 
-        SpawnSubagentRequest request = new(
-            Agent: GetRequiredString(arguments, "agent"),
-            Brief: GetRequiredString(arguments, "brief"),
-            ArtifactRefs: GetOptionalStringArray(arguments, "artifactRefs"),
-            Branch: GetOptionalString(arguments, "branch"));
+        BuiltInMcpToolSchemas.BindSpawnSubagentArgs(
+            arguments,
+            out string agent,
+            out string brief,
+            out IReadOnlyList<string>? artifactRefs,
+            out string? branch);
+
+        SpawnSubagentRequest request = new(agent, brief, artifactRefs, branch);
 
         SpawnSubagentResult result = await handler
             .SpawnSubagentAsync(registration.SessionId, request, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.SpawnSubagentResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.SpawnSubagentResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteForkSubagentAsync(
@@ -328,15 +277,13 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Subagent bus handler is not configured.", isError: true);
         }
 
-        string branchName = GetRequiredString(arguments, "branchName");
-        string taskPrompt = GetRequiredString(arguments, "taskPrompt");
+        BuiltInMcpToolSchemas.BindForkSubagentArgs(arguments, out string branchName, out string taskPrompt);
 
         ForkSubagentResult result = await handler
             .ForkSubagentAsync(registration.SessionId, branchName, taskPrompt, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.ForkSubagentResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.ForkSubagentResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteSpawnParallelAsync(
@@ -351,32 +298,17 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Subagent bus handler is not configured.", isError: true);
         }
 
-        if (arguments is null
-            || !arguments.TryGetValue("tasks", out JsonElement tasksElement)
-            || tasksElement.ValueKind != JsonValueKind.Array)
-        {
-            return McpToolCallResult.Text("Missing required 'tasks' array parameter.", isError: true);
-        }
-
-        List<ParallelTaskSpec> tasks = [];
-        foreach (JsonElement item in tasksElement.EnumerateArray())
-        {
-            tasks.Add(new ParallelTaskSpec(
-                Agent: GetRequiredString(item, "agent"),
-                Brief: GetRequiredString(item, "brief"),
-                ArtifactRefs: GetOptionalStringArray(item, "artifactRefs"),
-                Fork: GetOptionalBoolean(item, "fork", defaultValue: false)));
-        }
-
-        string joinPolicy = GetRequiredString(arguments, "joinPolicy");
-        int? quorum = GetOptionalInt32(arguments, "quorum");
+        BuiltInMcpToolSchemas.BindSpawnParallelArgs(
+            arguments,
+            out IReadOnlyList<ParallelTaskSpec> tasks,
+            out string joinPolicy,
+            out int? quorum);
 
         ParallelSpawnResult result = await handler
             .SpawnParallelAsync(registration.SessionId, tasks, joinPolicy, quorum, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.ParallelSpawnResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.ParallelSpawnResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteAwaitSubagentsAsync(
@@ -391,7 +323,7 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Subagent bus handler is not configured.", isError: true);
         }
 
-        IReadOnlyList<string> childIds = GetOptionalStringArray(arguments, "childIds") ?? [];
+        BuiltInMcpToolSchemas.BindAwaitSubagentsArgs(arguments, out IReadOnlyList<string> childIds);
         string message = await handler
             .AwaitSubagentsAsync(registration.SessionId, childIds, ct)
             .ConfigureAwait(false);
@@ -411,9 +343,11 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Human gate bus handler is not configured.", isError: true);
         }
 
-        string question = GetRequiredString(arguments, "question");
-        IReadOnlyList<HumanQuestionOption>? options = ParseQuestionOptions(arguments);
-        bool allowFreeText = GetOptionalBoolean(arguments, "allowFreeText", defaultValue: true);
+        BuiltInMcpToolSchemas.BindAskHumanArgs(
+            arguments,
+            out string question,
+            out IReadOnlyList<HumanQuestionOption>? options,
+            out bool allowFreeText);
 
         HumanGateYieldResult result = await handler
             .AskHumanAsync(registration.SessionId, question, options, allowFreeText, ct)
@@ -435,9 +369,11 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Human gate bus handler is not configured.", isError: true);
         }
 
-        string title = GetRequiredString(arguments, "title");
-        string planMarkdown = GetRequiredString(arguments, "planMarkdown");
-        string? taskDagJson = GetOptionalString(arguments, "taskDagJson");
+        BuiltInMcpToolSchemas.BindSubmitPlanArgs(
+            arguments,
+            out string title,
+            out string planMarkdown,
+            out string? taskDagJson);
 
         IArtifactStore? artifactStore = registration.ArtifactStore ?? defaultArtifactStore;
         if (artifactStore is not null)
@@ -476,8 +412,7 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Human gate bus handler is not configured.", isError: true);
         }
 
-        string action = GetRequiredString(arguments, "action");
-        string detailsJson = GetRequiredString(arguments, "detailsJson");
+        BuiltInMcpToolSchemas.BindRequestApprovalArgs(arguments, out string action, out string detailsJson);
 
         HumanGateYieldResult result = await handler
             .RequestApprovalAsync(registration.SessionId, action, detailsJson, ct)
@@ -486,27 +421,25 @@ internal static class WorkerToolPackDispatcher
         return McpToolCallResult.Text(FormatYieldDirective(result.Message, $"Pending approval ({result.InteractionId})."));
     }
 
-    private static async Task<McpToolCallResult> ExecuteChooseTransitionAsync(
+    private static async Task<McpToolCallResult> ExecuteChooseBranchAsync(
         SessionCapabilityRegistration registration,
-        IStatechartDecisionHandler? defaultHandler,
+        IBehaviorDecisionHandler? defaultHandler,
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken ct)
     {
-        IStatechartDecisionHandler? handler = registration.StatechartHandler ?? defaultHandler;
+        IBehaviorDecisionHandler? handler = registration.BehaviorHandler ?? defaultHandler;
         if (handler is null)
         {
-            return McpToolCallResult.Text("Statechart decision handler is not configured.", isError: true);
+            return McpToolCallResult.Text("Behavior Tree decision handler is not configured.", isError: true);
         }
 
-        string transitionEvent = GetRequiredString(arguments, "transitionEvent");
-        string? payloadJson = GetOptionalString(arguments, "payloadJson");
+        BuiltInMcpToolSchemas.BindChooseBranchArgs(arguments, out string cue, out string? payloadJson);
 
-        StatechartDecisionResult result = await handler
-            .ChooseTransitionAsync(registration.SessionId, transitionEvent, payloadJson, ct)
+        BehaviorDecisionResult result = await handler
+            .ChooseBranchAsync(registration.SessionId, cue, payloadJson, ct)
             .ConfigureAwait(false);
 
-        string json = JsonSerializer.Serialize(result, McpJsonContext.Default.StatechartDecisionResult);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.BehaviorDecisionResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteWriteArtifactAsync(
@@ -521,9 +454,11 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Artifact store is not configured.", isError: true);
         }
 
-        string name = GetRequiredString(arguments, "name");
-        string contentType = GetRequiredString(arguments, "contentType");
-        string content = GetRequiredString(arguments, "content");
+        BuiltInMcpToolSchemas.BindWriteArtifactArgs(
+            arguments,
+            out string name,
+            out string contentType,
+            out string content);
         string scope = GetArtifactScope(registration);
         string createdBy = registration.AgentSlug ?? registration.SessionId.Value;
 
@@ -531,17 +466,8 @@ internal static class WorkerToolPackDispatcher
             .WriteAsync(scope, name, contentType, content, createdBy, ct)
             .ConfigureAwait(false);
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("artifactId"u8, metadata.ArtifactId);
-            writer.WriteNumber("bytes"u8, metadata.Bytes);
-            writer.WriteString("sha256"u8, metadata.Sha256);
-            writer.WriteEndObject();
-        }
-
-        return McpToolCallResult.Text(Encoding.UTF8.GetString(buffer.WrittenSpan));
+        WriteArtifactResult result = new(metadata.ArtifactId, metadata.Bytes, metadata.Sha256);
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.WriteArtifactResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteReadArtifactAsync(
@@ -556,7 +482,7 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text("Artifact store is not configured.", isError: true);
         }
 
-        string name = GetRequiredString(arguments, "name");
+        BuiltInMcpToolSchemas.BindReadArtifactArgs(arguments, out string name);
         ArtifactEntry? entry = await store
             .ReadAsync(GetArtifactScope(registration), name, ct)
             .ConfigureAwait(false);
@@ -566,17 +492,8 @@ internal static class WorkerToolPackDispatcher
             return McpToolCallResult.Text($"Artifact '{name}' was not found.", isError: true);
         }
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("content"u8, entry.Content);
-            writer.WriteString("contentType"u8, entry.Metadata.ContentType);
-            writer.WriteString("sha256"u8, entry.Metadata.Sha256);
-            writer.WriteEndObject();
-        }
-
-        return McpToolCallResult.Text(Encoding.UTF8.GetString(buffer.WrittenSpan));
+        ReadArtifactResult result = new(entry.Content, entry.Metadata.ContentType, entry.Metadata.Sha256);
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.ReadArtifactResult));
     }
 
     private static async Task<McpToolCallResult> ExecuteListArtifactsAsync(
@@ -594,39 +511,21 @@ internal static class WorkerToolPackDispatcher
             .ListAsync(GetArtifactScope(registration), ct)
             .ConfigureAwait(false);
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        ArtifactListItem[] projected = new ArtifactListItem[items.Count];
+        for (int i = 0; i < items.Count; i++)
         {
-            writer.WriteStartObject();
-            writer.WritePropertyName("items"u8);
-            writer.WriteStartArray();
-            foreach (ArtifactMetadata item in items)
-            {
-                writer.WriteStartObject();
-                writer.WriteNumber("bytes"u8, item.Bytes);
-                writer.WriteString("contentType"u8, item.ContentType);
-                if (item.CreatedBy is not null)
-                {
-                    writer.WriteString("createdBy"u8, item.CreatedBy);
-                }
-
-                writer.WriteString("name"u8, item.Name);
-                writer.WriteString("sha256"u8, item.Sha256);
-                writer.WriteEndObject();
-            }
-
-            writer.WriteEndArray();
-            writer.WriteEndObject();
+            ArtifactMetadata item = items[i];
+            projected[i] = new ArtifactListItem(item.Bytes, item.ContentType, item.CreatedBy, item.Name, item.Sha256);
         }
 
-        return McpToolCallResult.Text(Encoding.UTF8.GetString(buffer.WrittenSpan));
+        ListArtifactsResult result = new(projected);
+        return McpToolCallResult.Text(JsonSerializer.Serialize(result, McpJsonContext.Default.ListArtifactsResult));
     }
 
     private static McpToolCallResult ExecuteMcpStatus(Func<McpStatusSnapshot> getStatus)
     {
         McpStatusSnapshot snapshot = getStatus();
-        string json = JsonSerializer.Serialize(snapshot, McpJsonContext.Default.McpStatusSnapshot);
-        return McpToolCallResult.Text(DeterministicSchemaWriter.CanonicalizeJson(json));
+        return McpToolCallResult.Text(JsonSerializer.Serialize(snapshot, McpJsonContext.Default.McpStatusSnapshot));
     }
 
     private static async Task<McpToolCallResult> ExecuteCustomToolAsync(
@@ -635,9 +534,8 @@ internal static class WorkerToolPackDispatcher
         IReadOnlyDictionary<string, JsonElement>? arguments,
         CancellationToken ct)
     {
-        string argumentsJson = SerializeArguments(arguments);
         McpToolCallResult result = await customTool
-            .ExecuteAsync(registration.SessionId, argumentsJson, ct)
+            .ExecuteAsync(registration.SessionId, arguments, ct)
             .ConfigureAwait(false);
 
         if (!result.IsError && result.Content.Length > 0 && result.Content[0] is '{' or '[')
@@ -655,15 +553,16 @@ internal static class WorkerToolPackDispatcher
         return result;
     }
 
-    private static string SerializeArguments(IReadOnlyDictionary<string, JsonElement>? arguments)
+    internal static string SerializeArguments(IReadOnlyDictionary<string, JsonElement>? arguments)
     {
         if (arguments is null || arguments.Count == 0)
         {
             return "{}";
         }
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        using RecyclableMemoryStream buffer = McpRecyclableStreams.Manager.GetStream("mcp.args");
+        Utf8JsonWriter writer = McpRecyclableStreams.RentWriter(buffer);
+        try
         {
             writer.WriteStartObject();
             foreach (KeyValuePair<string, JsonElement> pair in arguments)
@@ -673,9 +572,14 @@ internal static class WorkerToolPackDispatcher
             }
 
             writer.WriteEndObject();
+            writer.Flush();
+        }
+        finally
+        {
+            McpRecyclableStreams.ReturnWriter(writer);
         }
 
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+        return McpRecyclableStreams.GetString(buffer.GetReadOnlySequence());
     }
 
     private static string GetArtifactScope(SessionCapabilityRegistration registration) =>
@@ -692,120 +596,5 @@ internal static class WorkerToolPackDispatcher
         }
 
         return $"{WorkerMcpServer.YieldWaitPrefix} {body} {YieldWaitSuffix}";
-    }
-
-    private static string GetRequiredString(IReadOnlyDictionary<string, JsonElement>? arguments, string propertyName)
-    {
-        if (arguments is not null
-            && arguments.TryGetValue(propertyName, out JsonElement prop)
-            && prop.ValueKind == JsonValueKind.String
-            && prop.GetString() is { } value)
-        {
-            return value;
-        }
-
-        throw new ArgumentException($"Missing required string parameter '{propertyName}'.", propertyName);
-    }
-
-    private static string? GetOptionalString(IReadOnlyDictionary<string, JsonElement>? arguments, string propertyName) =>
-        arguments is not null
-        && arguments.TryGetValue(propertyName, out JsonElement prop)
-        && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()
-            : null;
-
-    private static bool GetOptionalBoolean(
-        IReadOnlyDictionary<string, JsonElement>? arguments,
-        string propertyName,
-        bool defaultValue) =>
-        arguments is not null
-        && arguments.TryGetValue(propertyName, out JsonElement prop)
-        && prop.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? prop.GetBoolean()
-            : defaultValue;
-
-    private static int? GetOptionalInt32(IReadOnlyDictionary<string, JsonElement>? arguments, string propertyName) =>
-        arguments is not null
-        && arguments.TryGetValue(propertyName, out JsonElement prop)
-        && prop.ValueKind == JsonValueKind.Number
-        && prop.TryGetInt32(out int value)
-            ? value
-            : null;
-
-    private static List<string>? GetOptionalStringArray(IReadOnlyDictionary<string, JsonElement>? arguments, string propertyName) =>
-        arguments is not null && arguments.TryGetValue(propertyName, out JsonElement prop)
-            ? ReadStringArray(prop)
-            : null;
-
-    private static List<HumanQuestionOption>? ParseQuestionOptions(IReadOnlyDictionary<string, JsonElement>? arguments)
-    {
-        if (arguments is null
-            || !arguments.TryGetValue("options", out JsonElement prop)
-            || prop.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        List<HumanQuestionOption> options = [];
-        foreach (JsonElement item in prop.EnumerateArray())
-        {
-            options.Add(new HumanQuestionOption(
-                Id: GetRequiredString(item, "id"),
-                Label: GetRequiredString(item, "label"),
-                Description: GetOptionalString(item, "description")));
-        }
-
-        return options;
-    }
-
-    private static string GetRequiredString(JsonElement obj, string propertyName)
-    {
-        if (obj.ValueKind == JsonValueKind.Object
-            && obj.TryGetProperty(propertyName, out JsonElement prop)
-            && prop.ValueKind == JsonValueKind.String
-            && prop.GetString() is { } value)
-        {
-            return value;
-        }
-
-        throw new ArgumentException($"Missing required string parameter '{propertyName}'.", propertyName);
-    }
-
-    private static string? GetOptionalString(JsonElement obj, string propertyName) =>
-        obj.ValueKind == JsonValueKind.Object
-        && obj.TryGetProperty(propertyName, out JsonElement prop)
-        && prop.ValueKind == JsonValueKind.String
-            ? prop.GetString()
-            : null;
-
-    private static bool GetOptionalBoolean(JsonElement obj, string propertyName, bool defaultValue) =>
-        obj.ValueKind == JsonValueKind.Object
-        && obj.TryGetProperty(propertyName, out JsonElement prop)
-        && prop.ValueKind is JsonValueKind.True or JsonValueKind.False
-            ? prop.GetBoolean()
-            : defaultValue;
-
-    private static List<string>? GetOptionalStringArray(JsonElement obj, string propertyName) =>
-        obj.ValueKind == JsonValueKind.Object && obj.TryGetProperty(propertyName, out JsonElement prop)
-            ? ReadStringArray(prop)
-            : null;
-
-    private static List<string>? ReadStringArray(JsonElement prop)
-    {
-        if (prop.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        List<string> items = [];
-        foreach (JsonElement element in prop.EnumerateArray())
-        {
-            if (element.ValueKind == JsonValueKind.String && element.GetString() is { } value)
-            {
-                items.Add(value);
-            }
-        }
-
-        return items;
     }
 }

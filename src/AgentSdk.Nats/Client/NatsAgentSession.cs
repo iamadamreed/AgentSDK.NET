@@ -392,7 +392,6 @@ public sealed class NatsAgentSession : IAgentSession
         TimeSpan timeout,
         CancellationToken ct)
     {
-        ReadOnlyMemory<byte> bytes = payload as byte[] ?? _serializer.Serialize(payload);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer);
         NatsTracePropagator.InjectCurrent(headers);
 
@@ -401,22 +400,32 @@ public sealed class NatsAgentSession : IAgentSession
 
         try
         {
-            NatsMsg<byte[]> reply = await _connection
-                .RequestAsync(
-                    subject,
-                    bytes,
-                    headers,
-                    requestSerializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
-                    replySerializer: NatsRawSerializer<byte[]>.Default,
-                    cancellationToken: timeoutCts.Token)
-                .ConfigureAwait(false);
+            NatsMsg<TResponse> reply = payload is byte[] rawBytes
+                ? await _connection
+                    .RequestAsync(
+                        subject,
+                        rawBytes,
+                        headers,
+                        requestSerializer: NatsRawSerializer<byte[]>.Default,
+                        replySerializer: AgentNatsSerializer<TResponse>.GetOrCreate(_serializer),
+                        cancellationToken: timeoutCts.Token)
+                    .ConfigureAwait(false)
+                : await _connection
+                    .RequestAsync(
+                        subject,
+                        payload,
+                        headers,
+                        requestSerializer: AgentNatsSerializer<TRequest>.GetOrCreate(_serializer),
+                        replySerializer: AgentNatsSerializer<TResponse>.GetOrCreate(_serializer),
+                        cancellationToken: timeoutCts.Token)
+                    .ConfigureAwait(false);
 
-            if (reply.Data is not { Length: > 0 } replyBytes)
+            if (reply.Data is null)
             {
                 throw new FabricUnavailableException($"Received empty RPC reply from '{subject}'.");
             }
 
-            return _serializer.Deserialize<TResponse>(replyBytes);
+            return reply.Data;
         }
         catch (NatsNoRespondersException ex)
         {

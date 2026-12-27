@@ -23,7 +23,7 @@ public sealed class ArchitectureBoundaryTests
             typeof(AgentSdk.Capabilities.AssemblyAnchor).Assembly,
             typeof(AgentSdk.Session.AssemblyAnchor).Assembly,
             typeof(AgentSdk.StageGates.AssemblyAnchor).Assembly,
-            typeof(AgentSdk.Statechart.AssemblyAnchor).Assembly,
+            typeof(AgentSdk.BehaviorTree.AssemblyAnchor).Assembly,
             typeof(AgentSdk.WorkQueue.AssemblyAnchor).Assembly,
             typeof(AgentSdk.Nats.AssemblyAnchor).Assembly,
             typeof(AgentSdk.Worker.AssemblyAnchor).Assembly,
@@ -49,7 +49,7 @@ public sealed class ArchitectureBoundaryTests
         "AgentSdk.Capabilities",
         "AgentSdk.Session",
         "AgentSdk.StageGates",
-        "AgentSdk.Statechart",
+        "AgentSdk.BehaviorTree",
         "AgentSdk.WorkQueue",
     ];
 
@@ -107,10 +107,10 @@ public sealed class ArchitectureBoundaryTests
     }
 
     [Test]
-    public async Task Statechart_Must_Stay_Pure_Without_Process_Or_Session_Dependencies()
+    public async Task BehaviorTree_Must_Stay_Pure_Without_Process_Or_Session_Dependencies()
     {
         IArchRule rule = Types()
-            .That().Are(TypesIn("AgentSdk.Statechart"))
+            .That().Are(TypesIn("AgentSdk.BehaviorTree"))
             .Should().NotDependOnAny(TypesIn("AgentSdk.Hosting.Processes", "AgentSdk.Session"));
 
         await AssertRuleAsync(rule).ConfigureAwait(false);

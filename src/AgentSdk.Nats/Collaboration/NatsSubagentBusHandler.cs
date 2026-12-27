@@ -1,12 +1,10 @@
-using System.Buffers;
-using System.Text;
-using System.Text.Json;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Mcp;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.WorkQueue;
+using AgentSdk.WorkQueue.Payloads;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
@@ -333,33 +331,16 @@ public sealed class NatsSubagentBusHandler : ISubagentBusHandler
         string childRunId,
         string childSessionId,
         SpawnSubagentRequest request,
-        string? groupId)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteString("agent"u8, request.Agent);
-            WriteArtifactRefs(writer, request.ArtifactRefs);
-            if (request.Branch is not null)
-            {
-                writer.WriteString("branch"u8, request.Branch);
-            }
-
-            writer.WriteString("brief"u8, request.Brief);
-            writer.WriteString("childRunId"u8, childRunId);
-            writer.WriteString("childSessionId"u8, childSessionId);
-            if (groupId is not null)
-            {
-                writer.WriteString("groupId"u8, groupId);
-            }
-
-            writer.WriteString("parentSessionId"u8, parentSessionId.Value);
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
+        string? groupId) =>
+        WorkItemPayloadSerializer.Serialize(new SubagentSpawnWorkPayload(
+            request.Agent,
+            request.Brief,
+            childRunId,
+            childSessionId,
+            parentSessionId.Value,
+            request.ArtifactRefs is { Count: > 0 } ? request.ArtifactRefs : null,
+            request.Branch,
+            groupId));
 
     private static string BuildForkPayloadJson(
         SessionId parentSessionId,
@@ -367,67 +348,23 @@ public sealed class NatsSubagentBusHandler : ISubagentBusHandler
         string branchName,
         string taskPrompt,
         IReadOnlyList<string>? artifactRefs,
-        string? groupId)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            WriteArtifactRefs(writer, artifactRefs);
-            writer.WriteString("branchName"u8, branchName);
-            writer.WriteString("childSessionId"u8, childSessionId);
-            if (groupId is not null)
-            {
-                writer.WriteString("groupId"u8, groupId);
-            }
+        string? groupId) =>
+        WorkItemPayloadSerializer.Serialize(new SubagentForkWorkPayload(
+            branchName,
+            childSessionId,
+            parentSessionId.Value,
+            taskPrompt,
+            artifactRefs is { Count: > 0 } ? artifactRefs : null,
+            groupId));
 
-            writer.WriteString("parentSessionId"u8, parentSessionId.Value);
-            writer.WriteString("taskPrompt"u8, taskPrompt);
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private static string BuildBarrierWakePayloadJson(NatsBarrierState state)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            WriteStringArrayProperty(writer, "failedChildIds", state.FailedChildIds);
-            writer.WriteString("groupId"u8, state.GroupId);
-            writer.WriteBoolean("isEarlyUnreachableWake"u8, state.IsEarlyUnreachableWake);
-            writer.WriteString("joinPolicy"u8, state.JoinPolicy);
-            writer.WriteString("parentSessionId"u8, state.ParentSessionId);
-            writer.WriteNumber("requiredCount"u8, state.RequiredCount);
-            WriteStringArrayProperty(writer, "succeededChildIds", state.SucceededChildIds);
-            writer.WriteNumber("totalCount"u8, state.TotalCount);
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
-
-    private static void WriteArtifactRefs(Utf8JsonWriter writer, IReadOnlyList<string>? artifactRefs)
-    {
-        if (artifactRefs is not { Count: > 0 })
-        {
-            return;
-        }
-
-        WriteStringArrayProperty(writer, "artifactRefs", artifactRefs);
-    }
-
-    private static void WriteStringArrayProperty(Utf8JsonWriter writer, string name, IReadOnlyList<string> values)
-    {
-        writer.WritePropertyName(name);
-        writer.WriteStartArray();
-        foreach (string value in values)
-        {
-            writer.WriteStringValue(value);
-        }
-
-        writer.WriteEndArray();
-    }
+    private static string BuildBarrierWakePayloadJson(NatsBarrierState state) =>
+        WorkItemPayloadSerializer.Serialize(new SubagentBarrierWakeWorkPayload(
+            state.FailedChildIds,
+            state.GroupId,
+            state.IsEarlyUnreachableWake,
+            state.JoinPolicy,
+            state.ParentSessionId,
+            state.RequiredCount,
+            state.SucceededChildIds,
+            state.TotalCount));
 }

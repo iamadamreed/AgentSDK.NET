@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Globalization;
 using System.Net;
 using System.Net.Security;
@@ -6,6 +7,7 @@ using System.Security.Cryptography;
 using System.Text;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Security;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Sandbox;
 
@@ -17,6 +19,7 @@ namespace AgentSdk.Hosting.Processes.Sandbox;
 public sealed class EgressCredentialSwapProxy : IAsyncDisposable
 {
     private const int MaxResponseBytes = 4 * 1024 * 1024;
+    private const int StackallocSecretBytes = 256;
     private static readonly TimeSpan s_ioTimeout = TimeSpan.FromSeconds(15);
 
     private readonly LoopbackSocketServer _server;
@@ -391,8 +394,7 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
                 return (null, []);
             }
 
-            byte[] actualBytes = Encoding.UTF8.GetBytes(matchingHeaderValue);
-            if (!CryptographicOperations.FixedTimeEquals(actualBytes, rule.ExpectedHeaderValueBytes))
+            if (!FixedTimeEqualsUtf8(matchingHeaderValue, rule.ExpectedHeaderValueBytes))
             {
                 return (null, []);
             }
@@ -473,8 +475,9 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             await upstream.ConnectAsync(new IPEndPoint(resolvedAddress, targetUri.Port), timeoutCts.Token).ConfigureAwait(false);
             upstreamStream = await OpenUpstreamStreamAsync(upstream, normalizedHost, timeoutCts.Token).ConfigureAwait(false);
 
-            byte[] outboundBytes = BuildOutboundRequest(request, targetUri, swappedHeaders);
-            await upstreamStream.WriteAsync(outboundBytes, timeoutCts.Token).ConfigureAwait(false);
+            using PooledBufferWriter outboundBuffer = new(256);
+            WriteOutboundRequest(outboundBuffer, request, targetUri, swappedHeaders);
+            await upstreamStream.WriteAsync(outboundBuffer.WrittenMemory, timeoutCts.Token).ConfigureAwait(false);
             if (request.Body.Length > 0)
             {
                 await upstreamStream.WriteAsync(request.Body, timeoutCts.Token).ConfigureAwait(false);
@@ -522,14 +525,36 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         }
     }
 
-    private static byte[] BuildOutboundRequest(
+    private static bool FixedTimeEqualsUtf8(string actual, byte[] expected)
+    {
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(actual.Length);
+        byte[]? rented = maxBytes > StackallocSecretBytes ? ArrayPool<byte>.Shared.Rent(maxBytes) : null;
+        try
+        {
+            Span<byte> actualBuf = rented is null ? stackalloc byte[StackallocSecretBytes] : rented;
+            int written = Encoding.UTF8.GetBytes(actual.AsSpan(), actualBuf);
+            return CryptographicOperations.FixedTimeEquals(actualBuf[..written], expected);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+    }
+
+    private static void WriteOutboundRequest(
+        PooledBufferWriter buffer,
         ParsedRequest request,
         Uri targetUri,
         Dictionary<string, string> swappedHeaders)
     {
-        StringBuilder sb = new(256);
         string pathAndQuery = string.IsNullOrEmpty(targetUri.PathAndQuery) ? "/" : targetUri.PathAndQuery;
-        sb.Append(request.Method).Append(' ').Append(pathAndQuery).Append(" HTTP/1.1\r\n");
+        WriteAscii(buffer, request.Method);
+        WriteAscii(buffer, " "u8);
+        WriteAscii(buffer, pathAndQuery);
+        WriteAscii(buffer, " HTTP/1.1\r\n"u8);
 
         foreach (KeyValuePair<string, string> header in request.Headers)
         {
@@ -538,16 +563,35 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
                 continue;
             }
 
-            sb.Append(header.Key).Append(": ").Append(header.Value).Append("\r\n");
+            WriteAscii(buffer, header.Key);
+            WriteAscii(buffer, ": "u8);
+            WriteAscii(buffer, header.Value);
+            WriteAscii(buffer, "\r\n"u8);
         }
 
         foreach (KeyValuePair<string, string> injected in swappedHeaders)
         {
-            sb.Append(injected.Key).Append(": ").Append(injected.Value).Append("\r\n");
+            WriteAscii(buffer, injected.Key);
+            WriteAscii(buffer, ": "u8);
+            WriteAscii(buffer, injected.Value);
+            WriteAscii(buffer, "\r\n"u8);
         }
 
-        sb.Append("Connection: close\r\n\r\n");
-        return Encoding.ASCII.GetBytes(sb.ToString());
+        WriteAscii(buffer, "Connection: close\r\n\r\n"u8);
+    }
+
+    private static void WriteAscii(PooledBufferWriter buffer, ReadOnlySpan<byte> bytes) => buffer.Write(bytes);
+
+    private static void WriteAscii(PooledBufferWriter buffer, string value)
+    {
+        if (value.Length == 0)
+        {
+            return;
+        }
+
+        Span<byte> dest = buffer.GetSpan(value.Length);
+        int written = Encoding.ASCII.GetBytes(value.AsSpan(), dest);
+        buffer.Advance(written);
     }
 
     private static bool ShouldSkipOutboundHeader(string name) =>
@@ -571,18 +615,22 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
             return null;
         }
 
-        ReadOnlySpan<byte> trailing = ownedBlock.TrailingMemory.Span;
+        ReadOnlyMemory<byte> trailingMemory = ownedBlock.TrailingMemory;
         byte[] body;
-        if (contentLength > 0 && trailing.Length < contentLength)
+        if (contentLength > 0 && trailingMemory.Length < contentLength)
         {
+            byte[] fullBody = new byte[contentLength];
+            trailingMemory.Span.CopyTo(fullBody);
+            int initialLength = trailingMemory.Length;
+
             using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeoutCts.CancelAfter(s_ioTimeout);
-            body = await ReadRemainingBodyAsync(stream, trailing.ToArray(), contentLength, timeoutCts.Token)
+            body = await ReadRemainingBodyAsync(stream, fullBody, initialLength, contentLength, timeoutCts.Token)
                 .ConfigureAwait(false);
         }
         else
         {
-            body = trailing.IsEmpty ? [] : trailing.ToArray();
+            body = trailingMemory.IsEmpty ? [] : trailingMemory.ToArray();
         }
 
         return new ParsedRequest(method, target, headers, body);
@@ -600,34 +648,35 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         headers = [];
         contentLength = 0;
 
-        string[] lines = Encoding.ASCII.GetString(headerSpan).Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
-        if (lines.Length == 0)
+        int firstLineEnd = HttpProxyPrimitives.FindCrlf(headerSpan);
+        ReadOnlySpan<byte> firstLine = TrimAsciiSpaces(firstLineEnd >= 0 ? headerSpan[..firstLineEnd] : headerSpan);
+        if (!TryParseRequestLine(firstLine, out method, out target))
         {
             return false;
         }
 
-        string[] requestLineParts = lines[0].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (requestLineParts.Length < 3)
+        ReadOnlySpan<byte> remaining = firstLineEnd >= 0 ? headerSpan[(firstLineEnd + 2)..] : ReadOnlySpan<byte>.Empty;
+        while (!remaining.IsEmpty)
         {
-            return false;
-        }
+            int lineEnd = HttpProxyPrimitives.FindCrlf(remaining);
+            ReadOnlySpan<byte> line = lineEnd >= 0 ? remaining[..lineEnd] : remaining;
+            remaining = lineEnd >= 0 ? remaining[(lineEnd + 2)..] : ReadOnlySpan<byte>.Empty;
+            if (line.IsEmpty)
+            {
+                continue;
+            }
 
-        method = requestLineParts[0];
-        target = requestLineParts[1];
-
-        for (int i = 1; i < lines.Length; i++)
-        {
-            int colon = lines[i].IndexOf(':');
+            int colon = line.IndexOf((byte)':');
             if (colon <= 0)
             {
                 return false;
             }
 
-            string name = lines[i][..colon].Trim();
-            string value = lines[i][(colon + 1)..].Trim();
-            headers.Add(new KeyValuePair<string, string>(name, value));
-            if (string.Equals(name, "Content-Length", StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedLength))
+            ReadOnlySpan<byte> nameBytes = TrimAsciiSpaces(line[..colon]);
+            ReadOnlySpan<byte> valueBytes = TrimAsciiSpaces(line[(colon + 1)..]);
+            headers.Add(new KeyValuePair<string, string>(Encoding.ASCII.GetString(nameBytes), Encoding.ASCII.GetString(valueBytes)));
+            if (Ascii.EqualsIgnoreCase(nameBytes, "Content-Length"u8)
+                && int.TryParse(valueBytes, NumberStyles.None, CultureInfo.InvariantCulture, out int parsedLength))
             {
                 contentLength = parsedLength;
             }
@@ -636,15 +685,57 @@ public sealed class EgressCredentialSwapProxy : IAsyncDisposable
         return contentLength <= MaxResponseBytes;
     }
 
+    private static bool TryParseRequestLine(ReadOnlySpan<byte> firstLine, out string method, out string target)
+    {
+        method = string.Empty;
+        target = string.Empty;
+
+        int sp1 = firstLine.IndexOf((byte)' ');
+        if (sp1 <= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> afterMethod = TrimAsciiSpacesStart(firstLine[(sp1 + 1)..]);
+        int sp2 = afterMethod.IndexOf((byte)' ');
+        if (sp2 <= 0 || TrimAsciiSpaces(afterMethod[(sp2 + 1)..]).IsEmpty)
+        {
+            return false;
+        }
+
+        method = Encoding.ASCII.GetString(firstLine[..sp1]);
+        target = Encoding.ASCII.GetString(afterMethod[..sp2]);
+        return true;
+    }
+
+    private static ReadOnlySpan<byte> TrimAsciiSpaces(ReadOnlySpan<byte> span)
+    {
+        span = TrimAsciiSpacesStart(span);
+        while (!span.IsEmpty && span[^1] is (byte)' ' or (byte)'\t')
+        {
+            span = span[..^1];
+        }
+
+        return span;
+    }
+
+    private static ReadOnlySpan<byte> TrimAsciiSpacesStart(ReadOnlySpan<byte> span)
+    {
+        while (!span.IsEmpty && span[0] is (byte)' ' or (byte)'\t')
+        {
+            span = span[1..];
+        }
+
+        return span;
+    }
+
     private static async Task<byte[]> ReadRemainingBodyAsync(
         NetworkStream stream,
-        byte[] trailing,
+        byte[] body,
+        int offset,
         int contentLength,
         CancellationToken ct)
     {
-        byte[] body = new byte[contentLength];
-        trailing.CopyTo(body, 0);
-        int offset = trailing.Length;
         while (offset < contentLength)
         {
             int read = await stream.ReadAsync(body.AsMemory(offset, contentLength - offset), ct).ConfigureAwait(false);

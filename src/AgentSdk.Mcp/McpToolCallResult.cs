@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -6,8 +8,8 @@ namespace AgentSdk.Mcp;
 /// <param name="Content">Text or JSON content emitted to the calling model.</param>
 /// <param name="IsError">Indicates whether tool execution failed.</param>
 public sealed record McpToolCallResult(
-    string Content,
-    bool IsError = false)
+    [property: JsonPropertyOrder(0)] string Content,
+    [property: JsonPropertyOrder(1)] bool IsError = false)
 {
     /// <summary>
     /// Creates a plain-text or JSON tool result.

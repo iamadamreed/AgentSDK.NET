@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using VYaml.Parser;
 
@@ -14,7 +15,9 @@ internal static class YamlFrontmatterParser
     {
         Dictionary<string, List<string>> fields = new(StringComparer.OrdinalIgnoreCase);
         HashSet<string> preParsedListKeys = new(StringComparer.OrdinalIgnoreCase);
-        string normalized = markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        string normalized = markdown.Contains('\r')
+            ? markdown.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n')
+            : markdown;
 
         if (!normalized.StartsWith("---\n", StringComparison.Ordinal))
         {
@@ -103,9 +106,19 @@ internal static class YamlFrontmatterParser
             return;
         }
 
-        byte[] headerBytes = Encoding.UTF8.GetBytes(header);
-        YamlParser parser = YamlParser.FromBytes(headerBytes);
-        ReadTopLevelMapping(ref parser, headerBytes, fields, preParsedListKeys);
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(header.Length);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(header, rented);
+            Memory<byte> memory = new(rented, 0, written);
+            YamlParser parser = YamlParser.FromBytes(memory);
+            ReadTopLevelMapping(ref parser, memory.Span, fields, preParsedListKeys);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
     }
 
     private static void ReadTopLevelMapping(

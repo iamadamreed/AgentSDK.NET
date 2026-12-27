@@ -28,7 +28,7 @@ public sealed class WorkerMcpServerTests
             collaborationHandler: handlers,
             subagentHandler: handlers,
             humanGateHandler: handlers,
-            statechartHandler: handlers);
+            behaviorHandler: handlers);
 
         try
         {
@@ -94,7 +94,7 @@ public sealed class WorkerMcpServerTests
         await Assert.That(names).Contains("ask_human");
         await Assert.That(names).Contains("submit_plan");
         await Assert.That(names).Contains("request_approval");
-        await Assert.That(names).Contains("choose_transition");
+        await Assert.That(names).Contains("choose_branch");
         await Assert.That(names).Contains("write_artifact");
         await Assert.That(names).Contains("read_artifact");
         await Assert.That(names).Contains("list_artifacts");
@@ -115,7 +115,7 @@ public sealed class WorkerMcpServerTests
             WorkerMcpServer.CollaborationPack,
             WorkerMcpServer.SubagentsPack,
             WorkerMcpServer.HumanGatesPack,
-            WorkerMcpServer.StatechartPack,
+            WorkerMcpServer.BehaviorTreePack,
             WorkerMcpServer.ArtifactsPack,
             WorkerMcpServer.CustomPack,
         },
@@ -134,7 +134,7 @@ public sealed class WorkerMcpServerTests
             collaborationHandler: handlers,
             subagentHandler: handlers,
             humanGateHandler: handlers,
-            statechartHandler: handlers);
+            behaviorHandler: handlers);
 
         try
         {
@@ -144,7 +144,7 @@ public sealed class WorkerMcpServerTests
 
             await VerifyCollaborationAndSubagentPacksAsync(client, binding.WorkerMcpUri).ConfigureAwait(false);
             await VerifyHumanGatesPackAsync(client, binding.WorkerMcpUri, artifactStore).ConfigureAwait(false);
-            await VerifyStatechartArtifactsAndCustomPacksAsync(client, binding.WorkerMcpUri).ConfigureAwait(false);
+            await VerifyBehaviorTreeArtifactsAndCustomPacksAsync(client, binding.WorkerMcpUri).ConfigureAwait(false);
         }
         finally
         {
@@ -201,11 +201,11 @@ public sealed class WorkerMcpServerTests
         await Assert.That(approvalText).StartsWith(WorkerMcpServer.YieldWaitPrefix);
     }
 
-    private static async Task VerifyStatechartArtifactsAndCustomPacksAsync(HttpClient client, Uri uri)
+    private static async Task VerifyBehaviorTreeArtifactsAndCustomPacksAsync(HttpClient client, Uri uri)
     {
         string transitionText = await CallToolTextAsync(
-            client, uri, "choose_transition", """{"transitionEvent":"NEXT"}""").ConfigureAwait(false);
-        await Assert.That(transitionText).Contains("\"nextState\":\"Review\"");
+            client, uri, "choose_branch", """{"cue":"NEXT"}""").ConfigureAwait(false);
+        await Assert.That(transitionText).Contains("\"nextSummary\":\"Review\"");
 
         string writeText = await CallToolTextAsync(
             client, uri, "write_artifact", """{"name":"notes.txt","contentType":"text/plain","content":"artifact body"}""").ConfigureAwait(false);
@@ -400,7 +400,7 @@ public sealed class WorkerMcpServerTests
         ICollaborationBusHandler,
         ISubagentBusHandler,
         IHumanGateBusHandler,
-        IStatechartDecisionHandler
+        IBehaviorDecisionHandler
     {
         private static readonly DateTimeOffset FixedTime = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
 
@@ -466,11 +466,11 @@ public sealed class WorkerMcpServerTests
             CancellationToken ct = default)
             => Task.FromResult(new HumanGateYieldResult("int-appr", "Pending approval."));
 
-        public Task<StatechartDecisionResult> ChooseTransitionAsync(
+        public Task<BehaviorDecisionResult> ChooseBranchAsync(
             SessionId sessionId,
-            string transitionEvent,
+            string cue,
             string? payloadJson,
             CancellationToken ct = default)
-            => Task.FromResult(new StatechartDecisionResult(Accepted: true, NextState: "Review"));
+            => Task.FromResult(new BehaviorDecisionResult(Accepted: true, NextSummary: "Review"));
     }
 }

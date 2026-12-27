@@ -1,9 +1,11 @@
 using System.Buffers;
+using System.IO.Pipelines;
 using System.IO.Pipes;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Hosting.Processes.Holder;
 
@@ -13,6 +15,11 @@ namespace AgentSdk.Hosting.Processes.Holder;
 /// </summary>
 internal static class HolderIpcTransport
 {
+    private static readonly NullBufferWriter s_nullBufferWriter = new();
+
+    [ThreadStatic]
+    private static Utf8JsonWriter? t_jsonWriter;
+
     internal static readonly Encoding Utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
     internal static async Task<Stream?> TryConnectClientAsync(
@@ -50,13 +57,8 @@ internal static class HolderIpcTransport
         SemaphoreSlim writeLock,
         CancellationToken ct)
     {
-        ArrayBufferWriter<byte> buffer = new(256);
-        Utf8JsonWriter writer = new(buffer);
-        await using (writer.ConfigureAwait(false))
-        {
-            JsonSerializer.Serialize(writer, value, typeInfo);
-            await writer.FlushAsync(ct).ConfigureAwait(false);
-        }
+        using PooledBufferWriter buffer = new(256);
+        SerializeWithReusableWriter(buffer, value, typeInfo);
 
         Span<byte> nl = buffer.GetSpan(1);
         nl[0] = (byte)'\n';
@@ -74,23 +76,115 @@ internal static class HolderIpcTransport
         }
     }
 
+    private static void SerializeWithReusableWriter<T>(
+        PooledBufferWriter buffer,
+        T value,
+        JsonTypeInfo<T> typeInfo)
+    {
+        Utf8JsonWriter writer = t_jsonWriter ??= new Utf8JsonWriter(buffer);
+        try
+        {
+            writer.Reset(buffer);
+            JsonSerializer.Serialize(writer, value, typeInfo);
+            writer.Flush();
+        }
+        finally
+        {
+            writer.Reset(s_nullBufferWriter);
+        }
+    }
+
     internal static async Task<T?> ReadJsonLineAsync<T>(
-        StreamReader reader,
+        PipeReader reader,
         JsonTypeInfo<T> typeInfo,
         CancellationToken ct)
     {
-        string? line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
-        if (line is null)
+        while (true)
+        {
+            ReadResult result = await reader.ReadAsync(ct).ConfigureAwait(false);
+            ReadOnlySequence<byte> buffer = result.Buffer;
+
+            if (TryReadAndDeserializeLine(in buffer, result.IsCompleted, typeInfo, out SequencePosition consumed, out T? value))
+            {
+                reader.AdvanceTo(consumed);
+                return value;
+            }
+
+            reader.AdvanceTo(buffer.Start, buffer.End);
+        }
+    }
+
+    private static bool TryReadAndDeserializeLine<T>(
+        in ReadOnlySequence<byte> buffer,
+        bool isCompleted,
+        JsonTypeInfo<T> typeInfo,
+        out SequencePosition consumed,
+        out T? value)
+    {
+        consumed = buffer.End;
+        value = default;
+
+        SequenceReader<byte> seqReader = new(buffer);
+        if (seqReader.TryReadTo(out ReadOnlySequence<byte> line, (byte)'\n', advancePastDelimiter: true))
+        {
+            line = TrimTrailingCarriageReturn(line);
+            consumed = seqReader.Position;
+            value = DeserializeSequence(in line, typeInfo);
+            return true;
+        }
+
+        if (isCompleted)
+        {
+            if (buffer.IsEmpty)
+            {
+                return true;
+            }
+
+            ReadOnlySequence<byte> tail = TrimTrailingCarriageReturn(buffer);
+            value = DeserializeSequence(in tail, typeInfo);
+            return true;
+        }
+
+        return false;
+    }
+
+    private static T? DeserializeSequence<T>(in ReadOnlySequence<byte> line, JsonTypeInfo<T> typeInfo)
+    {
+        if (line.IsEmpty)
         {
             return default;
         }
 
-        return JsonSerializer.Deserialize(line, typeInfo);
+        if (line.IsSingleSegment)
+        {
+            return JsonSerializer.Deserialize(line.FirstSpan, typeInfo);
+        }
+
+        Utf8JsonReader jsonReader = new(line);
+        return JsonSerializer.Deserialize(ref jsonReader, typeInfo);
+    }
+
+    private static ReadOnlySequence<byte> TrimTrailingCarriageReturn(ReadOnlySequence<byte> line)
+    {
+        if (line.Length == 0)
+        {
+            return line;
+        }
+
+        if (line.IsSingleSegment)
+        {
+            ReadOnlySpan<byte> span = line.FirstSpan;
+            return span[^1] == (byte)'\r' ? line.Slice(0, span.Length - 1) : line;
+        }
+
+        return line.Slice(line.Length - 1, 1).FirstSpan[0] == (byte)'\r'
+            ? line.Slice(0, line.Length - 1)
+            : line;
     }
 
     private static async Task<Stream> ConnectNamedPipeAsync(string pipeName, CancellationToken ct)
     {
-        NamedPipeClientStream pipe = new(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+        NamedPipeClientStream pipe = new(".", pipeName, PipeDirection.InOut, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
         try
         {
             await pipe.ConnectAsync(ct).ConfigureAwait(false);
@@ -124,5 +218,16 @@ internal static class HolderIpcTransport
             socket.Dispose();
             throw;
         }
+    }
+
+    private sealed class NullBufferWriter : IBufferWriter<byte>
+    {
+        public void Advance(int count)
+        {
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0) => Memory<byte>.Empty;
+
+        public Span<byte> GetSpan(int sizeHint = 0) => Span<byte>.Empty;
     }
 }

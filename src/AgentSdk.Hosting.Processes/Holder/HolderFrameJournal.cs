@@ -377,53 +377,87 @@ public sealed class HolderFrameJournal : IDisposable
         ReadOnlySpan<byte> payload)
     {
         int totalLength = FrameOverhead + payload.Length;
-        byte[]? rented = totalLength > StackallocFrameThreshold ? ArrayPool<byte>.Shared.Rent(totalLength) : null;
-        try
+        long payloadOffset = _currentLength + HeaderLength;
+        if (_stream.Position != _currentLength)
         {
-            Span<byte> frame = rented is null
-                ? stackalloc byte[totalLength]
-                : rented.AsSpan(0, totalLength);
-
-            Magic.CopyTo(frame);
-            frame[4] = (byte)kind;
-            BinaryPrimitives.WriteUInt64LittleEndian(frame.Slice(5, 8), lineNumber);
-            BinaryPrimitives.WriteInt64LittleEndian(frame.Slice(13, 8), timestampUtcTicks);
-            BinaryPrimitives.WriteInt32LittleEndian(frame.Slice(21, 4), payload.Length);
-            if (!payload.IsEmpty)
-            {
-                payload.CopyTo(frame.Slice(HeaderLength, payload.Length));
-            }
-
-            uint crc = Crc32.Update(Crc32.InitialValue, frame.Slice(MagicLength, HeaderLength - MagicLength + payload.Length));
-            BinaryPrimitives.WriteUInt32LittleEndian(frame.Slice(HeaderLength + payload.Length, FooterLength), Crc32.Finalize(crc));
-
-            long payloadOffset = _currentLength + HeaderLength;
-            if (_stream.Position != _currentLength)
-            {
-                _stream.Position = _currentLength;
-            }
-
-            _stream.Write(frame);
-            if (kind == HolderFrameKind.Exit)
-            {
-                _stream.Flush(flushToDisk: true);
-            }
-
-            _currentLength += totalLength;
-            RecordEntryMetadata(new FrameIndexEntry(kind, lineNumber, timestampUtcTicks, payloadOffset, payload.Length));
-
-            if (kind == HolderFrameKind.Exit)
-            {
-                _exitInfo = TryDeserializeExitInfo(payload);
-            }
+            _stream.Position = _currentLength;
         }
-        finally
+
+        if (totalLength <= StackallocFrameThreshold)
         {
-            if (rented is not null)
-            {
-                ArrayPool<byte>.Shared.Return(rented);
-            }
+            WriteSmallFrameLocked(kind, lineNumber, timestampUtcTicks, payload, totalLength);
         }
+        else
+        {
+            WriteLargeFrameLocked(kind, lineNumber, timestampUtcTicks, payload);
+        }
+
+        if (kind == HolderFrameKind.Exit)
+        {
+            _stream.Flush(flushToDisk: true);
+        }
+
+        _currentLength += totalLength;
+        RecordEntryMetadata(new FrameIndexEntry(kind, lineNumber, timestampUtcTicks, payloadOffset, payload.Length));
+
+        if (kind == HolderFrameKind.Exit)
+        {
+            _exitInfo = TryDeserializeExitInfo(payload);
+        }
+    }
+
+    private void WriteSmallFrameLocked(
+        HolderFrameKind kind,
+        ulong lineNumber,
+        long timestampUtcTicks,
+        ReadOnlySpan<byte> payload,
+        int totalLength)
+    {
+        Span<byte> frame = stackalloc byte[totalLength];
+        Magic.CopyTo(frame);
+        frame[4] = (byte)kind;
+        BinaryPrimitives.WriteUInt64LittleEndian(frame.Slice(5, 8), lineNumber);
+        BinaryPrimitives.WriteInt64LittleEndian(frame.Slice(13, 8), timestampUtcTicks);
+        BinaryPrimitives.WriteInt32LittleEndian(frame.Slice(21, 4), payload.Length);
+        if (!payload.IsEmpty)
+        {
+            payload.CopyTo(frame.Slice(HeaderLength, payload.Length));
+        }
+
+        uint crc = Crc32.Update(Crc32.InitialValue, frame.Slice(MagicLength, HeaderLength - MagicLength + payload.Length));
+        BinaryPrimitives.WriteUInt32LittleEndian(frame.Slice(HeaderLength + payload.Length, FooterLength), Crc32.Finalize(crc));
+        _stream.Write(frame);
+    }
+
+    private void WriteLargeFrameLocked(
+        HolderFrameKind kind,
+        ulong lineNumber,
+        long timestampUtcTicks,
+        ReadOnlySpan<byte> payload)
+    {
+        Span<byte> header = stackalloc byte[HeaderLength];
+        Magic.CopyTo(header);
+        header[4] = (byte)kind;
+        BinaryPrimitives.WriteUInt64LittleEndian(header.Slice(5, 8), lineNumber);
+        BinaryPrimitives.WriteInt64LittleEndian(header.Slice(13, 8), timestampUtcTicks);
+        BinaryPrimitives.WriteInt32LittleEndian(header.Slice(21, 4), payload.Length);
+
+        uint crc = Crc32.Update(Crc32.InitialValue, header[MagicLength..]);
+        if (!payload.IsEmpty)
+        {
+            crc = Crc32.Update(crc, payload);
+        }
+
+        Span<byte> footer = stackalloc byte[FooterLength];
+        BinaryPrimitives.WriteUInt32LittleEndian(footer, Crc32.Finalize(crc));
+
+        _stream.Write(header);
+        if (!payload.IsEmpty)
+        {
+            _stream.Write(payload);
+        }
+
+        _stream.Write(footer);
     }
 
     private void EnsureSortedLocked(HolderFrameKind kind, List<FrameIndexEntry> entries)

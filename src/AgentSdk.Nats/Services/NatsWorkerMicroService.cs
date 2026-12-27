@@ -1,6 +1,7 @@
-using System.Text;
+using System.Text.Json;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Nats.Fabric;
+using AgentSdk.Nats.Serialization;
 using NATS.Client.Core;
 using NATS.Client.Services;
 
@@ -192,7 +193,7 @@ public sealed class NatsWorkerMicroService : IAsyncDisposable
             return _statusHandler(msg);
         }
 
-        byte[] payload = Encoding.UTF8.GetBytes(BuildStatsSnapshot().ToJsonObject().ToJsonString());
+        byte[] payload = JsonSerializer.SerializeToUtf8Bytes(BuildStatsSnapshot(), NatsJsonContext.Default.WorkerMicroStats);
         return msg.ReplyAsync(payload, headers: null, replyTo: null, NatsRawSerializer<byte[]>.Default);
     }
 

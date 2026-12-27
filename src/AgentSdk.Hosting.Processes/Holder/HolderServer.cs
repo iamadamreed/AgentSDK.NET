@@ -479,9 +479,11 @@ public sealed partial class HolderServer : IAsyncDisposable
     private async Task ServeClientAsync(Stream stream)
     {
         using ClientSession session = new(stream, _serverCts.Token);
+        System.IO.Pipelines.PipeReader reader = System.IO.Pipelines.PipeReader.Create(
+            stream,
+            new System.IO.Pipelines.StreamPipeReaderOptions(bufferSize: 4096, leaveOpen: true));
         try
         {
-            using StreamReader reader = new(stream, HolderIpcTransport.Utf8NoBom, detectEncodingFromByteOrderMarks: false, 4096, leaveOpen: true);
             while (!session.CancellationToken.IsCancellationRequested)
             {
                 HolderIpcCommand? command = await HolderIpcTransport
@@ -505,6 +507,7 @@ public sealed partial class HolderServer : IAsyncDisposable
         }
         finally
         {
+            await reader.CompleteAsync().ConfigureAwait(false);
             ClearActiveClientIfSame(session);
         }
     }

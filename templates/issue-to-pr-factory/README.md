@@ -1,12 +1,12 @@
 # Issue-to-PR Software Factory Template
 
-Reference template for **Pattern 3 (M9.2b, Issue #24)**: an autonomous Issue-to-PR software factory built on AgentSDK.NET's verified statechart, universal agent bundles, deterministic stage gates, cross-model adversarial review, risk-triggered human approval, and pluggable work queues (`InMemoryWorkQueue` or `NatsWorkQueue`).
+Reference template for **Pattern 3 (M9.2b, Issue #24)**: an autonomous Issue-to-PR software factory built on AgentSDK.NET's verified Behavior Tree flow, universal agent bundles, deterministic stage gates, cross-model adversarial review, risk-triggered human approval, and pluggable work queues (`InMemoryWorkQueue` or `NatsWorkQueue`).
 
 > **Note:** This directory intentionally contains no `.csproj` file. Copy or reference its files from your own host application or worker service.
 
 ## Contents
 
-- [`IssueToPrFactorySample.cs`](IssueToPrFactorySample.cs) — Reference C# composition wiring `SoftwareFactoryMachines.CreateIssueToPrMachine()`, `StatechartPathChecker`, `ClaudeMarkdownImporter`, `ToolPolicyCompiler`, all stage gates, and `IWorkQueue`.
+- [`IssueToPrFactorySample.cs`](IssueToPrFactorySample.cs) — Reference C# composition wiring `SoftwareFactoryFlows.CreateIssueToPrFlow()`, `BehaviorTreeValidator.Validate()`, `ClaudeMarkdownImporter`, `ToolPolicyCompiler`, all stage gates, and `IWorkQueue`.
 - [`appsettings.example.json`](appsettings.example.json) — Example configuration using secret environment variable **names** only (never real secret values).
 - [`schemas/plan.schema.json`](schemas/plan.schema.json) — JSON Schema Draft 2020-12 contract enforced on `PLAN.json` by `ArtifactSchemaStageGate`.
 - [`agents/planner-agent.md`](agents/planner-agent.md) — Read-only planning specialist producing `BRIEF.md`, `PLAN.md`, and `PLAN.json`.
@@ -62,11 +62,11 @@ All four agent Markdown files import cleanly via `ClaudeMarkdownImporter.ImportA
 2. **Add project references** in your host `.csproj` to:
    - `AgentSdk.Abstractions`
    - `AgentSdk.Capabilities`
-   - `AgentSdk.Statechart`
+   - `AgentSdk.BehaviorTree`
    - `AgentSdk.StageGates`
    - `AgentSdk.WorkQueue`
    - `AgentSdk.Nats` (optional, for distributed `NatsWorkQueue` workers)
 3. **Configure distinct providers** so `BuilderProvider != ReviewerProvider` (and optionally assign `SecurityAuditorProvider` to a third provider such as `grok`). Keep credentials in environment variables or a secret manager—only variable names belong in `appsettings.json`.
 4. **Customize protected paths and risk triggers** in `appsettings.json` to match your repository layout (workflows, build props, migrations, auth, secrets).
 5. **Run single-node or distributed**: pass `distributedQueue: null` to start locally with `InMemoryWorkQueue`, or pass a configured `NatsWorkQueue` to fan out tasks to workers advertising the `dotnet-build` tag and matching toolchains.
-6. **Verify statechart safety at startup**: `IssueToPrFactorySample.Build(...)` invokes `StatechartPathChecker.Check` and `CheckMustPassBefore` before accepting work, proving there are no dead ends, unbounded retry cycles, or paths to `Ship`/`Done` that bypass `TaskVerifyGate`.
+6. **Verify Behavior Tree safety at startup**: `IssueToPrFactorySample.Build(...)` invokes `BehaviorTreeValidator.Validate` before accepting work, proving structural soundness, bounded ticks, bounded retry cycles, and compositional workspace-mutation taint and gate-dominance invariants before `Ship`/`Done`.

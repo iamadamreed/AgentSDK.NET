@@ -1,3 +1,4 @@
+using System.Globalization;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Nats.Fabric;
@@ -51,7 +52,7 @@ internal sealed class WorkQueueAdvisoryListener(
     public async Task RecordDeadLetterAsync(DeadLetterAdvisory advisory, ulong streamSeq, CancellationToken ct)
     {
         INatsKVStore meta = await getMetaStoreAsync(ct).ConfigureAwait(false);
-        string key = string.Concat("dlq.", SubjectRegistry.SanitizeToken(advisory.Item.Id), "-", streamSeq);
+        string key = string.Create(CultureInfo.InvariantCulture, $"dlq.{SubjectRegistry.SanitizeToken(advisory.Item.Id)}-{streamSeq}");
         ReadOnlyMemory<byte> bytes = serializer.Serialize(advisory);
         await meta.PutAsync(key, bytes, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct).ConfigureAwait(false);
     }

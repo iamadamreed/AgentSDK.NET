@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace AgentSdk.Abstractions.Harness;
 
 /// <summary>
@@ -6,7 +8,8 @@ namespace AgentSdk.Abstractions.Harness;
 /// <param name="Allowed">Whether tool execution is permitted.</param>
 /// <param name="Reason">Optional explanation when denied.</param>
 /// <param name="ModifiedInputJson">Optional rewritten tool input JSON.</param>
-public sealed record ToolPermissionDecision(
+[StructLayout(LayoutKind.Auto)]
+public readonly record struct ToolPermissionDecision(
     bool Allowed,
     string? Reason = null,
     string? ModifiedInputJson = null);

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -6,5 +8,5 @@ namespace AgentSdk.Mcp;
 /// <param name="InteractionId">Durable interaction identifier.</param>
 /// <param name="Message">Human- or model-facing yield message.</param>
 public sealed record HumanGateYieldResult(
-    string InteractionId,
-    string Message);
+    [property: JsonPropertyOrder(0)] string InteractionId,
+    [property: JsonPropertyOrder(1)] string Message);

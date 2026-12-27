@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -26,8 +27,18 @@ public sealed class ReadOnlySetStringJsonConverter : JsonConverter<IReadOnlySet<
             throw new JsonException($"Expected array token for IReadOnlySet<string>, got {reader.TokenType}.");
         }
 
+        if (!reader.Read())
+        {
+            throw new JsonException("Unterminated JSON array while deserializing IReadOnlySet<string>.");
+        }
+
+        if (reader.TokenType == JsonTokenType.EndArray)
+        {
+            return FrozenSet<string>.Empty;
+        }
+
         HashSet<string> set = new(StringComparer.Ordinal);
-        while (reader.Read())
+        do
         {
             if (reader.TokenType == JsonTokenType.EndArray)
             {
@@ -45,6 +56,7 @@ public sealed class ReadOnlySetStringJsonConverter : JsonConverter<IReadOnlySet<
                 set.Add(item);
             }
         }
+        while (reader.Read());
 
         throw new JsonException("Unterminated JSON array while deserializing IReadOnlySet<string>.");
     }
@@ -59,21 +71,188 @@ public sealed class ReadOnlySetStringJsonConverter : JsonConverter<IReadOnlySet<
         ArgumentNullException.ThrowIfNull(value);
 
         writer.WriteStartArray();
-        if (value.Count > 1)
+        int count = value.Count;
+        if (count == 0)
         {
-            foreach (string item in value.OrderBy(static s => s, StringComparer.Ordinal))
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (count == 1)
+        {
+            WriteSingle(writer, value);
+            writer.WriteEndArray();
+            return;
+        }
+
+        if (count == 2)
+        {
+            WritePairSorted(writer, value);
+            writer.WriteEndArray();
+            return;
+        }
+
+        string[] rented = ArrayPool<string>.Shared.Rent(count);
+        int copied = 0;
+        try
+        {
+            copied = CopyInto(value, rented);
+            Span<string> span = rented.AsSpan(0, copied);
+            span.Sort(StringComparer.Ordinal);
+            foreach (string item in span)
             {
                 writer.WriteStringValue(item);
             }
         }
-        else
+        finally
         {
-            foreach (string item in value)
-            {
-                writer.WriteStringValue(item);
-            }
+            rented.AsSpan(0, copied).Clear();
+            ArrayPool<string>.Shared.Return(rented, clearArray: false);
         }
 
         writer.WriteEndArray();
+    }
+
+    private static void WriteSingle(Utf8JsonWriter writer, IReadOnlySet<string> value)
+    {
+        switch (value)
+        {
+            case HashSet<string> hashSet:
+                foreach (string item in hashSet)
+                {
+                    writer.WriteStringValue(item);
+                    return;
+                }
+
+                break;
+            case FrozenSet<string> frozenSet:
+                foreach (string item in frozenSet)
+                {
+                    writer.WriteStringValue(item);
+                    return;
+                }
+
+                break;
+            default:
+                foreach (string item in value)
+                {
+                    writer.WriteStringValue(item);
+                    return;
+                }
+
+                break;
+        }
+    }
+
+    private static void WritePairSorted(Utf8JsonWriter writer, IReadOnlySet<string> value)
+    {
+        (string? first, string? second) = value switch
+        {
+            HashSet<string> hashSet => ReadPair(hashSet),
+            FrozenSet<string> frozenSet => ReadPair(frozenSet),
+            _ => ReadPairGeneric(value),
+        };
+
+        if (string.CompareOrdinal(first, second) <= 0)
+        {
+            writer.WriteStringValue(first);
+            writer.WriteStringValue(second);
+        }
+        else
+        {
+            writer.WriteStringValue(second);
+            writer.WriteStringValue(first);
+        }
+    }
+
+    private static (string? First, string? Second) ReadPair(HashSet<string> set)
+    {
+        string? first = null;
+        string? second = null;
+        int index = 0;
+        foreach (string item in set)
+        {
+            if (index++ == 0)
+            {
+                first = item;
+            }
+            else
+            {
+                second = item;
+            }
+        }
+
+        return (first, second);
+    }
+
+    private static (string? First, string? Second) ReadPair(FrozenSet<string> set)
+    {
+        string? first = null;
+        string? second = null;
+        int index = 0;
+        foreach (string item in set)
+        {
+            if (index++ == 0)
+            {
+                first = item;
+            }
+            else
+            {
+                second = item;
+            }
+        }
+
+        return (first, second);
+    }
+
+    private static (string? First, string? Second) ReadPairGeneric(IReadOnlySet<string> set)
+    {
+        string? first = null;
+        string? second = null;
+        int index = 0;
+        foreach (string item in set)
+        {
+            if (index++ == 0)
+            {
+                first = item;
+            }
+            else
+            {
+                second = item;
+            }
+        }
+
+        return (first, second);
+    }
+
+    private static int CopyInto(IReadOnlySet<string> value, string[] destination)
+    {
+        int i = 0;
+        switch (value)
+        {
+            case HashSet<string> hashSet:
+                foreach (string item in hashSet)
+                {
+                    destination[i++] = item;
+                }
+
+                break;
+            case FrozenSet<string> frozenSet:
+                foreach (string item in frozenSet)
+                {
+                    destination[i++] = item;
+                }
+
+                break;
+            default:
+                foreach (string item in value)
+                {
+                    destination[i++] = item;
+                }
+
+                break;
+        }
+
+        return i;
     }
 }

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -5,4 +7,4 @@ namespace AgentSdk.Mcp;
 /// </summary>
 /// <param name="ChildSessionId">Identifier of the forked child session.</param>
 public sealed record ForkSubagentResult(
-    string ChildSessionId);
+    [property: JsonPropertyOrder(0)] string ChildSessionId);

@@ -6,7 +6,7 @@ using AgentSdk.Capabilities.Importers;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Session.Storage;
 using AgentSdk.StageGates;
-using AgentSdk.Statechart;
+using AgentSdk.BehaviorTree;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -148,14 +148,13 @@ public sealed class ReferenceTemplatesValidationTests
     }
 
     [Test]
-    public async Task IssueToPrMachine_Passes_StatechartPathChecker()
+    public async Task IssueToPrFlow_Passes_BehaviorTreeValidator()
     {
-        MachineDefinition machine = SoftwareFactoryMachines.CreateIssueToPrMachine();
-        StatechartPathChecker checker = new();
+        BehaviorTreeDefinition flow = SoftwareFactoryFlows.CreateIssueToPrFlow();
 
-        PathCheckReport report = checker.Check(machine);
+        BehaviorValidationReport report = BehaviorTreeValidator.Validate(flow);
         await Assert.That(report.IsValid).IsTrue();
-        await Assert.That(report.Violations.Count).IsEqualTo(0);
+        await Assert.That(report.Problems.Count).IsEqualTo(0);
     }
 
     [Test]

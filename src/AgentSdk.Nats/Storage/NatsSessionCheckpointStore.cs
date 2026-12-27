@@ -19,6 +19,7 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
 {
     private const int UnixFileTypeMask = 0xF000;
     private const int UnixSymlinkFileType = 0xA000;
+    private static readonly SearchValues<char> PathSeparators = SearchValues.Create(['/', '\\']);
     private static ReadOnlySpan<byte> SqliteMagicHeader => "SQLite format 3\0"u8;
 
     private readonly NatsArtifactStore _artifactStore;
@@ -275,21 +276,30 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
     /// <returns><see langword="true"/> if excluded; otherwise <see langword="false"/>.</returns>
     public static bool ShouldExcludeCheckpointPath(string relativePath)
     {
-        string normalized = relativePath.Replace('\\', '/');
-        string[] segments = normalized.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> path = relativePath.AsSpan();
+        ReadOnlySpan<char> lastSegment = ReadOnlySpan<char>.Empty;
+
+        foreach (Range range in path.SplitAny(PathSeparators))
         {
-            if (string.Equals(segment, "skill-bin", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(segment, "logs", StringComparison.OrdinalIgnoreCase))
+            ReadOnlySpan<char> segment = path[range];
+            if (segment.IsEmpty)
+            {
+                continue;
+            }
+
+            if (segment.Equals("skill-bin", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("logs", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
+
+            lastSegment = segment;
         }
 
-        string fileName = segments.Length > 0 ? segments[^1] : normalized;
+        ReadOnlySpan<char> fileName = lastSegment.IsEmpty ? path : lastSegment;
         return fileName.Contains(".oauth", StringComparison.OrdinalIgnoreCase)
             || fileName.StartsWith(".credentials", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(fileName, "auth.json", StringComparison.OrdinalIgnoreCase)
+            || fileName.Equals("auth.json", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".lock", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".log", StringComparison.OrdinalIgnoreCase)
             || fileName.Contains(".log.", StringComparison.OrdinalIgnoreCase);
@@ -545,7 +555,9 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
             ArrayPool<byte>.Shared.Return(buffer);
         }
 
-        return (Convert.ToHexStringLower(hasher.GetHashAndReset()), totalBytes);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        hasher.GetHashAndReset(hash);
+        return (Convert.ToHexStringLower(hash), totalBytes);
     }
 
     private static async Task VerifySqliteMagicHeaderAsync(string dbPath, CancellationToken ct)
@@ -588,10 +600,11 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
             throw new InvalidDataException($"Checkpoint archive entry '{rawName}' uses an unsafe path.");
         }
 
-        string[] segments = rawName.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
-        foreach (string segment in segments)
+        ReadOnlySpan<char> nameSpan = rawName.AsSpan();
+        foreach (Range range in nameSpan.SplitAny(PathSeparators))
         {
-            if (string.Equals(segment, "..", StringComparison.Ordinal))
+            ReadOnlySpan<char> segment = nameSpan[range];
+            if (!segment.IsEmpty && segment.Equals("..", StringComparison.Ordinal))
             {
                 throw new InvalidDataException($"Checkpoint archive entry '{rawName}' contains a parent-directory segment.");
             }
@@ -609,8 +622,7 @@ public sealed class NatsSessionCheckpointStore : ISessionCheckpointStore
         if (string.IsNullOrWhiteSpace(sessionIdSegment)
             || string.Equals(sessionIdSegment, ".", StringComparison.Ordinal)
             || string.Equals(sessionIdSegment, "..", StringComparison.Ordinal)
-            || sessionIdSegment.Contains('/', StringComparison.Ordinal)
-            || sessionIdSegment.Contains('\\', StringComparison.Ordinal)
+            || sessionIdSegment.AsSpan().ContainsAny(PathSeparators)
             || sessionIdSegment.Contains("..", StringComparison.Ordinal))
         {
             throw new ArgumentException($"Invalid session identifier segment '{sessionIdSegment}'.", nameof(sessionIdSegment));

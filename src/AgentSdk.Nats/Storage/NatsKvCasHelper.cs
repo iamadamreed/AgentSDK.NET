@@ -1,4 +1,5 @@
 using AgentSdk.Abstractions.Serialization;
+using AgentSdk.Nats.Serialization;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.KeyValueStore;
@@ -31,18 +32,18 @@ internal static class NatsKvCasHelper
         CancellationToken ct = default)
         where T : class
     {
-        NatsResult<NatsKVEntry<ReadOnlyMemory<byte>>> entry = await store
-            .TryGetEntryAsync(key, revision: 0, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
+        NatsResult<NatsKVEntry<T>> entry = await store
+            .TryGetEntryAsync(key, revision: 0, AgentNatsSerializer<T>.GetOrCreate(serializer), ct)
             .ConfigureAwait(false);
 
         if (!entry.Success
             || entry.Value.Operation != NatsKVOperation.Put
-            || entry.Value.Value.IsEmpty)
+            || entry.Value.Value is null)
         {
             return (null, entry.Success ? entry.Value.Revision : 0UL, false);
         }
 
-        return (serializer.Deserialize<T>(entry.Value.Value.Span), entry.Value.Revision, true);
+        return (entry.Value.Value, entry.Value.Revision, true);
     }
 
     /// <summary>
@@ -89,6 +90,41 @@ internal static class NatsKvCasHelper
     }
 
     /// <summary>
+    /// Attempts a single typed KV create (when <paramref name="expectedRevision"/> is <c>0</c>) or revision-checked update.
+    /// Returns <c>(false, 0)</c> on CAS conflict.
+    /// </summary>
+    internal static async Task<(bool Saved, ulong Revision)> TryWriteCasAsync<T>(
+        INatsKVStore store,
+        string key,
+        T value,
+        IAgentSerializer serializer,
+        ulong expectedRevision,
+        CancellationToken ct = default)
+        where T : class
+    {
+        AgentNatsSerializer<T> natsSerializer = AgentNatsSerializer<T>.GetOrCreate(serializer);
+        try
+        {
+            ulong revision = expectedRevision == 0
+                ? await store.CreateAsync(key, value, natsSerializer, ct).ConfigureAwait(false)
+                : await store.UpdateAsync(key, value, expectedRevision, natsSerializer, ct).ConfigureAwait(false);
+            return (true, revision);
+        }
+        catch (NatsKVCreateException)
+        {
+            return (false, 0);
+        }
+        catch (NatsKVWrongLastRevisionException)
+        {
+            return (false, 0);
+        }
+        catch (NatsJSApiException ex) when (IsWrongLastSequence(ex))
+        {
+            return (false, 0);
+        }
+    }
+
+    /// <summary>
     /// Executes a bounded optimistic CAS read-modify-write loop over <paramref name="key"/>.
     /// The <paramref name="transform"/> delegate returns <see langword="null"/> to abort without writing.
     /// </summary>
@@ -115,8 +151,7 @@ internal static class NatsKvCasHelper
                 return (false, current, lastRevision);
             }
 
-            ReadOnlyMemory<byte> payload = serializer.Serialize(next);
-            (bool saved, ulong newRevision) = await TryWriteCasAsync(store, key, payload, expectedRevision, ct)
+            (bool saved, ulong newRevision) = await TryWriteCasAsync(store, key, next, serializer, expectedRevision, ct)
                 .ConfigureAwait(false);
             if (saved)
             {

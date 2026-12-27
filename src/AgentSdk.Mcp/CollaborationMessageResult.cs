@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -7,6 +9,6 @@ namespace AgentSdk.Mcp;
 /// <param name="MessageId">Unique identifier of the governed message.</param>
 /// <param name="HopRemaining">Remaining hop budget after sending this message.</param>
 public sealed record CollaborationMessageResult(
-    string Status,
-    string MessageId,
-    int HopRemaining);
+    [property: JsonPropertyOrder(2)] string Status,
+    [property: JsonPropertyOrder(1)] string MessageId,
+    [property: JsonPropertyOrder(0)] int HopRemaining);

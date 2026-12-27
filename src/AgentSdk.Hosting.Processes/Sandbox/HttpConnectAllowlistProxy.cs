@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -15,11 +16,14 @@ namespace AgentSdk.Hosting.Processes.Sandbox;
 public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
 {
     private static readonly TimeSpan s_headerReadTimeout = TimeSpan.FromSeconds(15);
+    private static readonly SearchValues<char> s_slashChars = SearchValues.Create("/\\");
     private const int ConnectTimeoutSeconds = 15;
     private const int RelayBufferSize = 16 * 1024;
+    private const int StackallocHostCharLimit = 256;
 
     private readonly LoopbackSocketServer _server;
-    private readonly string[] _exactHosts;
+    private readonly FrozenSet<string> _exactHosts;
+    private readonly FrozenSet<string>.AlternateLookup<ReadOnlySpan<char>> _exactHostsLookup;
     private readonly string[] _wildcardSuffixes;
     private readonly HashSet<int>? _allowedDestinationPorts;
     private readonly TimeSpan? _idleTunnelTimeout;
@@ -27,12 +31,13 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     private HttpConnectAllowlistProxy(
         bool useUnixSocket,
         string? unixSocketPath,
-        string[] exactHosts,
+        FrozenSet<string> exactHosts,
         string[] wildcardSuffixes,
         HashSet<int>? allowedDestinationPorts,
         TimeSpan? idleTunnelTimeout)
     {
         _exactHosts = exactHosts;
+        _exactHostsLookup = exactHosts.GetAlternateLookup<ReadOnlySpan<char>>();
         _wildcardSuffixes = wildcardSuffixes;
         _allowedDestinationPorts = allowedDestinationPorts;
         _idleTunnelTimeout = idleTunnelTimeout;
@@ -106,7 +111,7 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
 
         ct.ThrowIfCancellationRequested();
 
-        (string[] exactHosts, string[] wildcardSuffixes) = ParseAllowlist(allowedEgressHosts);
+        (FrozenSet<string> exactHosts, string[] wildcardSuffixes) = ParseAllowlist(allowedEgressHosts);
         HashSet<int>? pinnedPorts = allowedDestinationPorts is null ? null : [.. allowedDestinationPorts];
 
         return Task.FromResult(new HttpConnectAllowlistProxy(
@@ -124,32 +129,31 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     internal static bool IsBlockedAddress(IPAddress address) =>
         SsrfAddressClassifier.IsBlockedAddress(address, allowLoopback: false, includeLocalInterfaces: true);
 
-    internal bool IsHostAllowed(string host)
+    internal bool IsHostAllowed(string host) => IsHostAllowed(host.AsSpan());
+
+    internal bool IsHostAllowed(ReadOnlySpan<char> host)
     {
-        string normalized = NormalizeTargetHost(host);
-        if (normalized.Length == 0)
+        ReadOnlySpan<char> normalized = NormalizeTargetHostSpan(host);
+        if (normalized.IsEmpty)
         {
             return false;
         }
 
-        foreach (string exact in _exactHosts)
+        if (_exactHostsLookup.Contains(normalized))
         {
-            if (string.Equals(normalized, exact, StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
+            return true;
         }
 
         foreach (string suffix in _wildcardSuffixes)
         {
-            if (string.Equals(normalized, suffix, StringComparison.OrdinalIgnoreCase))
+            if (normalized.Equals(suffix.AsSpan(), StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
 
             if (normalized.Length > suffix.Length + 1
                 && normalized[normalized.Length - suffix.Length - 1] == '.'
-                && normalized.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+                && normalized.EndsWith(suffix.AsSpan(), StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }
@@ -162,7 +166,7 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         port is > 0 and <= 65535
         && (_allowedDestinationPorts is null || _allowedDestinationPorts.Contains(port));
 
-    private static (string[] Exact, string[] Wildcard) ParseAllowlist(IReadOnlyList<string> allowedEgressHosts)
+    private static (FrozenSet<string> Exact, string[] Wildcard) ParseAllowlist(IReadOnlyList<string> allowedEgressHosts)
     {
         List<string> exact = [];
         List<string> wildcard = [];
@@ -216,26 +220,38 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
             exact.Add(entry);
         }
 
-        return ([.. exact], [.. wildcard]);
+        return (exact.ToFrozenSet(StringComparer.OrdinalIgnoreCase), [.. wildcard]);
     }
 
-    private static string NormalizeTargetHost(string host)
+    private static ReadOnlySpan<char> NormalizeTargetHostSpan(ReadOnlySpan<char> host)
     {
-        string trimmed = HttpProxyPrimitives.NormalizeHost(host);
-        if (trimmed.Length == 0)
+        ReadOnlySpan<char> trimmed = host.Trim();
+        if (trimmed.Length >= 2 && trimmed[0] == '[' && trimmed[^1] == ']')
         {
-            return string.Empty;
+            trimmed = trimmed[1..^1];
+        }
+
+        trimmed = trimmed.TrimEnd('.');
+        if (trimmed.IsEmpty || trimmed.IndexOfAny(s_slashChars) >= 0)
+        {
+            return ReadOnlySpan<char>.Empty;
         }
 
         foreach (char c in trimmed)
         {
-            if (char.IsWhiteSpace(c) || char.IsControl(c) || c == '/' || c == '\\')
+            if (char.IsWhiteSpace(c) || char.IsControl(c))
             {
-                return string.Empty;
+                return ReadOnlySpan<char>.Empty;
             }
         }
 
         return trimmed;
+    }
+
+    private static string NormalizeTargetHost(string host)
+    {
+        ReadOnlySpan<char> normalized = NormalizeTargetHostSpan(host.AsSpan());
+        return normalized.IsEmpty ? string.Empty : (normalized.Length == host.Length ? host : normalized.ToString());
     }
 
     private async Task HandleClientAsync(Socket client, CancellationToken ct)
@@ -270,28 +286,82 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         HttpProxyPrimitives.PooledHeaderBlock block,
         CancellationToken ct)
     {
-        string headerText = Encoding.ASCII.GetString(block.HeaderSpan);
-        int lineEnd = headerText.IndexOf("\r\n", StringComparison.Ordinal);
-        string requestLine = lineEnd >= 0 ? headerText[..lineEnd] : headerText;
-        string[] parts = requestLine.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length < 3)
+        if (!TryParseRequestLine(block.HeaderSpan, out bool isConnect, out string? target, out string? plainHost, out int plainPort))
         {
             await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.BadRequestResponse, ct)
                 .ConfigureAwait(false);
             return;
         }
 
-        string method = parts[0];
-        string target = parts[1];
-
-        if (string.Equals(method, "CONNECT", StringComparison.OrdinalIgnoreCase))
+        if (isConnect)
         {
-            await HandleConnectAsync(clientStream, target, block.TrailingMemory, ct).ConfigureAwait(false);
+            await HandleConnectAsync(clientStream, target!, block.TrailingMemory, ct).ConfigureAwait(false);
             return;
         }
 
-        await HandlePlainHttpAsync(clientStream, target, headerText, block.HeaderMemory, block.TrailingMemory, ct)
+        if (plainHost is null)
+        {
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        await HandlePlainHttpAsync(clientStream, plainHost, plainPort, block.HeaderMemory, block.TrailingMemory, ct)
             .ConfigureAwait(false);
+    }
+
+    private bool TryParseRequestLine(
+        ReadOnlySpan<byte> headerSpan,
+        out bool isConnect,
+        out string? connectTarget,
+        out string? plainHost,
+        out int plainPort)
+    {
+        isConnect = false;
+        connectTarget = null;
+        plainHost = null;
+        plainPort = 0;
+
+        int lineEnd = HttpProxyPrimitives.FindCrlf(headerSpan);
+        ReadOnlySpan<byte> requestLine = lineEnd >= 0 ? headerSpan[..lineEnd] : headerSpan;
+        requestLine = TrimAsciiSpaces(requestLine);
+
+        int firstSpace = requestLine.IndexOf((byte)' ');
+        if (firstSpace <= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> methodBytes = requestLine[..firstSpace];
+        ReadOnlySpan<byte> rest = TrimAsciiSpacesStart(requestLine[(firstSpace + 1)..]);
+        int secondSpace = rest.IndexOf((byte)' ');
+        if (secondSpace <= 0)
+        {
+            return false;
+        }
+
+        ReadOnlySpan<byte> targetBytes = rest[..secondSpace];
+        ReadOnlySpan<byte> versionBytes = TrimAsciiSpaces(rest[(secondSpace + 1)..]);
+        if (versionBytes.IsEmpty)
+        {
+            return false;
+        }
+
+        if (Ascii.EqualsIgnoreCase(methodBytes, "CONNECT"u8))
+        {
+            isConnect = true;
+            connectTarget = Encoding.ASCII.GetString(targetBytes);
+            return true;
+        }
+
+        if (TryExtractPlainHttpHostPort(targetBytes, headerSpan, out plainHost, out plainPort))
+        {
+            return true;
+        }
+
+        plainHost = null;
+        plainPort = 0;
+        return true;
     }
 
     private async Task HandleConnectAsync(
@@ -300,7 +370,7 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         ReadOnlyMemory<byte> trailingBytes,
         CancellationToken ct)
     {
-        if (!TryParseHostPort(target, defaultPort: 0, out string host, out int port) || port <= 0)
+        if (!TryParseHostPort(target.AsSpan(), defaultPort: 0, out ReadOnlySpan<char> hostSpan, out int port) || port <= 0)
         {
             await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.BadRequestResponse, ct)
                 .ConfigureAwait(false);
@@ -314,7 +384,17 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
             return;
         }
 
-        IPAddress? resolved = await AuthorizeAndResolveAsync(host, ct).ConfigureAwait(false);
+        if (!IsHostAllowed(hostSpan))
+        {
+            await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        string host = NormalizeTargetHostSpan(hostSpan).ToString();
+        IPAddress? resolved = await HttpProxyPrimitives
+            .ResolveAndCheckSsrfAsync(host, allowLoopback: false, dnsResolver: null, ct)
+            .ConfigureAwait(false);
         if (resolved is null)
         {
             await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
@@ -345,13 +425,13 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
 
     private async Task HandlePlainHttpAsync(
         NetworkStream clientStream,
-        string target,
-        string headerText,
+        string host,
+        int port,
         ReadOnlyMemory<byte> headerBytes,
         ReadOnlyMemory<byte> trailingBytes,
         CancellationToken ct)
     {
-        if (!TryExtractPlainHttpHostPort(target, headerText, out string host, out int port) || !IsPortAllowed(port))
+        if (!IsPortAllowed(port))
         {
             await HttpProxyPrimitives.SendStaticAsync(clientStream, HttpProxyPrimitives.ForbiddenResponse, ct)
                 .ConfigureAwait(false);
@@ -425,13 +505,15 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
     {
         using CancellationTokenSource relayCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         TimeSpan? idleTimeout = _idleTunnelTimeout;
+        IdleTimerState? timerState = null;
         if (idleTimeout.HasValue)
         {
             relayCts.CancelAfter(idleTimeout.Value);
+            timerState = new IdleTimerState(idleTimeout.Value);
         }
 
-        Task clientToUpstream = CopyWithIdleTimeoutAsync(clientStream, upstreamStream, relayCts, idleTimeout);
-        Task upstreamToClient = CopyWithIdleTimeoutAsync(upstreamStream, clientStream, relayCts, idleTimeout);
+        Task clientToUpstream = CopyWithIdleTimeoutAsync(clientStream, upstreamStream, relayCts, timerState);
+        Task upstreamToClient = CopyWithIdleTimeoutAsync(upstreamStream, clientStream, relayCts, timerState);
 
         await Task.WhenAny(clientToUpstream, upstreamToClient).ConfigureAwait(false);
         await relayCts.CancelAsync().ConfigureAwait(false);
@@ -445,11 +527,25 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
     }
 
+    private sealed class IdleTimerState
+    {
+        public readonly TimeSpan Timeout;
+        public readonly long ThrottleMs;
+        public long LastResetTickMs;
+
+        public IdleTimerState(TimeSpan timeout)
+        {
+            Timeout = timeout;
+            ThrottleMs = Math.Max(100L, (long)timeout.TotalMilliseconds / 4);
+            LastResetTickMs = Environment.TickCount64;
+        }
+    }
+
     private static async Task CopyWithIdleTimeoutAsync(
         Stream source,
         Stream destination,
         CancellationTokenSource relayCts,
-        TimeSpan? idleTimeout)
+        IdleTimerState? timerState)
     {
         byte[] buffer = ArrayPool<byte>.Shared.Rent(RelayBufferSize);
         try
@@ -463,15 +559,15 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
                     return;
                 }
 
-                if (idleTimeout.HasValue)
+                if (timerState is not null)
                 {
-                    TryResetIdleTimer(relayCts, idleTimeout.Value);
+                    TryResetIdleTimer(relayCts, timerState);
                 }
 
                 await destination.WriteAsync(buffer.AsMemory(0, read), ct).ConfigureAwait(false);
-                if (idleTimeout.HasValue)
+                if (timerState is not null)
                 {
-                    TryResetIdleTimer(relayCts, idleTimeout.Value);
+                    TryResetIdleTimer(relayCts, timerState);
                 }
             }
         }
@@ -484,13 +580,21 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
     }
 
-    private static void TryResetIdleTimer(CancellationTokenSource cts, TimeSpan idleTimeout)
+    private static void TryResetIdleTimer(CancellationTokenSource cts, IdleTimerState timerState)
     {
+        long now = Environment.TickCount64;
+        long last = Volatile.Read(ref timerState.LastResetTickMs);
+        if (now - last < timerState.ThrottleMs)
+        {
+            return;
+        }
+
+        Volatile.Write(ref timerState.LastResetTickMs, now);
         try
         {
             if (!cts.IsCancellationRequested)
             {
-                cts.CancelAfter(idleTimeout);
+                cts.CancelAfter(timerState.Timeout);
             }
         }
         catch (ObjectDisposedException)
@@ -498,42 +602,89 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
     }
 
-    private static bool TryExtractPlainHttpHostPort(string target, string headerText, out string host, out int port)
+    private bool TryExtractPlainHttpHostPort(ReadOnlySpan<byte> targetBytes, ReadOnlySpan<byte> headerSpan, out string? host, out int port)
     {
-        host = string.Empty;
+        host = null;
         port = 80;
 
-        if (Uri.TryCreate(target, UriKind.Absolute, out Uri? absoluteUri)
-            && !string.IsNullOrEmpty(absoluteUri.Host))
+        if (targetBytes.IndexOf("://"u8) >= 0)
         {
-            host = absoluteUri.Host;
-            port = absoluteUri.IsDefaultPort ? 80 : absoluteUri.Port;
-            return port is > 0 and <= 65535;
+            string target = Encoding.ASCII.GetString(targetBytes);
+            if (Uri.TryCreate(target, UriKind.Absolute, out Uri? absoluteUri)
+                && !string.IsNullOrEmpty(absoluteUri.Host))
+            {
+                host = absoluteUri.Host;
+                port = absoluteUri.IsDefaultPort ? 80 : absoluteUri.Port;
+                return port is > 0 and <= 65535;
+            }
         }
 
-        foreach (string line in headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries))
+        ReadOnlySpan<byte> remaining = headerSpan;
+        while (!remaining.IsEmpty)
         {
-            if (line.StartsWith("Host:", StringComparison.OrdinalIgnoreCase))
+            int crlf = HttpProxyPrimitives.FindCrlf(remaining);
+            ReadOnlySpan<byte> line = crlf >= 0 ? remaining[..crlf] : remaining;
+            remaining = crlf >= 0 ? remaining[(crlf + 2)..] : ReadOnlySpan<byte>.Empty;
+
+            if (line.Length >= 5 && Ascii.EqualsIgnoreCase(line[..5], "Host:"u8))
             {
-                string value = line[5..].Trim();
-                return TryParseHostPort(value, defaultPort: 80, out host, out port);
+                ReadOnlySpan<byte> valueBytes = TrimAsciiSpaces(line[5..]);
+                return TryExtractHostFromBytes(valueBytes, defaultPort: 80, out host, out port);
             }
         }
 
         return false;
     }
 
-    private static bool TryParseHostPort(string authority, int defaultPort, out string host, out int port)
+    private bool TryExtractHostFromBytes(ReadOnlySpan<byte> valueBytes, int defaultPort, out string? host, out int port)
     {
-        host = string.Empty;
+        host = null;
         port = defaultPort;
 
-        if (string.IsNullOrWhiteSpace(authority))
+        if (valueBytes.IsEmpty)
         {
             return false;
         }
 
-        string trimmed = authority.Trim();
+        char[]? rented = valueBytes.Length > StackallocHostCharLimit ? ArrayPool<char>.Shared.Rent(valueBytes.Length) : null;
+        try
+        {
+            Span<char> chars = rented is null ? stackalloc char[StackallocHostCharLimit] : rented;
+            int charCount = Encoding.ASCII.GetChars(valueBytes, chars);
+            ReadOnlySpan<char> authority = chars[..charCount];
+            if (!TryParseHostPort(authority, defaultPort, out ReadOnlySpan<char> hostSpan, out port))
+            {
+                return false;
+            }
+
+            if (!IsHostAllowed(hostSpan))
+            {
+                return false;
+            }
+
+            host = NormalizeTargetHostSpan(hostSpan).ToString();
+            return true;
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<char>.Shared.Return(rented);
+            }
+        }
+    }
+
+    private static bool TryParseHostPort(ReadOnlySpan<char> authority, int defaultPort, out ReadOnlySpan<char> host, out int port)
+    {
+        host = ReadOnlySpan<char>.Empty;
+        port = defaultPort;
+
+        ReadOnlySpan<char> trimmed = authority.Trim();
+        if (trimmed.IsEmpty)
+        {
+            return false;
+        }
+
         if (trimmed[0] == '[')
         {
             int closeBracket = trimmed.IndexOf(']');
@@ -543,8 +694,8 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
             }
 
             host = trimmed[1..closeBracket];
-            string remainder = trimmed[(closeBracket + 1)..];
-            if (remainder.Length == 0)
+            ReadOnlySpan<char> remainder = trimmed[(closeBracket + 1)..];
+            if (remainder.IsEmpty)
             {
                 return defaultPort > 0;
             }
@@ -567,8 +718,29 @@ public sealed class HttpConnectAllowlistProxy : IAsyncDisposable
         }
 
         host = trimmed[..colonIndex];
-        return host.Length > 0
+        return !host.IsEmpty
             && int.TryParse(trimmed[(colonIndex + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out port)
             && port is > 0 and <= 65535;
+    }
+
+    private static ReadOnlySpan<byte> TrimAsciiSpaces(ReadOnlySpan<byte> span)
+    {
+        span = TrimAsciiSpacesStart(span);
+        while (!span.IsEmpty && span[^1] is (byte)' ' or (byte)'\t')
+        {
+            span = span[..^1];
+        }
+
+        return span;
+    }
+
+    private static ReadOnlySpan<byte> TrimAsciiSpacesStart(ReadOnlySpan<byte> span)
+    {
+        while (!span.IsEmpty && span[0] is (byte)' ' or (byte)'\t')
+        {
+            span = span[1..];
+        }
+
+        return span;
     }
 }

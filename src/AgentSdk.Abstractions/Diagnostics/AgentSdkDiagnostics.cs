@@ -400,9 +400,13 @@ public static class AgentSdkDiagnostics
                 span[0] = '0';
                 span[1] = '0';
                 span[2] = '-';
-                state.TraceId.ToHexString().AsSpan().CopyTo(span[3..35]);
+                Span<byte> traceBytes = stackalloc byte[16];
+                state.TraceId.CopyTo(traceBytes);
+                Convert.TryToHexStringLower(traceBytes, span[3..35], out _);
                 span[35] = '-';
-                state.SpanId.ToHexString().AsSpan().CopyTo(span[36..52]);
+                Span<byte> spanBytes = stackalloc byte[8];
+                state.SpanId.CopyTo(spanBytes);
+                Convert.TryToHexStringLower(spanBytes, span[36..52], out _);
                 span[52] = '-';
                 state.Item3.TryFormat(span[53..55], out _, "x2", System.Globalization.CultureInfo.InvariantCulture);
             });

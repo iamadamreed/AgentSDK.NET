@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Hosting;
@@ -43,6 +44,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         WorkPriorityLane.P1InFlightAndWarmForks,
         WorkPriorityLane.P2BatchFactory,
     ];
+    private static readonly ReadOnlyMemory<byte>[] SmallAttemptBytes = CreateSmallAttemptBytes();
 
     private readonly NatsFabricProvisioner _provisioner;
     private readonly SubjectRegistry _subjects;
@@ -672,12 +674,12 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             await ClassifyFetchedMessageAsync(msg, worker, now, eligible, toNak, ct).ConfigureAwait(false);
         }
 
-        CandidateMessage? selected = SelectBestCandidate(eligible, now);
-        foreach (CandidateMessage candidate in eligible)
+        int selectedIndex = SelectBestCandidateIndex(eligible, now);
+        for (int i = 0; i < eligible.Count; i++)
         {
-            if (!ReferenceEquals(candidate, selected))
+            if (i != selectedIndex)
             {
-                toNak.Add(candidate.Message);
+                toNak.Add(eligible[i].Message);
             }
         }
 
@@ -695,11 +697,12 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             await consumer.RefreshAsync(ct).ConfigureAwait(false);
         }
 
-        if (selected is null)
+        if (selectedIndex < 0)
         {
             return null;
         }
 
+        CandidateMessage selected = eligible[selectedIndex];
         if (selected.StreamSequence > 0)
         {
             await RecordLeaseAttemptCountAsync(selected.StreamSequence, selected.DeliveryAttempt, ct)
@@ -971,10 +974,33 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private async Task RecordLeaseAttemptCountAsync(ulong streamSeq, int attempt, CancellationToken ct)
     {
         INatsKVStore meta = await GetMetaStoreAsync(ct).ConfigureAwait(false);
-        byte[] buffer = new byte[4];
-        BinaryPrimitives.WriteInt32LittleEndian(buffer, attempt);
-        await meta.PutAsync(LeaseAttemptKey(streamSeq), (ReadOnlyMemory<byte>)buffer, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
+        ReadOnlyMemory<byte> payload;
+        if ((uint)(attempt - 1) < (uint)SmallAttemptBytes.Length)
+        {
+            payload = SmallAttemptBytes[attempt - 1];
+        }
+        else
+        {
+            byte[] buffer = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(buffer, attempt);
+            payload = buffer;
+        }
+
+        await meta.PutAsync(LeaseAttemptKey(streamSeq), payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, ct)
             .ConfigureAwait(false);
+    }
+
+    private static ReadOnlyMemory<byte>[] CreateSmallAttemptBytes()
+    {
+        ReadOnlyMemory<byte>[] table = new ReadOnlyMemory<byte>[16];
+        for (int i = 0; i < table.Length; i++)
+        {
+            byte[] buffer = new byte[4];
+            BinaryPrimitives.WriteInt32LittleEndian(buffer, i + 1);
+            table[i] = buffer;
+        }
+
+        return table;
     }
 
     private Task<INatsKVStore> GetMetaStoreAsync(CancellationToken ct) =>
@@ -988,18 +1014,18 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         }
     }
 
-    private static CandidateMessage? SelectBestCandidate(List<CandidateMessage> eligible, DateTimeOffset now)
+    private static int SelectBestCandidateIndex(List<CandidateMessage> eligible, DateTimeOffset now)
     {
-        CandidateMessage? best = null;
-        foreach (CandidateMessage candidate in eligible)
+        int bestIndex = -1;
+        for (int i = 0; i < eligible.Count; i++)
         {
-            if (best is null || ComparePriority(candidate, best, now) < 0)
+            if (bestIndex < 0 || ComparePriority(eligible[i], eligible[bestIndex], now) < 0)
             {
-                best = candidate;
+                bestIndex = i;
             }
         }
 
-        return best;
+        return bestIndex;
     }
 
     private static int ComparePriority(CandidateMessage left, CandidateMessage right, DateTimeOffset now)
@@ -1070,15 +1096,15 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         string.Concat("memo.", SubjectRegistry.SanitizeToken(idempotencyKey));
 
     private static string ItemMetaKey(ulong streamSeq) =>
-        string.Concat("fxitem.", streamSeq);
+        string.Create(CultureInfo.InvariantCulture, $"fxitem.{streamSeq}");
 
     private static string LeaseAttemptKey(ulong streamSeq) =>
-        string.Concat("fxlease.", streamSeq);
+        string.Create(CultureInfo.InvariantCulture, $"fxlease.{streamSeq}");
 
     private static string QuotaKey(string provider, string accountId) =>
         string.Concat("quota.", SubjectRegistry.SanitizeToken(provider), ".", SubjectRegistry.SanitizeToken(accountId));
 
-    private sealed record CandidateMessage(
+    private readonly record struct CandidateMessage(
         INatsJSMsg<byte[]> Message,
         NatsWorkItemEnvelope Envelope,
         ulong StreamSequence,

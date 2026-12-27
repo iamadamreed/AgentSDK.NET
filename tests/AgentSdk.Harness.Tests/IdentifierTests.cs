@@ -13,12 +13,12 @@ public sealed class IdentifierTests
     [Arguments("worker-node_42")]
     public async Task Valid_Identifiers_Succeed_Across_All_Value_Objects(string value)
     {
-        await Assert.That(new SessionId(value).ToString()).IsEqualTo(value);
-        await Assert.That(new RunId(value).ToString()).IsEqualTo(value);
-        await Assert.That(new WorkerId(value).ToString()).IsEqualTo(value);
-        await Assert.That(new ClientId(value).ToString()).IsEqualTo(value);
-        await Assert.That(new AccountId(value).ToString()).IsEqualTo(value);
-        await Assert.That(new AgentProviderId(value).ToString()).IsEqualTo(value);
+        await Assert.That(new SessionId(value).Value).IsEqualTo(value);
+        await Assert.That(new RunId(value).Value).IsEqualTo(value);
+        await Assert.That(new WorkerId(value).Value).IsEqualTo(value);
+        await Assert.That(new ClientId(value).Value).IsEqualTo(value);
+        await Assert.That(new AccountId(value).Value).IsEqualTo(value);
+        await Assert.That(new AgentProviderId(value).Value).IsEqualTo(value);
     }
 
     [Test]

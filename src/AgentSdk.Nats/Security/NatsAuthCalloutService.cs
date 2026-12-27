@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using NATS.Client.Core;
@@ -144,14 +145,24 @@ public sealed class NatsAuthCalloutService : IAsyncDisposable
             return null;
         }
 
-        byte[]? jwtBytes = TryOpenPayload(payload, serverXKey);
-        if (jwtBytes is null)
+        ReadOnlyMemory<byte> jwtBytes;
+        if (string.IsNullOrWhiteSpace(serverXKey))
         {
-            RecordDrop("xkey_open_failed");
-            return null;
+            jwtBytes = payload;
+        }
+        else
+        {
+            byte[]? opened = TryOpenSealedPayload(payload, serverXKey);
+            if (opened is null)
+            {
+                RecordDrop("xkey_open_failed");
+                return null;
+            }
+
+            jwtBytes = opened;
         }
 
-        AuthCalloutRequestClaims? claims = DecodeVerifiedRequest(jwtBytes, serverXKey);
+        AuthCalloutRequestClaims? claims = DecodeVerifiedRequest(jwtBytes.Span, serverXKey);
         if (claims is null)
         {
             return null;
@@ -231,21 +242,23 @@ public sealed class NatsAuthCalloutService : IAsyncDisposable
         }
     }
 
-    private byte[]? TryOpenPayload(ReadOnlyMemory<byte> payload, string? serverXKey)
+    private byte[]? TryOpenSealedPayload(ReadOnlyMemory<byte> payload, string serverXKey)
     {
-        if (string.IsNullOrWhiteSpace(serverXKey))
-        {
-            return payload.ToArray();
-        }
-
         if (_encryptionKeyPair is null || !KeyPair.IsValidPublicKey(PrefixByte.Curve, serverXKey))
         {
             return null;
         }
 
+        byte[] sealedBytes = MemoryMarshal.TryGetArray(payload, out ArraySegment<byte> segment)
+            && segment.Array is not null
+            && segment.Offset == 0
+            && segment.Count == segment.Array.Length
+            ? segment.Array
+            : payload.ToArray();
+
         try
         {
-            return _encryptionKeyPair.Open(payload.ToArray(), serverXKey);
+            return _encryptionKeyPair.Open(sealedBytes, serverXKey);
         }
         catch (NKeysException)
         {
@@ -265,10 +278,9 @@ public sealed class NatsAuthCalloutService : IAsyncDisposable
         }
     }
 
-    private AuthCalloutRequestClaims? DecodeVerifiedRequest(byte[] jwtBytes, string? serverXKey)
+    private AuthCalloutRequestClaims? DecodeVerifiedRequest(ReadOnlySpan<byte> jwtBytes, string? serverXKey)
     {
-        string jwt = Encoding.UTF8.GetString(jwtBytes);
-        AuthCalloutRequestClaims? claims = NatsScopedUserIssuer.DecodeAndVerifyRequestClaims(jwt);
+        AuthCalloutRequestClaims? claims = NatsScopedUserIssuer.DecodeAndVerifyRequestClaims(jwtBytes);
         if (claims is null)
         {
             RecordDrop("invalid_request_jwt");

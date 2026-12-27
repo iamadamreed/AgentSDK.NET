@@ -243,7 +243,7 @@ public sealed class AgentGovernor : IAgentGovernor
 
     /// <summary>
     /// Resets <see cref="GovernedEnvelope.HopCount"/> to <c>0</c> exclusively after an authenticated
-    /// human reply or an explicit statechart stage transition.
+    /// human reply or an explicit Behavior Tree stage transition.
     /// </summary>
     /// <remarks>
     /// Retained for compatibility with trusted internal callers. Prefer

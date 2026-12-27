@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -8,7 +10,7 @@ namespace AgentSdk.Mcp;
 /// <param name="ActiveSessionCount">Count of active capability-token registrations.</param>
 /// <param name="RegisteredUpstreamNames">Logical upstream gateway server names currently bound.</param>
 public sealed record McpStatusSnapshot(
-    bool IsRunning,
-    string ProtocolVersion,
-    int ActiveSessionCount,
-    IReadOnlyList<string> RegisteredUpstreamNames);
+    [property: JsonPropertyOrder(1)] bool IsRunning,
+    [property: JsonPropertyOrder(2)] string ProtocolVersion,
+    [property: JsonPropertyOrder(0)] int ActiveSessionCount,
+    [property: JsonPropertyOrder(3)] IReadOnlyList<string> RegisteredUpstreamNames);

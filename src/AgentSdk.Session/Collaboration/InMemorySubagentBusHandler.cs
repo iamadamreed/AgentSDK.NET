@@ -65,8 +65,8 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
         SpawnSubagentResult result = _spawnDelegate is not null
             ? await _spawnDelegate(parentSessionId, request, ct).ConfigureAwait(false)
             : new SpawnSubagentResult(
-                string.Concat("run-", Guid.NewGuid().ToString("N")),
-                string.Concat("sess-", Guid.NewGuid().ToString("N")));
+                Runtime.SessionTurnCoordinator.NewPrefixedId("run-"),
+                Runtime.SessionTurnCoordinator.NewPrefixedId("sess-"));
 
         IReadOnlyList<string>? copiedRefs = request.ArtifactRefs is { Count: > 0 }
             ? [.. request.ArtifactRefs]
@@ -103,7 +103,7 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
 
         ForkSubagentResult result = _forkDelegate is not null
             ? await _forkDelegate(parentSessionId, branchName, taskPrompt, ct).ConfigureAwait(false)
-            : new ForkSubagentResult(string.Concat("fork-", Guid.NewGuid().ToString("N")));
+            : new ForkSubagentResult(Runtime.SessionTurnCoordinator.NewPrefixedId("fork-"));
 
         ChildRecord record = new(
             ParentSessionId: parentSessionId,
@@ -140,7 +140,7 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
         }
 
         (string normalizedPolicy, int requiredCount) = ValidateJoinPolicy(joinPolicy, quorum, tasks.Count);
-        string groupId = string.Concat("grp-", Guid.NewGuid().ToString("N"));
+        string groupId = Runtime.SessionTurnCoordinator.NewPrefixedId("grp-");
 
         // Create the barrier record before spawning any child so early completions never race barrier setup.
         BarrierRecord barrier = new(groupId, parentSessionId, normalizedPolicy, requiredCount, tasks.Count);
@@ -507,13 +507,13 @@ public sealed class InMemorySubagentBusHandler : ISubagentBusHandler
     private static (string Policy, int RequiredCount) ValidateJoinPolicy(string joinPolicy, int? quorum, int taskCount)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(joinPolicy);
-        string normalized = joinPolicy.Trim().ToLowerInvariant();
-        if (string.Equals(normalized, "all", StringComparison.Ordinal))
+        ReadOnlySpan<char> trimmed = joinPolicy.AsSpan().Trim();
+        if (trimmed.Equals("all", StringComparison.OrdinalIgnoreCase))
         {
             return ("all", taskCount);
         }
 
-        if (string.Equals(normalized, "quorum", StringComparison.Ordinal))
+        if (trimmed.Equals("quorum", StringComparison.OrdinalIgnoreCase))
         {
             if (!quorum.HasValue)
             {

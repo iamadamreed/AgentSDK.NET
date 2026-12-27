@@ -172,12 +172,24 @@ public static class SkillMaterializer
 
         Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
         SHA256.HashData(bytes, hash);
-        string actualSha256 = Convert.ToHexStringLower(hash);
+        Span<char> actualHex = stackalloc char[SHA256.HashSizeInBytes * 2];
+        WriteLowerHexChars(hash, actualHex);
         if (string.IsNullOrWhiteSpace(entry.Sha256)
-            || !string.Equals(actualSha256, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+            || !actualHex.Equals(entry.Sha256.AsSpan(), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
                 $"Integrity check failed for '{relativePath}' in skill '{skillName}': SHA-256 mismatch.");
+        }
+    }
+
+    private static void WriteLowerHexChars(ReadOnlySpan<byte> bytes, Span<char> destination)
+    {
+        const string Hex = "0123456789abcdef";
+        for (int i = 0; i < bytes.Length; i++)
+        {
+            byte b = bytes[i];
+            destination[i * 2] = Hex[b >> 4];
+            destination[(i * 2) + 1] = Hex[b & 0x0F];
         }
     }
 
@@ -237,12 +249,24 @@ public static class SkillMaterializer
 
         sb.Append("---\n\n");
 
-        string body = skill.BodyMarkdown.Replace("\r\n", "\n", StringComparison.Ordinal)
-            .Replace('\r', '\n')
-            .Trim();
-        if (body.Length > 0)
+        ReadOnlySpan<char> bodySpan = skill.BodyMarkdown.AsSpan();
+        if (bodySpan.Contains('\r'))
         {
-            sb.Append(body).Append('\n');
+            string body = skill.BodyMarkdown.Replace("\r\n", "\n", StringComparison.Ordinal)
+                .Replace('\r', '\n')
+                .Trim();
+            if (body.Length > 0)
+            {
+                sb.Append(body).Append('\n');
+            }
+        }
+        else
+        {
+            ReadOnlySpan<char> trimmed = bodySpan.Trim();
+            if (!trimmed.IsEmpty)
+            {
+                sb.Append(trimmed).Append('\n');
+            }
         }
 
         return sb.ToString();
@@ -274,10 +298,11 @@ public static class SkillMaterializer
         }
 
         // Reject path-traversal segments before joining with the isolated root directory.
-        string[] parts = normalized.Split('/');
-        foreach (string part in parts)
+        ReadOnlySpan<char> normalizedSpan = normalized.AsSpan();
+        foreach (Range segmentRange in normalizedSpan.Split('/'))
         {
-            if (part.Length == 0 || part is "." or "..")
+            ReadOnlySpan<char> part = normalizedSpan[segmentRange];
+            if (part.IsEmpty || part is "." or "..")
             {
                 throw new ArgumentException($"Invalid segment in skill file path: '{relativePath}'.", nameof(relativePath));
             }

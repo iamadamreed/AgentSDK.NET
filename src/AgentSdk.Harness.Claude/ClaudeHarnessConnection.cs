@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Errors;
@@ -8,6 +9,7 @@ using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
+using AgentSdk.Hosting.Processes.Execution;
 
 namespace AgentSdk.Harness.Claude;
 
@@ -32,6 +34,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private const string InitRequestId = "init-1";
     private const string YieldWaitSentinel = "__YIELD_WAIT__";
     private static readonly AccountId s_defaultAccountId = new("default");
+    private static readonly SearchValues<byte> s_jsonWhitespace = SearchValues.Create(" \t\r\n"u8);
+    private static readonly NullBufferWriter s_nullBufferWriter = new();
+
+    [ThreadStatic]
+    private static Utf8JsonWriter? t_jsonWriter;
 
     private readonly HarnessStartSpec _spec;
     private readonly ILineWriter _stdin;
@@ -95,7 +102,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     public bool IsQuiet => !_inTurn;
 
     /// <inheritdoc />
-    public async ValueTask<IReadOnlyList<AgentEvent>> OnLineAsync(
+    public ValueTask<IReadOnlyList<AgentEvent>> OnLineAsync(
         ulong lineNumber,
         ReadOnlyMemory<byte> line,
         DateTimeOffset readAtUtc,
@@ -103,16 +110,30 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     {
         if (lineNumber <= _lastLineNumber)
         {
-            return [];
+            return ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
         }
 
         _lastLineNumber = lineNumber;
 
         if (IsWhitespaceOnly(line.Span))
         {
-            return [];
+            return ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
         }
 
+        if (TryParseStreamEventFast(line.Span, lineNumber, readAtUtc, out IReadOnlyList<AgentEvent>? fastEvents))
+        {
+            return ValueTask.FromResult(fastEvents);
+        }
+
+        return ParseFrameSlowAsync(lineNumber, line, readAtUtc, ct);
+    }
+
+    private async ValueTask<IReadOnlyList<AgentEvent>> ParseFrameSlowAsync(
+        ulong lineNumber,
+        ReadOnlyMemory<byte> line,
+        DateTimeOffset readAtUtc,
+        CancellationToken ct)
+    {
         JsonDocument document;
         try
         {
@@ -160,6 +181,366 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 _ => [],
             };
         }
+    }
+
+    private bool TryParseStreamEventFast(
+        ReadOnlySpan<byte> utf8Line,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        out IReadOnlyList<AgentEvent> events)
+    {
+        events = [];
+        try
+        {
+            Utf8JsonReader reader = new(utf8Line);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartObject)
+            {
+                return false;
+            }
+
+            ParsedStreamEvent parsed = default;
+            if (!TryReadStreamEventRoot(ref reader, ref parsed) || !parsed.IsStreamEvent || reader.Read())
+            {
+                return false;
+            }
+
+            events = MaterializeStreamEvent(ref parsed, lineNumber, readAtUtc);
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryReadStreamEventRoot(ref Utf8JsonReader reader, ref ParsedStreamEvent parsed)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return false;
+            }
+
+            if (reader.ValueTextEquals("type"u8))
+            {
+                if (!reader.Read() || reader.TokenType != JsonTokenType.String || !reader.ValueTextEquals("stream_event"u8))
+                {
+                    return false;
+                }
+
+                parsed.IsStreamEvent = true;
+            }
+            else if (reader.ValueTextEquals("event"u8))
+            {
+                if (!reader.Read())
+                {
+                    return false;
+                }
+
+                if (reader.TokenType != JsonTokenType.StartObject)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                parsed.HasValidEventObject = true;
+                if (!TryReadStreamEventObject(ref reader, ref parsed))
+                {
+                    return false;
+                }
+            }
+            else if (!SkipPropertyValue(ref reader))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadStreamEventObject(ref Utf8JsonReader reader, ref ParsedStreamEvent parsed)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return false;
+            }
+
+            if (reader.ValueTextEquals("type"u8))
+            {
+                if (!TryReadStreamEventKind(ref reader, out parsed.EventKind))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("index"u8))
+            {
+                if (!reader.Read())
+                {
+                    return false;
+                }
+
+                if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int parsedIndex))
+                {
+                    parsed.BlockIndex = parsedIndex;
+                }
+                else
+                {
+                    reader.Skip();
+                }
+            }
+            else if (reader.ValueTextEquals("delta"u8))
+            {
+                if (!reader.Read())
+                {
+                    return false;
+                }
+
+                if (reader.TokenType != JsonTokenType.StartObject)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                parsed.HasValidDeltaObject = true;
+                if (!TryReadDeltaObject(ref reader, ref parsed))
+                {
+                    return false;
+                }
+            }
+            else if (!SkipPropertyValue(ref reader))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadStreamEventKind(ref Utf8JsonReader reader, out StreamEventKind kind)
+    {
+        kind = StreamEventKind.Other;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            reader.Skip();
+            return true;
+        }
+
+        if (reader.ValueTextEquals("content_block_delta"u8))
+        {
+            kind = StreamEventKind.ContentBlockDelta;
+        }
+        else if (reader.ValueTextEquals("content_block_start"u8))
+        {
+            kind = StreamEventKind.ContentBlockStart;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadDeltaObject(ref Utf8JsonReader reader, ref ParsedStreamEvent parsed)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return false;
+            }
+
+            if (reader.ValueTextEquals("type"u8))
+            {
+                if (!TryReadDeltaKind(ref reader, out parsed.DeltaKind))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("text"u8))
+            {
+                if (!TryReadDeltaField(ref reader, out parsed.TextValue, out parsed.TextUtf8Len))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("thinking"u8))
+            {
+                if (!TryReadDeltaField(ref reader, out parsed.ThinkingValue, out parsed.ThinkingUtf8Len))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("partial_json"u8))
+            {
+                if (!TryReadDeltaField(ref reader, out parsed.PartialJsonValue, out parsed.PartialJsonUtf8Len))
+                {
+                    return false;
+                }
+            }
+            else if (!SkipPropertyValue(ref reader))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadDeltaKind(ref Utf8JsonReader reader, out DeltaKind kind)
+    {
+        kind = DeltaKind.Other;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            reader.Skip();
+            return true;
+        }
+
+        if (reader.ValueTextEquals("text_delta"u8))
+        {
+            kind = DeltaKind.TextDelta;
+        }
+        else if (reader.ValueTextEquals("thinking_delta"u8))
+        {
+            kind = DeltaKind.ThinkingDelta;
+        }
+        else if (reader.ValueTextEquals("input_json_delta"u8))
+        {
+            kind = DeltaKind.InputJsonDelta;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadDeltaField(ref Utf8JsonReader reader, out string? value, out int utf8Length)
+    {
+        value = null;
+        utf8Length = -1;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            utf8Length = !reader.ValueIsEscaped && !reader.HasValueSequence ? reader.ValueSpan.Length : -1;
+            value = reader.GetString();
+            return true;
+        }
+
+        reader.Skip();
+        return true;
+    }
+
+    private static bool SkipPropertyValue(ref Utf8JsonReader reader)
+    {
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        reader.Skip();
+        return true;
+    }
+
+    private IReadOnlyList<AgentEvent> MaterializeStreamEvent(
+        ref ParsedStreamEvent parsed,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc)
+    {
+        if (!parsed.HasValidEventObject || parsed.EventKind is StreamEventKind.None or StreamEventKind.Other)
+        {
+            return [];
+        }
+
+        if (parsed.EventKind == StreamEventKind.ContentBlockStart)
+        {
+            _blockByteOffsets[parsed.BlockIndex] = 0;
+            return [];
+        }
+
+        if (!parsed.HasValidDeltaObject)
+        {
+            return [];
+        }
+
+        (string? deltaText, int deltaUtf8Len) = parsed.DeltaKind switch
+        {
+            DeltaKind.TextDelta => (parsed.TextValue, parsed.TextUtf8Len),
+            DeltaKind.ThinkingDelta => (parsed.ThinkingValue, parsed.ThinkingUtf8Len),
+            DeltaKind.InputJsonDelta => (parsed.PartialJsonValue, parsed.PartialJsonUtf8Len),
+            _ => (parsed.TextValue, parsed.TextUtf8Len),
+        };
+
+        if (string.IsNullOrEmpty(deltaText))
+        {
+            return [];
+        }
+
+        int byteLength = deltaUtf8Len >= 0 ? deltaUtf8Len : Encoding.UTF8.GetByteCount(deltaText);
+        ref ulong offsetRef = ref CollectionsMarshal.GetValueRefOrAddDefault(_blockByteOffsets, parsed.BlockIndex, out _);
+        ulong byteOffset = offsetRef;
+        offsetRef = byteOffset + (ulong)byteLength;
+
+        return
+        [
+            new ContentDeltaEvent
+            {
+                SessionId = _spec.SessionId,
+                Sequence = 0,
+                JournalEpoch = _journalEpoch,
+                AgentEpoch = _spec.AgentEpoch,
+                SourceLine = lineNumber,
+                SourceTimestampUtc = readAtUtc,
+                PublishedAtUtc = readAtUtc,
+                EventId = FormatEventId(lineNumber, 0),
+                ItemId = GetBlockItemId(parsed.BlockIndex),
+                ByteOffset = byteOffset,
+                DeltaText = deltaText,
+            },
+        ];
+    }
+
+    private struct ParsedStreamEvent
+    {
+        public bool IsStreamEvent;
+        public bool HasValidEventObject;
+        public StreamEventKind EventKind;
+        public int BlockIndex;
+        public bool HasValidDeltaObject;
+        public DeltaKind DeltaKind;
+        public string? TextValue;
+        public int TextUtf8Len;
+        public string? ThinkingValue;
+        public int ThinkingUtf8Len;
+        public string? PartialJsonValue;
+        public int PartialJsonUtf8Len;
+    }
+
+    private enum StreamEventKind
+    {
+        None = 0,
+        ContentBlockStart = 1,
+        ContentBlockDelta = 2,
+        Other = 3,
+    }
+
+    private enum DeltaKind
+    {
+        None = 0,
+        TextDelta = 1,
+        ThinkingDelta = 2,
+        InputJsonDelta = 3,
+        Other = 4,
     }
 
     /// <inheritdoc />
@@ -218,7 +599,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     }
 
     /// <inheritdoc />
-    public async ValueTask SendPromptAsync(PromptInput prompt, string sendKey, CancellationToken ct = default)
+    public ValueTask SendPromptAsync(PromptInput prompt, string sendKey, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(prompt);
         ArgumentException.ThrowIfNullOrWhiteSpace(sendKey);
@@ -232,41 +613,43 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _lastQuotaResetAtUtc = null;
         _blockByteOffsets.Clear();
 
-        ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("type"u8, "user"u8);
-            writer.WritePropertyName("message"u8);
-            writer.WriteStartObject();
-            writer.WriteString("role"u8, "user"u8);
-            writer.WritePropertyName("content"u8);
-            WritePromptContent(writer, prompt);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        });
-
-        await _stdin.WriteLineAsync(payload, ct).ConfigureAwait(false);
+        return WriteJsonLineAsync(
+            prompt,
+            static (writer, state) =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "user"u8);
+                writer.WritePropertyName("message"u8);
+                writer.WriteStartObject();
+                writer.WriteString("role"u8, "user"u8);
+                writer.WritePropertyName("content"u8);
+                WritePromptContent(writer, state);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            },
+            ct);
     }
 
     /// <inheritdoc />
-    public async ValueTask CancelTurnAsync(CancellationToken ct = default)
+    public ValueTask CancelTurnAsync(CancellationToken ct = default)
     {
         _controlRequestCounter++;
         string requestId = string.Create(CultureInfo.InvariantCulture, $"interrupt-{_controlRequestCounter}");
 
-        ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("type"u8, "control_request"u8);
-            writer.WriteString("request_id"u8, requestId);
-            writer.WritePropertyName("request"u8);
-            writer.WriteStartObject();
-            writer.WriteString("subtype"u8, "interrupt"u8);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        });
-
-        await _stdin.WriteLineAsync(payload, ct).ConfigureAwait(false);
+        return WriteJsonLineAsync(
+            requestId,
+            static (writer, reqId) =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "control_request"u8);
+                writer.WriteString("request_id"u8, reqId);
+                writer.WritePropertyName("request"u8);
+                writer.WriteStartObject();
+                writer.WriteString("subtype"u8, "interrupt"u8);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            },
+            ct);
     }
 
     /// <inheritdoc />
@@ -279,21 +662,22 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return ValueTask.CompletedTask;
     }
 
-    internal async ValueTask SendInitializeAsync(CancellationToken ct = default)
+    internal ValueTask SendInitializeAsync(CancellationToken ct = default)
     {
-        ReadOnlyMemory<byte> payload = BuildJsonPayload(static writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("type"u8, "control_request"u8);
-            writer.WriteString("request_id"u8, InitRequestId);
-            writer.WritePropertyName("request"u8);
-            writer.WriteStartObject();
-            writer.WriteString("subtype"u8, "initialize"u8);
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        });
-
-        await _stdin.WriteLineAsync(payload, ct).ConfigureAwait(false);
+        return WriteJsonLineAsync(
+            InitRequestId,
+            static (writer, reqId) =>
+            {
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "control_request"u8);
+                writer.WriteString("request_id"u8, reqId);
+                writer.WritePropertyName("request"u8);
+                writer.WriteStartObject();
+                writer.WriteString("subtype"u8, "initialize"u8);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            },
+            ct);
     }
 
     private IReadOnlyList<AgentEvent> HandleSystemFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
@@ -366,8 +750,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        ulong byteOffset = _blockByteOffsets.GetValueOrDefault(blockIndex);
-        _blockByteOffsets[blockIndex] = byteOffset + (ulong)Encoding.UTF8.GetByteCount(deltaText);
+        ref ulong offsetRef = ref CollectionsMarshal.GetValueRefOrAddDefault(_blockByteOffsets, blockIndex, out _);
+        ulong byteOffset = offsetRef;
+        offsetRef = byteOffset + (ulong)Encoding.UTF8.GetByteCount(deltaText);
 
         string itemId = GetBlockItemId(blockIndex);
         return
@@ -685,65 +1070,93 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 Reason: $"Denied: modified input for '{rawToolName}' violates disallowed rule '{deniedRule}'.");
     }
 
-    private async ValueTask WritePermissionResponseAsync(
+    private ValueTask WritePermissionResponseAsync(
         string requestId,
         ToolPermissionDecision decision,
         JsonElement? originalInput,
         CancellationToken ct)
     {
-        ReadOnlyMemory<byte> payload = BuildJsonPayload(writer =>
-        {
-            writer.WriteStartObject();
-            writer.WriteString("type"u8, "control_response"u8);
-            writer.WritePropertyName("response"u8);
-            writer.WriteStartObject();
-            writer.WriteString("subtype"u8, "success"u8);
-            writer.WriteString("request_id"u8, requestId);
-            writer.WritePropertyName("response"u8);
-            writer.WriteStartObject();
-
-            if (decision.Allowed)
+        return WriteJsonLineAsync(
+            (requestId, decision, originalInput),
+            static (writer, state) =>
             {
-                writer.WriteString("behavior"u8, "allow"u8);
-                writer.WritePropertyName("updatedInput"u8);
-                if (!string.IsNullOrWhiteSpace(decision.ModifiedInputJson))
+                writer.WriteStartObject();
+                writer.WriteString("type"u8, "control_response"u8);
+                writer.WritePropertyName("response"u8);
+                writer.WriteStartObject();
+                writer.WriteString("subtype"u8, "success"u8);
+                writer.WriteString("request_id"u8, state.requestId);
+                writer.WritePropertyName("response"u8);
+                writer.WriteStartObject();
+
+                if (state.decision.Allowed)
                 {
-                    writer.WriteRawValue(decision.ModifiedInputJson);
-                }
-                else if (originalInput is { } input)
-                {
-                    input.WriteTo(writer);
+                    writer.WriteString("behavior"u8, "allow"u8);
+                    writer.WritePropertyName("updatedInput"u8);
+                    if (!string.IsNullOrWhiteSpace(state.decision.ModifiedInputJson))
+                    {
+                        writer.WriteRawValue(state.decision.ModifiedInputJson);
+                    }
+                    else if (state.originalInput is { } input)
+                    {
+                        input.WriteTo(writer);
+                    }
+                    else
+                    {
+                        writer.WriteStartObject();
+                        writer.WriteEndObject();
+                    }
                 }
                 else
                 {
-                    writer.WriteStartObject();
-                    writer.WriteEndObject();
+                    writer.WriteString("behavior"u8, "deny"u8);
+                    writer.WriteString("message"u8, state.decision.Reason ?? "Denied by runtime permission policy.");
                 }
-            }
-            else
-            {
-                writer.WriteString("behavior"u8, "deny"u8);
-                writer.WriteString("message"u8, decision.Reason ?? "Denied by runtime permission policy.");
-            }
 
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-            writer.WriteEndObject();
-        });
-
-        await _stdin.WriteLineAsync(payload, ct).ConfigureAwait(false);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            },
+            ct);
     }
 
-    private static ReadOnlyMemory<byte> BuildJsonPayload(Action<Utf8JsonWriter> writeAction)
+    private async ValueTask WriteJsonLineAsync<TState>(
+        TState state,
+        Action<Utf8JsonWriter, TState> writeAction,
+        CancellationToken ct)
     {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        using PooledBufferWriter buffer = new(256);
+        WriteJsonPayload(buffer, state, writeAction);
+        await _stdin.WriteLineAsync(buffer.WrittenMemory, ct).ConfigureAwait(false);
+    }
+
+    private static void WriteJsonPayload<TState>(
+        PooledBufferWriter buffer,
+        TState state,
+        Action<Utf8JsonWriter, TState> writeAction)
+    {
+        Utf8JsonWriter writer = t_jsonWriter ??= new Utf8JsonWriter(buffer);
+        try
         {
-            writeAction(writer);
+            writer.Reset(buffer);
+            writeAction(writer, state);
             writer.Flush();
         }
+        finally
+        {
+            writer.Reset(s_nullBufferWriter);
+        }
+    }
 
-        return buffer.WrittenMemory;
+    private sealed class NullBufferWriter : IBufferWriter<byte>
+    {
+        public void Advance(int count)
+        {
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0) => Memory<byte>.Empty;
+
+        public Span<byte> GetSpan(int sizeHint = 0) => Span<byte>.Empty;
     }
 
     private IReadOnlyList<AgentEvent> HandleResultFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
@@ -978,18 +1391,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             CultureInfo.InvariantCulture,
             $"{_spec.SessionId}:a{_spec.AgentEpoch}:exit:{index}");
 
-    private static bool IsWhitespaceOnly(ReadOnlySpan<byte> span)
-    {
-        foreach (byte b in span)
-        {
-            if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private static bool IsWhitespaceOnly(ReadOnlySpan<byte> span) =>
+        span.IndexOfAnyExcept(s_jsonWhitespace) < 0;
 
     private static string? GetOptionalString(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
         obj.TryGetProperty(propertyName, out JsonElement prop) && prop.ValueKind == JsonValueKind.String

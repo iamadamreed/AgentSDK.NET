@@ -322,7 +322,7 @@ public sealed class NatsMcpGatewayTunnel : IMcpUpstreamTunnel
         {
             StatusCode = statusCode,
             ContentType = "application/json",
-            Body = buffer.WrittenSpan.ToArray(),
+            Body = buffer.WrittenMemory,
         };
     }
 }

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Serialization.Protobuf.Generated.Session.V1;
@@ -460,9 +461,14 @@ internal static class SessionModelProtoMapper
         }
     }
 
-    private static Dictionary<string, PendingInteraction> FromPendingInteractionsMap(
+    private static IReadOnlyDictionary<string, PendingInteraction> FromPendingInteractionsMap(
         MapField<string, PendingInteractionProto> source)
     {
+        if (source.Count == 0)
+        {
+            return FrozenDictionary<string, PendingInteraction>.Empty;
+        }
+
         Dictionary<string, PendingInteraction> result = new(source.Count, StringComparer.Ordinal);
         foreach (KeyValuePair<string, PendingInteractionProto> entry in source)
         {
@@ -472,8 +478,13 @@ internal static class SessionModelProtoMapper
         return result;
     }
 
-    private static HashSet<string> FromAdmittedSendKeys(RepeatedField<string> source)
+    private static IReadOnlySet<string> FromAdmittedSendKeys(RepeatedField<string> source)
     {
+        if (source.Count == 0)
+        {
+            return FrozenSet<string>.Empty;
+        }
+
         HashSet<string> result = new(source.Count, StringComparer.Ordinal);
         for (int i = 0; i < source.Count; i++)
         {

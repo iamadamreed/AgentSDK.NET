@@ -1,6 +1,6 @@
 # 05 · Worker HTTP MCP Collaboration Bus
 
-This document specifies **`AgentSdk.Mcp`** (Ring 1, zero NATS) — the embedded loopback HTTP MCP server that provides cross-model collaboration, fabric subagents, human-in-the-loop gates, guarded statechart decisions, shared artifacts, and the `McpGateway` proxy identically across **Claude Code**, **Antigravity (`agy`)**, and **Grok Build (`grok`)**.
+This document specifies **`AgentSdk.Mcp`** (Ring 1, zero NATS) — the embedded loopback HTTP MCP server that provides cross-model collaboration, fabric subagents, human-in-the-loop gates, guarded Behavior Tree branch decisions, shared artifacts, and the `McpGateway` proxy identically across **Claude Code**, **Antigravity (`agy`)**, and **Grok Build (`grok`)**.
 
 For canonical `AgentPackage`, `SkillPackage`, `CanonicalMcpServer`, and `ToolPolicySpec` definitions, see [04-universal-agents-skills-mcp-and-tooling.md](04-universal-agents-skills-mcp-and-tooling.md).
 
@@ -18,11 +18,11 @@ External Upstream MCP Gateway Proxy (auth injection, SSE->HTTP bridge, tool filt
   http://127.0.0.1:<ephemeral-port>/mcp-gateway/<session-capability-token>/<server-name>
 ```
 
-> **Current implementation status (M8, `#32` & `#34` — Implemented & Tested):** `WorkerMcpServer` runs on the official `ModelContextProtocol.AspNetCore` (`2.5.0`) stateless Streamable HTTP transport (`HttpServerSessionMode.Stateless`, `MapMcp("/mcp/{token}")`, explicit `ListToolsHandler`/`CallToolHandler`) while keeping `WebApplication.CreateEmptyBuilder` startup speed and canonical deterministic JSON output via `DeterministicSchemaWriter`. `McpGateway` parses SSE streams using BCL `System.Net.ServerSentEvents.SseParser` over a byte-bounded stream wrapper; stateless raw HTTP forwarding is intentionally retained over `ModelContextProtocol.Client.McpClient` to preserve caller request `id`s, avoid extra synthetic `initialize` round-trips per call, enforce pre-flight `-32601` denials and `413` byte caps, and block cross-origin `endpoint` SSRF redirects. The unused `ModelContextProtocol.Extensions.Skills` package reference was removed.
+> **Current implementation status (M8, `#32` & `#34` — Implemented & Tested):** `WorkerMcpServer` runs on the official `ModelContextProtocol.AspNetCore` (`2.5.0`) stateless Streamable HTTP transport (`HttpServerSessionMode.Stateless`, `MapMcp("/mcp/{token}")`, explicit `ListToolsHandler`/`CallToolHandler`) while keeping `WebApplication.CreateEmptyBuilder` startup speed and canonical deterministic JSON output via `DeterministicSchemaWriter` (pooled `[ThreadStatic]` scratch lists/writer + `JsonMarshal.GetRawUtf8PropertyName` ASCII fast path). `McpGateway` parses SSE streams using zero-transcoding `SseParser.Create<T>` over `RecyclableMemoryStream` (`ReadOnlySequence<byte>` pass-through into `McpJsonRpcHeaderScanner.ParseRequest(ReadOnlySequence<byte>)` and `RecyclableStreamHttpContent`), while retaining stateless raw HTTP forwarding over `ModelContextProtocol.Client.McpClient` to preserve caller request `id`s, avoid extra synthetic `initialize` round-trips per call, enforce pre-flight `-32601` denials and `413` byte caps, and block cross-origin `endpoint` SSRF redirects. The unused `ModelContextProtocol.Extensions.Skills` package reference was removed.
 
 ### Key Properties
 1. **Zero secrets in agent configs:** The opaque per-session capability token identifies `(SessionId, RunId, AgentSlug, GrantedToolPacks, McpToolFilters)` strictly inside the worker process. It grants zero external credentials.
-2. **Scoped tool surface:** A read-only `pr-reviewer` sees only `read_artifact`, `write_artifact`, and `choose_transition` — never `spawn_subagent` or mutating host tools.
+2. **Scoped tool surface:** A read-only `pr-reviewer` sees only `read_artifact`, `write_artifact`, and `choose_branch` — never `spawn_subagent` or mutating host tools.
 3. **Deterministic sorted schemas (prompt-cache invariant):** Tool names, descriptions, and JSON Schema property keys are emitted in **strictly sorted lexicographic order** on every reconnect so `Resume` and `Fork` never invalidate vendor prompt caches.
 4. **Universal across all 3 harnesses:** Standard Streamable HTTP MCP (`Stateless = true`, requiring no sticky `Mcp-Session-Id` across `Sleep`/`Resume` cycles) is `[CONFIRMED]` across all three harnesses in M0 `P-05` (`claude 2.1.357` `--mcp-config --strict-mcp-config` `tools/list`, `agy 1.6.3` `call_mcp_tool` → `probe_bus/probe_ping`, and `grok 1.0.116` `use_tool` with `rawInput.tool_name` → `probe_bus/probe_ping`).
 5. **Works identically offline or distributed:** Inside unit tests (`DirectAgentClient`), MCP handlers execute against in-memory stores. Inside a distributed fleet (`AgentSdk.Worker`, implemented in **M7/M11**), the exact same handlers publish over NATS + Governor.
@@ -47,7 +47,7 @@ Replaces single-vendor messaging (like Claude-only `SendMessage`) with cross-mod
 | `ICollaborationBusHandler` | `InMemoryCollaborationBusHandler` | `NatsCollaborationBusHandler` over `<P>_INBOX` (`ag.inbox.<sid>`, `ag.status.<runId>.<agentSlug>`, coalesced `p0` wake `wake:{sid}:cursor:{lastAckedSeq}`, batch drain Acked after `SendAdmittedEvent`) |
 | `ISubagentBusHandler` | `DirectYieldHandler` (preserves `Brief`, `ArtifactRefs`, `Branch`, `taskPrompt`) | `NatsSubagentBusHandler` + `<P>_META` KV CAS `barrier.<groupId>` (`all`/`quorum`, created pre-enqueue, single-winner wake before child Ack) |
 | `IHumanGateBusHandler` | In-memory pending interaction store | `NatsHumanGateBusHandler` over `<P>_GATES` (`DeliverPolicy.LastPerSubject`, preserves `allowFreeText`/`taskDagJson`, resolves via `p0` `session.resolve_interaction`) |
-| `IStatechartDecisionHandler` | In-memory `StatechartEngine` runner | `NatsStatechartRunCoordinator` (leaderless OCC fold on `<P>_RUN_IN` with deterministic `fx-<runId>-<seq>-<i>` effect IDs) |
+| `IBehaviorDecisionHandler` | In-memory `BehaviorTreeEngine` runner | `NatsRunCoordinator<TState, TInput>` (leaderless OCC fold on `<P>_RUN_IN` with deterministic `fx-<runId>-<seq>-<i>` effect IDs, including `fx.cancel_agent` for parallel sibling short-circuit) |
 
 ### Pack 2 · Fabric Subagents (`subagents`)
 Enables controlled multi-host, cross-model delegation using any canonical `AgentPackage` slug (details & bounds in [06-orchestration-gates-and-queues.md](06-orchestration-gates-and-queues.md)):
@@ -68,12 +68,12 @@ Unifies questions, plan approvals, and sensitive action confirmations across all
 | `submit_plan` | `(title: string, planMarkdown: string, taskDagJson?: string) -> YieldDirective` | Stores plan as a versioned run artifact, raises `InteractionRequestedEvent(kind: "plan_approval")`, and yields cleanly until approved or revised. |
 | `request_approval` | `(action: string, detailsJson: string) -> YieldDirective` | Raises `InteractionRequestedEvent(kind: "approval")` and yields cleanly until a human approves or rejects. |
 
-### Pack 4 · Statechart Guarded Decision (`statechart`)
-Implements the XState Agent decide-and-retry loop natively across every harness:
+### Pack 4 · Behavior Tree Guarded Decision (`behavior_tree`)
+Implements the decide-and-retry loop natively across every harness:
 
 | Tool | Signature | Behavior |
 |---|---|---|
-| `choose_transition` | `(transitionEvent: string, payloadJson?: string) -> { accepted, nextState?, guardError?, legalEvents? }` | Runs code guards **synchronously inside the MCP handler**. If a guard fails (missing artifact, illegal target, budget breach), returns `{ accepted: false, guardError, legalEvents }` immediately so the model self-corrects inside the same turn. |
+| `choose_branch` | `(cue: string, payloadJson?: string) -> { accepted, nextSummary?, guardError?, legalCues? }` | Runs code guards **synchronously inside the MCP handler** against the active `IBehaviorFlow` / `IRunReducer<TState, TInput>`. If a guard fails (missing artifact, illegal cue, budget breach), returns `{ accepted: false, guardError, legalCues }` immediately so the model self-corrects inside the same turn. |
 
 ### Pack 5 · Shared Run Artifacts (`artifacts`)
 Prevents dragging 150k-token raw transcripts between different models/hosts:
@@ -86,6 +86,10 @@ Prevents dragging 150k-token raw transcripts between different models/hosts:
 
 ### Pack 6 · Host Application Tools (`custom`)
 Applications register strongly-typed C# tool handlers scoped to a session or agent (for example, chat/ticket adapters such as `channel_respond`, `channel_respond_with_files`, and `channel_react` for Slack, Mattermost, Discord, or GitHub apps). Because the MCP server runs in the gateway or worker proxy, **external bot tokens never enter the agent subprocess environment**.
+
+Custom tools can be authored with zero reflection using the bundled Roslyn generator (`gen/AgentSdk.Mcp.SourceGenerator`): annotate a `partial` class with **`[GeneratedMcpToolPack]`**, methods with **`[McpTool(name, description)]`**, and parameters with **`[McpToolParam(Name, Description, Minimum, Maximum, AllowedValues)]`**. The generator emits canonically sorted JSON Schema constants (`<Method>InputSchemaJson`) and `ICustomMcpTool` dispatch stubs (including a direct `IReadOnlyDictionary<string, JsonElement>?` overload that skips re-serialization and `JsonDocument` parsing) with zero runtime reflection.
+
+All closed MCP response DTOs in `McpJsonContext` carry ordinal **`[JsonPropertyOrder]`** attributes for single-pass canonical serialization (avoiding two-pass DOM canonicalization on hot paths), and inbound JSON-RPC envelopes are inspected with zero-DOM **`McpJsonRpcHeaderScanner.ParseRequest(ReadOnlySpan<byte>)`** (`ParsedMcpRpcRequest`), including requests where `params` precedes `method`.
 
 ### Pack 7 · Diagnostics (`diagnostics`, *M12.4 `#76`*)
 Exposes read-only runtime health via `IMcpStatusProvider` (implemented by `WorkerMcpServer`) so authorized agents and operators can inspect MCP wiring without touching host secrets:

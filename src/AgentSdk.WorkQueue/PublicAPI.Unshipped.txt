@@ -194,6 +194,8 @@ AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxRedeliveryBackoff.get -> System.T
 AgentSdk.WorkQueue.InMemoryWorkQueueOptions.MaxRedeliveryBackoff.init -> void
 AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ReaperInterval.get -> System.TimeSpan
 AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ReaperInterval.init -> void
+AgentSdk.WorkQueue.ReadOnlySetAccountIdJsonConverter
+AgentSdk.WorkQueue.ReadOnlySetAccountIdJsonConverter.ReadOnlySetAccountIdJsonConverter() -> void
 AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.CapabilityPool = 2 -> AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.HostAffinity = 1 -> AgentSdk.WorkQueue.RoutingMode
@@ -301,10 +303,10 @@ AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.ThrottledAccounts.init -> void
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerCapabilityAdvertisement() -> void
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId
 AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.WorkerId.init -> void
+const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.BehaviorTreeIssuer = "behavior_tree" -> string!
 const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.HumanIssuer = "human" -> string!
 const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.MinimumSigningKeyBytes = 16 -> int
 const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.StageIssuer = "stage" -> string!
-const AgentSdk.WorkQueue.Governance.GovernanceAuthToken.StatechartIssuer = "statechart" -> string!
 override AgentSdk.WorkQueue.DeadLetterAdvisory.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.DeadLetterAdvisory.GetHashCode() -> int
 override AgentSdk.WorkQueue.DeadLetterAdvisory.ToString() -> string!
@@ -326,6 +328,8 @@ override AgentSdk.WorkQueue.Governance.GovernorPolicy.ToString() -> string!
 override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.GetHashCode() -> int
 override AgentSdk.WorkQueue.InMemoryWorkQueueOptions.ToString() -> string!
+override AgentSdk.WorkQueue.ReadOnlySetAccountIdJsonConverter.Read(ref System.Text.Json.Utf8JsonReader reader, System.Type! typeToConvert, System.Text.Json.JsonSerializerOptions! options) -> System.Collections.Generic.IReadOnlySet<AgentSdk.Abstractions.Identifiers.AccountId>!
+override AgentSdk.WorkQueue.ReadOnlySetAccountIdJsonConverter.Write(System.Text.Json.Utf8JsonWriter! writer, System.Collections.Generic.IReadOnlySet<AgentSdk.Abstractions.Identifiers.AccountId>! value, System.Text.Json.JsonSerializerOptions! options) -> void
 override AgentSdk.WorkQueue.WorkItem.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.WorkItem.GetHashCode() -> int
 override AgentSdk.WorkQueue.WorkItem.ToString() -> string!
@@ -366,3 +370,279 @@ static AgentSdk.WorkQueue.WorkResult.operator ==(AgentSdk.WorkQueue.WorkResult? 
 static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator !=(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool
 static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator ==(AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? left, AgentSdk.WorkQueue.WorkerCapabilityAdvertisement? right) -> bool
 static readonly AgentSdk.WorkQueue.Governance.GovernanceAuthToken.DefaultAuthorizedIssuers -> System.Collections.Generic.IReadOnlySet<string!>!
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload!
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.CancelAgentWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! NodeId, string! Reason) -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! NodeId, out string! Reason) -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.NodeId.get -> string!
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Reason.get -> string!
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Reason.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Sequence.init -> void
+override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? left, AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? left, AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload!
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.CompleteRunWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! Outcome, string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! Outcome, out string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.NodeId.get -> string!
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Outcome.get -> string!
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Outcome.init -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Sequence.init -> void
+override AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload? left, AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload? left, AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.EscalateWorkPayload!
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! Reason, out string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.EscalateWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.EscalateWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! Reason, string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.NodeId.get -> string!
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Reason.get -> string!
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Reason.init -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Sequence.init -> void
+override AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.EscalateWorkPayload? left, AgentSdk.WorkQueue.Payloads.EscalateWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.EscalateWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.EscalateWorkPayload? left, AgentSdk.WorkQueue.Payloads.EscalateWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload!
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! GateName, out string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.EvaluateGateWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! GateName, string! NodeId) -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.GateName.get -> string!
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.GateName.init -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.NodeId.get -> string!
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.Sequence.init -> void
+override AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload? left, AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload? left, AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload!
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! Reason, out string! ParkedSummary) -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.ParkForHumanWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! Reason, string! ParkedSummary) -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.ParkedSummary.get -> string!
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.ParkedSummary.init -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Reason.get -> string!
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Reason.init -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Sequence.init -> void
+override AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload? left, AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload? left, AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload!
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.Deconstruct(out string! RunId, out string! SessionId, out string! InteractionId, out string! Outcome, out string? OptionId, out string? ResolvedBy, out string? FeedbackJson, out bool ResetHopCount) -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.FeedbackJson.get -> string?
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.FeedbackJson.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.InteractionId.get -> string!
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.InteractionId.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.OptionId.get -> string?
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.OptionId.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.Outcome.get -> string!
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.Outcome.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ResetHopCount.get -> bool
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ResetHopCount.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ResolveInteractionWorkPayload(string! RunId, string! SessionId, string! InteractionId, string! Outcome, string? OptionId, string? ResolvedBy, string? FeedbackJson, bool ResetHopCount) -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ResolvedBy.get -> string?
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ResolvedBy.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.SessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.SessionId.init -> void
+override AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload? left, AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload? left, AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload!
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.AgentSlug.get -> string!
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.AgentSlug.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! AgentSlug, out string! NodeId, out string? PromptTemplate, out string! SessionMode) -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.EffectIndex.get -> int
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.EffectIndex.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.NodeId.get -> string!
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.PromptTemplate.get -> string?
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.PromptTemplate.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.RunId.get -> string!
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.RunId.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.Sequence.get -> ulong
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.Sequence.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.SessionMode.get -> string!
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.SessionMode.init -> void
+AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.SpawnAgentWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! AgentSlug, string! NodeId, string? PromptTemplate = null, string! SessionMode = "spawn") -> void
+override AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload? left, AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload? left, AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! FailedChildIds, out string! GroupId, out bool IsEarlyUnreachableWake, out string! JoinPolicy, out string! ParentSessionId, out int RequiredCount, out System.Collections.Generic.IReadOnlyList<string!>! SucceededChildIds, out int TotalCount) -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.FailedChildIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.FailedChildIds.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.GroupId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.GroupId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.IsEarlyUnreachableWake.get -> bool
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.IsEarlyUnreachableWake.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.JoinPolicy.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.JoinPolicy.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.ParentSessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.ParentSessionId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.RequiredCount.get -> int
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.RequiredCount.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.SubagentBarrierWakeWorkPayload(System.Collections.Generic.IReadOnlyList<string!>! FailedChildIds, string! GroupId, bool IsEarlyUnreachableWake, string! JoinPolicy, string! ParentSessionId, int RequiredCount, System.Collections.Generic.IReadOnlyList<string!>! SucceededChildIds, int TotalCount) -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.SucceededChildIds.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.SucceededChildIds.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.TotalCount.get -> int
+AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.TotalCount.init -> void
+override AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload!
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ArtifactRefs.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ArtifactRefs.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.BranchName.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.BranchName.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ChildSessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ChildSessionId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.Deconstruct(out string! BranchName, out string! ChildSessionId, out string! ParentSessionId, out string! TaskPrompt, out System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs, out string? GroupId) -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.GroupId.get -> string?
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.GroupId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ParentSessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ParentSessionId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.SubagentForkWorkPayload(string! BranchName, string! ChildSessionId, string! ParentSessionId, string! TaskPrompt, System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs = null, string? GroupId = null) -> void
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.TaskPrompt.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.TaskPrompt.init -> void
+override AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Agent.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Agent.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ArtifactRefs.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ArtifactRefs.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Branch.get -> string?
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Branch.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Brief.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Brief.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ChildRunId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ChildRunId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ChildSessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ChildSessionId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Deconstruct(out string! Agent, out string! Brief, out string! ChildRunId, out string! ChildSessionId, out string! ParentSessionId, out System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs, out string? Branch, out string? GroupId) -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.GroupId.get -> string?
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.GroupId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ParentSessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ParentSessionId.init -> void
+AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.SubagentSpawnWorkPayload(string! Agent, string! Brief, string! ChildRunId, string! ChildSessionId, string! ParentSessionId, System.Collections.Generic.IReadOnlyList<string!>? ArtifactRefs = null, string? Branch = null, string? GroupId = null) -> void
+override AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload? left, AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload!
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.Deconstruct(out ulong LastAckedSeq, out string! SessionId, out string! TriggerMessageId, out bool Urgent) -> void
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload? other) -> bool
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.LastAckedSeq.get -> ulong
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.LastAckedSeq.init -> void
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.SessionId.get -> string!
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.SessionId.init -> void
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.TriggerMessageId.get -> string!
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.TriggerMessageId.init -> void
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.Urgent.get -> bool
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.Urgent.init -> void
+AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.WakeInboxWorkPayload(ulong LastAckedSeq, string! SessionId, string! TriggerMessageId, bool Urgent) -> void
+override AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.Equals(object? obj) -> bool
+override AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.GetHashCode() -> int
+override AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.ToString() -> string!
+static AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.operator !=(AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload? left, AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload? right) -> bool
+static AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload.operator ==(AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload? left, AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload? right) -> bool
+AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeCancelAgent(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeCancelAgent(string! json) -> AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeCompleteRun(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeCompleteRun(string! json) -> AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeEscalate(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.EscalateWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeEscalate(string! json) -> AgentSdk.WorkQueue.Payloads.EscalateWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeEvaluateGate(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeEvaluateGate(string! json) -> AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeParkForHuman(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeParkForHuman(string! json) -> AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeResolveInteraction(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeResolveInteraction(string! json) -> AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSpawnAgent(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSpawnAgent(string! json) -> AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentBarrierWake(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentBarrierWake(string! json) -> AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentFork(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentFork(string! json) -> AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentSpawn(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeSubagentSpawn(string! json) -> AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeWakeInbox(System.ReadOnlySpan<byte> utf8Json) -> AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.DeserializeWakeInbox(string! json) -> AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.CompleteRunWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.EscalateWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.EvaluateGateWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.ParkForHumanWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.ResolveInteractionWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.SpawnAgentWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.SubagentBarrierWakeWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.SubagentForkWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.SubagentSpawnWorkPayload! payload) -> string!
+static AgentSdk.WorkQueue.Payloads.WorkItemPayloadSerializer.Serialize(AgentSdk.WorkQueue.Payloads.WakeInboxWorkPayload! payload) -> string!

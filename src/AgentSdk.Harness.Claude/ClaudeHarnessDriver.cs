@@ -327,7 +327,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 
     private static byte[] SerializeOAuthCredentials(ReadOnlySpan<byte> accessTokenUtf8)
     {
-        ArrayBufferWriter<byte> buffer = new();
+        using PooledBufferWriter buffer = new(256);
         using (Utf8JsonWriter writer = new(buffer))
         {
             writer.WriteStartObject();
@@ -345,7 +345,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             writer.WriteEndObject();
         }
 
-        return buffer.WrittenMemory.ToArray();
+        return buffer.WrittenSpan.ToArray();
     }
 
     /// <summary>
@@ -518,11 +518,11 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 
     private static ReadOnlyMemory<byte> SerializeMcpConfig(IReadOnlyList<McpServerConfig> mcpServers)
     {
-        ArrayBufferWriter<byte> buffer = new();
+        using PooledBufferWriter buffer = new(256);
         using Utf8JsonWriter writer = new(buffer);
 
         writer.WriteStartObject();
-        writer.WritePropertyName("mcpServers");
+        writer.WritePropertyName("mcpServers"u8);
         writer.WriteStartObject();
 
         HashSet<string> seenNames = new(StringComparer.Ordinal);
@@ -547,7 +547,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         writer.WriteEndObject();
         writer.Flush();
 
-        return buffer.WrittenMemory.ToArray();
+        return buffer.WrittenSpan.ToArray();
     }
 
     private static void WriteMcpServerEntry(Utf8JsonWriter writer, McpServerConfig server)
@@ -565,9 +565,9 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                         nameof(server));
                 }
 
-                writer.WriteString("type", "stdio");
-                writer.WriteString("command", server.Command);
-                writer.WritePropertyName("args");
+                writer.WriteString("type"u8, "stdio"u8);
+                writer.WriteString("command"u8, server.Command);
+                writer.WritePropertyName("args"u8);
                 writer.WriteStartArray();
                 foreach (string arg in server.Args)
                 {
@@ -575,7 +575,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                 }
 
                 writer.WriteEndArray();
-                WriteSortedStringMap(writer, "env", server.Env);
+                WriteSortedStringMap(writer, "env"u8, server.Env);
                 break;
 
             case McpTransportKind.StreamableHttp:
@@ -586,9 +586,9 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                         nameof(server));
                 }
 
-                writer.WriteString("type", "http");
-                writer.WriteString("url", server.Endpoint.AbsoluteUri);
-                WriteSortedStringMap(writer, "headers", server.Headers);
+                writer.WriteString("type"u8, "http"u8);
+                writer.WriteString("url"u8, server.Endpoint.AbsoluteUri);
+                WriteSortedStringMap(writer, "headers"u8, server.Headers);
                 break;
 
             case McpTransportKind.LegacySse:
@@ -599,9 +599,9 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                         nameof(server));
                 }
 
-                writer.WriteString("type", "sse");
-                writer.WriteString("url", server.Endpoint.AbsoluteUri);
-                WriteSortedStringMap(writer, "headers", server.Headers);
+                writer.WriteString("type"u8, "sse"u8);
+                writer.WriteString("url"u8, server.Endpoint.AbsoluteUri);
+                WriteSortedStringMap(writer, "headers"u8, server.Headers);
                 break;
 
             default:
@@ -615,7 +615,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 
     private static void WriteSortedStringMap(
         Utf8JsonWriter writer,
-        string propertyName,
+        ReadOnlySpan<byte> propertyName,
         IReadOnlyDictionary<string, string> values)
     {
         if (values.Count == 0)

@@ -267,7 +267,7 @@ public sealed class MutationAndCoverageGapTests
         await Assert.That(() => SessionFold.Apply(null!, notice)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => SessionFold.Apply(initial, null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(() => SessionFold.Replay(null!, [])).ThrowsExactly<ArgumentNullException>();
-        await Assert.That(() => SessionFold.Replay(initial, null!)).ThrowsExactly<ArgumentNullException>();
+        await Assert.That(() => SessionFold.Replay(initial, (IEnumerable<AgentEvent>)null!)).ThrowsExactly<ArgumentNullException>();
         await Assert.That(SessionFold.Replay(initial, [])).IsEqualTo(initial);
 
         SessionSnapshot afterDelta = SessionFold.Apply(initial, new ContentDeltaEvent

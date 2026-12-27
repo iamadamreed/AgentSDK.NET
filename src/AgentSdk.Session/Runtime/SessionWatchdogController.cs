@@ -34,6 +34,8 @@ internal sealed class SessionWatchdogController(
 
     private ITimer? _idleTimer;
     private ITimer? _stallTimer;
+    private ulong _stallTimerEpoch;
+    private string? _stallTimerTurnId;
     private ITimer? _turnTimeoutTimer;
     private ITimer? _processUptimeTimer;
     private ITimer? _sessionLifetimeTimer;
@@ -68,6 +70,8 @@ internal sealed class SessionWatchdogController(
 
         if (options.TurnStallTimeout > TimeSpan.Zero && options.TurnStallTimeout != Timeout.InfiniteTimeSpan)
         {
+            _stallTimerEpoch = epoch;
+            _stallTimerTurnId = turnId;
             _stallTimer = BackgroundTaskRunner.CreateDetachedTimer(
                 timeProvider,
                 WatchdogTimerCallback,
@@ -120,8 +124,18 @@ internal sealed class SessionWatchdogController(
 
     public void RearmStallTimer(ulong epoch, string turnId, TimeSpan delay)
     {
-        Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
         TimeSpan safeDelay = delay > TimeSpan.Zero ? delay : TimeSpan.FromMilliseconds(50);
+        if (_stallTimer is { } existing
+            && _stallTimerEpoch == epoch
+            && string.Equals(_stallTimerTurnId, turnId, StringComparison.Ordinal))
+        {
+            existing.Change(safeDelay, Timeout.InfiniteTimeSpan);
+            return;
+        }
+
+        Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
+        _stallTimerEpoch = epoch;
+        _stallTimerTurnId = turnId;
         _stallTimer = BackgroundTaskRunner.CreateDetachedTimer(
             timeProvider,
             WatchdogTimerCallback,
@@ -178,6 +192,8 @@ internal sealed class SessionWatchdogController(
 
     public void DisposeTurnWatchdogs()
     {
+        _stallTimerEpoch = 0;
+        _stallTimerTurnId = null;
         Interlocked.Exchange(ref _stallTimer, null)?.Dispose();
         Interlocked.Exchange(ref _turnTimeoutTimer, null)?.Dispose();
     }

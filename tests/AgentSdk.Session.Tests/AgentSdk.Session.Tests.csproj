@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
   </ItemGroup>
 
@@ -14,5 +15,13 @@
     <ProjectReference Include="../../src/AgentSdk.Harness.Antigravity/AgentSdk.Harness.Antigravity.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Harness.Grok/AgentSdk.Harness.Grok.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
+    <ProjectReference Include="../../gen/AgentSdk.Mcp.SourceGenerator/AgentSdk.Mcp.SourceGenerator.csproj"
+                      Aliases="mcpgen"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework;PublishAot;RuntimeIdentifier;SelfContained" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Analyzer Include="$(ArtifactsPath)/bin/AgentSdk.Mcp.SourceGenerator/$(Configuration.ToLowerInvariant())/AgentSdk.Mcp.SourceGenerator.dll" />
   </ItemGroup>
 </Project>

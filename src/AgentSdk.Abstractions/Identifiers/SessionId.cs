@@ -6,8 +6,9 @@ namespace AgentSdk.Abstractions.Identifiers;
 /// Strongly-typed identifier for an agent session.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
-[method: JsonConstructor]
-public readonly record struct SessionId(string Value)
+[StronglyTypedId]
+[JsonConverter(typeof(StronglyTypedIdJsonConverter<SessionId>))]
+public readonly partial record struct SessionId(string Value)
 {
     /// <summary>
     /// Gets the validated identifier value.

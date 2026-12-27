@@ -37,8 +37,8 @@ public sealed record SessionCapabilityRegistration
     /// <summary>Optional per-session human gate handler overriding the server-level handler.</summary>
     public IHumanGateBusHandler? HumanGateHandler { get; init; }
 
-    /// <summary>Optional per-session statechart decision handler overriding the server-level handler.</summary>
-    public IStatechartDecisionHandler? StatechartHandler { get; init; }
+    /// <summary>Optional per-session Behavior Tree decision handler overriding the server-level handler.</summary>
+    public IBehaviorDecisionHandler? BehaviorHandler { get; init; }
 
     /// <summary>Optional per-session artifact store overriding the server-level store.</summary>
     public IArtifactStore? ArtifactStore { get; init; }

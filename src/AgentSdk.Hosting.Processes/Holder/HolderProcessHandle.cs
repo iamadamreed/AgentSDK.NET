@@ -1,3 +1,4 @@
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Channels;
@@ -16,7 +17,7 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
     private static readonly TimeSpan s_drainWait = TimeSpan.FromSeconds(2);
 
     private readonly Stream _stream;
-    private readonly StreamReader _reader;
+    private readonly PipeReader _reader;
     private readonly ProcessSupervisionOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -40,7 +41,7 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
 
     internal HolderProcessHandle(
         Stream stream,
-        StreamReader reader,
+        PipeReader reader,
         ProcessIdentity identity,
         DateTimeOffset leaseExpiresAtUtc,
         ProcessSupervisionOptions options,
@@ -284,7 +285,7 @@ public sealed class HolderProcessHandle : ISupervisedProcessHandle
 #pragma warning disable VSTHRD003
         await _readerTask.WaitAsync(s_drainWait).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
 #pragma warning restore VSTHRD003
-        _reader.Dispose();
+        await _reader.CompleteAsync().ConfigureAwait(false);
         FailPendingRenews(new ObjectDisposedException(nameof(HolderProcessHandle)));
         CompleteChannels();
     }

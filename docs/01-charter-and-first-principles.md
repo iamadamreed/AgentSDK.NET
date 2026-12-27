@@ -12,7 +12,7 @@ Existing agent wrappers sit at two extremes that break down when scaling to a mu
 2. **Heavy orchestration platforms:** Force teams to adopt opinionated databases, broker topologies, or proprietary cloud control planes just to run composable coding agents across multiple providers and hosts.
 
 **AgentSDK.NET** provides clean, orthogonal, open-source `.NET 10 / .NET 11` (`net10.0;net11.0`) primitives built from first principles:
-- **NATS is an optional feature library** — never baked into core session, capability, MCP, gate, or statechart logic.
+- **NATS is an optional feature library** — never baked into core session, capability, MCP, gate, or orchestration logic.
 - **All three coding CLIs** (**Claude Code**, **Antigravity (`agy`)**, **Grok Build (`grok`)**) sit behind one lean, uniform contract so software-factory workflows can mix models freely across hosts.
 - **Universal capability parity** — author agents, skills, MCP specs, and tool policies once and run them identically on any supported harness.
 
@@ -29,7 +29,7 @@ Inject raw text into a TUI PTY;    Drive structured headless protocol        Wra
 scrape ANSI terminal output;       ONLY for turns, streaming, usage,         15+ incompatible hook dialects,
 mutate global ~/.claude hooks.     MCP attach, and Warm/Sleep/Resume/Fork.   plan modes, question RPCs,
 No turn boundaries, no schemas,    Own ALL collaboration, gates, subagents,  SDK-MCP bridges & rewind internals.
-fragile headless execution.        statecharts & queues in SDK + HTTP MCP.   High churn; locked to one vendor.
+fragile headless execution.        behavior trees & queues in SDK + HTTP MCP. High churn; locked to one vendor.
 ```
 
 | Dimension | Crude PTY Wrapper | **Agnostic Parity (AgentSDK.NET)** | Vendor-Maximalist Wrapper |
@@ -52,7 +52,7 @@ An objective multi-language trade-off analysis explains why **AgentSDK.NET** tar
 |---|---|---|
 | **MCP & Skills SDK** | **Tier-1 official SDK** (`modelcontextprotocol/csharp-sdk` `v2.5+`) with `2026-07-28` stateless Streamable HTTP, `SEP-2640` Skills extension, and NativeAOT/trim safety. | Thin wrapper adds deterministic sorted JSON schema emission and gateway filtering. |
 | **NATS Ecosystem** | Mature official `NATS.Net` (`v2.7+` / `v3.0`) covering Core NATS, JetStream, KV, Object Store, Services, and `Synadia.AuthCallout`. | Explicit `10s AckProgress` timer loop and W3C `baggage` propagation helper in `AgentSdk.Nats`. |
-| **Type & Statechart Ergonomics** | Strong OOP + pure functional modeling; **C# 15 / `.NET 11`** (GA Nov 2026) adds native `union` types and `closed` hierarchies for exhaustive statechart/event matching. | Multi-target `net10.0;net11.0` so `.NET 10` hosts consume packages today. |
+| **Type & Orchestration Ergonomics** | Strong OOP + pure functional modeling; **C# 15 / `.NET 11`** (GA Nov 2026) adds native `union` types and `closed` hierarchies for exhaustive Behavior Tree/event matching, paired with a bundled Roslyn source generator (`[GeneratedBehaviorTree]`) for zero-allocation NativeAOT struct reducers. | Multi-target `net10.0;net11.0` so `.NET 10` hosts consume packages today. |
 | **Inner Build/Test Loop** | Fast JIT + `Microsoft.Testing.Platform` (MTP) embedded test runner removes VSTest overhead. | Run `PublishAot=true` only in Linux CI release pipelines — never inside fast agent verify loops or cross-OS from macOS (cross-OS NativeAOT is not supported). |
 | **OS Process & Sandbox Control** | `ProcessStartInfo` lacks `fork()`/`pre_exec` and native Linux `unshare`/`setns`. | Isolate Linux sandboxing behind `IProcessHost` by delegating to standard `bwrap` + `pasta` (or an optional standalone native helper binary). |
 | **Polyglot Interoperability** | Teams running Go, Rust, Swift, or TypeScript services cannot link C# assemblies in-process. | Optional `AgentSdk.Serialization.Protobuf` exposes versioned Protobuf v3 wire contracts over NATS. |

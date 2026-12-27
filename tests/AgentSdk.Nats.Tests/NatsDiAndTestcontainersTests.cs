@@ -22,6 +22,7 @@ using TUnit.Core;
 
 namespace AgentSdk.Nats.Tests;
 
+[NotInParallel("FakeProcessHost.CreatedCount")]
 public sealed class NatsDiAndTestcontainersTests
 {
     [Test]

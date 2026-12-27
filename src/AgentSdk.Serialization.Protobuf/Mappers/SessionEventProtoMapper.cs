@@ -12,15 +12,45 @@ internal static class SessionEventProtoMapper
     {
         ArgumentNullException.ThrowIfNull(value);
 
-        if (value is ContentDeltaEvent delta)
+        switch (value)
         {
-            int size = ProtoPrimitives.ComputeContentDeltaEnvelopeSize(delta);
-            byte[] buffer = new byte[size];
-            ProtoPrimitives.WriteContentDeltaFast(buffer, delta);
-            return buffer;
-        }
+            case ContentDeltaEvent delta:
+                {
+                    ProtoPrimitives.ContentDeltaSizes sizes = new(delta);
+                    byte[] buffer = new byte[sizes.TotalSize];
+                    ProtoPrimitives.WriteContentDeltaFast(buffer, delta, in sizes);
+                    return buffer;
+                }
 
-        return BuildEnvelope(value).ToByteArray();
+            case TurnEvent turn:
+                {
+                    ProtoPrimitives.TurnEventSizes sizes = new(turn);
+                    byte[] buffer = new byte[sizes.TotalSize];
+                    ProtoPrimitives.WriteTurnEventFast(buffer, turn, in sizes);
+                    return buffer;
+                }
+
+            case UsageObservedEvent usage:
+                {
+                    Span<byte> costBuf = stackalloc byte[32];
+                    ReadOnlySpan<byte> costUtf8 = usage.EstimatedCostUsd is { } cost
+                        ? costBuf[..ProtoPrimitives.FormatCostUtf8(cost, costBuf)]
+                        : default;
+                    int size = ProtoPrimitives.ComputeUsageObservedEnvelopeSize(
+                        usage,
+                        costUtf8,
+                        out ProtoPrimitives.EventHeaderSizes headerSizes,
+                        out int turnIdBytes,
+                        out int modelBytes,
+                        out int payloadSize);
+                    byte[] buffer = new byte[size];
+                    ProtoPrimitives.WriteUsageObservedFast(buffer, usage, costUtf8, in headerSizes, turnIdBytes, modelBytes, payloadSize);
+                    return buffer;
+                }
+
+            default:
+                return BuildEnvelope(value).ToByteArray();
+        }
     }
 
     public static void SerializeEvent(AgentEvent value, IBufferWriter<byte> writer)
@@ -28,52 +58,119 @@ internal static class SessionEventProtoMapper
         ArgumentNullException.ThrowIfNull(value);
         ArgumentNullException.ThrowIfNull(writer);
 
-        if (value is ContentDeltaEvent delta)
+        switch (value)
         {
-            int size = ProtoPrimitives.ComputeContentDeltaEnvelopeSize(delta);
-            Span<byte> destination = writer.GetSpan(size);
-            ProtoPrimitives.WriteContentDeltaFast(destination[..size], delta);
-            writer.Advance(size);
-            return;
-        }
+            case ContentDeltaEvent delta:
+                {
+                    ProtoPrimitives.ContentDeltaSizes sizes = new(delta);
+                    Span<byte> destination = writer.GetSpan(sizes.TotalSize);
+                    ProtoPrimitives.WriteContentDeltaFast(destination[..sizes.TotalSize], delta, in sizes);
+                    writer.Advance(sizes.TotalSize);
+                    return;
+                }
 
-        BuildEnvelope(value).WriteTo(writer);
+            case TurnEvent turn:
+                {
+                    ProtoPrimitives.TurnEventSizes sizes = new(turn);
+                    Span<byte> destination = writer.GetSpan(sizes.TotalSize);
+                    ProtoPrimitives.WriteTurnEventFast(destination[..sizes.TotalSize], turn, in sizes);
+                    writer.Advance(sizes.TotalSize);
+                    return;
+                }
+
+            case UsageObservedEvent usage:
+                {
+                    Span<byte> costBuf = stackalloc byte[32];
+                    ReadOnlySpan<byte> costUtf8 = usage.EstimatedCostUsd is { } cost
+                        ? costBuf[..ProtoPrimitives.FormatCostUtf8(cost, costBuf)]
+                        : default;
+                    int size = ProtoPrimitives.ComputeUsageObservedEnvelopeSize(
+                        usage,
+                        costUtf8,
+                        out ProtoPrimitives.EventHeaderSizes headerSizes,
+                        out int turnIdBytes,
+                        out int modelBytes,
+                        out int payloadSize);
+                    Span<byte> destination = writer.GetSpan(size);
+                    ProtoPrimitives.WriteUsageObservedFast(destination[..size], usage, costUtf8, in headerSizes, turnIdBytes, modelBytes, payloadSize);
+                    writer.Advance(size);
+                    return;
+                }
+
+            default:
+                BuildEnvelope(value).WriteTo(writer);
+                return;
+        }
+    }
+
+    private static bool TryDeserializeEventFromSlice(in HeaderSlice slice, ReadOnlySpan<byte> payload, out AgentEvent? result)
+    {
+        EventHeader header = slice.ToHeader();
+        result = slice.PayloadFieldNumber switch
+        {
+            13 when TryDeserializeContentDeltaSpan(in header, slice.Payload, out ContentDeltaEvent? delta) => delta,
+            11 when TryDeserializeTurnSpan(in header, slice.Payload, out TurnEvent? turn) => turn,
+            17 when TryDeserializeUsageObservedSpan(in header, slice.Payload, out UsageObservedEvent? usage) => usage,
+            12 when TryDeserializeTranscriptItemSpan(in header, slice.Payload, out TranscriptItemEvent? item) => item,
+            10 when TryDeserializeStateChangedSpan(in header, slice.Payload, out SessionStateChangedEvent? state) => state,
+            20 when TryDeserializeNoticeSpan(in header, slice.Payload, out NoticeEvent? notice) => notice,
+            16 when TryDeserializeSendAdmittedSpan(in header, slice.Payload, out SendAdmittedEvent? admitted) => admitted,
+            21 when TryDeserializeFlowControlSpan(in header, slice.Payload, out FlowControlEvent? flow) => flow,
+            19 when TryDeserializeAgentProcessSpan(in header, slice.Payload, out AgentProcessEvent? process) => process,
+            14 => FromInteractionRequested(in header, InteractionRequestedPayloadProto.Parser.ParseFrom(slice.Payload)),
+            15 => FromInteractionResolved(in header, InteractionResolvedPayloadProto.Parser.ParseFrom(slice.Payload)),
+            18 => FromQuotaObserved(in header, QuotaObservedPayloadProto.Parser.ParseFrom(slice.Payload)),
+            22 => FromUnknownEvent(in header, UnknownEventPayloadProto.Parser.ParseFrom(slice.Payload)),
+            0 => FromUnrecognizedEnvelope(
+                in header,
+                slice.FirstUnknownFieldNumber > 0 ? slice.FirstUnknownFieldNumber : null,
+                AgentEventEnvelopeProto.PayloadOneofCase.None,
+                payload),
+            _ => null,
+        };
+        return result is not null;
     }
 
     public static AgentEvent DeserializeEvent(ReadOnlySpan<byte> payload)
     {
-        if (TryDeserializeContentDeltaFast(payload, out ContentDeltaEvent? delta))
+        if (TryScanEnvelopeHeader(payload, out HeaderSlice slice)
+            && TryDeserializeEventFromSlice(in slice, payload, out AgentEvent? fast)
+            && fast is not null)
         {
-            return delta;
+            return fast;
         }
 
         AgentEventEnvelopeProto envelope = AgentEventEnvelopeProto.Parser.ParseFrom(payload);
-        EventHeader header = ReadHeader(envelope);
+        EventHeader fallbackHeader = ReadHeader(envelope);
 
         return envelope.PayloadCase switch
         {
-            AgentEventEnvelopeProto.PayloadOneofCase.ContentDelta => FromContentDelta(header, envelope.ContentDelta),
-            AgentEventEnvelopeProto.PayloadOneofCase.Turn => FromTurn(header, envelope.Turn),
-            AgentEventEnvelopeProto.PayloadOneofCase.TranscriptItem => FromTranscriptItem(header, envelope.TranscriptItem),
-            AgentEventEnvelopeProto.PayloadOneofCase.SessionStateChanged => FromStateChanged(header, envelope.SessionStateChanged),
-            AgentEventEnvelopeProto.PayloadOneofCase.InteractionRequested => FromInteractionRequested(header, envelope.InteractionRequested),
-            AgentEventEnvelopeProto.PayloadOneofCase.InteractionResolved => FromInteractionResolved(header, envelope.InteractionResolved),
-            AgentEventEnvelopeProto.PayloadOneofCase.SendAdmitted => FromSendAdmitted(header, envelope.SendAdmitted),
-            AgentEventEnvelopeProto.PayloadOneofCase.UsageObserved => FromUsageObserved(header, envelope.UsageObserved),
-            AgentEventEnvelopeProto.PayloadOneofCase.QuotaObserved => FromQuotaObserved(header, envelope.QuotaObserved),
-            AgentEventEnvelopeProto.PayloadOneofCase.AgentProcess => FromAgentProcess(header, envelope.AgentProcess),
-            AgentEventEnvelopeProto.PayloadOneofCase.Notice => FromNotice(header, envelope.Notice),
-            AgentEventEnvelopeProto.PayloadOneofCase.FlowControl => FromFlowControl(header, envelope.FlowControl),
-            AgentEventEnvelopeProto.PayloadOneofCase.UnknownEvent => FromUnknownEvent(header, envelope.UnknownEvent),
-            _ => FromUnrecognizedEnvelope(header, envelope.PayloadCase, payload),
+            AgentEventEnvelopeProto.PayloadOneofCase.ContentDelta => FromContentDelta(in fallbackHeader, envelope.ContentDelta),
+            AgentEventEnvelopeProto.PayloadOneofCase.Turn => FromTurn(in fallbackHeader, envelope.Turn),
+            AgentEventEnvelopeProto.PayloadOneofCase.TranscriptItem => FromTranscriptItem(in fallbackHeader, envelope.TranscriptItem),
+            AgentEventEnvelopeProto.PayloadOneofCase.SessionStateChanged => FromStateChanged(in fallbackHeader, envelope.SessionStateChanged),
+            AgentEventEnvelopeProto.PayloadOneofCase.InteractionRequested => FromInteractionRequested(in fallbackHeader, envelope.InteractionRequested),
+            AgentEventEnvelopeProto.PayloadOneofCase.InteractionResolved => FromInteractionResolved(in fallbackHeader, envelope.InteractionResolved),
+            AgentEventEnvelopeProto.PayloadOneofCase.SendAdmitted => FromSendAdmitted(in fallbackHeader, envelope.SendAdmitted),
+            AgentEventEnvelopeProto.PayloadOneofCase.UsageObserved => FromUsageObserved(in fallbackHeader, envelope.UsageObserved),
+            AgentEventEnvelopeProto.PayloadOneofCase.QuotaObserved => FromQuotaObserved(in fallbackHeader, envelope.QuotaObserved),
+            AgentEventEnvelopeProto.PayloadOneofCase.AgentProcess => FromAgentProcess(in fallbackHeader, envelope.AgentProcess),
+            AgentEventEnvelopeProto.PayloadOneofCase.Notice => FromNotice(in fallbackHeader, envelope.Notice),
+            AgentEventEnvelopeProto.PayloadOneofCase.FlowControl => FromFlowControl(in fallbackHeader, envelope.FlowControl),
+            AgentEventEnvelopeProto.PayloadOneofCase.UnknownEvent => FromUnknownEvent(in fallbackHeader, envelope.UnknownEvent),
+            _ => FromUnrecognizedEnvelope(
+                in fallbackHeader,
+                ProtoPrimitives.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 22),
+                envelope.PayloadCase,
+                payload),
         };
     }
 
-    private struct ContentDeltaFields
+    private ref struct HeaderSlice
     {
-        public string SessionId;
+        public ReadOnlySpan<byte> SessionId;
         public ulong Sequence;
-        public string JournalEpoch;
+        public ReadOnlySpan<byte> JournalEpoch;
         public ulong WorkerEpoch;
         public ulong AgentEpoch;
         public ulong SourceLine;
@@ -83,102 +180,679 @@ internal static class SessionEventProtoMapper
         public long PubTicks;
         public int PubOffset;
         public bool HasPubTs;
-        public string EventId;
-        public string ItemId;
-        public ulong ByteOffset;
-        public string DeltaText;
-        public bool HasDelta;
+        public ReadOnlySpan<byte> EventId;
+        public int PayloadFieldNumber;
+        public ReadOnlySpan<byte> Payload;
+        public int FirstUnknownFieldNumber;
 
-        public readonly ContentDeltaEvent Build() => new()
-        {
-            SessionId = new SessionId(SessionId),
-            Sequence = Sequence,
-            JournalEpoch = JournalEpoch,
-            WorkerEpoch = WorkerEpoch,
-            AgentEpoch = AgentEpoch,
-            SourceLine = SourceLine,
-            SourceTimestampUtc = HasSrcTs ? ProtoPrimitives.FromTimestampTicks(SrcTicks, SrcOffset) : default,
-            PublishedAtUtc = HasPubTs ? ProtoPrimitives.FromTimestampTicks(PubTicks, PubOffset) : default,
-            EventId = EventId,
-            ItemId = ItemId,
-            ByteOffset = ByteOffset,
-            DeltaText = DeltaText,
-        };
+        public readonly EventHeader ToHeader() =>
+            new(
+                ProtoPrimitives.DecodeSessionId(SessionId),
+                Sequence,
+                ProtoPrimitives.DecodeString(JournalEpoch),
+                WorkerEpoch,
+                AgentEpoch,
+                SourceLine,
+                HasSrcTs ? ProtoPrimitives.FromTimestampTicks(SrcTicks, SrcOffset) : default,
+                HasPubTs ? ProtoPrimitives.FromTimestampTicks(PubTicks, PubOffset) : default,
+                ProtoPrimitives.DecodeString(EventId));
     }
 
-    private static bool TryDeserializeContentDeltaFast(
-        ReadOnlySpan<byte> payload,
-        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ContentDeltaEvent? result)
+    private static bool TryScanEnvelopeHeader(ReadOnlySpan<byte> payload, out HeaderSlice slice)
     {
-        ContentDeltaFields fields = new()
-        {
-            SessionId = string.Empty,
-            JournalEpoch = string.Empty,
-            EventId = string.Empty,
-            ItemId = string.Empty,
-            DeltaText = string.Empty,
-        };
-
+        slice = default;
         int offset = 0;
+
         while (offset < payload.Length)
         {
-            if (!ProtoPrimitives.TryReadVarint(payload, ref offset, out ulong tag)
-                || tag == 0
-                || !TryReadContentDeltaEnvelopeField(payload, ref offset, tag, ref fields))
+            if (!ProtoPrimitives.TryReadVarint(payload, ref offset, out ulong tag) || tag == 0)
+            {
+                return false;
+            }
+
+            if (!TryReadEnvelopeField(payload, ref offset, (int)(tag >> 3), (int)(tag & 0x7), ref slice))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadEnvelopeField(
+        ReadOnlySpan<byte> payload,
+        ref int offset,
+        int fieldNumber,
+        int wireType,
+        ref HeaderSlice slice)
+    {
+        switch (fieldNumber)
+        {
+            case 1 when wireType == 2: return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.SessionId);
+            case 2 when wireType == 0: return ProtoPrimitives.TryReadVarint(payload, ref offset, out slice.Sequence);
+            case 3 when wireType == 2: return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.JournalEpoch);
+            case 4 when wireType == 0: return ProtoPrimitives.TryReadVarint(payload, ref offset, out slice.WorkerEpoch);
+            case 5 when wireType == 0: return ProtoPrimitives.TryReadVarint(payload, ref offset, out slice.AgentEpoch);
+            case 6 when wireType == 0: return ProtoPrimitives.TryReadVarint(payload, ref offset, out slice.SourceLine);
+            case 7 when wireType == 2:
+                slice.HasSrcTs = true;
+                return ProtoPrimitives.TryReadTimestampField(payload, ref offset, ref slice.SrcTicks, ref slice.SrcOffset);
+            case 8 when wireType == 2:
+                slice.HasPubTs = true;
+                return ProtoPrimitives.TryReadTimestampField(payload, ref offset, ref slice.PubTicks, ref slice.PubOffset);
+            case 9 when wireType == 2: return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.EventId);
+            case >= 10 and <= 22 when wireType == 2:
+                slice.PayloadFieldNumber = fieldNumber;
+                return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.Payload);
+            default:
+                if (fieldNumber == 0)
+                {
+                    return false;
+                }
+
+                if (fieldNumber > 22 && slice.FirstUnknownFieldNumber == 0)
+                {
+                    slice.FirstUnknownFieldNumber = fieldNumber;
+                }
+
+                return ProtoPrimitives.TrySkipField(payload, ref offset, wireType);
+        }
+    }
+
+    private static bool TryDeserializeContentDeltaSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out ContentDeltaEvent? result)
+    {
+        ReadOnlySpan<byte> itemId = default;
+        ulong byteOffset = 0;
+        ReadOnlySpan<byte> deltaText = default;
+
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0)
+            {
+                result = null;
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x0A:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out itemId)) { result = null; return false; }
+                    break;
+                case 0x10:
+                    if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out byteOffset)) { result = null; return false; }
+                    break;
+                case 0x1A:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out deltaText)) { result = null; return false; }
+                    break;
+                default:
+                    if (!ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7))) { result = null; return false; }
+                    break;
+            }
+        }
+
+        result = new ContentDeltaEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            ItemId = ProtoPrimitives.DecodeString(itemId),
+            ByteOffset = byteOffset,
+            DeltaText = ProtoPrimitives.DecodeString(deltaText),
+        };
+        return true;
+    }
+
+    private static bool TryDeserializeTurnSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TurnEvent? result)
+    {
+        TurnSlice s = default;
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0 || !TryReadTurnField(sub, ref offset, tag, ref s))
             {
                 result = null;
                 return false;
             }
         }
 
-        if (!fields.HasDelta)
+        result = new TurnEvent
         {
-            result = null;
-            return false;
-        }
-
-        result = fields.Build();
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            TurnId = ProtoPrimitives.DecodeString(s.TurnId),
+            IsCompleted = s.IsCompleted,
+            PromptKey = s.HasPromptKey ? ProtoPrimitives.DecodeString(s.PromptKey) : null,
+            Outcome = ProtoPrimitives.FromTurnOutcomeProto((TurnOutcomeProto)s.OutcomeRaw),
+            StopReason = s.HasStopReason ? ProtoPrimitives.DecodeString(s.StopReason) : null,
+            DurationMs = s.DurationMs,
+            QuotaResetAtUtc = s.HasResetTs ? ProtoPrimitives.FromTimestampTicks(s.ResetTicks, s.ResetOffset) : null,
+            StructuredOutputJson = s.HasStructuredJson ? ProtoPrimitives.DecodeString(s.StructuredJson) : null,
+        };
         return true;
     }
 
-    private static bool TryReadContentDeltaEnvelopeField(
-        ReadOnlySpan<byte> payload,
-        ref int offset,
-        ulong tag,
-        ref ContentDeltaFields f)
+    private ref struct TurnSlice
+    {
+        public ReadOnlySpan<byte> TurnId;
+        public bool IsCompleted;
+        public ReadOnlySpan<byte> PromptKey;
+        public bool HasPromptKey;
+        public int OutcomeRaw;
+        public ReadOnlySpan<byte> StopReason;
+        public bool HasStopReason;
+        public long DurationMs;
+        public long ResetTicks;
+        public int ResetOffset;
+        public bool HasResetTs;
+        public ReadOnlySpan<byte> StructuredJson;
+        public bool HasStructuredJson;
+    }
+
+    private static bool TryReadTurnField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref TurnSlice s)
     {
         switch (tag)
         {
-            case 0x0A: return ProtoPrimitives.TryReadString(payload, ref offset, out f.SessionId);
-            case 0x10: return ProtoPrimitives.TryReadVarint(payload, ref offset, out f.Sequence);
-            case 0x1A: return ProtoPrimitives.TryReadString(payload, ref offset, out f.JournalEpoch);
-            case 0x20: return ProtoPrimitives.TryReadVarint(payload, ref offset, out f.WorkerEpoch);
-            case 0x28: return ProtoPrimitives.TryReadVarint(payload, ref offset, out f.AgentEpoch);
-            case 0x30: return ProtoPrimitives.TryReadVarint(payload, ref offset, out f.SourceLine);
-            case 0x3A:
-                f.HasSrcTs = true;
-                return TryReadTimestampField(payload, ref offset, ref f.SrcTicks, ref f.SrcOffset);
-            case 0x42:
-                f.HasPubTs = true;
-                return TryReadTimestampField(payload, ref offset, ref f.PubTicks, ref f.PubOffset);
-            case 0x4A: return ProtoPrimitives.TryReadString(payload, ref offset, out f.EventId);
-            case 0x6A:
-                f.HasDelta = true;
-                return TryReadContentDeltaField(payload, ref offset, ref f.ItemId, ref f.ByteOffset, ref f.DeltaText);
-            default:
-                int fieldNumber = (int)(tag >> 3);
-                return fieldNumber is not (>= 10 and <= 22)
-                    && ProtoPrimitives.TrySkipField(payload, ref offset, (int)(tag & 0x7));
+            case 0x0A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.TurnId);
+            case 0x10: return ProtoPrimitives.TryReadBool(sub, ref offset, out s.IsCompleted);
+            case 0x1A: s.HasPromptKey = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.PromptKey);
+            case 0x20: return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.OutcomeRaw);
+            case 0x2A: s.HasStopReason = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.StopReason);
+            case 0x30: return ProtoPrimitives.TryReadInt64(sub, ref offset, out s.DurationMs);
+            case 0x3A: s.HasResetTs = true; return ProtoPrimitives.TryReadTimestampField(sub, ref offset, ref s.ResetTicks, ref s.ResetOffset);
+            case 0x42: s.HasStructuredJson = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.StructuredJson);
+            default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
         }
     }
 
-    private static bool TryReadTimestampField(
-        ReadOnlySpan<byte> payload,
-        ref int offset,
-        ref long utcTicks,
-        ref int offsetMinutes)
+    private static bool TryDeserializeUsageObservedSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out UsageObservedEvent? result)
     {
-        if (!ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out ReadOnlySpan<byte> sub))
+        UsageSlice s = default;
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0 || !TryReadUsageField(sub, ref offset, tag, ref s))
+            {
+                result = null;
+                return false;
+            }
+        }
+
+        result = new UsageObservedEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            TurnId = ProtoPrimitives.DecodeString(s.TurnId),
+            Model = ProtoPrimitives.DecodeString(s.Model),
+            InputTokens = s.InputTokens,
+            OutputTokens = s.OutputTokens,
+            CacheReadTokens = s.CacheReadTokens,
+            CacheWrite5mTokens = s.CacheWrite5mTokens,
+            CacheWrite1hTokens = s.CacheWrite1hTokens,
+            ContextWindowTokens = s.ContextWindowTokens,
+            EstimatedCostUsd = s.HasCost ? ProtoPrimitives.ParseRequiredDecimalUtf8(s.CostUtf8, nameof(UsageObservedEvent.EstimatedCostUsd)) : null,
+            IsTurnTotal = s.IsTurnTotal,
+        };
+        return true;
+    }
+
+    private ref struct UsageSlice
+    {
+        public ReadOnlySpan<byte> TurnId;
+        public ReadOnlySpan<byte> Model;
+        public ulong InputTokens;
+        public ulong OutputTokens;
+        public ulong CacheReadTokens;
+        public ulong CacheWrite5mTokens;
+        public ulong CacheWrite1hTokens;
+        public ulong ContextWindowTokens;
+        public ReadOnlySpan<byte> CostUtf8;
+        public bool HasCost;
+        public bool IsTurnTotal;
+    }
+
+    private static bool TryReadUsageField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref UsageSlice s)
+    {
+        switch (tag)
+        {
+            case 0x0A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.TurnId);
+            case 0x12: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Model);
+            case 0x18: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.InputTokens);
+            case 0x20: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.OutputTokens);
+            case 0x28: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.CacheReadTokens);
+            case 0x30: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.CacheWrite5mTokens);
+            case 0x38: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.CacheWrite1hTokens);
+            case 0x40: return ProtoPrimitives.TryReadVarint(sub, ref offset, out s.ContextWindowTokens);
+            case 0x4A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.CostUtf8);
+            case 0x50: return ProtoPrimitives.TryReadBool(sub, ref offset, out s.HasCost);
+            case 0x58: return ProtoPrimitives.TryReadBool(sub, ref offset, out s.IsTurnTotal);
+            default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
+        }
+    }
+
+    private static bool TryDeserializeTranscriptItemSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out TranscriptItemEvent? result)
+    {
+        TranscriptSlice s = default;
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0 || !TryReadTranscriptField(sub, ref offset, tag, ref s))
+            {
+                result = null;
+                return false;
+            }
+        }
+
+        result = new TranscriptItemEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            ItemId = ProtoPrimitives.DecodeString(s.ItemId),
+            Kind = ProtoPrimitives.DecodeString(s.Kind),
+            IsCompleted = s.IsCompleted,
+            Text = s.HasText ? ProtoPrimitives.DecodeString(s.Text) : null,
+            ToolName = s.HasToolName ? ProtoPrimitives.DecodeString(s.ToolName) : null,
+            ToolInputJson = s.HasToolInputJson ? ProtoPrimitives.DecodeString(s.ToolInputJson) : null,
+            IsError = s.IsError,
+            ToolCallId = s.HasToolCallId ? ProtoPrimitives.DecodeString(s.ToolCallId) : null,
+        };
+        return true;
+    }
+
+    private ref struct TranscriptSlice
+    {
+        public ReadOnlySpan<byte> ItemId;
+        public ReadOnlySpan<byte> Kind;
+        public bool IsCompleted;
+        public ReadOnlySpan<byte> Text;
+        public bool HasText;
+        public ReadOnlySpan<byte> ToolName;
+        public bool HasToolName;
+        public ReadOnlySpan<byte> ToolInputJson;
+        public bool HasToolInputJson;
+        public bool IsError;
+        public ReadOnlySpan<byte> ToolCallId;
+        public bool HasToolCallId;
+    }
+
+    private static bool TryReadTranscriptField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref TranscriptSlice s)
+    {
+        switch (tag)
+        {
+            case 0x0A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ItemId);
+            case 0x12: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Kind);
+            case 0x18: return ProtoPrimitives.TryReadBool(sub, ref offset, out s.IsCompleted);
+            case 0x22: s.HasText = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Text);
+            case 0x2A: s.HasToolName = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ToolName);
+            case 0x32: s.HasToolInputJson = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ToolInputJson);
+            case 0x38: return ProtoPrimitives.TryReadBool(sub, ref offset, out s.IsError);
+            case 0x42: s.HasToolCallId = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ToolCallId);
+            default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
+        }
+    }
+
+    private static bool TryDeserializeStateChangedSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SessionStateChangedEvent? result)
+    {
+        int stateRaw = 0;
+        ReadOnlySpan<byte> detail = default;
+        bool hasDetail = false;
+        ReadOnlySpan<byte> sleepReason = default;
+        bool hasSleepReason = false;
+        long wakeTicks = 0;
+        int wakeOffset = 0;
+        bool hasWakeTs = false;
+
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0)
+            {
+                result = null;
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x08:
+                    if (!ProtoPrimitives.TryReadInt32(sub, ref offset, out stateRaw)) { result = null; return false; }
+                    break;
+                case 0x12:
+                    hasDetail = true;
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out detail)) { result = null; return false; }
+                    break;
+                case 0x1A:
+                    hasSleepReason = true;
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out sleepReason)) { result = null; return false; }
+                    break;
+                case 0x22:
+                    hasWakeTs = true;
+                    if (!ProtoPrimitives.TryReadTimestampField(sub, ref offset, ref wakeTicks, ref wakeOffset)) { result = null; return false; }
+                    break;
+                default:
+                    if (!ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7))) { result = null; return false; }
+                    break;
+            }
+        }
+
+        result = new SessionStateChangedEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            State = ProtoPrimitives.FromSessionStateProto((SessionStateProto)stateRaw),
+            Detail = hasDetail ? ProtoPrimitives.DecodeString(detail) : null,
+            SleepReason = hasSleepReason ? ProtoPrimitives.DecodeString(sleepReason) : null,
+            WakeAtUtc = hasWakeTs ? ProtoPrimitives.FromTimestampTicks(wakeTicks, wakeOffset) : null,
+        };
+        return true;
+    }
+
+    private static bool TryDeserializeNoticeSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out NoticeEvent? result)
+    {
+        ReadOnlySpan<byte> level = default;
+        ReadOnlySpan<byte> code = default;
+        ReadOnlySpan<byte> message = default;
+        ReadOnlySpan<byte> dataJson = default;
+        bool hasDataJson = false;
+
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0)
+            {
+                result = null;
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x0A:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out level)) { result = null; return false; }
+                    break;
+                case 0x12:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out code)) { result = null; return false; }
+                    break;
+                case 0x1A:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out message)) { result = null; return false; }
+                    break;
+                case 0x22:
+                    hasDataJson = true;
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out dataJson)) { result = null; return false; }
+                    break;
+                default:
+                    if (!ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7))) { result = null; return false; }
+                    break;
+            }
+        }
+
+        result = new NoticeEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            Level = ProtoPrimitives.DecodeString(level),
+            Code = ProtoPrimitives.DecodeString(code),
+            Message = ProtoPrimitives.DecodeString(message),
+            DataJson = hasDataJson ? ProtoPrimitives.DecodeString(dataJson) : null,
+        };
+        return true;
+    }
+
+    private static bool TryDeserializeSendAdmittedSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SendAdmittedEvent? result)
+    {
+        SendAdmittedSlice s = default;
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0 || !TryReadSendAdmittedField(sub, ref offset, tag, ref s))
+            {
+                result = null;
+                return false;
+            }
+        }
+
+        result = new SendAdmittedEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            SendKey = ProtoPrimitives.DecodeString(s.SendKey),
+            Verb = ProtoPrimitives.DecodeString(s.Verb),
+            Text = s.HasText ? ProtoPrimitives.DecodeString(s.Text) : null,
+            SenderId = s.HasSenderId ? ProtoPrimitives.DecodeString(s.SenderId) : null,
+            HopCount = s.HopCount,
+        };
+        return true;
+    }
+
+    private ref struct SendAdmittedSlice
+    {
+        public ReadOnlySpan<byte> SendKey;
+        public ReadOnlySpan<byte> Verb;
+        public ReadOnlySpan<byte> Text;
+        public bool HasText;
+        public ReadOnlySpan<byte> SenderId;
+        public bool HasSenderId;
+        public int HopCount;
+    }
+
+    private static bool TryReadSendAdmittedField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref SendAdmittedSlice s)
+    {
+        switch (tag)
+        {
+            case 0x0A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.SendKey);
+            case 0x12: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Verb);
+            case 0x1A: s.HasText = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Text);
+            case 0x22: s.HasSenderId = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.SenderId);
+            case 0x28: return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.HopCount);
+            default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
+        }
+    }
+
+    private static bool TryDeserializeFlowControlSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out FlowControlEvent? result)
+    {
+        ReadOnlySpan<byte> kind = default;
+        ulong headSequence = 0;
+        ReadOnlySpan<byte> detail = default;
+        bool hasDetail = false;
+
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0)
+            {
+                result = null;
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x0A:
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out kind)) { result = null; return false; }
+                    break;
+                case 0x10:
+                    if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out headSequence)) { result = null; return false; }
+                    break;
+                case 0x1A:
+                    hasDetail = true;
+                    if (!ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out detail)) { result = null; return false; }
+                    break;
+                default:
+                    if (!ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7))) { result = null; return false; }
+                    break;
+            }
+        }
+
+        result = new FlowControlEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            Kind = ProtoPrimitives.DecodeString(kind),
+            HeadSequence = headSequence,
+            Detail = hasDetail ? ProtoPrimitives.DecodeString(detail) : null,
+        };
+        return true;
+    }
+
+    private static bool TryDeserializeAgentProcessSpan(
+        in EventHeader h,
+        ReadOnlySpan<byte> sub,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out AgentProcessEvent? result)
+    {
+        AgentProcessSlice s = default;
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!ProtoPrimitives.TryReadVarint(sub, ref offset, out ulong tag) || tag == 0 || !TryReadAgentProcessField(sub, ref offset, tag, ref s))
+            {
+                result = null;
+                return false;
+            }
+        }
+
+        result = new AgentProcessEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            Phase = ProtoPrimitives.DecodeString(s.Phase),
+            ProcessId = s.HasProcessId ? s.ProcessId : null,
+            ProcessIdentity = s.HasIdentity
+                ? new AgentSdk.Abstractions.Hosting.ProcessIdentity(s.IdPid, s.IdStartTicks, s.IdHasHolder ? s.IdHolderPid : null)
+                : null,
+            VendorSessionId = s.HasVendorSessionId ? ProtoPrimitives.DecodeString(s.VendorSessionId) : null,
+            AgentVersion = s.HasAgentVersion ? ProtoPrimitives.DecodeString(s.AgentVersion) : null,
+            ExitReason = ProtoPrimitives.FromProcessExitReasonProto((ProcessExitReasonProto)s.ExitReasonRaw),
+            ExitCode = s.HasExitCode ? s.ExitCode : null,
+        };
+        return true;
+    }
+
+    private ref struct AgentProcessSlice
+    {
+        public ReadOnlySpan<byte> Phase;
+        public long ProcessId;
+        public bool HasProcessId;
+        public bool HasIdentity;
+        public long IdPid;
+        public long IdStartTicks;
+        public long IdHolderPid;
+        public bool IdHasHolder;
+        public ReadOnlySpan<byte> VendorSessionId;
+        public bool HasVendorSessionId;
+        public ReadOnlySpan<byte> AgentVersion;
+        public bool HasAgentVersion;
+        public int ExitReasonRaw;
+        public int ExitCode;
+        public bool HasExitCode;
+    }
+
+    private static bool TryReadAgentProcessField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref AgentProcessSlice s)
+    {
+        switch (tag)
+        {
+            case 0x0A: return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Phase);
+            case 0x10: s.HasProcessId = true; return ProtoPrimitives.TryReadInt64(sub, ref offset, out s.ProcessId);
+            case 0x1A: s.HasIdentity = true; return TryReadProcessIdentityField(sub, ref offset, ref s.IdPid, ref s.IdStartTicks, ref s.IdHolderPid, ref s.IdHasHolder);
+            case 0x22: s.HasVendorSessionId = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.VendorSessionId);
+            case 0x2A: s.HasAgentVersion = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.AgentVersion);
+            case 0x30: return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.ExitReasonRaw);
+            case 0x38: s.HasExitCode = true; return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.ExitCode);
+            default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
+        }
+    }
+
+    private static bool TryReadProcessIdentityField(
+        ReadOnlySpan<byte> data,
+        ref int offset,
+        ref long processId,
+        ref long startTimeUtcTicks,
+        ref long holderProcessId,
+        ref bool hasHolderProcessId)
+    {
+        if (!ProtoPrimitives.TryReadLengthDelimited(data, ref offset, out ReadOnlySpan<byte> sub))
         {
             return false;
         }
@@ -194,76 +868,17 @@ internal static class SessionEventProtoMapper
             switch (tag)
             {
                 case 0x08:
-                    if (!ProtoPrimitives.TryReadVarint(sub, ref subOffset, out ulong rawTicks))
-                    {
-                        return false;
-                    }
-                    utcTicks = unchecked((long)rawTicks);
+                    if (!ProtoPrimitives.TryReadInt64(sub, ref subOffset, out processId)) return false;
                     break;
                 case 0x10:
-                    if (!ProtoPrimitives.TryReadVarint(sub, ref subOffset, out ulong rawMinutes))
-                    {
-                        return false;
-                    }
-                    offsetMinutes = unchecked((int)rawMinutes);
+                    if (!ProtoPrimitives.TryReadInt64(sub, ref subOffset, out startTimeUtcTicks)) return false;
+                    break;
+                case 0x18:
+                    hasHolderProcessId = true;
+                    if (!ProtoPrimitives.TryReadInt64(sub, ref subOffset, out holderProcessId)) return false;
                     break;
                 default:
-                    if (!ProtoPrimitives.TrySkipField(sub, ref subOffset, (int)(tag & 0x7)))
-                    {
-                        return false;
-                    }
-                    break;
-            }
-        }
-
-        return true;
-    }
-
-    private static bool TryReadContentDeltaField(
-        ReadOnlySpan<byte> payload,
-        ref int offset,
-        ref string itemId,
-        ref ulong byteOffset,
-        ref string deltaText)
-    {
-        if (!ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out ReadOnlySpan<byte> sub))
-        {
-            return false;
-        }
-
-        int subOffset = 0;
-        while (subOffset < sub.Length)
-        {
-            if (!ProtoPrimitives.TryReadVarint(sub, ref subOffset, out ulong tag) || tag == 0)
-            {
-                return false;
-            }
-
-            switch (tag)
-            {
-                case 0x0A:
-                    if (!ProtoPrimitives.TryReadString(sub, ref subOffset, out itemId))
-                    {
-                        return false;
-                    }
-                    break;
-                case 0x10:
-                    if (!ProtoPrimitives.TryReadVarint(sub, ref subOffset, out byteOffset))
-                    {
-                        return false;
-                    }
-                    break;
-                case 0x1A:
-                    if (!ProtoPrimitives.TryReadString(sub, ref subOffset, out deltaText))
-                    {
-                        return false;
-                    }
-                    break;
-                default:
-                    if (!ProtoPrimitives.TrySkipField(sub, ref subOffset, (int)(tag & 0x7)))
-                    {
-                        return false;
-                    }
+                    if (!ProtoPrimitives.TrySkipField(sub, ref subOffset, (int)(tag & 0x7))) return false;
                     break;
             }
         }
@@ -658,7 +1273,7 @@ internal static class SessionEventProtoMapper
         return proto;
     }
 
-    private static SessionStateChangedEvent FromStateChanged(EventHeader h, SessionStateChangedPayloadProto payload) =>
+    private static SessionStateChangedEvent FromStateChanged(in EventHeader h, SessionStateChangedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -676,7 +1291,7 @@ internal static class SessionEventProtoMapper
             WakeAtUtc = ProtoPrimitives.FromOptionalTimestamp(payload.WakeAtUtc),
         };
 
-    private static TurnEvent FromTurn(EventHeader h, TurnPayloadProto payload) =>
+    private static TurnEvent FromTurn(in EventHeader h, TurnPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -698,7 +1313,7 @@ internal static class SessionEventProtoMapper
             StructuredOutputJson = payload.HasStructuredOutputJson ? payload.StructuredOutputJson : null,
         };
 
-    private static TranscriptItemEvent FromTranscriptItem(EventHeader h, TranscriptItemPayloadProto payload) =>
+    private static TranscriptItemEvent FromTranscriptItem(in EventHeader h, TranscriptItemPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -720,7 +1335,7 @@ internal static class SessionEventProtoMapper
             ToolCallId = payload.HasToolCallId ? payload.ToolCallId : null,
         };
 
-    private static ContentDeltaEvent FromContentDelta(EventHeader h, ContentDeltaPayloadProto payload) =>
+    private static ContentDeltaEvent FromContentDelta(in EventHeader h, ContentDeltaPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -737,7 +1352,7 @@ internal static class SessionEventProtoMapper
             DeltaText = payload.DeltaText,
         };
 
-    private static InteractionRequestedEvent FromInteractionRequested(EventHeader h, InteractionRequestedPayloadProto payload) =>
+    private static InteractionRequestedEvent FromInteractionRequested(in EventHeader h, InteractionRequestedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -756,7 +1371,7 @@ internal static class SessionEventProtoMapper
             Options = ProtoPrimitives.FromInteractionOptions(payload.Options),
         };
 
-    private static InteractionResolvedEvent FromInteractionResolved(EventHeader h, InteractionResolvedPayloadProto payload) =>
+    private static InteractionResolvedEvent FromInteractionResolved(in EventHeader h, InteractionResolvedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -775,7 +1390,7 @@ internal static class SessionEventProtoMapper
             FeedbackJson = payload.HasFeedbackJson ? payload.FeedbackJson : null,
         };
 
-    private static SendAdmittedEvent FromSendAdmitted(EventHeader h, SendAdmittedPayloadProto payload) =>
+    private static SendAdmittedEvent FromSendAdmitted(in EventHeader h, SendAdmittedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -794,7 +1409,7 @@ internal static class SessionEventProtoMapper
             HopCount = payload.HopCount,
         };
 
-    private static UsageObservedEvent FromUsageObserved(EventHeader h, UsageObservedPayloadProto payload) =>
+    private static UsageObservedEvent FromUsageObserved(in EventHeader h, UsageObservedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -820,7 +1435,7 @@ internal static class SessionEventProtoMapper
             IsTurnTotal = payload.IsTurnTotal,
         };
 
-    private static QuotaObservedEvent FromQuotaObserved(EventHeader h, QuotaObservedPayloadProto payload) =>
+    private static QuotaObservedEvent FromQuotaObserved(in EventHeader h, QuotaObservedPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -840,7 +1455,7 @@ internal static class SessionEventProtoMapper
             ResetsAtUtc = ProtoPrimitives.FromOptionalTimestamp(payload.ResetsAtUtc),
         };
 
-    private static AgentProcessEvent FromAgentProcess(EventHeader h, AgentProcessPayloadProto payload) =>
+    private static AgentProcessEvent FromAgentProcess(in EventHeader h, AgentProcessPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -861,7 +1476,7 @@ internal static class SessionEventProtoMapper
             ExitCode = payload.HasExitCode ? payload.ExitCode : null,
         };
 
-    private static NoticeEvent FromNotice(EventHeader h, NoticePayloadProto payload) =>
+    private static NoticeEvent FromNotice(in EventHeader h, NoticePayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -879,7 +1494,7 @@ internal static class SessionEventProtoMapper
             DataJson = payload.HasDataJson ? payload.DataJson : null,
         };
 
-    private static FlowControlEvent FromFlowControl(EventHeader h, FlowControlPayloadProto payload) =>
+    private static FlowControlEvent FromFlowControl(in EventHeader h, FlowControlPayloadProto payload) =>
         new()
         {
             SessionId = h.SessionId,
@@ -896,7 +1511,7 @@ internal static class SessionEventProtoMapper
             Detail = payload.HasDetail ? payload.Detail : null,
         };
 
-    private static UnknownAgentEvent FromUnknownEvent(EventHeader h, UnknownEventPayloadProto payload)
+    private static UnknownAgentEvent FromUnknownEvent(in EventHeader h, UnknownEventPayloadProto payload)
     {
         ProtoPrimitives.RecordUnknownEvent(payload.RawDiscriminator);
         return new UnknownAgentEvent
@@ -916,11 +1531,11 @@ internal static class SessionEventProtoMapper
     }
 
     private static UnknownAgentEvent FromUnrecognizedEnvelope(
-        EventHeader h,
+        in EventHeader h,
+        int? unknownFieldNumber,
         AgentEventEnvelopeProto.PayloadOneofCase payloadCase,
         ReadOnlySpan<byte> payload)
     {
-        int? unknownFieldNumber = ProtoPrimitives.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 22);
         string discriminator = unknownFieldNumber is { } fieldNumber
             ? $"protobuf:field_{fieldNumber}"
             : payloadCase == AgentEventEnvelopeProto.PayloadOneofCase.None

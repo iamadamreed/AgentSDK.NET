@@ -1,6 +1,6 @@
 // Reference composition for M9.2b (Pattern 3): Issue-to-PR Software Factory.
 // Copy this file into a host project referencing AgentSdk.Abstractions,
-// AgentSdk.Capabilities, AgentSdk.Statechart, AgentSdk.StageGates,
+// AgentSdk.Capabilities, AgentSdk.BehaviorTree, AgentSdk.StageGates,
 // AgentSdk.WorkQueue, and (for distributed deployments) AgentSdk.Nats.
 
 using AgentSdk.Abstractions.Hosting;
@@ -11,14 +11,14 @@ using AgentSdk.Capabilities.Importers;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Nats.Queue;
 using AgentSdk.StageGates;
-using AgentSdk.Statechart;
+using AgentSdk.BehaviorTree;
 using AgentSdk.WorkQueue;
 
 namespace AgentSdk.Templates.IssueToPrFactory;
 
 /// <summary>
 /// Wired reference composition demonstrating the canonical Issue-to-PR software factory:
-/// verified statechart, universal agent bundles compiled across providers, deterministic
+/// verified Behavior Tree flow, universal agent bundles compiled across providers, deterministic
 /// stage gates, cross-model review independence, risk-triggered human approval, and
 /// pluggable in-memory or NATS JetStream work queueing.
 /// </summary>
@@ -35,7 +35,7 @@ public static class IssueToPrFactorySample
     ];
 
     /// <summary>
-    /// Builds and statically verifies the Issue-to-PR statechart, imports and compiles all four
+    /// Builds and statically verifies the Issue-to-PR Behavior Tree flow, imports and compiles all four
     /// universal agent bundles across Claude, Antigravity, and Grok, constructs the stage-gate
     /// pipeline, and returns a configured <see cref="IssueToPrFactoryWiring"/> instance.
     /// </summary>
@@ -75,29 +75,17 @@ public static class IssueToPrFactorySample
         AgentProviderId effectiveAuditorProvider = securityAuditorProvider ?? AgentProviderId.Grok;
         TimeProvider clock = timeProvider ?? TimeProvider.System;
 
-        // 1. Construct and statically verify the Issue-to-PR macro/micro statechart.
-        MachineDefinition machine = SoftwareFactoryMachines.CreateIssueToPrMachine(
+        // 1. Construct and statically verify the Issue-to-PR Behavior Tree flow.
+        BehaviorTreeDefinition flow = SoftwareFactoryFlows.CreateIssueToPrFlow(
             maxVerifyRetries: 3,
             maxReviewRetries: 2,
             initialBudgetUsd: 10.0m);
 
-        var checker = new StatechartPathChecker();
-        PathCheckReport structuralReport = checker.Check(machine, initialBudgetUsd: 10.0m);
-        if (!structuralReport.IsValid)
+        BehaviorValidationReport validationReport = BehaviorTreeValidator.Validate(flow);
+        if (!validationReport.IsValid)
         {
             throw new InvalidOperationException(
-                $"Issue-to-PR statechart failed structural verification ({structuralReport.Violations.Count} violation(s)).");
-        }
-
-        PathCheckReport gateSafetyReport = checker.CheckMustPassBefore(
-            machine,
-            targetStateIds: ["Ship", "Done"],
-            requiredPassedGates: ["TaskVerifyGate"],
-            initialBudgetUsd: 10.0m);
-        if (!gateSafetyReport.IsValid)
-        {
-            throw new InvalidOperationException(
-                $"Issue-to-PR statechart failed required-gate ordering check ({gateSafetyReport.Violations.Count} violation(s)).");
+                $"Issue-to-PR Behavior Tree flow failed structural/taint verification ({validationReport.Problems.Count} problem(s)).");
         }
 
         // 2. Import the four universal agent bundles and compile tool policies across providers.
@@ -207,7 +195,7 @@ public static class IssueToPrFactorySample
             : new InMemoryWorkQueue(timeProvider: clock);
 
         return new IssueToPrFactoryWiring(
-            Machine: machine,
+            Flow: flow,
             Agents: agents,
             CompiledToolPolicies: compiledPolicies,
             PlanGate: planGate,
@@ -257,10 +245,10 @@ public static class IssueToPrFactorySample
 }
 
 /// <summary>
-/// Immutable bundle of verified statechart, compiled agent policies, stage gates, and work queue.
+/// Immutable bundle of verified Behavior Tree flow, compiled agent policies, stage gates, and work queue.
 /// </summary>
 public sealed record IssueToPrFactoryWiring(
-    MachineDefinition Machine,
+    BehaviorTreeDefinition Flow,
     IReadOnlyDictionary<string, AgentPackage> Agents,
     IReadOnlyDictionary<string, IReadOnlyDictionary<AgentProviderId, CompiledLaunchToolPolicy>> CompiledToolPolicies,
     IStageGate PlanGate,

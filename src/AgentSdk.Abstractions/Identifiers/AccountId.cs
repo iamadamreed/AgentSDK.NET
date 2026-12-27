@@ -6,8 +6,9 @@ namespace AgentSdk.Abstractions.Identifiers;
 /// Strongly-typed identifier for a provider credential account slot.
 /// </summary>
 /// <param name="Value">The raw validated identifier value.</param>
-[method: JsonConstructor]
-public readonly record struct AccountId(string Value)
+[StronglyTypedId]
+[JsonConverter(typeof(StronglyTypedIdJsonConverter<AccountId>))]
+public readonly partial record struct AccountId(string Value)
 {
     /// <summary>
     /// Gets the validated identifier value.

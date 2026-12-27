@@ -1,5 +1,7 @@
 using System.Buffers;
+using System.Collections.Frozen;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using AgentSdk.Mcp;
 using NATS.Client.Core;
@@ -90,7 +92,7 @@ public static class NatsMcpStreamChunkHeaders
 
     /// <summary>
     /// Writes caller-side <see cref="McpGatewayFilter"/> allow/deny lists onto <paramref name="headers"/>
-    /// using AOT-safe <see cref="Utf8JsonWriter"/> encoding.
+    /// using AOT-safe UTF-8 JSON serialization.
     /// </summary>
     /// <param name="headers">Target NATS headers.</param>
     /// <param name="filter">Optional tool filter to encode.</param>
@@ -187,22 +189,96 @@ public static class NatsMcpStreamChunkHeaders
             return null;
         }
 
-        string[] sorted = tools.ToArray();
-        Array.Sort(sorted, StringComparer.Ordinal);
+        int count = tools.Count;
+        if (count == 0)
+        {
+            return "[]";
+        }
 
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
+        ArrayBufferWriter<byte> buffer = new(Math.Min(count * 24 + 2, 1024));
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { SkipValidation = true }))
         {
             writer.WriteStartArray();
-            foreach (string tool in sorted)
+            if (count == 1)
             {
-                writer.WriteStringValue(tool);
+                WriteSingleTool(writer, tools);
+            }
+            else if (count == 2)
+            {
+                WriteToolPairSorted(writer, tools);
+            }
+            else
+            {
+                WriteToolsSortedPooled(writer, tools, count);
             }
 
             writer.WriteEndArray();
         }
 
-        return System.Text.Encoding.UTF8.GetString(buffer.WrittenSpan);
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+
+    private static void WriteSingleTool(Utf8JsonWriter writer, IReadOnlySet<string> tools)
+    {
+        foreach (string item in tools)
+        {
+            writer.WriteStringValue(item);
+            return;
+        }
+    }
+
+    private static void WriteToolPairSorted(Utf8JsonWriter writer, IReadOnlySet<string> tools)
+    {
+        string? first = null;
+        string? second = null;
+        int index = 0;
+        foreach (string item in tools)
+        {
+            if (index++ == 0)
+            {
+                first = item;
+            }
+            else
+            {
+                second = item;
+            }
+        }
+
+        if (string.CompareOrdinal(first, second) <= 0)
+        {
+            writer.WriteStringValue(first);
+            writer.WriteStringValue(second);
+        }
+        else
+        {
+            writer.WriteStringValue(second);
+            writer.WriteStringValue(first);
+        }
+    }
+
+    private static void WriteToolsSortedPooled(Utf8JsonWriter writer, IReadOnlySet<string> tools, int count)
+    {
+        string[] rented = ArrayPool<string>.Shared.Rent(count);
+        int copied = 0;
+        try
+        {
+            foreach (string item in tools)
+            {
+                rented[copied++] = item;
+            }
+
+            Span<string> span = rented.AsSpan(0, copied);
+            span.Sort(StringComparer.Ordinal);
+            foreach (string item in span)
+            {
+                writer.WriteStringValue(item);
+            }
+        }
+        finally
+        {
+            rented.AsSpan(0, copied).Clear();
+            ArrayPool<string>.Shared.Return(rented, clearArray: false);
+        }
     }
 
     /// <summary>
@@ -215,24 +291,74 @@ public static class NatsMcpStreamChunkHeaders
             return null;
         }
 
+        ReadOnlySpan<char> trimmed = json.AsSpan().Trim();
+        if (trimmed.IsEmpty || trimmed[0] != '[')
+        {
+            return null;
+        }
+
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(trimmed.Length);
+        if (maxBytes <= 512)
+        {
+            Span<byte> utf8 = stackalloc byte[512];
+            int written = Encoding.UTF8.GetBytes(trimmed, utf8);
+            return ReadToolSetFromUtf8(utf8[..written]);
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
         try
         {
-            using JsonDocument doc = JsonDocument.Parse(json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Array)
+            int written = Encoding.UTF8.GetBytes(trimmed, rented);
+            return ReadToolSetFromUtf8(rented.AsSpan(0, written));
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static IReadOnlySet<string>? ReadToolSetFromUtf8(ReadOnlySpan<byte> utf8Json)
+    {
+        try
+        {
+            Utf8JsonReader reader = new(utf8Json);
+            if (!reader.Read() || reader.TokenType != JsonTokenType.StartArray)
             {
                 return null;
             }
 
-            HashSet<string> result = new(StringComparer.Ordinal);
-            foreach (JsonElement item in doc.RootElement.EnumerateArray())
+            if (!reader.Read())
             {
-                if (item.ValueKind == JsonValueKind.String && item.GetString() is { } name)
-                {
-                    result.Add(name);
-                }
+                return null;
             }
 
-            return result;
+            if (reader.TokenType == JsonTokenType.EndArray)
+            {
+                return FrozenSet<string>.Empty;
+            }
+
+            HashSet<string> set = new(StringComparer.Ordinal);
+            do
+            {
+                if (reader.TokenType == JsonTokenType.EndArray)
+                {
+                    return set;
+                }
+
+                if (reader.TokenType != JsonTokenType.String)
+                {
+                    return null;
+                }
+
+                string? item = reader.GetString();
+                if (item is not null)
+                {
+                    set.Add(item);
+                }
+            }
+            while (reader.Read());
+
+            return null;
         }
         catch (JsonException)
         {

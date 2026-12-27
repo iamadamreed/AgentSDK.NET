@@ -47,8 +47,12 @@ public sealed class NatsImmutableCapabilityVersionStore
     /// </summary>
     /// <param name="payload">Capability payload bytes.</param>
     /// <returns>64-character lowercase hexadecimal SHA-256 digest.</returns>
-    public static string ComputeDigest(ReadOnlySpan<byte> payload) =>
-        Convert.ToHexStringLower(SHA256.HashData(payload));
+    public static string ComputeDigest(ReadOnlySpan<byte> payload)
+    {
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        SHA256.HashData(payload, hash);
+        return Convert.ToHexStringLower(hash);
+    }
 
     /// <summary>
     /// Builds the content-addressed JetStream subject for <paramref name="kind"/> and <paramref name="sha256Hex"/>.
@@ -121,7 +125,7 @@ public sealed class NatsImmutableCapabilityVersionStore
         try
         {
             PubAckResponse ack = await _provisioner.JetStream
-                .PublishAsync(subject, payload.ToArray(), NatsRawSerializer<byte[]>.Default, opts, headers, ct)
+                .PublishAsync(subject, payload, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts, headers, ct)
                 .ConfigureAwait(false);
             if (ack.Error is not null)
             {

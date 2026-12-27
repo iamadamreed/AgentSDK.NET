@@ -19,13 +19,13 @@ public sealed class ProjectGraphTests
         ["AgentSdk.Capabilities"] = ["AgentSdk.Abstractions"],
         ["AgentSdk.Session"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Mcp", "AgentSdk.Capabilities"],
         ["AgentSdk.StageGates"] = ["AgentSdk.Abstractions", "AgentSdk.Capabilities"],
-        ["AgentSdk.Statechart"] = ["AgentSdk.Abstractions"],
+        ["AgentSdk.BehaviorTree"] = ["AgentSdk.Abstractions"],
         ["AgentSdk.WorkQueue"] = ["AgentSdk.Abstractions", "AgentSdk.Capabilities", "AgentSdk.Session"],
-        ["AgentSdk.Nats"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Mcp", "AgentSdk.Session", "AgentSdk.Capabilities", "AgentSdk.StageGates", "AgentSdk.WorkQueue", "AgentSdk.Statechart"],
-        ["AgentSdk.Worker"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Mcp", "AgentSdk.Capabilities", "AgentSdk.Session", "AgentSdk.StageGates", "AgentSdk.Statechart", "AgentSdk.WorkQueue", "AgentSdk.Nats"],
+        ["AgentSdk.Nats"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Mcp", "AgentSdk.Session", "AgentSdk.Capabilities", "AgentSdk.StageGates", "AgentSdk.WorkQueue", "AgentSdk.BehaviorTree"],
+        ["AgentSdk.Worker"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Mcp", "AgentSdk.Capabilities", "AgentSdk.Session", "AgentSdk.StageGates", "AgentSdk.BehaviorTree", "AgentSdk.WorkQueue", "AgentSdk.Nats"],
         ["AgentSdk.Serialization.Protobuf"] = ["AgentSdk.Abstractions"],
         ["AgentSdk.Extensions.AI"] = ["AgentSdk.Abstractions"],
-        ["AgentSdk.Extensions.DependencyInjection"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Session", "AgentSdk.Mcp", "AgentSdk.Capabilities", "AgentSdk.StageGates", "AgentSdk.Statechart", "AgentSdk.WorkQueue"],
+        ["AgentSdk.Extensions.DependencyInjection"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Session", "AgentSdk.Mcp", "AgentSdk.Capabilities", "AgentSdk.StageGates", "AgentSdk.BehaviorTree", "AgentSdk.WorkQueue"],
         ["AgentSdk.Testing"] = ["AgentSdk.Abstractions", "AgentSdk.Hosting.Processes", "AgentSdk.Session"],
     };
 
@@ -41,7 +41,7 @@ public sealed class ProjectGraphTests
         "AgentSdk.Capabilities",
         "AgentSdk.Session",
         "AgentSdk.StageGates",
-        "AgentSdk.Statechart",
+        "AgentSdk.BehaviorTree",
         "AgentSdk.WorkQueue",
     ];
 
@@ -206,6 +206,7 @@ public sealed class ProjectGraphTests
 
     private static string[] ReadProjectReferences(XDocument doc) =>
         doc.Descendants("ProjectReference")
+            .Where(static e => !string.Equals((string?)e.Attribute("ReferenceOutputAssembly"), "false", StringComparison.OrdinalIgnoreCase))
             .Select(static e => (string?)e.Attribute("Include"))
             .Where(static s => !string.IsNullOrEmpty(s))
             .Select(static s => Path.GetFileNameWithoutExtension(s!.Replace('\\', '/')))

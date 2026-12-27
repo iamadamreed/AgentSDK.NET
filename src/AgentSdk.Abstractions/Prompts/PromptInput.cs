@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace AgentSdk.Abstractions.Prompts;
@@ -12,9 +13,47 @@ public sealed record PromptInput(IReadOnlyList<PromptContentBlock> Blocks)
     /// Gets all text blocks concatenated with newline separators.
     /// </summary>
     [JsonIgnore]
-    public string CombinedText => string.Join(
-        '\n',
-        Blocks.OfType<TextContentBlock>().Select(static b => b.Text));
+    public string CombinedText => GetCombinedText(Blocks);
+
+    private static string GetCombinedText(IReadOnlyList<PromptContentBlock> blocks)
+    {
+        int count = blocks.Count;
+        if (count == 0)
+        {
+            return string.Empty;
+        }
+
+        if (count == 1)
+        {
+            return blocks[0] is TextContentBlock single ? single.Text : string.Empty;
+        }
+
+        string? first = null;
+        StringBuilder? builder = null;
+        for (int i = 0; i < count; i++)
+        {
+            if (blocks[i] is not TextContentBlock textBlock)
+            {
+                continue;
+            }
+
+            if (first is null)
+            {
+                first = textBlock.Text;
+                continue;
+            }
+
+            if (builder is null)
+            {
+                builder = new StringBuilder(first.Length + textBlock.Text.Length + 1);
+                builder.Append(first);
+            }
+
+            builder.Append('\n').Append(textBlock.Text);
+        }
+
+        return builder is not null ? builder.ToString() : (first ?? string.Empty);
+    }
 
     /// <summary>
     /// Creates a plain-text <see cref="PromptInput"/>.

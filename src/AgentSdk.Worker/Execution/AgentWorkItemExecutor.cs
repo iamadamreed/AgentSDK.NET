@@ -2,19 +2,23 @@ using System.Text.Json;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
+using AgentSdk.WorkQueue.Payloads;
 
 namespace AgentSdk.Worker.Execution;
 
 /// <summary>
-/// Default distributed <see cref="IWorkItemExecutor"/> routing statechart effects, subagent spawns/forks,
-/// inbox wakeups, and human-gate interaction resolutions to injectable handlers.
+/// Default distributed <see cref="IWorkItemExecutor"/> routing Behavior Tree effects, subagent spawns/forks,
+/// parallel barrier wakes, inbox wakeups, and human-gate interaction resolutions to strongly typed handlers.
 /// </summary>
 public sealed class AgentWorkItemExecutor : IWorkItemExecutor
 {
-    /// <summary>Payload type discriminator for spawning an agent turn from a statechart effect.</summary>
+    /// <summary>Payload type discriminator for spawning an agent turn from a Behavior Tree effect.</summary>
     public const string SpawnAgentPayloadType = "fx.spawn_agent";
 
-    /// <summary>Payload type discriminator for evaluating a stage gate from a statechart effect.</summary>
+    /// <summary>Payload type discriminator for cancelling an in-flight agent leaf from a Behavior Tree effect.</summary>
+    public const string CancelAgentPayloadType = "fx.cancel_agent";
+
+    /// <summary>Payload type discriminator for evaluating a stage gate from a Behavior Tree effect.</summary>
     public const string EvaluateGatePayloadType = "fx.evaluate_gate";
 
     /// <summary>Payload type discriminator for parking a run awaiting human input.</summary>
@@ -32,64 +36,32 @@ public sealed class AgentWorkItemExecutor : IWorkItemExecutor
     /// <summary>Payload type discriminator for forking a warm-cache subagent work item.</summary>
     public const string SubagentForkPayloadType = "subagent.fork";
 
+    /// <summary>Payload type discriminator for waking a parent session after a parallel subagent barrier completes.</summary>
+    public const string SubagentBarrierWakePayloadType = "subagent.barrier_wake";
+
     /// <summary>Payload type discriminator for waking a session with pending inbox messages.</summary>
     public const string WakeInboxPayloadType = "session.wake_inbox";
 
     /// <summary>Payload type discriminator for resolving a human-gate interaction and waking a session.</summary>
     public const string ResolveInteractionPayloadType = "session.resolve_interaction";
 
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onSpawnAgent;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onEvaluateGate;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onParkForHuman;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onEscalate;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onCompleteRun;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onSubagentSpawn;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onSubagentFork;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onWakeInbox;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onResolveInteraction;
-    private readonly Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? _onFallback;
+    private readonly TypedWorkItemHandlers _handlers;
     private readonly IGovernanceLedger? _governanceLedger;
     private readonly TimeProvider _timeProvider;
 
     /// <summary>
-    /// Initializes a new instance of <see cref="AgentWorkItemExecutor"/>.
+    /// Initializes a new instance of <see cref="AgentWorkItemExecutor"/> with strongly typed payload handlers.
     /// </summary>
-    /// <param name="onSpawnAgent">Handler for <c>fx.spawn_agent</c>.</param>
-    /// <param name="onEvaluateGate">Handler for <c>fx.evaluate_gate</c>.</param>
-    /// <param name="onParkForHuman">Handler for <c>fx.park_for_human</c>.</param>
-    /// <param name="onEscalate">Handler for <c>fx.escalate</c>.</param>
-    /// <param name="onCompleteRun">Handler for <c>fx.complete_run</c>.</param>
-    /// <param name="onSubagentSpawn">Handler for <c>subagent.spawn</c>.</param>
-    /// <param name="onSubagentFork">Handler for <c>subagent.fork</c>.</param>
-    /// <param name="onWakeInbox">Handler for <c>session.wake_inbox</c>.</param>
-    /// <param name="onResolveInteraction">Handler for <c>session.resolve_interaction</c>.</param>
-    /// <param name="onFallback">Optional fallback handler for custom payload types.</param>
+    /// <param name="handlers">Typed handler delegates for work item payload types.</param>
     /// <param name="governanceLedger">Optional governance ledger used to apply idempotent hop resets on resolution.</param>
     /// <param name="timeProvider">Optional clock abstraction; defaults to <see cref="TimeProvider.System"/>.</param>
     public AgentWorkItemExecutor(
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onSpawnAgent = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onEvaluateGate = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onParkForHuman = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onEscalate = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onCompleteRun = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onSubagentSpawn = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onSubagentFork = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onWakeInbox = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onResolveInteraction = null,
-        Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? onFallback = null,
+        TypedWorkItemHandlers handlers,
         IGovernanceLedger? governanceLedger = null,
         TimeProvider? timeProvider = null)
     {
-        _onSpawnAgent = onSpawnAgent;
-        _onEvaluateGate = onEvaluateGate;
-        _onParkForHuman = onParkForHuman;
-        _onEscalate = onEscalate;
-        _onCompleteRun = onCompleteRun;
-        _onSubagentSpawn = onSubagentSpawn;
-        _onSubagentFork = onSubagentFork;
-        _onWakeInbox = onWakeInbox;
-        _onResolveInteraction = onResolveInteraction;
-        _onFallback = onFallback;
+        ArgumentNullException.ThrowIfNull(handlers);
+        _handlers = handlers;
         _governanceLedger = governanceLedger;
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
@@ -101,80 +73,69 @@ public sealed class AgentWorkItemExecutor : IWorkItemExecutor
         ct.ThrowIfCancellationRequested();
 
         string rawJson = string.IsNullOrWhiteSpace(lease.Item.PayloadJson) ? "{}" : lease.Item.PayloadJson;
-        JsonDocument document;
+        WorkResult result;
         try
         {
-            document = JsonDocument.Parse(rawJson);
+            result = await DispatchAsync(lease, rawJson, ct).ConfigureAwait(false);
         }
         catch (JsonException ex)
         {
             return Failure(lease, $"Invalid JSON payload for '{lease.Item.PayloadType}': {ex.Message}");
         }
 
-        using (document)
-        {
-            JsonElement payload = document.RootElement;
-            if (string.Equals(lease.Item.PayloadType, ResolveInteractionPayloadType, StringComparison.Ordinal))
-            {
-                await ApplyHopResetIfRequestedAsync(lease.Item.RootRunId, payload, ct).ConfigureAwait(false);
-            }
-
-            Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? handler =
-                ResolveHandler(lease.Item.PayloadType);
-            if (handler is null)
-            {
-                return Failure(lease, $"No handler configured for work item payload type '{lease.Item.PayloadType}'.");
-            }
-
-            WorkResult result = await handler(lease, payload, ct).ConfigureAwait(false);
-            return result.CompletedAtUtc == default
-                ? result with { CompletedAtUtc = _timeProvider.GetUtcNow() }
-                : result;
-        }
+        return result.CompletedAtUtc == default
+            ? result with { CompletedAtUtc = _timeProvider.GetUtcNow() }
+            : result;
     }
 
-    private Func<WorkLease, JsonElement, CancellationToken, Task<WorkResult>>? ResolveHandler(string payloadType) =>
-        payloadType switch
+    private Task<WorkResult> DispatchAsync(WorkLease lease, string rawJson, CancellationToken ct) =>
+        lease.Item.PayloadType switch
         {
-            SpawnAgentPayloadType => _onSpawnAgent,
-            EvaluateGatePayloadType => _onEvaluateGate,
-            ParkForHumanPayloadType => _onParkForHuman,
-            EscalatePayloadType => _onEscalate,
-            CompleteRunPayloadType => _onCompleteRun,
-            SubagentSpawnPayloadType => _onSubagentSpawn,
-            SubagentForkPayloadType => _onSubagentFork,
-            WakeInboxPayloadType => _onWakeInbox,
-            ResolveInteractionPayloadType => _onResolveInteraction,
-            _ => _onFallback,
+            SpawnAgentPayloadType => InvokeAsync(
+                lease, _handlers.OnSpawnAgent, WorkItemPayloadSerializer.DeserializeSpawnAgent(rawJson), ct),
+            CancelAgentPayloadType => InvokeAsync(
+                lease, _handlers.OnCancelAgent, WorkItemPayloadSerializer.DeserializeCancelAgent(rawJson), ct),
+            EvaluateGatePayloadType => InvokeAsync(
+                lease, _handlers.OnEvaluateGate, WorkItemPayloadSerializer.DeserializeEvaluateGate(rawJson), ct),
+            ParkForHumanPayloadType => InvokeAsync(
+                lease, _handlers.OnParkForHuman, WorkItemPayloadSerializer.DeserializeParkForHuman(rawJson), ct),
+            EscalatePayloadType => InvokeAsync(
+                lease, _handlers.OnEscalate, WorkItemPayloadSerializer.DeserializeEscalate(rawJson), ct),
+            CompleteRunPayloadType => InvokeAsync(
+                lease, _handlers.OnCompleteRun, WorkItemPayloadSerializer.DeserializeCompleteRun(rawJson), ct),
+            SubagentSpawnPayloadType or "spawn_subagent" => InvokeAsync(
+                lease, _handlers.OnSubagentSpawn, WorkItemPayloadSerializer.DeserializeSubagentSpawn(rawJson), ct),
+            SubagentForkPayloadType or "fork_subagent" => InvokeAsync(
+                lease, _handlers.OnSubagentFork, WorkItemPayloadSerializer.DeserializeSubagentFork(rawJson), ct),
+            SubagentBarrierWakePayloadType or "barrier_wake" => InvokeAsync(
+                lease, _handlers.OnSubagentBarrierWake, WorkItemPayloadSerializer.DeserializeSubagentBarrierWake(rawJson), ct),
+            WakeInboxPayloadType or "inbox_wake" => InvokeAsync(
+                lease, _handlers.OnWakeInbox, WorkItemPayloadSerializer.DeserializeWakeInbox(rawJson), ct),
+            ResolveInteractionPayloadType => DispatchResolveInteractionAsync(lease, rawJson, ct),
+            _ => InvokeAsync(lease, _handlers.OnFallback, rawJson, ct),
         };
 
-    private async Task ApplyHopResetIfRequestedAsync(RunId rootRunId, JsonElement payload, CancellationToken ct)
+    private async Task<WorkResult> DispatchResolveInteractionAsync(WorkLease lease, string rawJson, CancellationToken ct)
     {
-        if (_governanceLedger is null || payload.ValueKind != JsonValueKind.Object)
-        {
-            return;
-        }
-
-        if (!payload.TryGetProperty("resetHopCount"u8, out JsonElement resetProp)
-            || resetProp.ValueKind != JsonValueKind.True)
-        {
-            return;
-        }
-
-        if (!payload.TryGetProperty("sessionId"u8, out JsonElement sessionProp)
-            || sessionProp.ValueKind != JsonValueKind.String)
-        {
-            return;
-        }
-
-        string? sessionId = sessionProp.GetString();
-        if (!string.IsNullOrWhiteSpace(sessionId))
+        ResolveInteractionWorkPayload payload = WorkItemPayloadSerializer.DeserializeResolveInteraction(rawJson);
+        if (_governanceLedger is not null && payload.ResetHopCount && !string.IsNullOrWhiteSpace(payload.SessionId))
         {
             await _governanceLedger
-                .ResetHopCountAsync(rootRunId, new SessionId(sessionId), ct)
+                .ResetHopCountAsync(lease.Item.RootRunId, new SessionId(payload.SessionId), ct)
                 .ConfigureAwait(false);
         }
+
+        return await InvokeAsync(lease, _handlers.OnResolveInteraction, payload, ct).ConfigureAwait(false);
     }
+
+    private Task<WorkResult> InvokeAsync<TPayload>(
+        WorkLease lease,
+        Func<WorkLease, TPayload, CancellationToken, Task<WorkResult>>? handler,
+        TPayload payload,
+        CancellationToken ct) =>
+        handler is null
+            ? Task.FromResult(Failure(lease, $"No handler configured for work item payload type '{lease.Item.PayloadType}'."))
+            : handler(lease, payload, ct);
 
     private WorkResult Failure(WorkLease lease, string errorMessage) => new(
         lease.Item.Id,

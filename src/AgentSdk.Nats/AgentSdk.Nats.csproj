@@ -11,7 +11,7 @@
     <ProjectReference Include="../AgentSdk.Capabilities/AgentSdk.Capabilities.csproj" />
     <ProjectReference Include="../AgentSdk.StageGates/AgentSdk.StageGates.csproj" />
     <ProjectReference Include="../AgentSdk.WorkQueue/AgentSdk.WorkQueue.csproj" />
-    <ProjectReference Include="../AgentSdk.Statechart/AgentSdk.Statechart.csproj" />
+    <ProjectReference Include="../AgentSdk.BehaviorTree/AgentSdk.BehaviorTree.csproj" />
   </ItemGroup>
 
   <ItemGroup>

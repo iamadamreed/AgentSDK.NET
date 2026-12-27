@@ -239,7 +239,7 @@ public sealed class ScriptedProcessHandle : IProcessHandle
 
             if (next is not null)
             {
-                yield return next;
+                yield return next.Value;
                 continue;
             }
 

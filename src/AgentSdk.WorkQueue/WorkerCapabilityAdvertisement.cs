@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Text.Json.Serialization;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Capabilities.Tools;
 
@@ -34,5 +35,6 @@ public sealed record WorkerCapabilityAdvertisement
     public required DateTimeOffset HeartbeatExpiresAtUtc { get; init; }
 
     /// <summary>Gets accounts currently known by this worker to be quota-throttled.</summary>
+    [JsonConverter(typeof(ReadOnlySetAccountIdJsonConverter))]
     public IReadOnlySet<AccountId> ThrottledAccounts { get; init; } = FrozenSet<AccountId>.Empty;
 }

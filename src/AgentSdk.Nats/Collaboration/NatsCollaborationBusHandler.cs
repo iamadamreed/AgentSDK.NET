@@ -1,8 +1,5 @@
-using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
-using System.Text;
-using System.Text.Json;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
@@ -10,6 +7,7 @@ using AgentSdk.Mcp;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.WorkQueue;
+using AgentSdk.WorkQueue.Payloads;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
@@ -121,15 +119,14 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
             sentAt,
             _defaultRunId?.Value);
 
-        ReadOnlyMemory<byte> payload = _serializer.Serialize(envelope);
         NatsHeaders headers = NatsContentHeaders.Create(_serializer, messageId);
         string subject = _subjects.InboxSubject(targetSessionId, lane);
 
         PubAckResponse ack = await _provisioner.JetStream
             .PublishAsync(
                 subject,
-                payload,
-                NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
+                envelope,
+                AgentNatsSerializer<NatsInboxMessage>.GetOrCreate(_serializer),
                 new NatsJSPubOpts { MsgId = messageId },
                 headers,
                 ct)
@@ -172,11 +169,12 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
             Expires = DefaultFetchExpires,
         };
 
-        await foreach (NatsJSMsg<byte[]> msg in consumer
-            .FetchNoWaitAsync(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
+        AgentNatsSerializer<NatsInboxMessage> inboxSerializer = AgentNatsSerializer<NatsInboxMessage>.GetOrCreate(_serializer);
+        await foreach (NatsJSMsg<NatsInboxMessage> msg in consumer
+            .FetchNoWaitAsync(fetchOpts, inboxSerializer, ct)
             .ConfigureAwait(false))
         {
-            if (msg.Data is not { Length: > 0 } bytes)
+            if (msg.Data is not { } envelope)
             {
                 await msg.AckTerminateAsync(
                     new AckOpts { TerminateReason = "Empty inbox message payload." },
@@ -184,7 +182,6 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
                 continue;
             }
 
-            NatsInboxMessage envelope = _serializer.Deserialize<NatsInboxMessage>(bytes);
             ulong streamSeq = msg.Metadata?.Sequence.Stream ?? 0UL;
             PendingInboxMessage pending = new(envelope, msg, streamSeq);
             fetched.Add(pending);
@@ -310,14 +307,13 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
         RunId runId = _defaultRunId ?? new RunId(sessionId.Value);
         DateTimeOffset publishedAt = _timeProvider.GetUtcNow();
         NatsStatusBroadcast broadcast = new(sessionId.Value, runId.Value, status, summary, progressPct, publishedAt);
-        ReadOnlyMemory<byte> payload = _serializer.Serialize(broadcast);
         string subject = _subjects.AgentStatusSubject(runId, sessionId);
 
         await _connection
             .PublishAsync(
                 subject,
-                payload,
-                serializer: NatsRawSerializer<ReadOnlyMemory<byte>>.Default,
+                broadcast,
+                serializer: AgentNatsSerializer<NatsStatusBroadcast>.GetOrCreate(_serializer),
                 cancellationToken: ct)
             .ConfigureAwait(false);
 
@@ -470,24 +466,15 @@ public sealed class NatsCollaborationBusHandler : ICollaborationBusHandler, IDis
         SessionId targetSessionId,
         ulong lastAckedSeq,
         string triggerMessageId,
-        bool urgent)
-    {
-        ArrayBufferWriter<byte> buffer = new();
-        using (Utf8JsonWriter writer = new(buffer))
-        {
-            writer.WriteStartObject();
-            writer.WriteNumber("lastAckedSeq"u8, lastAckedSeq);
-            writer.WriteString("sessionId"u8, targetSessionId.Value);
-            writer.WriteString("triggerMessageId"u8, triggerMessageId);
-            writer.WriteBoolean("urgent"u8, urgent);
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(buffer.WrittenSpan);
-    }
+        bool urgent) =>
+        WorkItemPayloadSerializer.Serialize(new WakeInboxWorkPayload(
+            lastAckedSeq,
+            targetSessionId.Value,
+            triggerMessageId,
+            urgent));
 
     private sealed record PendingInboxMessage(
         NatsInboxMessage Envelope,
-        INatsJSMsg<byte[]> Message,
+        INatsJSMsg<NatsInboxMessage> Message,
         ulong StreamSequence);
 }

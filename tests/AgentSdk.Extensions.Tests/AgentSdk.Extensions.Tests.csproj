@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" />
     <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
     <PackageReference Include="Microsoft.Extensions.AI.Abstractions" />
   </ItemGroup>
@@ -9,5 +10,13 @@
     <ProjectReference Include="../../src/AgentSdk.Testing/AgentSdk.Testing.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.AI/AgentSdk.Extensions.AI.csproj" />
     <ProjectReference Include="../../src/AgentSdk.Extensions.DependencyInjection/AgentSdk.Extensions.DependencyInjection.csproj" />
+    <ProjectReference Include="../../gen/AgentSdk.Identifiers.SourceGenerator/AgentSdk.Identifiers.SourceGenerator.csproj"
+                      Aliases="idgen"
+                      SkipGetTargetFrameworkProperties="true"
+                      GlobalPropertiesToRemove="TargetFramework" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Analyzer Include="$(ArtifactsPath)/bin/AgentSdk.Identifiers.SourceGenerator/$(Configuration.ToLowerInvariant())/AgentSdk.Identifiers.SourceGenerator.dll" />
   </ItemGroup>
 </Project>

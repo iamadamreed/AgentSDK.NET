@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace AgentSdk.Mcp;
 
 /// <summary>
@@ -6,5 +8,5 @@ namespace AgentSdk.Mcp;
 /// <param name="GroupId">Identifier of the parallel task group.</param>
 /// <param name="ChildIds">Identifiers of the enqueued child runs or sessions.</param>
 public sealed record ParallelSpawnResult(
-    string GroupId,
-    IReadOnlyList<string> ChildIds);
+    [property: JsonPropertyOrder(1)] string GroupId,
+    [property: JsonPropertyOrder(0)] IReadOnlyList<string> ChildIds);

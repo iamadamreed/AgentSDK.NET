@@ -1,5 +1,4 @@
 using System.Text.Json.Serialization;
-using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Mcp;
 using AgentSdk.Capabilities.Skills;
@@ -11,8 +10,7 @@ namespace AgentSdk.Capabilities.Importers;
     PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     UseStringEnumConverter = true,
-    WriteIndented = true,
-    Converters = [typeof(AgentProviderIdStringJsonConverter)])]
+    WriteIndented = true)]
 [JsonSerializable(typeof(AgentPackage))]
 [JsonSerializable(typeof(SkillPackage))]
 [JsonSerializable(typeof(CanonicalMcpServer))]

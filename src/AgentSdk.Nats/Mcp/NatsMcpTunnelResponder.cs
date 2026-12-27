@@ -217,9 +217,9 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         byte[] requestBytes = msg.Data ?? [];
         McpGatewayFilter? callerFilter = NatsMcpStreamChunkHeaders.ReadFilterHeaders(msg.Headers);
         McpGatewayFilter? hostFilter = upstream.ToolFilter;
-        ParsedRpcRequest rpc = string.Equals(httpMethod, "POST", StringComparison.OrdinalIgnoreCase)
-            ? ParseRpcRequest(requestBytes)
-            : ParsedRpcRequest.NonPost;
+        ParsedMcpRpcRequest rpc = string.Equals(httpMethod, "POST", StringComparison.OrdinalIgnoreCase)
+            ? McpJsonRpcHeaderScanner.ParseRequest(requestBytes)
+            : ParsedMcpRpcRequest.NonPost;
 
         if (!await TryPassRpcPolicyAsync(msg, rpc, callerFilter, hostFilter, isStreaming, ct).ConfigureAwait(false))
         {
@@ -279,7 +279,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
 
     private async Task<bool> TryPassRpcPolicyAsync(
         NatsMsg<byte[]> msg,
-        ParsedRpcRequest rpc,
+        ParsedMcpRpcRequest rpc,
         McpGatewayFilter? callerFilter,
         McpGatewayFilter? hostFilter,
         bool isStreaming,
@@ -294,7 +294,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         if (IsBlockedByDualFilters(rpc, callerFilter, hostFilter))
         {
             string displayName = string.IsNullOrWhiteSpace(rpc.ToolName) ? "<missing>" : rpc.ToolName;
-            byte[] denied = BuildJsonRpcErrorBytes(rpc.IdRawJson, -32601, $"Tool '{displayName}' is not permitted by gateway policy.");
+            ReadOnlyMemory<byte> denied = BuildJsonRpcErrorBytes(rpc.IdRawJson, -32601, $"Tool '{displayName}' is not permitted by gateway policy.");
             await SendSinglePayloadAsync(msg, isStreaming, 200, "application/json", denied, ct).ConfigureAwait(false);
             return false;
         }
@@ -302,13 +302,25 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         return true;
     }
 
-    private static HttpMethod ResolveHttpMethodSingleton(string httpMethod) => httpMethod.ToUpperInvariant() switch
+    private static HttpMethod ResolveHttpMethodSingleton(string httpMethod)
     {
-        "POST" => HttpMethod.Post,
-        "GET" => HttpMethod.Get,
-        "DELETE" => HttpMethod.Delete,
-        var other => new HttpMethod(other),
-    };
+        if (string.Equals(httpMethod, "POST", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpMethod.Post;
+        }
+
+        if (string.Equals(httpMethod, "GET", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpMethod.Get;
+        }
+
+        if (string.Equals(httpMethod, "DELETE", StringComparison.OrdinalIgnoreCase))
+        {
+            return HttpMethod.Delete;
+        }
+
+        return new HttpMethod(httpMethod);
+    }
 
     private static string ResolveHttpMethod(NatsHeaders? headers) =>
         NatsMcpStreamChunkHeaders.TryGetStringHeader(headers, NatsMcpStreamChunkHeaders.HttpMethod, out string? method)
@@ -331,7 +343,8 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         {
             outbound.Content = new ByteArrayContent(requestBytes);
             NatsMcpStreamChunkHeaders.TryGetStringHeader(headers, NatsMcpStreamChunkHeaders.ContentType, out string? contentType);
-            string mediaType = ExtractMediaType(contentType) ?? "application/json";
+            ReadOnlySpan<char> mediaTypeSpan = ExtractMediaTypeSpan(contentType);
+            string mediaType = mediaTypeSpan.IsEmpty ? "application/json" : mediaTypeSpan.ToString();
             outbound.Content.Headers.ContentType = new MediaTypeHeaderValue(mediaType);
         }
 
@@ -395,8 +408,8 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             return;
         }
 
-        bytes = ApplyResponseTransformIfNeeded(bytes, contentType, response.IsSuccessStatusCode, isToolsList, callerFilter, hostFilter, out string? finalContentType);
-        if (bytes.Length > maxAllowed)
+        ReadOnlyMemory<byte> finalPayload = ApplyResponseTransformIfNeeded(bytes, contentType, response.IsSuccessStatusCode, isToolsList, callerFilter, hostFilter, out string? finalContentType);
+        if (finalPayload.Length > maxAllowed)
         {
             await SendErrorReplyAsync(msg, isStreaming: false, 413, -32600, "Payload exceeds maximum allowed size.", ct)
                 .ConfigureAwait(false);
@@ -404,7 +417,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         }
 
         NatsHeaders headers = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameUnary, 0, statusCode, finalContentType);
-        await msg.ReplyAsync(bytes, headers, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+        await msg.ReplyAsync(finalPayload, headers, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
             .ConfigureAwait(false);
     }
 
@@ -418,11 +431,11 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
     {
         int statusCode = (int)response.StatusCode;
         string? contentType = response.Content.Headers.ContentType?.ToString();
-        string? mediaType = ExtractMediaType(contentType);
+        ReadOnlySpan<char> mediaType = ExtractMediaTypeSpan(contentType);
         int chunkLimit = NatsMcpStreamChunkHeaders.ClampMaxPayload(_connection, _maxChunkBytes);
 
         if (isToolsList && (callerFilter is not null || hostFilter is not null)
-            && string.Equals(mediaType, "text/event-stream", StringComparison.OrdinalIgnoreCase))
+            && mediaType.Equals("text/event-stream", StringComparison.OrdinalIgnoreCase))
         {
             await StreamFilteredSseToolsListAsync(msg, response, chunkLimit, statusCode, contentType, callerFilter, hostFilter, ct)
                 .ConfigureAwait(false);
@@ -451,9 +464,14 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             return;
         }
 
-        byte[] filteredSse = FilterSseToolsList(raw, callerFilter, hostFilter);
-        int seq = await PublishChunksAsync(msg.ReplyTo!, filteredSse, chunkLimit, statusCode, contentType, 0, ct)
-            .ConfigureAwait(false);
+        using RecyclableMemoryStream filteredStream = FilterSseToolsList(raw, callerFilter, hostFilter);
+        int seq = 0;
+        foreach (ReadOnlyMemory<byte> segment in filteredStream.GetReadOnlySequence())
+        {
+            seq = await PublishChunksAsync(msg.ReplyTo!, segment, chunkLimit, statusCode, contentType, seq, ct)
+                .ConfigureAwait(false);
+        }
+
         await PublishEofAsync(msg.ReplyTo!, statusCode, contentType, seq, ct).ConfigureAwait(false);
     }
 
@@ -507,7 +525,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
 
     private async Task<int> PublishChunksAsync(
         string replyTo,
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         int chunkLimit,
         int statusCode,
         string? contentType,
@@ -519,7 +537,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         while (offset < payload.Length)
         {
             int count = Math.Min(chunkLimit, payload.Length - offset);
-            ReadOnlyMemory<byte> slice = payload.AsMemory(offset, count);
+            ReadOnlyMemory<byte> slice = payload.Slice(offset, count);
             NatsHeaders chunkHeaders = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameChunk, seq++, statusCode, contentType);
             await _connection
                 .PublishAsync(replyTo, slice, chunkHeaders, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
@@ -543,20 +561,20 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         bool isStreaming,
         int statusCode,
         string contentType,
-        byte[] payload,
+        ReadOnlyMemory<byte> payload,
         CancellationToken ct)
     {
         if (!isStreaming)
         {
             NatsHeaders headers = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameUnary, 0, statusCode, contentType);
-            await msg.ReplyAsync(payload, headers, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+            await msg.ReplyAsync(payload, headers, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
                 .ConfigureAwait(false);
             return;
         }
 
         NatsHeaders chunkHeaders = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameChunk, 0, statusCode, contentType);
         await _connection
-            .PublishAsync(msg.ReplyTo!, payload, chunkHeaders, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+            .PublishAsync(msg.ReplyTo!, payload, chunkHeaders, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
             .ConfigureAwait(false);
         await PublishEofAsync(msg.ReplyTo!, statusCode, contentType, 1, ct).ConfigureAwait(false);
     }
@@ -572,17 +590,17 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         string safeMessage = SecretRedactor.Redact(message);
         NatsHeaders headers = CreateFrameHeaders(NatsMcpStreamChunkHeaders.FrameError, 0, statusCode, "application/json");
         headers[NatsMcpStreamChunkHeaders.Error] = safeMessage;
-        byte[] payload = BuildJsonRpcErrorBytes(idRawJson: null, jsonRpcCode, safeMessage);
+        ReadOnlyMemory<byte> payload = BuildJsonRpcErrorBytes(idRawJson: null, jsonRpcCode, safeMessage);
 
         if (!isStreaming)
         {
-            await msg.ReplyAsync(payload, headers, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+            await msg.ReplyAsync(payload, headers, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
                 .ConfigureAwait(false);
             return;
         }
 
         await _connection
-            .PublishAsync(msg.ReplyTo!, payload, headers, replyTo: null, NatsRawSerializer<byte[]>.Default, opts: null, ct)
+            .PublishAsync(msg.ReplyTo!, payload, headers, replyTo: null, NatsRawSerializer<ReadOnlyMemory<byte>>.Default, opts: null, ct)
             .ConfigureAwait(false);
         await PublishEofAsync(msg.ReplyTo!, statusCode, "application/json", 1, ct).ConfigureAwait(false);
     }
@@ -604,7 +622,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         return headers;
     }
 
-    private static byte[] ApplyResponseTransformIfNeeded(
+    private static ReadOnlyMemory<byte> ApplyResponseTransformIfNeeded(
         byte[] bytes,
         string? contentType,
         bool isSuccess,
@@ -619,9 +637,9 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             return bytes;
         }
 
-        string? mediaType = ExtractMediaType(contentType);
-        bool looksLikeJson = string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase)
-            || (mediaType is not null && mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
+        ReadOnlySpan<char> mediaType = ExtractMediaTypeSpan(contentType);
+        bool looksLikeJson = mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+            || (!mediaType.IsEmpty && mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase))
             || bytes[0] is (byte)'{' or (byte)'[';
 
         if (!looksLikeJson)
@@ -638,35 +656,99 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         return bytes;
     }
 
-    private static byte[] FilterSseToolsList(byte[] sseBytes, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter)
+    private static RecyclableMemoryStream FilterSseToolsList(byte[] sseBytes, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter)
     {
-        StringBuilder builder = new();
+        RecyclableMemoryStream output = NatsRecyclableStreams.GetStream("nats.mcp.sse.filter");
         using MemoryStream stream = new(sseBytes, writable: false);
-        foreach (SseItem<string> item in SseParser.Create(stream).Enumerate())
+        SseParser<ReadOnlyMemory<byte>> parser = SseParser.Create(
+            stream,
+            (eventType, data) => FilterSseDataPayload(data, callerFilter, hostFilter));
+
+        foreach (SseItem<ReadOnlyMemory<byte>> item in parser.Enumerate())
         {
             if (!string.IsNullOrEmpty(item.EventType) && !string.Equals(item.EventType, SseParser.EventTypeDefault, StringComparison.Ordinal))
             {
-                builder.Append("event: ").Append(item.EventType).Append('\n');
+                output.Write("event: "u8);
+                WriteUtf8(output, item.EventType);
+                output.WriteByte((byte)'\n');
             }
 
             if (!string.IsNullOrEmpty(item.EventId))
             {
-                builder.Append("id: ").Append(item.EventId).Append('\n');
+                output.Write("id: "u8);
+                WriteUtf8(output, item.EventId);
+                output.WriteByte((byte)'\n');
             }
 
-            string data = item.Data;
-            if (!string.IsNullOrWhiteSpace(data) && (data[0] is '{' or '['))
-            {
-                data = Encoding.UTF8.GetString(FilterToolsListJson(Encoding.UTF8.GetBytes(data), callerFilter, hostFilter));
-            }
-
-            builder.Append("data: ").Append(data).Append("\n\n");
+            output.Write("data: "u8);
+            output.Write(item.Data.Span);
+            output.Write("\n\n"u8);
         }
 
-        return Encoding.UTF8.GetBytes(builder.ToString());
+        output.Position = 0;
+        return output;
     }
 
-    private static byte[] FilterToolsListJson(byte[] utf8Json, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter)
+    private static ReadOnlyMemory<byte> FilterSseDataPayload(
+        ReadOnlySpan<byte> data,
+        McpGatewayFilter? callerFilter,
+        McpGatewayFilter? hostFilter)
+    {
+        if (data.IsEmpty)
+        {
+            return ReadOnlyMemory<byte>.Empty;
+        }
+
+        ReadOnlySpan<byte> trimmed = TrimAsciiWhitespace(data);
+        if (!trimmed.IsEmpty && trimmed[0] is (byte)'{' or (byte)'[')
+        {
+            return FilterToolsListJson(data.ToArray(), callerFilter, hostFilter);
+        }
+
+        return data.ToArray();
+    }
+
+    private static ReadOnlySpan<byte> TrimAsciiWhitespace(ReadOnlySpan<byte> span)
+    {
+        int start = 0;
+        while (start < span.Length && span[start] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            start++;
+        }
+
+        int end = span.Length;
+        while (end > start && span[end - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+        {
+            end--;
+        }
+
+        return span[start..end];
+    }
+
+    private static void WriteUtf8(Stream output, string value)
+    {
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(value.Length);
+        if (maxBytes <= 256)
+        {
+            Span<byte> stack = stackalloc byte[256];
+            int written = Encoding.UTF8.GetBytes(value, stack);
+            output.Write(stack[..written]);
+            return;
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(value, rented);
+            output.Write(rented, 0, written);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private static ReadOnlyMemory<byte> FilterToolsListJson(ReadOnlyMemory<byte> utf8Json, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter)
     {
         try
         {
@@ -686,20 +768,20 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
                 writer.WriteStartObject();
                 foreach (JsonProperty rootProp in doc.RootElement.EnumerateObject())
                 {
-                    writer.WritePropertyName(rootProp.Name);
-                    if (!string.Equals(rootProp.Name, "result", StringComparison.Ordinal))
+                    if (!rootProp.NameEquals("result"u8))
                     {
-                        rootProp.Value.WriteTo(writer);
+                        rootProp.WriteTo(writer);
                         continue;
                     }
 
+                    writer.WritePropertyName("result"u8);
                     WriteFilteredToolsResult(writer, result, callerFilter, hostFilter);
                 }
 
                 writer.WriteEndObject();
             }
 
-            return buffer.WrittenSpan.ToArray();
+            return buffer.WrittenMemory;
         }
         catch (JsonException)
         {
@@ -716,13 +798,13 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         writer.WriteStartObject();
         foreach (JsonProperty resultProp in result.EnumerateObject())
         {
-            writer.WritePropertyName(resultProp.Name);
-            if (!string.Equals(resultProp.Name, "tools", StringComparison.Ordinal))
+            if (!resultProp.NameEquals("tools"u8))
             {
-                resultProp.Value.WriteTo(writer);
+                resultProp.WriteTo(writer);
                 continue;
             }
 
+            writer.WritePropertyName("tools"u8);
             writer.WriteStartArray();
             foreach (JsonElement tool in resultProp.Value.EnumerateArray())
             {
@@ -819,7 +901,7 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         (callerFilter is null || callerFilter.IsAllowed(toolName))
         && (hostFilter is null || hostFilter.IsAllowed(toolName));
 
-    private static bool IsBlockedByDualFilters(ParsedRpcRequest rpc, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter) =>
+    private static bool IsBlockedByDualFilters(ParsedMcpRpcRequest rpc, McpGatewayFilter? callerFilter, McpGatewayFilter? hostFilter) =>
         (callerFilter is not null || hostFilter is not null)
         && string.Equals(rpc.Method, "tools/call", StringComparison.Ordinal)
         && (string.IsNullOrWhiteSpace(rpc.ToolName) || !IsAllowedByDualFilters(rpc.ToolName, callerFilter, hostFilter));
@@ -834,53 +916,19 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
         || string.Equals(method, "GET", StringComparison.OrdinalIgnoreCase)
         || string.Equals(method, "DELETE", StringComparison.OrdinalIgnoreCase);
 
-    private static string? ExtractMediaType(string? contentType)
+    private static ReadOnlySpan<char> ExtractMediaTypeSpan(string? contentType)
     {
         if (string.IsNullOrWhiteSpace(contentType))
         {
-            return null;
+            return ReadOnlySpan<char>.Empty;
         }
 
-        int separator = contentType.IndexOf(';', StringComparison.Ordinal);
-        return (separator >= 0 ? contentType[..separator] : contentType).Trim();
+        ReadOnlySpan<char> span = contentType.AsSpan();
+        int separator = span.IndexOf(';');
+        return (separator >= 0 ? span[..separator] : span).Trim();
     }
 
-    private static ParsedRpcRequest ParseRpcRequest(byte[] utf8Json)
-    {
-        try
-        {
-            using JsonDocument doc = JsonDocument.Parse(utf8Json);
-            if (doc.RootElement.ValueKind != JsonValueKind.Object)
-            {
-                return ParsedRpcRequest.Invalid;
-            }
-
-            string? idRawJson = doc.RootElement.TryGetProperty("id"u8, out JsonElement idProp)
-                ? idProp.GetRawText()
-                : null;
-            string? method = doc.RootElement.TryGetProperty("method"u8, out JsonElement methodProp)
-                && methodProp.ValueKind == JsonValueKind.String
-                ? methodProp.GetString()
-                : null;
-            string? toolName = null;
-            if (string.Equals(method, "tools/call", StringComparison.Ordinal)
-                && doc.RootElement.TryGetProperty("params"u8, out JsonElement paramsProp)
-                && paramsProp.ValueKind == JsonValueKind.Object
-                && paramsProp.TryGetProperty("name"u8, out JsonElement nameProp)
-                && nameProp.ValueKind == JsonValueKind.String)
-            {
-                toolName = nameProp.GetString();
-            }
-
-            return new ParsedRpcRequest(true, method, idRawJson, toolName);
-        }
-        catch (JsonException)
-        {
-            return ParsedRpcRequest.Invalid;
-        }
-    }
-
-    private static byte[] BuildJsonRpcErrorBytes(string? idRawJson, int code, string message)
+    private static ReadOnlyMemory<byte> BuildJsonRpcErrorBytes(string? idRawJson, int code, string message)
     {
         ArrayBufferWriter<byte> buffer = new();
         using (Utf8JsonWriter writer = new(buffer))
@@ -905,13 +953,6 @@ public sealed class NatsMcpTunnelResponder : IAsyncDisposable
             writer.WriteEndObject();
         }
 
-        return buffer.WrittenSpan.ToArray();
-    }
-
-    private readonly record struct ParsedRpcRequest(bool IsValid, string? Method, string? IdRawJson, string? ToolName)
-    {
-        public static ParsedRpcRequest Invalid => new(false, null, null, null);
-        public static ParsedRpcRequest NonPost => new(true, null, null, null);
-        public bool IsToolsList => string.Equals(Method, "tools/list", StringComparison.Ordinal);
+        return buffer.WrittenMemory;
     }
 }

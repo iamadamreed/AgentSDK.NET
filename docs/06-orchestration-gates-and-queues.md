@@ -51,7 +51,7 @@ public interface IAgentGovernor
 
 Every worker enforces (implemented by `AgentGovernor` and `RunTreeCoordinator` in `AgentSdk.WorkQueue.Governance`):
 1. **`MaxDepth` & `MaxFanOut`:** Stops runaway recursion and fork explosions.
-2. **Hop budgets:** Only a human reply or an explicit statechart stage transition resets `HopCount`.
+2. **Hop budgets:** Only a human reply or an explicit Behavior Tree stage transition resets `HopCount`.
 3. **Unforgeable provenance:** Sender identity (`FromSession`, `FromAgentSlug`) is stamped by the worker/NATS identity — never parsed from LLM-generated `[from @...]` text.
 4. **Budget carving:** Child runs draw from the parent `RootRunId`'s remaining USD/turn budget.
 5. **Cascading tree cancellation:** Aborting or parking a parent run cancels/parks every live descendant across all hosts (via `<p>.run.cancel.<sid>` broadcast when distributed).
@@ -59,96 +59,90 @@ Every worker enforces (implemented by `AgentGovernor` and `RunTreeCoordinator` i
 
 ---
 
-## 2. Two-Level Orchestration (`AgentSdk.Statechart`)
+## 2. Compositional Behavior Tree Orchestration (`AgentSdk.BehaviorTree`)
 
-Pure XState-inspired deterministic statechart engine — **zero I/O, zero NATS, zero timers inside the reducer**:
+Pure, deterministic Behavior Tree composite engine with a bundled Roslyn source generator — **zero I/O, zero NATS, zero timers inside the reducer**:
 
 ```csharp
-namespace AgentSdk.Statechart;
+namespace AgentSdk.BehaviorTree;
 
-public interface IStatechartEngine
+public interface IRunReducer<TState, TInput>
 {
-    MachineState CreateInitialState(
-        MachineDefinition definition,
+    string FlowId { get; }
+    string FlowVersion { get; }
+    string FlowHash { get; }
+
+    (TState State, IReadOnlyList<BehaviorEffect> Effects) Start(
         decimal initialBudgetUsd = 0m,
         IReadOnlyDictionary<string, string>? initialVariables = null);
 
-    MachineTransitionResult Step(
-        MachineDefinition definition,
-        MachineState currentState,
-        MachineInput input);
-
-    ChoiceEvaluationResult EvaluateChoice(
-        MachineDefinition definition,
-        MachineState currentState,
-        MachineInput input);
-
-    IReadOnlyList<string> GetLegalEvents(
-        MachineDefinition definition,
-        MachineState currentState);
+    BehaviorStepResult<TState> Step(TState currentState, TInput input);
+    string SerializeState(TState state);
+    TState DeserializeState(string json);
+    string SerializeInput(TInput input);
+    TInput DeserializeInput(string json);
 }
 
-public sealed record MachineTransitionResult(
-    MachineState NextState,
-    IReadOnlyList<MachineEffect> Effects,
-    bool WasRejected = false,
-    string? RejectionReason = null);
+public interface IBehaviorTreeEngine
+{
+    IBehaviorFlow Compile(BehaviorTreeDefinition definition);
+
+    (BehaviorState State, IReadOnlyList<BehaviorEffect> Effects) Start(
+        BehaviorTreeDefinition definition,
+        decimal initialBudgetUsd = 0m,
+        IReadOnlyDictionary<string, string>? initialVariables = null);
+
+    BehaviorStepResult<BehaviorState> Step(
+        BehaviorTreeDefinition definition,
+        BehaviorState currentState,
+        BehaviorInput input);
+
+    ChoiceEvaluationResult EvaluateChoice(
+        BehaviorTreeDefinition definition,
+        BehaviorState currentState,
+        BehaviorInput input);
+
+    IReadOnlyList<string> GetLegalCues(
+        BehaviorTreeDefinition definition,
+        BehaviorState currentState);
+}
 ```
 
-> **Current implementation:** `StatechartEngine`, `MachineBuilder`, `MachineJsonSerializer`, `SoftwareFactoryMachines`, `MermaidStatechartExporter`, and `StatechartPathChecker` are implemented in `src/AgentSdk.Statechart/`.
+> **Current implementation:** `BehaviorTreeEngine`, `BehaviorTreeValidator`, `BehaviorJsonSerializer`, `BehaviorTreeRenderer`, `MermaidBehaviorTreeExporter`, `SoftwareFactoryFlows`, `Bt` fluent builder, and the bundled `AgentSdk.BehaviorTree.SourceGenerator` (`[GeneratedBehaviorTree]`) are implemented in `src/AgentSdk.BehaviorTree/` and `gen/AgentSdk.BehaviorTree.SourceGenerator/`.
 
-### Why Build Our Own Compact Pure Engine (Not Wrapping Alpha JS Engines)
-Informed by Harel statechart semantics, SCXML, and public multi-agent failure studies (*MAST*: 41–86.7% multi-agent failures; *IAL-Scan*: unbounded loops; *ImpossibleBench*: test tampering):
-- A pure ~800-line statechart engine delivers sub-millisecond transitions, full crash-safe replay, zero external Node runtime overhead (~200 MB saved), and **accurate static path checking** over token, retry, and deadline guards.
-- Authoring supports **both** a fluent C# builder (taking advantage of C# 14/15 discriminated/union modeling) and a versioned JSON `MachineDefinition` IR (exportable to Mermaid/XState-subset JSON for visualization).
+### Why Behavior Tree Composites + Source Generation (Replacing Raw Statecharts)
+See [ADR 0002](adr/0002-behavior-tree-composites-and-source-generation.md) for the full first-principles comparison and benchmark data:
+- **AI-authorable composites (`Select`, `Fallback`, `Sequence`, `Parallel`, `Agent`, `Gate`, `Await`, `Rule`, `Use`, `Directive`):** Eliminates cross-product state explosions, implicit global interrupt wiring, and dangling transitions.
+- **Compositional workspace-mutation taint & gate-dominance verifier (`BehaviorTreeValidator.Validate`):** Statically verifies structural soundness, bounded retry/tick limits, and guarantees that any `MutatesWorkspace` agent taints prior verification gates before `Ship`/`Done` without slow BFS state explosion.
+- **Zero-alloc NativeAOT source generation (`[GeneratedBehaviorTree]`):** Emits a compile-time verified `GeneratedState` struct (`IEquatable<GeneratedState>`, reordered fields, `ref MutableState` helpers), `StartStruct`, `StepStruct`, `CueId`, `Blueprint`, and `IRunReducer<GeneratedState, BehaviorInput>` (`0 B` allocated per 21-event fold). Dynamic `BehaviorTreeEngine` uses `readonly record struct` `BehaviorStepResult<TState>` / `ActiveLeafCursor`, Copy-on-Write `ref struct StepContext`, pre-indexed `CompiledScopeNode`, and pre-compiled postfix guards (`3.74 µs` / `12.90 KB` per 21-event fold — **3.39× faster** and **5.74× less allocated** than baseline); `BehaviorTreeJsonContext` keeps `Options.Converters.Count == 0` for STJ `SerializeHandler` fast paths, and `GovernanceAuthToken.TryVerify` runs zero-alloc via bounded `stackalloc` + `HMACSHA256.TryHashData`.
 
 ### Software Factory Macro + Micro Spine
 
 ```mermaid
-stateDiagram-v2
-    [*] --> Intake
-    Intake --> Plan: triage.ready
-    Plan --> PlanGate: plan.submitted
-    PlanGate --> Plan: gate.revise [guard: retries_left & budget_ok]
-    PlanGate --> DispatchTasks: gate.approved
-
-    state DispatchTasks {
-        [*] --> TaskDAG
-        TaskDAG --> TaskImplement: spawn dotnet-expert child runs
-        TaskImplement --> TaskVerifyGate: work.ok
-        TaskVerifyGate --> TaskImplement: verify.fail [guard: retries_left & budget_ok]
-        TaskVerifyGate --> ReviewFanOut: verify.pass
-    }
-
-    state ReviewFanOut {
-        [*] --> CodeReview
-        [*] --> SecurityAudit
-        --
-        CodeReview: Agent = pr-reviewer (provider != builder)
-        SecurityAudit: Agent = security-auditor (read-only)
-    }
-
-    ReviewFanOut --> TaskImplement: review.changes_requested [guard: retries_left]
-    ReviewFanOut --> ShipGate: review.approved
-    ShipGate --> Ship: gate.approved
-    Ship --> Done: pr.opened_or_merged
-    ShipGate --> Escalated: gate.escalated
-    Done --> [*]
+flowchart TD
+    Root["SelectNode (Global Reflexes: PARK / RESUME / ABORT / ESCALATE)"] --> Pipeline["SequenceNode: Issue-to-PR Pipeline"]
+    Pipeline --> Intake["AgentNode: triage-agent (triage.ready)"]
+    Intake --> Plan["AgentNode: planner-agent (plan.submitted)"]
+    Plan --> PlanGate["GateNode: PlanGate (bounded retry)"]
+    PlanGate --> Impl["AgentNode: dotnet-expert (MutatesWorkspace=true)"]
+    Impl --> Verify["GateNode: TaskVerifyGate (clears taint on pass)"]
+    Verify --> Review["ParallelNode (Join=All): CodeReview + SecurityAudit"]
+    Review --> ShipGate["AwaitNode: ShipGate (HumanApprovalStageGate)"]
+    ShipGate --> Ship["AgentNode: release-agent (RequiresGates: TaskVerifyGate)"]
+    Ship --> Done(["CompleteRunEffect"])
 ```
 
-### Core Statechart Features
-1. **Hierarchical (compound) states & Parallel regions:** Concurrent `CodeReview` + `SecurityAudit` join cleanly before advancing.
-2. **History states (`STOP` / `PARK` from any active state):** Any run can pause on human command or quota exhaustion and resume in the exact substate it left.
-3. **Guarded model decisions (`choose_transition`):** Agents inside a state can choose among legal outgoing transitions via MCP; failed guards reject in-turn with exact error feedback.
-4. **Child Machine DAGs:** A `Workstream` machine spawns dependent and parallel `Task` child machines over `IWorkQueue`.
-5. **Externalized `RunBrief` & `RunState`:** Stored in KV/Object Store outside every LLM transcript so compacting or replacing an orchestrator session never loses requirements, IDs, or progress.
-6. **Static Breadth-First Path Checker (CI Gate):** Explores all reachable state/guard combinations in milliseconds to prove invariants before deployment:
-   - `Done` / `Ship` is unreachable without passing `VerifyGate` and required approval gates.
-   - Every non-terminal state has a valid exit (no dead-end traps).
-   - Every retry loop is strictly bounded by a counter or budget guard.
-7. **Hardening & Leaderless Multi-Host Execution *(M10.5 `#63`, M11.4 `#69`)*:**
-   - `MachineState` records `DefinitionId`, `DefinitionVersion`, and `StateHash` (failing closed on replay drift), clears `PassedGates` on subsequent build transitions, supports `By`/`byOwner` guards plus global `ABORT`/`ESCALATE`, guarded `RESUME`, and `CLOCK` inputs, and expands `StatechartPathChecker` to cover `Variables`, history maps, and park/resume edges.
-   - In distributed fleets, any peer worker folds `<P>_RUN_IN` via OCC (`ExpectedLastSubjectSequence` + optional `run.snap.<runId>` checkpoint in `<P>_META`), emitting effects with deterministic `IdempotencyKey = fx-{runId}-{seq}-{i}` executed by the built-in `AgentWorkItemExecutor` (`fx.spawn_agent`, `fx.evaluate_gate`, `fx.park_for_human`/`escalate`/`complete_run`, `subagent.spawn`/`fork`, `session.wake_inbox`/`resolve_interaction`).
+### Core Behavior Tree Features
+1. **Composites & Short-Circuit Parallel Cancellation:** Concurrent `CodeReview` + `SecurityAudit` run inside `ParallelNode` (`All`, `Any`, or `Quorum`). On failure or early win, the engine emits `CancelAgentEffect` (`fx.cancel_agent`) to cancel remaining sibling leaves immediately.
+2. **Global Reflexes & Yield-and-Hibernate (`PARK` / `RESUME` / `ABORT` / `ESCALATE`):** Leading `RuleNode` branches on a root `SelectNode` intercept global controls from any active leaf, capturing active cursor(s) and resuming cleanly at `0 MB` RAM.
+3. **Guarded model decisions (`choose_branch`):** Agents inside a leaf can propose a cue via MCP; failed guards reject in-turn with `{ accepted: false, guardError, legalCues }`.
+4. **Canonical Blueprints & Mermaid Export:** `BehaviorTreeRenderer.Render` produces a readable top-to-bottom Unicode review blueprint; `MermaidBehaviorTreeExporter.Export` generates diagrams.
+5. **Externalized `RunBrief` & `BehaviorState`:** Stored outside every LLM transcript so compacting or replacing an orchestrator session never loses requirements, IDs, or progress.
+6. **Compositional Static Verifier (CI Gate):** `BehaviorTreeValidator.Validate` checks structural integrity, cycle/retry bounds, `MaxTickStepBound`, workspace-mutation taint propagation, and gate dominance before deployment.
+7. **Leaderless Multi-Host Execution:**
+   - Both dynamic `BehaviorTreeEngine` flows and compile-time `[GeneratedBehaviorTree]` struct flows implement `IRunReducer<TState, TInput>` (carrying `FlowId`, `FlowVersion`, and canonical SHA-256 `FlowHash` to fail closed on replay drift).
+   - `[GeneratedBehaviorTree]` struct flows lower supported guard expressions to inline C# (with conditional `ulong PresentArtifacts` bitmask tracking and `StepStruct(in GeneratedState, BehaviorInput)`).
+   - In distributed fleets, `NatsRunCoordinator<TState, TInput>` folds `<P>_RUN_IN` via OCC (`ExpectedLastSubjectSequence` + optional `run.snap.<runId>` checkpoint in `<P>_META`), emitting effects with deterministic `IdempotencyKey = fx-{runId}-{seq}-{i}` executed by the built-in `AgentWorkItemExecutor` (`TypedWorkItemHandlers` backed by source-generated `WorkItemPayloadSerializer` / `WorkQueueJsonContext`, zero `JsonDocument.Parse`) covering `fx.spawn_agent`, `fx.cancel_agent`, `fx.evaluate_gate`, `fx.park_for_human`/`escalate`/`complete_run`, `subagent.spawn`/`fork`, and `session.wake_inbox`/`resolve_interaction`.
 
 ---
 
@@ -205,7 +199,7 @@ public interface IStageGate
 
 ### Circuit-Broken Retry Loop
 - `FailedRetryable(findings)` wakes/continues the **same builder session** (`Warm` or `Resume` → warm prompt cache) with exact structured `GateFinding[]` — never raw 5,000-line log dumps.
-- Once `RetryCount >= MaxGateRetries` or `RemainingBudget <= 0`, the statechart circuit breaker transitions deterministically to **`EscalatedToHuman`** instead of looping silently.
+- Once `RetryCount >= MaxGateRetries` or `RemainingBudget <= 0`, the Behavior Tree counter/budget guard transitions deterministically to **`Escalate`** (`EscalateEffect`) instead of looping silently.
 
 ---
 

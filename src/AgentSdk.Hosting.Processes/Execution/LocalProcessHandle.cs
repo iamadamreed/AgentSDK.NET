@@ -20,6 +20,7 @@ public sealed class LocalProcessHandle : IProcessHandle
 {
     private const int DefaultMaxStderrTailLines = 64;
     private const int DefaultMaxStderrTailChars = 16 * 1024;
+    private const int CoalesceWriteThresholdBytes = 64 * 1024;
 
     private static readonly byte[] s_newline = [(byte)'\n'];
     private static readonly TimeSpan s_drainGrace = TimeSpan.FromSeconds(1);
@@ -38,6 +39,7 @@ public sealed class LocalProcessHandle : IProcessHandle
     private readonly Channel<string> _stderrChannel;
     private readonly StderrTailBuffer _stderrTail;
     private readonly SemaphoreSlim _stdinLock = new(1, 1);
+    private readonly PooledBufferWriter _stdinWriteBuffer = new(1024);
     private readonly CancellationTokenSource _pumpCts = new();
     private readonly CancellationTokenSource _exitCts = new();
     private readonly ITimer? _resourceMonitorTimer;
@@ -126,12 +128,26 @@ public sealed class LocalProcessHandle : IProcessHandle
         try
         {
             Stream stdin = _process.StandardInput.BaseStream;
-            if (!line.IsEmpty)
+            if (line.IsEmpty)
+            {
+                await stdin.WriteAsync(s_newline, ct).ConfigureAwait(false);
+            }
+            else if (line.Length <= CoalesceWriteThresholdBytes)
+            {
+                _stdinWriteBuffer.Clear();
+                int totalLen = line.Length + 1;
+                Span<byte> dest = _stdinWriteBuffer.GetSpan(totalLen);
+                line.Span.CopyTo(dest);
+                dest[line.Length] = (byte)'\n';
+                _stdinWriteBuffer.Advance(totalLen);
+                await stdin.WriteAsync(_stdinWriteBuffer.WrittenMemory, ct).ConfigureAwait(false);
+            }
+            else
             {
                 await stdin.WriteAsync(line, ct).ConfigureAwait(false);
+                await stdin.WriteAsync(s_newline, ct).ConfigureAwait(false);
             }
 
-            await stdin.WriteAsync(s_newline, ct).ConfigureAwait(false);
             await stdin.FlushAsync(ct).ConfigureAwait(false);
         }
         finally
@@ -235,6 +251,7 @@ public sealed class LocalProcessHandle : IProcessHandle
 
             _jobObject?.Dispose();
             _process.Dispose();
+            _stdinWriteBuffer.Dispose();
             _stdinLock.Dispose();
             _pumpCts.Dispose();
             _exitCts.Dispose();
@@ -368,10 +385,9 @@ public sealed class LocalProcessHandle : IProcessHandle
         {
             int maxLineBytes = Math.Max(1, _policy.Limits.MaxStderrLineChars);
             Utf8LinePipeReader reader = new(_process.StandardError.BaseStream, _timeProvider, maxLineBytes);
-            await foreach (TimestampedLine line in reader.ReadLinesAsync(_pumpCts.Token).ConfigureAwait(false))
+            await foreach (string text in reader.ReadLinesAsStringsAsync(_pumpCts.Token).ConfigureAwait(false))
             {
                 Interlocked.Exchange(ref _lastIoActivityTicks, _timeProvider.GetUtcNow().UtcTicks);
-                string text = Encoding.UTF8.GetString(line.Payload.Span);
                 _stderrTail.Append(text);
                 _ = _stderrChannel.Writer.TryWrite(text);
             }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using System.Threading.Tasks.Sources;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
 using AgentSdk.Abstractions.Errors;
@@ -42,10 +43,10 @@ namespace AgentSdk.Session.Runtime;
 public sealed class SessionRuntime : IAgentSession
 {
     private const int CommandChannelCapacity = 256;
+    private static readonly SendOptions DefaultSendOptions = new();
 
     private readonly SessionRuntimeOptions _options;
-    private readonly Channel<SessionCommand> _controlCommands;
-    private readonly Channel<InboundLineCommand> _inboundLines;
+    private readonly ActorMailbox _mailbox = new(CommandChannelCapacity);
     private readonly Lock _permissionLock = new();
     private readonly Task _actorLoopTask;
     private readonly CancellationTokenSource _disposeCts = new();
@@ -58,12 +59,8 @@ public sealed class SessionRuntime : IAgentSession
 
     private CancellationTokenSource _permissionEvalCts = new();
     private SessionSnapshot _currentSnapshot;
-    private Task<bool>? _pendingControlWait;
-    private Task<bool>? _pendingInboundWait;
     private long _nextInFlightInboundId;
     private long _inFlightInboundId;
-    private bool _controlCompleted;
-    private bool _inboundCompleted;
     private int _activePermissionCallbacks;
     private long _permissionStartedAtUtcTicks;
     private StartMode? _pendingStartMode;
@@ -95,16 +92,6 @@ public sealed class SessionRuntime : IAgentSession
         AgentProviderId provider = options.Driver.ProviderId;
         TrackingPermissionPolicy permissionCallback = new(this, options.PermissionPolicy);
 
-        BoundedChannelOptions channelOptions = new(CommandChannelCapacity)
-        {
-            SingleReader = true,
-            SingleWriter = false,
-            FullMode = BoundedChannelFullMode.Wait,
-            AllowSynchronousContinuations = false,
-        };
-        _controlCommands = Channel.CreateBounded<SessionCommand>(channelOptions);
-        _inboundLines = Channel.CreateBounded<InboundLineCommand>(channelOptions);
-
         _watchdogs = new SessionWatchdogController(
             options,
             provider,
@@ -125,8 +112,8 @@ public sealed class SessionRuntime : IAgentSession
             provider,
             _timeProvider,
             permissionCallback,
-            onInboundLine: (epoch, line, ct) => _inboundLines.Writer.WriteAsync(new InboundLineCommand(epoch, line), ct),
-            onProcessExited: (epoch, exit, ct) => _controlCommands.Writer.WriteAsync(new ProcessExitedCommand(epoch, exit), ct),
+            onInboundLine: (epoch, line, ct) => _mailbox.WriteInboundAsync(new InboundLineCommand(epoch, line), ct),
+            onProcessExited: (epoch, exit, ct) => _mailbox.WriteControlAsync(new ProcessExitedCommand(epoch, exit), ct),
             cancelPendingPermissionEvaluations: CancelPendingPermissionEvaluations,
             _currentSnapshot.LastProcessedSourceLine,
             options.AccountId ?? _currentSnapshot.AccountId);
@@ -156,9 +143,9 @@ public sealed class SessionRuntime : IAgentSession
         ArgumentNullException.ThrowIfNull(prompt);
         ThrowIfDisposed();
 
-        SendOptions resolvedOptions = options ?? new SendOptions();
+        SendOptions resolvedOptions = options ?? DefaultSendOptions;
         TaskCompletionSource<TurnResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(
+        await _mailbox.WriteControlAsync(
             new SendCommand(prompt, resolvedOptions, tcs, StreamSink: null, ct),
             ct).ConfigureAwait(false);
 
@@ -174,7 +161,7 @@ public sealed class SessionRuntime : IAgentSession
         ArgumentNullException.ThrowIfNull(prompt);
         ThrowIfDisposed();
 
-        SendOptions resolvedOptions = options ?? new SendOptions();
+        SendOptions resolvedOptions = options ?? DefaultSendOptions;
         Channel<AgentEvent> streamChannel = Channel.CreateBounded<AgentEvent>(new BoundedChannelOptions(CommandChannelCapacity)
         {
             SingleReader = true,
@@ -184,7 +171,7 @@ public sealed class SessionRuntime : IAgentSession
         });
 
         TaskCompletionSource<TurnResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(
+        await _mailbox.WriteControlAsync(
             new SendCommand(prompt, resolvedOptions, tcs, streamChannel.Writer, ct),
             ct).ConfigureAwait(false);
 
@@ -209,7 +196,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         ThrowIfDisposed();
         TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(new InterruptCommand(tcs), ct).ConfigureAwait(false);
+        await _mailbox.WriteControlAsync(new InterruptCommand(tcs), ct).ConfigureAwait(false);
         await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -234,7 +221,7 @@ public sealed class SessionRuntime : IAgentSession
         ThrowIfDisposed();
 
         TaskCompletionSource<string> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(
+        await _mailbox.WriteControlAsync(
             new RegisterYieldCommand(kind, title, payloadJson, options ?? [], tcs),
             ct).ConfigureAwait(false);
 
@@ -250,7 +237,7 @@ public sealed class SessionRuntime : IAgentSession
         ThrowIfDisposed();
 
         TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(
+        await _mailbox.WriteControlAsync(
             new ResolveInteractionCommand(resolution, tcs),
             ct).ConfigureAwait(false);
 
@@ -277,7 +264,7 @@ public sealed class SessionRuntime : IAgentSession
             throw new InvalidOperationException("Cannot fork a session before a vendor session has been established.");
         }
 
-        SessionId childId = options?.ChildSessionId ?? new SessionId(string.Concat("sess-", Guid.NewGuid().ToString("N")));
+        SessionId childId = options?.ChildSessionId ?? new SessionId(SessionTurnCoordinator.NewPrefixedId("sess-"));
         AccountId? stickyAccount = options?.AccountId ?? _supervisor.ActiveAccountId ?? _options.AccountId ?? parent.AccountId;
         string childWorkingDir = options?.WorkingDirectory ?? _options.WorkingDirectory;
         string stateRoot = _options.SessionStateRootDirectory ?? Path.GetDirectoryName(_options.ConfigDirectory) ?? Path.GetTempPath();
@@ -329,7 +316,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         ThrowIfDisposed();
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(new ReattachCommand(tcs, ct), ct).ConfigureAwait(false);
+        await _mailbox.WriteControlAsync(new ReattachCommand(tcs, ct), ct).ConfigureAwait(false);
         return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -338,7 +325,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         ThrowIfDisposed();
         TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _controlCommands.Writer.WriteAsync(new SleepCommand("explicit", tcs), ct).ConfigureAwait(false);
+        await _mailbox.WriteControlAsync(new SleepCommand("explicit", tcs), ct).ConfigureAwait(false);
         await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
@@ -353,13 +340,13 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (_controlCommands.Writer.TryWrite(new CloseCommand(reason, tcs)))
+        if (_mailbox.TryWriteControl(new CloseCommand(reason, tcs)))
         {
             await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
         }
         else
         {
-            await _controlCommands.Writer.WriteAsync(new CloseCommand(reason, tcs), ct).ConfigureAwait(false);
+            await _mailbox.WriteControlAsync(new CloseCommand(reason, tcs), ct).ConfigureAwait(false);
             await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
         }
 
@@ -380,7 +367,7 @@ public sealed class SessionRuntime : IAgentSession
         try
         {
             TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            if (!_controlCommands.Writer.TryWrite(new CloseCommand(SessionCloseReason.Completed, tcs)))
+            if (!_mailbox.TryWriteControl(new CloseCommand(SessionCloseReason.Completed, tcs)))
             {
                 await _disposeCts.CancelAsync().ConfigureAwait(false);
             }
@@ -396,8 +383,8 @@ public sealed class SessionRuntime : IAgentSession
         }
         finally
         {
-            _controlCommands.Writer.TryComplete();
-            _inboundLines.Writer.TryComplete();
+            _mailbox.CompleteControl();
+            _mailbox.CompleteInbound();
             _watchdogs.DisposeAllTimers();
 
             try
@@ -448,19 +435,20 @@ public sealed class SessionRuntime : IAgentSession
         {
             while (!_disposeCts.IsCancellationRequested)
             {
-                if (_controlCommands.Reader.TryRead(out SessionCommand? controlCmd))
+                if (_mailbox.TryDequeueControl(out SessionCommand? controlCmd))
                 {
                     await DispatchCommandAsync(controlCmd).ConfigureAwait(false);
                     continue;
                 }
 
-                if (_inFlightInboundId == 0 && _inboundLines.Reader.TryRead(out InboundLineCommand? lineCmd))
+                bool allowInbound = _inFlightInboundId == 0;
+                if (allowInbound && _mailbox.TryDequeueInbound(out InboundLineCommand lineCmd))
                 {
                     await HandleInboundLineAsync(lineCmd).ConfigureAwait(false);
                     continue;
                 }
 
-                if (!await WaitForNextCommandAsync().ConfigureAwait(false))
+                if (!await _mailbox.WaitAsync(allowInbound, _disposeCts.Token).ConfigureAwait(false))
                 {
                     break;
                 }
@@ -475,60 +463,6 @@ public sealed class SessionRuntime : IAgentSession
             await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
             _turns.FailActiveTurn(new OperationCanceledException("Session runtime was disposed."));
         }
-    }
-
-    private async Task<bool> WaitForNextCommandAsync()
-    {
-        if (!_controlCompleted && _pendingControlWait is null)
-        {
-            _pendingControlWait = _controlCommands.Reader.WaitToReadAsync(_disposeCts.Token).AsTask();
-        }
-
-        bool canWaitInbound = !_inboundCompleted && _inFlightInboundId == 0;
-        if (canWaitInbound && _pendingInboundWait is null)
-        {
-            _pendingInboundWait = _inboundLines.Reader.WaitToReadAsync(_disposeCts.Token).AsTask();
-        }
-
-        Task<bool>? inboundWait = canWaitInbound ? _pendingInboundWait : null;
-        if (_pendingControlWait is null && inboundWait is null)
-        {
-            return false;
-        }
-
-        if (_pendingControlWait is not null && inboundWait is not null)
-        {
-            Task<bool> completed = await Task.WhenAny(_pendingControlWait, inboundWait).ConfigureAwait(false);
-            return await ConsumeWaitResultAsync(completed).ConfigureAwait(false);
-        }
-
-        return await ConsumeWaitResultAsync(_pendingControlWait ?? inboundWait!).ConfigureAwait(false);
-    }
-
-    private async Task<bool> ConsumeWaitResultAsync(Task<bool> completed)
-    {
-        // Completed task originates from this actor loop's own _controlCommands/_inboundLines WaitToReadAsync calls.
-#pragma warning disable VSTHRD003
-        bool hasData = await completed.ConfigureAwait(false);
-#pragma warning restore VSTHRD003
-        if (ReferenceEquals(completed, _pendingControlWait))
-        {
-            _pendingControlWait = null;
-            if (!hasData)
-            {
-                _controlCompleted = true;
-            }
-        }
-        else
-        {
-            _pendingInboundWait = null;
-            if (!hasData)
-            {
-                _inboundCompleted = true;
-            }
-        }
-
-        return hasData || !_controlCompleted || !_inboundCompleted;
     }
 
     private async Task DispatchCommandAsync(SessionCommand command)
@@ -608,7 +542,7 @@ public sealed class SessionRuntime : IAgentSession
                     Outcome = TurnOutcome.Success,
                     ResponseText = string.Empty,
                     Usage = new TurnUsage(),
-                    PendingInteractions = [.. snap.PendingInteractions.Values],
+                    PendingInteractions = snap.PendingInteractions.Count == 0 ? [] : [.. snap.PendingInteractions.Values],
                 };
                 cmd.StreamSink?.TryComplete();
                 cmd.Completion.TrySetResult(deduped);
@@ -670,7 +604,7 @@ public sealed class SessionRuntime : IAgentSession
             throw new InvalidOperationException($"Session '{Id}' already has an active turn '{active.TurnId}'.");
         }
 
-        string turnId = string.Concat("turn-", Guid.NewGuid().ToString("N"));
+        string turnId = SessionTurnCoordinator.NewPrefixedId("turn-");
         bool checkCacheMiss = _hasPriorHistoryForNextTurn;
         _hasPriorHistoryForNextTurn = false;
 
@@ -964,7 +898,7 @@ public sealed class SessionRuntime : IAgentSession
         AccountId? previousAccount = _supervisor.ActiveAccountId;
         if (previousAccount is { } failedAccount)
         {
-            turn.ExcludedAccounts.Add(failedAccount);
+            turn.AddExcludedAccount(failedAccount);
         }
 
         _supervisor.ActiveAccountId = null;
@@ -1683,16 +1617,33 @@ public sealed class SessionRuntime : IAgentSession
     {
         SessionSnapshot current = CurrentSnapshot;
         DateTimeOffset now = _timeProvider.GetUtcNow();
-        AgentEvent normalized = rawEvent with
-        {
-            SessionId = Id,
-            JournalEpoch = ResolveJournalEpoch(current.JournalEpoch),
-            WorkerEpoch = EffectiveWorkerEpoch(current.WorkerEpoch, rawEvent.WorkerEpoch),
-            AgentEpoch = rawEvent.AgentEpoch == 0 ? _agentEpoch : rawEvent.AgentEpoch,
-            PublishedAtUtc = rawEvent.PublishedAtUtc == default ? now : rawEvent.PublishedAtUtc,
-            SourceTimestampUtc = rawEvent.SourceTimestampUtc == default ? now : rawEvent.SourceTimestampUtc,
-            EventId = string.IsNullOrEmpty(rawEvent.EventId) ? NextEventId(rawEvent.SourceLine) : rawEvent.EventId,
-        };
+        string journalEpoch = ResolveJournalEpoch(current.JournalEpoch);
+        ulong workerEpoch = EffectiveWorkerEpoch(current.WorkerEpoch, rawEvent.WorkerEpoch);
+        ulong agentEpoch = rawEvent.AgentEpoch == 0 ? _agentEpoch : rawEvent.AgentEpoch;
+        DateTimeOffset publishedAt = rawEvent.PublishedAtUtc == default ? now : rawEvent.PublishedAtUtc;
+        DateTimeOffset sourceTs = rawEvent.SourceTimestampUtc == default ? now : rawEvent.SourceTimestampUtc;
+        string eventId = string.IsNullOrEmpty(rawEvent.EventId) ? NextEventId(rawEvent.SourceLine) : rawEvent.EventId;
+
+        bool alreadyNormalized = rawEvent.SessionId == Id
+            && string.Equals(rawEvent.JournalEpoch, journalEpoch, StringComparison.Ordinal)
+            && rawEvent.WorkerEpoch == workerEpoch
+            && rawEvent.AgentEpoch == agentEpoch
+            && rawEvent.PublishedAtUtc == publishedAt
+            && rawEvent.SourceTimestampUtc == sourceTs
+            && string.Equals(rawEvent.EventId, eventId, StringComparison.Ordinal);
+
+        AgentEvent normalized = alreadyNormalized
+            ? rawEvent
+            : rawEvent with
+            {
+                SessionId = Id,
+                JournalEpoch = journalEpoch,
+                WorkerEpoch = workerEpoch,
+                AgentEpoch = agentEpoch,
+                PublishedAtUtc = publishedAt,
+                SourceTimestampUtc = sourceTs,
+                EventId = eventId,
+            };
 
         AgentEvent stored = await _options.Journal.AppendAsync(normalized, current.LastSequence, ct).ConfigureAwait(false);
         int maxKeys = _options.MaxAdmittedSendKeys > 0 ? _options.MaxAdmittedSendKeys : SessionFold.DefaultMaxAdmittedSendKeys;
@@ -1942,7 +1893,7 @@ public sealed class SessionRuntime : IAgentSession
 
     private void EnqueueReliableControlCommand(SessionCommand command)
     {
-        if (_controlCommands.Writer.TryWrite(command))
+        if (_mailbox.TryWriteControl(command))
         {
             return;
         }
@@ -1954,7 +1905,7 @@ public sealed class SessionRuntime : IAgentSession
     {
         try
         {
-            await _controlCommands.Writer.WriteAsync(command, _disposeCts.Token).ConfigureAwait(false);
+            await _mailbox.WriteControlAsync(command, _disposeCts.Token).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
@@ -2056,6 +2007,423 @@ public sealed class SessionRuntime : IAgentSession
         }
     }
 
+    private sealed class ActorMailbox : IValueTaskSource<bool>
+    {
+        private readonly int _capacity;
+        private readonly Lock _gate = new();
+        private readonly Queue<SessionCommand> _controlQueue = new();
+        private readonly Queue<InboundLineCommand> _inboundQueue = new();
+        private readonly Queue<TaskCompletionSource> _controlWriters = new();
+        private readonly Queue<TaskCompletionSource> _inboundWriters = new();
+        private ManualResetValueTaskSourceCore<bool> _waiter;
+        private bool _waiting;
+        private bool _waitingAllowInbound;
+        private bool _controlCompleted;
+        private bool _inboundCompleted;
+        private CancellationTokenRegistration _cancelReg;
+
+        public ActorMailbox(int capacity)
+        {
+            _capacity = capacity;
+            _waiter.RunContinuationsAsynchronously = true;
+        }
+
+        public bool TryWriteControl(SessionCommand command)
+        {
+            bool wake = false;
+            lock (_gate)
+            {
+                if (_controlCompleted || _controlQueue.Count >= _capacity)
+                {
+                    return false;
+                }
+
+                _controlQueue.Enqueue(command);
+                if (_waiting)
+                {
+                    _waiting = false;
+                    wake = true;
+                }
+            }
+
+            if (wake)
+            {
+                _waiter.SetResult(true);
+            }
+
+            return true;
+        }
+
+        public async ValueTask WriteControlAsync(SessionCommand command, CancellationToken ct)
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                TaskCompletionSource? spaceWaiter = null;
+                bool wake = false;
+
+                lock (_gate)
+                {
+                    if (_controlCompleted)
+                    {
+                        throw new ChannelClosedException();
+                    }
+
+                    if (_controlQueue.Count < _capacity)
+                    {
+                        _controlQueue.Enqueue(command);
+                        if (_waiting)
+                        {
+                            _waiting = false;
+                            wake = true;
+                        }
+                    }
+                    else
+                    {
+                        spaceWaiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        _controlWriters.Enqueue(spaceWaiter);
+                    }
+                }
+
+                if (spaceWaiter is null)
+                {
+                    if (wake)
+                    {
+                        _waiter.SetResult(true);
+                    }
+
+                    return;
+                }
+
+                try
+                {
+                    await spaceWaiter.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    SignalNextWriterIfSpace(isControl: true);
+                    throw;
+                }
+            }
+        }
+
+        public async ValueTask WriteInboundAsync(InboundLineCommand command, CancellationToken ct)
+        {
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                TaskCompletionSource? spaceWaiter = null;
+                bool wake = false;
+
+                lock (_gate)
+                {
+                    if (_inboundCompleted)
+                    {
+                        throw new ChannelClosedException();
+                    }
+
+                    if (_inboundQueue.Count < _capacity)
+                    {
+                        _inboundQueue.Enqueue(command);
+                        if (_waiting && _waitingAllowInbound)
+                        {
+                            _waiting = false;
+                            wake = true;
+                        }
+                    }
+                    else
+                    {
+                        spaceWaiter = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                        _inboundWriters.Enqueue(spaceWaiter);
+                    }
+                }
+
+                if (spaceWaiter is null)
+                {
+                    if (wake)
+                    {
+                        _waiter.SetResult(true);
+                    }
+
+                    return;
+                }
+
+                try
+                {
+                    await spaceWaiter.Task.WaitAsync(ct).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    SignalNextWriterIfSpace(isControl: false);
+                    throw;
+                }
+            }
+        }
+
+        public bool TryDequeueControl([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SessionCommand? command)
+        {
+            TaskCompletionSource? writerToWake = null;
+            bool ok;
+            lock (_gate)
+            {
+                ok = _controlQueue.TryDequeue(out command);
+                if (ok && _controlWriters.Count > 0)
+                {
+                    writerToWake = _controlWriters.Dequeue();
+                }
+            }
+
+            writerToWake?.TrySetResult();
+            return ok;
+        }
+
+        public bool TryDequeueInbound(out InboundLineCommand command)
+        {
+            TaskCompletionSource? writerToWake = null;
+            bool ok;
+            lock (_gate)
+            {
+                ok = _inboundQueue.TryDequeue(out command);
+                if (ok && _inboundWriters.Count > 0)
+                {
+                    writerToWake = _inboundWriters.Dequeue();
+                }
+            }
+
+            writerToWake?.TrySetResult();
+            return ok;
+        }
+
+        public void CompleteControl()
+        {
+            List<TaskCompletionSource>? writers = null;
+            bool wakeFalse = false;
+            lock (_gate)
+            {
+                _controlCompleted = true;
+                if (_controlWriters.Count > 0)
+                {
+                    writers = new List<TaskCompletionSource>(_controlWriters.Count);
+                    while (_controlWriters.TryDequeue(out TaskCompletionSource? w))
+                    {
+                        writers.Add(w);
+                    }
+                }
+
+                if (_waiting && _controlQueue.Count == 0 && (!_waitingAllowInbound || (_inboundCompleted && _inboundQueue.Count == 0)))
+                {
+                    _waiting = false;
+                    wakeFalse = true;
+                }
+            }
+
+            if (writers is not null)
+            {
+                ChannelClosedException closed = new();
+                foreach (TaskCompletionSource w in writers)
+                {
+                    w.TrySetException(closed);
+                }
+            }
+
+            if (wakeFalse)
+            {
+                _waiter.SetResult(false);
+            }
+        }
+
+        public void CompleteInbound()
+        {
+            List<TaskCompletionSource>? writers = null;
+            bool wakeFalse = false;
+            lock (_gate)
+            {
+                _inboundCompleted = true;
+                if (_inboundWriters.Count > 0)
+                {
+                    writers = new List<TaskCompletionSource>(_inboundWriters.Count);
+                    while (_inboundWriters.TryDequeue(out TaskCompletionSource? w))
+                    {
+                        writers.Add(w);
+                    }
+                }
+
+                if (_waiting && _controlCompleted && _controlQueue.Count == 0 && _inboundQueue.Count == 0)
+                {
+                    _waiting = false;
+                    wakeFalse = true;
+                }
+            }
+
+            if (writers is not null)
+            {
+                ChannelClosedException closed = new();
+                foreach (TaskCompletionSource w in writers)
+                {
+                    w.TrySetException(closed);
+                }
+            }
+
+            if (wakeFalse)
+            {
+                _waiter.SetResult(false);
+            }
+        }
+
+        public ValueTask<bool> WaitAsync(bool allowInbound, CancellationToken ct)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                return ValueTask.FromCanceled<bool>(ct);
+            }
+
+            DisposeCancelRegistration();
+            if (!TryPrepareWait(allowInbound, out bool immediateResult, out short token))
+            {
+                return new ValueTask<bool>(immediateResult);
+            }
+
+            CancellationTokenRegistration reg = ct.CanBeCanceled
+                ? ct.UnsafeRegister(static (state, tokenArg) => ((ActorMailbox)state!).CancelWaiter(tokenArg), this)
+                : default;
+
+            if (TryCommitWait(allowInbound, reg, ct, out bool ready, out bool canceled))
+            {
+                return new ValueTask<bool>(this, token);
+            }
+
+#pragma warning disable VSTHRD103 // CancelWaiter only locks _gate and completes _waiter asynchronously.
+            reg.Dispose();
+#pragma warning restore VSTHRD103
+            return canceled ? ValueTask.FromCanceled<bool>(ct) : new ValueTask<bool>(ready);
+        }
+
+        private bool TryPrepareWait(bool allowInbound, out bool immediateResult, out short token)
+        {
+            lock (_gate)
+            {
+                if (_controlQueue.Count > 0 || (allowInbound && _inboundQueue.Count > 0))
+                {
+                    immediateResult = true;
+                    token = 0;
+                    return false;
+                }
+
+                if (_controlCompleted && (!allowInbound || (_inboundCompleted && _inboundQueue.Count == 0)))
+                {
+                    immediateResult = false;
+                    token = 0;
+                    return false;
+                }
+
+                _waiter.Reset();
+                immediateResult = false;
+                token = _waiter.Version;
+                return true;
+            }
+        }
+
+        private bool TryCommitWait(
+            bool allowInbound,
+            CancellationTokenRegistration reg,
+            CancellationToken ct,
+            out bool ready,
+            out bool canceled)
+        {
+            lock (_gate)
+            {
+                if (_controlQueue.Count > 0 || (allowInbound && _inboundQueue.Count > 0))
+                {
+                    ready = true;
+                    canceled = false;
+                    return false;
+                }
+
+                if (_controlCompleted && (!allowInbound || (_inboundCompleted && _inboundQueue.Count == 0)))
+                {
+                    ready = false;
+                    canceled = false;
+                    return false;
+                }
+
+                if (ct.IsCancellationRequested)
+                {
+                    ready = false;
+                    canceled = true;
+                    return false;
+                }
+
+                _cancelReg = reg;
+                _waiting = true;
+                _waitingAllowInbound = allowInbound;
+                ready = false;
+                canceled = false;
+                return true;
+            }
+        }
+
+        private void DisposeCancelRegistration()
+        {
+#pragma warning disable VSTHRD103 // CancelWaiter only locks _gate and completes _waiter asynchronously.
+            _cancelReg.Dispose();
+#pragma warning restore VSTHRD103
+            _cancelReg = default;
+        }
+
+        bool IValueTaskSource<bool>.GetResult(short token)
+        {
+            DisposeCancelRegistration();
+            return _waiter.GetResult(token);
+        }
+
+        ValueTaskSourceStatus IValueTaskSource<bool>.GetStatus(short token) => _waiter.GetStatus(token);
+
+        void IValueTaskSource<bool>.OnCompleted(Action<object?> continuation, object? state, short token, ValueTaskSourceOnCompletedFlags flags) =>
+            _waiter.OnCompleted(continuation, state, token, flags);
+
+        private void CancelWaiter(CancellationToken ct)
+        {
+            bool cancel = false;
+            lock (_gate)
+            {
+                if (_waiting)
+                {
+                    _waiting = false;
+                    cancel = true;
+                }
+            }
+
+            if (cancel)
+            {
+                _waiter.SetException(new OperationCanceledException(ct));
+            }
+        }
+
+        private void SignalNextWriterIfSpace(bool isControl)
+        {
+            TaskCompletionSource? next = null;
+            lock (_gate)
+            {
+                if (isControl)
+                {
+                    if (_controlQueue.Count < _capacity && _controlWriters.Count > 0)
+                    {
+                        next = _controlWriters.Dequeue();
+                    }
+                }
+                else
+                {
+                    if (_inboundQueue.Count < _capacity && _inboundWriters.Count > 0)
+                    {
+                        next = _inboundWriters.Dequeue();
+                    }
+                }
+            }
+
+            next?.TrySetResult();
+        }
+    }
+
     private abstract record SessionCommand;
 
     private sealed record SendCommand(
@@ -2065,7 +2433,7 @@ public sealed class SessionRuntime : IAgentSession
         ChannelWriter<AgentEvent>? StreamSink,
         CancellationToken CancellationToken) : SessionCommand;
 
-    private sealed record InboundLineCommand(ulong AgentEpoch, TimestampedLine Line);
+    private readonly record struct InboundLineCommand(ulong AgentEpoch, TimestampedLine Line);
 
     private sealed record CompletedInboundLineCommand(
         ulong AgentEpoch,
