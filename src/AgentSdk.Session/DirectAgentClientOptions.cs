@@ -75,4 +75,10 @@ public sealed class DirectAgentClientOptions
 
     /// <summary>Gets or sets a value indicating whether quota rejections before any output may fail over to another account.</summary>
     public bool AllowPreOutputAccountFailover { get; init; }
+
+    /// <summary>Gets or sets default named custom MCP servers mounted on every created session.</summary>
+    public IReadOnlyList<NamedCustomMcpServer> DefaultCustomMcpServers { get; init; } = [];
+
+    /// <summary>Gets or sets an optional factory supplying per-session named custom MCP servers at session creation.</summary>
+    public Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions, IReadOnlyList<NamedCustomMcpServer>>? CustomMcpServersFactory { get; init; }
 }

@@ -58,4 +58,29 @@ public sealed record AgentSessionOptions
 
     /// <summary>Gets an optional session depth in a delegated run tree.</summary>
     public int Depth { get; init; }
+
+    /// <summary>Gets an optional fallback model identifier for providers that support fallback routing.</summary>
+    public string? FallbackModel { get; init; }
+
+    /// <summary>Gets an optional per-turn CLI turn limit passed directly to supporting harness drivers.</summary>
+    public int? CliMaxTurns { get; init; }
+
+    /// <summary>Gets an optional per-turn CLI USD budget cap passed directly to supporting harness drivers.</summary>
+    public decimal? CliMaxBudgetUsd { get; init; }
+
+    /// <summary>Gets an optional explicit built-in tool list (<c>null</c> = driver default; empty = strip all built-in tools).</summary>
+    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+
+    /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c>.</summary>
+    public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
+
+    /// <summary>Gets optional non-secret environment variables overlaid onto the isolated child environment.</summary>
+    public IReadOnlyDictionary<string, string> ExtraEnvironment { get; init; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Gets a value indicating whether in-harness background tasks are disabled for deterministic turns.</summary>
+    public bool DisableBackgroundTasks { get; init; } = true;
+
+    /// <summary>Gets optional provider-specific settings JSON staged at launch.</summary>
+    public string? ProviderSettingsJson { get; init; }
 }

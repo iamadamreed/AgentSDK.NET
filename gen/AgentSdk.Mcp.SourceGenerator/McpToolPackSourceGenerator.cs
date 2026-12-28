@@ -197,6 +197,7 @@ public sealed class McpToolPackSourceGenerator : IIncrementalGenerator
         }
 
         string schemaJson = BuildObjectSchemaJson(parameters, dtoRegistry);
+        ToolAnnotationsModel? annotations = ReadToolAnnotations(toolAttr);
 
         return new ToolModel(
             ToolName: toolName,
@@ -209,7 +210,8 @@ public sealed class McpToolPackSourceGenerator : IIncrementalGenerator
             ReturnKind: returnKind,
             IsCustomExecutable: isCustomExecutable,
             Parameters: parameters.ToImmutableArray(),
-            InputSchemaJson: schemaJson);
+            InputSchemaJson: schemaJson,
+            Annotations: annotations);
     }
 
     private static (ReturnKind Kind, bool IsExecutable) ClassifyReturnType(ITypeSymbol returnType)
@@ -1194,9 +1196,25 @@ public sealed class McpToolPackSourceGenerator : IIncrementalGenerator
                 .AppendLine(" : global::AgentSdk.Mcp.ICustomMcpTool");
             sb.Append(indent).AppendLine("{");
             string am = indent + "    ";
+            if (tool.Annotations is { } ann)
+            {
+                sb.Append(am)
+                    .Append("private static readonly global::AgentSdk.Mcp.McpToolAnnotations s_annotations = new(")
+                    .Append("Title: ").Append(ann.Title is null ? "null" : ToCSharpLiteral(ann.Title))
+                    .Append(", ReadOnlyHint: ").Append(FormatNullableBool(ann.ReadOnlyHint))
+                    .Append(", DestructiveHint: ").Append(FormatNullableBool(ann.DestructiveHint))
+                    .Append(", IdempotentHint: ").Append(FormatNullableBool(ann.IdempotentHint))
+                    .Append(", OpenWorldHint: ").Append(FormatNullableBool(ann.OpenWorldHint))
+                    .AppendLine(");");
+            }
+
             sb.Append(am).Append("public string Name => ").Append(ToCSharpLiteral(tool.ToolName)).AppendLine(";");
             sb.Append(am).Append("public string Description => ").Append(ToCSharpLiteral(tool.Description)).AppendLine(";");
             sb.Append(am).Append("public string InputSchemaJson => ").Append(tool.PascalName).AppendLine("InputSchemaJson;");
+            if (tool.Annotations is not null)
+            {
+                sb.Append(am).AppendLine("public global::AgentSdk.Mcp.McpToolAnnotations? Annotations => s_annotations;");
+            }
             sb.AppendLine();
             bool isAsync = tool.ReturnKind is ReturnKind.TaskResult or ReturnKind.ValueTaskResult;
             sb.Append(am)
@@ -1536,6 +1554,67 @@ public sealed class McpToolPackSourceGenerator : IIncrementalGenerator
         return null;
     }
 
+    private static string FormatNullableBool(bool? value) =>
+        value.HasValue ? (value.Value ? "true" : "false") : "null";
+
+    private static ToolAnnotationsModel? ReadToolAnnotations(AttributeData toolAttr)
+    {
+        string? title = null;
+        bool? readOnlyHint = null;
+        bool? destructiveHint = null;
+        bool? idempotentHint = null;
+        bool? openWorldHint = null;
+
+        foreach (KeyValuePair<string, TypedConstant> named in toolAttr.NamedArguments)
+        {
+            switch (named.Key)
+            {
+                case "Title":
+                    title = named.Value.Value as string;
+                    break;
+                case "ReadOnlyHint":
+                    if (named.Value.Value is bool ro)
+                    {
+                        readOnlyHint = ro;
+                    }
+
+                    break;
+                case "DestructiveHint":
+                    if (named.Value.Value is bool d)
+                    {
+                        destructiveHint = d;
+                    }
+
+                    break;
+                case "IdempotentHint":
+                    if (named.Value.Value is bool idemp)
+                    {
+                        idempotentHint = idemp;
+                    }
+
+                    break;
+                case "OpenWorldHint":
+                    if (named.Value.Value is bool ow)
+                    {
+                        openWorldHint = ow;
+                    }
+
+                    break;
+            }
+        }
+
+        if (title is null
+            && !readOnlyHint.HasValue
+            && !destructiveHint.HasValue
+            && !idempotentHint.HasValue
+            && !openWorldHint.HasValue)
+        {
+            return null;
+        }
+
+        return new ToolAnnotationsModel(title, readOnlyHint, destructiveHint, idempotentHint, openWorldHint);
+    }
+
     private static ParamMetadata ReadParamMetadata(AttributeData? attr)
     {
         string? nameOverride = null;
@@ -1783,7 +1862,15 @@ public sealed class McpToolPackSourceGenerator : IIncrementalGenerator
         ReturnKind ReturnKind,
         bool IsCustomExecutable,
         ImmutableArray<ParamModel> Parameters,
-        string InputSchemaJson);
+        string InputSchemaJson,
+        ToolAnnotationsModel? Annotations);
+
+    private sealed record ToolAnnotationsModel(
+        string? Title,
+        bool? ReadOnlyHint,
+        bool? DestructiveHint,
+        bool? IdempotentHint,
+        bool? OpenWorldHint);
 
     private sealed record ParamModel(
         string CsName,

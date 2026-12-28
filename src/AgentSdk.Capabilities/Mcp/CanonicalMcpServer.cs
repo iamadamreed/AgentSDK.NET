@@ -20,4 +20,7 @@ public abstract record CanonicalMcpServer
 
     /// <summary>Gets host CLI toolchains required by this MCP server.</summary>
     public IReadOnlyList<ToolchainSpec> RequiredToolchains { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether providers supporting deferred tool search should eagerly load this server's tools.</summary>
+    public bool AlwaysLoad { get; init; }
 }

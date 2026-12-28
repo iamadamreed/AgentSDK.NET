@@ -502,34 +502,126 @@ public sealed class MutationAndCoverageGapTests
         await harness.Connection.SendPromptAsync(new PromptInput([new TextContentBlock("run")]), "k1").ConfigureAwait(false);
 
         IReadOnlyList<AgentEvent> thoughtEvents = await harness.FeedAsync(3, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"plan"}}}}""").ConfigureAwait(false);
-        await Assert.That(thoughtEvents.OfType<TranscriptItemEvent>().Single().IsCompleted).IsFalse();
+        await Assert.That(thoughtEvents.OfType<TranscriptItemEvent>().Count()).IsEqualTo(0);
+        ContentDeltaEvent thoughtDelta1 = thoughtEvents.OfType<ContentDeltaEvent>().Single();
+        await Assert.That(thoughtDelta1.Sequence).IsEqualTo(0UL);
+        await Assert.That(thoughtDelta1.Kind).IsEqualTo(ContentDeltaKind.Thinking);
+        await Assert.That(thoughtDelta1.ByteOffset).IsEqualTo(0UL);
+        await Assert.That(thoughtDelta1.DeltaText).IsEqualTo("plan");
 
-        await harness.FeedAsync(4, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","name":"shell_exec"}}}""").ConfigureAwait(false);
-        IReadOnlyList<AgentEvent> inProg = await harness.FeedAsync(5, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"in_progress"}}}""").ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> thoughtEvents2 = await harness.FeedAsync(4, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"-α"}}}}""").ConfigureAwait(false);
+        ContentDeltaEvent thoughtDelta2 = thoughtEvents2.OfType<ContentDeltaEvent>().Single();
+        await Assert.That(thoughtDelta2.Kind).IsEqualTo(ContentDeltaKind.Thinking);
+        await Assert.That(thoughtDelta2.ByteOffset).IsEqualTo(4UL);
+
+        IReadOnlyList<AgentEvent> msgEvents = await harness.FeedAsync(5, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk","content":{"text":"ok"}}}}""").ConfigureAwait(false);
+        await Assert.That(msgEvents.OfType<ContentDeltaEvent>().Single().Kind).IsEqualTo(ContentDeltaKind.Text);
+
+        await harness.FeedAsync(6, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call","toolCallId":"t1","name":"shell_exec"}}}""").ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> inProg = await harness.FeedAsync(7, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"in_progress"}}}""").ConfigureAwait(false);
         await Assert.That(inProg.Count).IsEqualTo(0);
 
-        IReadOnlyList<AgentEvent> failed = await harness.FeedAsync(6, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"failed","rawOutput":"boom"}}}""").ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> failed = await harness.FeedAsync(8, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"tool_call_update","toolCallId":"t1","status":"failed","rawOutput":"boom"}}}""").ConfigureAwait(false);
         TranscriptItemEvent failedItem = failed.OfType<TranscriptItemEvent>().Single();
         await Assert.That(failedItem.IsError).IsTrue();
         await Assert.That(failedItem.ToolName).IsEqualTo("shell_exec");
 
-        IReadOnlyList<AgentEvent> usageEvents = await harness.FeedAsync(7, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"usage_update","inputTokens":12,"outputTokens":3}}}""").ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> usageEvents = await harness.FeedAsync(9, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"usage_update","inputTokens":12,"outputTokens":3}}}""").ConfigureAwait(false);
         await Assert.That(usageEvents.OfType<UsageObservedEvent>().Single().IsTurnTotal).IsFalse();
 
-        await harness.FeedAsync(8, """{"jsonrpc":"2.0","id":77,"method":"unsupported/op"}""").ConfigureAwait(false);
+        await harness.FeedAsync(10, """{"jsonrpc":"2.0","id":77,"method":"unsupported/op"}""").ConfigureAwait(false);
         await Assert.That(harness.Writer.Lines[^1]).Contains("-32601", StringComparison.Ordinal);
 
-        await harness.FeedAsync(9, """{"jsonrpc":"2.0","id":78,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"p1","title":"bash"},"options":[{"optionId":"opt-deny","kind":"reject_once"}]}}""").ConfigureAwait(false);
+        await harness.FeedAsync(11, """{"jsonrpc":"2.0","id":78,"method":"session/request_permission","params":{"toolCall":{"toolCallId":"p1","title":"bash"},"options":[{"optionId":"opt-deny","kind":"reject_once"}]}}""").ConfigureAwait(false);
         await Assert.That(harness.Writer.Lines[^1]).Contains("opt-deny", StringComparison.Ordinal);
 
         long p1Id = ReadRequestId(harness.Writer.Lines.First(static l => l.Contains("session/prompt", StringComparison.Ordinal)));
-        IReadOnlyList<AgentEvent> maxTok = await harness.FeedAsync(10, $$"""{"jsonrpc":"2.0","id":{{p1Id}},"result":{"stopReason":"max_tokens"} }""").ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> maxTok = await harness.FeedAsync(12, $$"""{"jsonrpc":"2.0","id":{{p1Id}},"result":{"stopReason":"max_tokens"} }""").ConfigureAwait(false);
+        TranscriptItemEvent finalizedThinking = maxTok.OfType<TranscriptItemEvent>().Single(static e => string.Equals(e.Kind, "thinking", StringComparison.Ordinal));
+        await Assert.That(finalizedThinking.IsCompleted).IsTrue();
+        await Assert.That(finalizedThinking.Text).IsEqualTo("plan-α");
         await Assert.That(maxTok.OfType<TurnEvent>().Single().Outcome).IsEqualTo(TurnOutcome.MaxTurns);
 
         await harness.Connection.SendPromptAsync(new PromptInput([new TextContentBlock("run2")]), "k2").ConfigureAwait(false);
         long p2Id = ReadRequestId(harness.Writer.Lines.Last(static l => l.Contains("session/prompt", StringComparison.Ordinal)));
-        IReadOnlyList<AgentEvent> maxReq = await harness.FeedAsync(11, $$"""{"jsonrpc":"2.0","id":{{p2Id}},"result":{"stopReason":"max_turn_requests"} }""").ConfigureAwait(false);
-        await Assert.That(maxReq.OfType<TurnEvent>().Single().Outcome).IsEqualTo(TurnOutcome.MaxTurns);
+        IReadOnlyList<AgentEvent> resetThought = await harness.FeedAsync(13, """{"jsonrpc":"2.0","method":"session/update","params":{"update":{"sessionUpdate":"agent_thought_chunk","content":{"text":"next"}}}}""").ConfigureAwait(false);
+        await Assert.That(resetThought.OfType<ContentDeltaEvent>().Single().ByteOffset).IsEqualTo(0UL);
+        await Assert.That((await harness.FeedAsync(14, $$"""{"jsonrpc":"2.0","id":{{p2Id}},"result":{"stopReason":"max_turn_requests"} }""").ConfigureAwait(false)).OfType<TurnEvent>().Single().Outcome).IsEqualTo(TurnOutcome.MaxTurns);
+    }
+
+    [Test]
+    [Arguments("refusal")]
+    [Arguments("content_filter")]
+    public async Task AcpBase_StopReason_Refusal_And_ContentFilter_Map_To_TurnOutcome_Refusal(string stopReason)
+    {
+        using TestAcpHarness harness = await TestAcpHarness.CreateAsync(CreateSpec($"acp-refusal-{stopReason}")).ConfigureAwait(false);
+        await CompleteAcpHandshakeAsync(harness, "{}", "v-refusal").ConfigureAwait(false);
+        await harness.Connection.SendPromptAsync(new PromptInput([new TextContentBlock("prompt")]), "k-ref").ConfigureAwait(false);
+        long promptId = ReadRequestId(harness.Writer.Lines.Last(static l => l.Contains("session/prompt", StringComparison.Ordinal)));
+
+        IReadOnlyList<AgentEvent> events = await harness
+            .FeedAsync(3, $$"""{"jsonrpc":"2.0","id":{{promptId}},"result":{"stopReason":"{{stopReason}}"} }""")
+            .ConfigureAwait(false);
+        TurnEvent turn = events.OfType<TurnEvent>().Single();
+        await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Refusal);
+        await Assert.That(turn.StopReason).IsEqualTo(stopReason);
+    }
+
+    private static readonly string[] ExpectedRpcErrors = ["backend failure"];
+
+    [Test]
+    public async Task AcpBase_JsonRpcException_Populates_TurnEvent_Errors()
+    {
+        using TestAcpHarness harness = await TestAcpHarness.CreateAsync(CreateSpec("acp-rpc-errors")).ConfigureAwait(false);
+        await CompleteAcpHandshakeAsync(harness, "{}", "v-err").ConfigureAwait(false);
+        await harness.Connection.SendPromptAsync(new PromptInput([new TextContentBlock("prompt")]), "k-err").ConfigureAwait(false);
+        long promptId = ReadRequestId(harness.Writer.Lines.Last(static l => l.Contains("session/prompt", StringComparison.Ordinal)));
+
+        IReadOnlyList<AgentEvent> events = await harness
+            .FeedAsync(3, $$"""{"jsonrpc":"2.0","id":{{promptId}},"error":{"code":-32603,"message":"backend failure"} }""")
+            .ConfigureAwait(false);
+        TurnEvent turn = events.OfType<TurnEvent>().Single();
+        await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Error);
+        await Assert.That(turn.Errors).IsEquivalentTo(ExpectedRpcErrors);
+    }
+
+    [Test]
+    public async Task HarnessDriverBase_AdditionalPathDirectories_And_ExtraEnvironment_Validation()
+    {
+        TestAcpDriver driver = new(new FakeTimeProvider(BaseTime), []);
+        string extraDir = Path.Combine(Path.GetTempPath(), "agentsdk-extra-bin");
+        HarnessStartSpec validSpec = CreateSpec("driver-env-valid") with
+        {
+            AdditionalPathDirectories = [extraDir],
+            ExtraEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["MY_CUSTOM_VAR"] = "custom-value",
+            },
+        };
+
+        AgentLaunchPlan plan = driver.PlanLaunch(validSpec);
+        string[] pathEntries = plan.Environment["PATH"].Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries);
+        await Assert.That(pathEntries.Contains(extraDir, StringComparer.Ordinal)).IsTrue();
+        await Assert.That(plan.Environment["MY_CUSTOM_VAR"]).IsEqualTo("custom-value");
+
+        HarnessStartSpec relativePathSpec = CreateSpec("driver-env-rel-path") with
+        {
+            AdditionalPathDirectories = ["relative/bin"],
+        };
+        await Assert.That(() => driver.PlanLaunch(relativePathSpec)).Throws<ArgumentException>();
+
+        string[] reservedKeys = ["PATH", "HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"];
+        foreach (string key in reservedKeys)
+        {
+            HarnessStartSpec badEnvSpec = CreateSpec($"driver-env-bad-{key}") with
+            {
+                ExtraEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    [key] = "override-attempt",
+                },
+            };
+            await Assert.That(() => driver.PlanLaunch(badEnvSpec)).Throws<ArgumentException>();
+        }
     }
 
     [Test]

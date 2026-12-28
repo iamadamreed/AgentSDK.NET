@@ -24,6 +24,8 @@ internal static class ClaudeToolClassifier
             "Bash" => CanonicalToolKind.ShellExec,
             "WebFetch" => CanonicalToolKind.WebFetch,
             "WebSearch" => CanonicalToolKind.WebSearch,
+            "ToolSearch" => CanonicalToolKind.ToolDiscovery,
+            "Skill" => CanonicalToolKind.SkillInvoke,
             _ => CanonicalToolKind.Unknown,
         };
     }

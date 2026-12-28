@@ -27,4 +27,7 @@ public sealed record McpServerConfig
     /// <summary>Gets non-secret static HTTP headers.</summary>
     public IReadOnlyDictionary<string, string> Headers { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Gets a value indicating whether providers supporting deferred tool search should eagerly load this server's tools.</summary>
+    public bool AlwaysLoad { get; init; }
 }

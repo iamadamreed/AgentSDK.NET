@@ -21,4 +21,8 @@ public enum CanonicalToolKind
     WebSearch = 6,
     /// <summary>Invoke a tool exposed by an attached MCP server.</summary>
     McpTool = 7,
+    /// <summary>Discover or search deferred tool schemas (for example <c>ToolSearch</c> or <c>search_tool</c>).</summary>
+    ToolDiscovery = 8,
+    /// <summary>Invoke a staged skill package (for example Claude <c>Skill</c>).</summary>
+    SkillInvoke = 9,
 }

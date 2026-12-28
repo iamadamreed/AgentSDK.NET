@@ -334,6 +334,200 @@ public sealed class WorkerMcpServerTests
         }
     }
 
+    [Test]
+    public async Task Multimodal_Tool_Result_Emits_Text_And_Image_Blocks_Over_Loopback_And_Validates_Input()
+    {
+        byte[] pngBytes = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+        string expectedBase64 = Convert.ToBase64String(pngBytes);
+
+        await Assert.That(() => McpContentBlock.FromImage(ReadOnlySpan<byte>.Empty, "image/png")).Throws<ArgumentException>();
+        await Assert.That(() => McpContentBlock.FromImage(Array.Empty<byte>(), "image/png")).Throws<ArgumentException>();
+        await Assert.That(() => McpContentBlock.FromImage(pngBytes, " ")).Throws<ArgumentException>();
+        await Assert.That(() => McpContentBlock.FromImageBase64("", "image/png")).Throws<ArgumentException>();
+
+        McpToolCallResult imageOnly = McpToolCallResult.Image(pngBytes, "image/png");
+        await Assert.That(imageOnly.Content).IsEqualTo(string.Empty);
+        await Assert.That(imageOnly.Blocks).IsNotNull();
+        await Assert.That(imageOnly.Blocks!.Count).IsEqualTo(1);
+        await Assert.That(imageOnly.Blocks[0].Kind).IsEqualTo(McpContentKind.Image);
+        await Assert.That(imageOnly.Blocks[0].Base64Data).IsEqualTo(expectedBase64);
+
+        McpToolCallResult imageWithCaption = McpToolCallResult.ImageBase64(expectedBase64, "image/png", captionText: "snap");
+        await Assert.That(imageWithCaption.Content).IsEqualTo("snap");
+        await Assert.That(imageWithCaption.Blocks!.Count).IsEqualTo(2);
+
+        WorkerMcpServer server = new();
+        try
+        {
+            await server.StartAsync().ConfigureAwait(false);
+            SessionMcpBinding binding = server.RegisterSession(new SessionCapabilityRegistration
+            {
+                SessionId = new SessionId("sess-multimodal"),
+                GrantedToolPacks = new HashSet<string>(StringComparer.Ordinal) { WorkerMcpServer.CustomPack },
+                CustomTools = [new MultimodalPreviewTool(pngBytes)],
+            });
+
+            await VerifyMultimodalToolOverClientAsync(binding.WorkerMcpUri, pngBytes).ConfigureAwait(false);
+        }
+        finally
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyMultimodalToolOverClientAsync(Uri workerUri, byte[] expectedBytes)
+    {
+        HttpClientTransport transport = new(new HttpClientTransportOptions
+        {
+            Endpoint = workerUri,
+            Name = "multimodal-test",
+        });
+
+        McpClient client = await McpClient.CreateAsync(transport).ConfigureAwait(false);
+        try
+        {
+            IList<McpClientTool> tools = await client.ListToolsAsync().ConfigureAwait(false);
+            McpClientTool preview = tools.Single(static t => string.Equals(t.Name, "render_preview", StringComparison.Ordinal));
+            await Assert.That(preview.ProtocolTool.Annotations).IsNotNull();
+            await Assert.That(preview.ProtocolTool.Annotations!.Title).IsEqualTo("Render Preview");
+            await Assert.That(preview.ProtocolTool.Annotations.ReadOnlyHint).IsTrue();
+            await Assert.That(preview.ProtocolTool.Annotations.DestructiveHint).IsFalse();
+
+            CallToolResult callResult = await client.CallToolAsync("render_preview").ConfigureAwait(false);
+            await Assert.That(callResult.IsError ?? false).IsFalse();
+            await Assert.That(callResult.Content.Count).IsEqualTo(2);
+
+            TextContentBlock textBlock = (TextContentBlock)callResult.Content[0];
+            await Assert.That(textBlock.Text).IsEqualTo("""{"a":1,"b":2}""");
+
+            ImageContentBlock imageBlock = (ImageContentBlock)callResult.Content[1];
+            await Assert.That(imageBlock.MimeType).IsEqualTo("image/png");
+            await Assert.That(imageBlock.DecodedData.ToArray().SequenceEqual(expectedBytes)).IsTrue();
+        }
+        finally
+        {
+            await client.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task Named_Custom_Mcp_Servers_Expose_Isolated_Endpoints_Auth_And_Validation()
+    {
+        WorkerMcpServer server = new();
+        try
+        {
+            await server.StartAsync().ConfigureAwait(false);
+            await VerifyCustomServerRegistrationValidationAsync(server).ConfigureAwait(false);
+
+            byte[] pngBytes = [1, 2, 3, 4];
+            SessionMcpBinding binding = server.RegisterSession(new SessionCapabilityRegistration
+            {
+                SessionId = new SessionId("sess-custom-servers"),
+                GrantedToolPacks = new HashSet<string>(StringComparer.Ordinal) { WorkerMcpServer.ArtifactsPack, WorkerMcpServer.CustomPack },
+                CustomTools = [new CustomEchoTool()],
+                UpstreamServers = [new McpGatewayUpstream { Name = "gh", Endpoint = new Uri("https://example.invalid/mcp") }],
+                CustomServers =
+                [
+                    new NamedCustomMcpServer
+                    {
+                        Name = "media tools",
+                        AlwaysLoad = true,
+                        Tools = [new MultimodalPreviewTool(pngBytes)],
+                    },
+                    new NamedCustomMcpServer
+                    {
+                        Name = "math",
+                        Tools = [new ConstantTool("add_one", "Adds one.", "2")],
+                    },
+                ],
+            });
+
+            await Assert.That(binding.CustomServerUris.Count).IsEqualTo(2);
+            Uri mediaUri = binding.CustomServerUris["media tools"];
+            Uri mathUri = binding.CustomServerUris["math"];
+            await Assert.That(mediaUri.AbsolutePath).IsEqualTo($"/mcp-custom/{binding.Token}/media%20tools");
+
+            await VerifyCustomServerIsolationAndAuthAsync(server, binding, mediaUri, mathUri, pngBytes).ConfigureAwait(false);
+        }
+        finally
+        {
+            await server.DisposeAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyCustomServerRegistrationValidationAsync(WorkerMcpServer server)
+    {
+        SessionId sid = new("sess-val");
+        await Assert.That(() => server.RegisterSession(new SessionCapabilityRegistration
+        {
+            SessionId = sid,
+            CustomServers = [new NamedCustomMcpServer { Name = " " }],
+        })).Throws<ArgumentException>();
+        await Assert.That(() => server.RegisterSession(new SessionCapabilityRegistration
+        {
+            SessionId = sid,
+            CustomServers = [new NamedCustomMcpServer { Name = "agentsdk-worker" }],
+        })).Throws<ArgumentException>();
+        await Assert.That(() => server.RegisterSession(new SessionCapabilityRegistration
+        {
+            SessionId = sid,
+            CustomServers =
+            [
+                new NamedCustomMcpServer { Name = "dup" },
+                new NamedCustomMcpServer { Name = "dup" },
+            ],
+        })).Throws<ArgumentException>();
+        await Assert.That(() => server.RegisterSession(new SessionCapabilityRegistration
+        {
+            SessionId = sid,
+            UpstreamServers = [new McpGatewayUpstream { Name = "gh", Endpoint = new Uri("https://example.invalid/mcp") }],
+            CustomServers = [new NamedCustomMcpServer { Name = "gh" }],
+        })).Throws<ArgumentException>();
+    }
+
+    private static async Task VerifyCustomServerIsolationAndAuthAsync(
+        WorkerMcpServer server,
+        SessionMcpBinding binding,
+        Uri mediaUri,
+        Uri mathUri,
+        byte[] expectedBytes)
+    {
+        using HttpClient http = new();
+        Uri missingServerUri = new(server.BaseUri!, $"mcp-custom/{binding.Token}/does-not-exist");
+        Uri badTokenUri = new(server.BaseUri!, "mcp-custom/bad-token/does-not-exist");
+
+        using HttpResponseMessage badTokenResp = await PostJsonAsync(
+            http, badTokenUri, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""").ConfigureAwait(false);
+        await Assert.That(badTokenResp.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+
+        using HttpResponseMessage missingResp = await PostJsonAsync(
+            http, missingServerUri, """{"jsonrpc":"2.0","id":1,"method":"tools/list"}""").ConfigureAwait(false);
+        await Assert.That(missingResp.StatusCode).IsEqualTo(HttpStatusCode.NotFound);
+
+        string mathList = await PostRpcTextAsync(http, mathUri, """{"jsonrpc":"2.0","id":2,"method":"tools/list"}""").ConfigureAwait(false);
+        using (JsonDocument mathDoc = JsonDocument.Parse(mathList))
+        {
+            string[] mathNames = [.. mathDoc.RootElement.GetProperty("result").GetProperty("tools").EnumerateArray().Select(static t => t.GetProperty("name").GetString()!)];
+            await Assert.That(mathNames).IsEquivalentTo(["add_one"]);
+        }
+
+        string crossCall = await PostRpcTextAsync(
+            http,
+            mediaUri,
+            """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"add_one","arguments":{}}}""").ConfigureAwait(false);
+        using (JsonDocument crossDoc = JsonDocument.Parse(crossCall))
+        {
+            await Assert.That(crossDoc.RootElement.GetProperty("error").GetProperty("code").GetInt32()).IsEqualTo(-32601);
+        }
+
+        await VerifyMultimodalToolOverClientAsync(mediaUri, expectedBytes).ConfigureAwait(false);
+
+        await Assert.That(server.RevokeSession(binding.Token)).IsTrue();
+        using HttpResponseMessage revokedResp = await PostJsonAsync(
+            http, mediaUri, """{"jsonrpc":"2.0","id":4,"method":"tools/list"}""").ConfigureAwait(false);
+        await Assert.That(revokedResp.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
+    }
+
     private static async Task<string> ReadRpcPayloadFromResponseAsync(HttpResponseMessage response)
     {
         string? mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -394,6 +588,36 @@ public sealed class WorkerMcpServerTests
 
         public Task<McpToolCallResult> ExecuteAsync(SessionId sessionId, string argumentsJson, CancellationToken ct = default)
             => Task.FromResult(McpToolCallResult.Text(argumentsJson));
+    }
+
+    private sealed class MultimodalPreviewTool(byte[] imageBytes) : ICustomMcpTool
+    {
+        private static readonly McpToolAnnotations s_annotations = new(
+            Title: "Render Preview",
+            ReadOnlyHint: true,
+            DestructiveHint: false);
+
+        public string Name => "render_preview";
+        public string Description => "Returns JSON metadata and a PNG preview.";
+        public string InputSchemaJson => """{"type":"object"}""";
+        public McpToolAnnotations? Annotations => s_annotations;
+
+        public Task<McpToolCallResult> ExecuteAsync(SessionId sessionId, string argumentsJson, CancellationToken ct = default) =>
+            Task.FromResult(McpToolCallResult.FromBlocks(
+            [
+                McpContentBlock.FromText("""{"b":2,"a":1}"""),
+                McpContentBlock.FromImage(imageBytes, "image/png"),
+            ]));
+    }
+
+    private sealed class ConstantTool(string name, string description, string output) : ICustomMcpTool
+    {
+        public string Name => name;
+        public string Description => description;
+        public string InputSchemaJson => """{"type":"object"}""";
+
+        public Task<McpToolCallResult> ExecuteAsync(SessionId sessionId, string argumentsJson, CancellationToken ct = default) =>
+            Task.FromResult(McpToolCallResult.Text(output));
     }
 
     private sealed class StubHandlers :

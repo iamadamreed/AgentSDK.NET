@@ -28,4 +28,10 @@ public sealed record TranscriptItemEvent : AgentEvent
 
     /// <summary>Gets the optional tool call correlation identifier.</summary>
     public string? ToolCallId { get; init; }
+
+    /// <summary>Gets the optional parent tool-use identifier attributing this item to a nested subagent invocation.</summary>
+    public string? ParentToolUseId { get; init; }
+
+    /// <summary>Gets the optional zero-based streaming content block index within the parent message.</summary>
+    public int? BlockIndex { get; init; }
 }

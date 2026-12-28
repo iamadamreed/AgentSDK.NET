@@ -97,7 +97,17 @@ public sealed class BundleMaterializer : IBundleMaterializer
         List<SkillPackage> sortedSkills,
         List<McpServerConfig> resolvedMcpConfigs)
     {
-        string[] mcpNames = [.. resolvedMcpConfigs.Select(static s => s.Name)];
+        List<string> mcpNames = new(resolvedMcpConfigs.Count + request.AdditionalMcpServerNames.Count);
+        foreach (McpServerConfig server in resolvedMcpConfigs)
+        {
+            mcpNames.Add(server.Name);
+        }
+
+        if (request.AdditionalMcpServerNames.Count > 0)
+        {
+            mcpNames.AddRange(request.AdditionalMcpServerNames);
+        }
+
         List<string> extraShellPrefixes = [];
         foreach (SkillPackage skill in sortedSkills)
         {
@@ -110,9 +120,20 @@ public sealed class BundleMaterializer : IBundleMaterializer
             }
         }
 
+        ToolPolicySpec effectivePolicy = request.Agent.Tools;
+        if (sortedSkills.Count > 0
+            && !effectivePolicy.Denied.Contains(ToolCapability.SkillInvoke)
+            && !effectivePolicy.Allowed.Contains(ToolCapability.SkillInvoke))
+        {
+            effectivePolicy = effectivePolicy with
+            {
+                Allowed = [.. effectivePolicy.Allowed, ToolCapability.SkillInvoke],
+            };
+        }
+
         return _toolPolicyCompiler.Compile(
             request.Provider,
-            request.Agent.Tools,
+            effectivePolicy,
             extraShellPrefixes,
             mcpNames);
     }
@@ -321,6 +342,7 @@ public sealed class BundleMaterializer : IBundleMaterializer
                     Transport = McpTransportKind.StreamableHttp,
                     Endpoint = gatewayUri,
                     Headers = new Dictionary<string, string>(StringComparer.Ordinal),
+                    AlwaysLoad = server.AlwaysLoad,
                 });
                 continue;
             }
@@ -331,43 +353,44 @@ public sealed class BundleMaterializer : IBundleMaterializer
                     $"MCP server '{server.Name}' declares credentials and must be routed through a gateway endpoint.");
             }
 
-            switch (server)
+            if (ResolveDirectMcpConfig(server) is { } directConfig)
             {
-                case StdioMcpServer stdio:
-                    result.Add(new McpServerConfig
-                    {
-                        Name = stdio.Name,
-                        Transport = McpTransportKind.Stdio,
-                        Command = stdio.Command,
-                        Args = [.. stdio.Args],
-                        Env = ToSortedDictionary(stdio.Env),
-                    });
-                    break;
-
-                case StreamableHttpMcpServer http:
-                    result.Add(new McpServerConfig
-                    {
-                        Name = http.Name,
-                        Transport = McpTransportKind.StreamableHttp,
-                        Endpoint = http.Endpoint,
-                        Headers = ToSortedDictionary(http.StaticHeaders),
-                    });
-                    break;
-
-                case LegacySseMcpServer sse:
-                    result.Add(new McpServerConfig
-                    {
-                        Name = sse.Name,
-                        Transport = McpTransportKind.LegacySse,
-                        Endpoint = sse.SseEndpoint,
-                        Headers = ToSortedDictionary(sse.StaticHeaders),
-                    });
-                    break;
+                result.Add(directConfig);
             }
         }
 
         return result;
     }
+
+    private static McpServerConfig? ResolveDirectMcpConfig(CanonicalMcpServer server) => server switch
+    {
+        StdioMcpServer stdio => new McpServerConfig
+        {
+            Name = stdio.Name,
+            Transport = McpTransportKind.Stdio,
+            Command = stdio.Command,
+            Args = [.. stdio.Args],
+            Env = ToSortedDictionary(stdio.Env),
+            AlwaysLoad = stdio.AlwaysLoad,
+        },
+        StreamableHttpMcpServer http => new McpServerConfig
+        {
+            Name = http.Name,
+            Transport = McpTransportKind.StreamableHttp,
+            Endpoint = http.Endpoint,
+            Headers = ToSortedDictionary(http.StaticHeaders),
+            AlwaysLoad = http.AlwaysLoad,
+        },
+        LegacySseMcpServer sse => new McpServerConfig
+        {
+            Name = sse.Name,
+            Transport = McpTransportKind.LegacySse,
+            Endpoint = sse.SseEndpoint,
+            Headers = ToSortedDictionary(sse.StaticHeaders),
+            AlwaysLoad = sse.AlwaysLoad,
+        },
+        _ => null,
+    };
 
     private static byte[] BuildMcpConfigJson(List<McpServerConfig> sortedServers, bool includeTypeField)
     {
@@ -433,6 +456,11 @@ public sealed class BundleMaterializer : IBundleMaterializer
                 }
 
                 break;
+        }
+
+        if (includeTypeField && server.AlwaysLoad)
+        {
+            writer.WriteBoolean("alwaysLoad"u8, true);
         }
 
         writer.WriteEndObject();

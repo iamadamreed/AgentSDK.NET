@@ -31,8 +31,10 @@ public sealed class M10WireLeniencyAndCorpusTests
         AgentEvent turnEvt = JsonSerializer.Deserialize(turnJson, AgentSdkJsonContext.Default.AgentEvent)!;
         await Assert.That(turnEvt).IsTypeOf<TurnEvent>();
         byte[] turnBack = JsonSerializer.SerializeToUtf8Bytes(turnEvt, AgentSdkJsonContext.Default.AgentEvent);
-        await Assert.That((TurnEvent)JsonSerializer.Deserialize(turnBack, AgentSdkJsonContext.Default.AgentEvent)!)
-            .IsEqualTo((TurnEvent)turnEvt);
+        TurnEvent expectedTurn = (TurnEvent)turnEvt;
+        TurnEvent actualTurn = (TurnEvent)JsonSerializer.Deserialize(turnBack, AgentSdkJsonContext.Default.AgentEvent)!;
+        await Assert.That(actualTurn with { Errors = expectedTurn.Errors }).IsEqualTo(expectedTurn);
+        await Assert.That(actualTurn.Errors ?? []).IsEquivalentTo(expectedTurn.Errors ?? []);
 
         string procJson = await File.ReadAllTextAsync(Path.Combine(corpusDir, "v1_agent_process_event.json")).ConfigureAwait(false);
         AgentEvent procEvt = JsonSerializer.Deserialize(procJson, AgentSdkJsonContext.Default.AgentEvent)!;

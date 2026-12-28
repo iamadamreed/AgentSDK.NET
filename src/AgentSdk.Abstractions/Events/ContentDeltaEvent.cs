@@ -13,4 +13,10 @@ public sealed record ContentDeltaEvent : AgentEvent
 
     /// <summary>Gets the incremental text chunk.</summary>
     public required string DeltaText { get; init; }
+
+    /// <summary>Gets the semantic channel of this delta chunk.</summary>
+    public ContentDeltaKind Kind { get; init; } = ContentDeltaKind.Text;
+
+    /// <summary>Gets the optional parent tool-use identifier attributing this delta to a nested subagent invocation.</summary>
+    public string? ParentToolUseId { get; init; }
 }

@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Security;
@@ -74,6 +75,8 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     public const string YieldWaitPrefix = "__YIELD_WAIT__:";
 
     private const string McpPathPrefix = "/mcp/";
+    private const string McpCustomPathPrefix = "/mcp-custom/";
+    private const string ReservedWorkerServerName = "agentsdk-worker";
 
     private static readonly object SessionItemKey = new();
 
@@ -239,6 +242,7 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         WebApplication app = builder.Build();
         app.Use(GuardAndAdaptMcpEndpointAsync);
         app.MapMcp("/mcp/{token}");
+        app.MapMcp("/mcp-custom/{token}/{serverName}");
         app.MapMethods("/mcp-gateway/{token}/{serverName}", ["GET", "POST", "DELETE"], HandleGatewayAsync);
         return app;
     }
@@ -275,12 +279,68 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
                 $"mcp-gateway/{token}/{Uri.EscapeDataString(upstream.Name)}");
         }
 
+        BuildCustomServers(
+            registration.CustomServers,
+            upstreams,
+            baseUri,
+            token,
+            out Dictionary<string, RegisteredCustomServer> customServers,
+            out Dictionary<string, Uri> customServerUris);
+
         ListToolsResult listToolsResult = WorkerToolPackDispatcher.BuildListToolsResult(packs, customTools);
-        RegisteredSession registered = new(registration, packs, customTools, upstreams, listToolsResult);
+        RegisteredSession registered = new(registration, packs, customTools, upstreams, customServers, listToolsResult);
         _sessions[token] = registered;
 
         Uri workerUri = new(baseUri, $"mcp/{token}");
-        return new SessionMcpBinding(token, registration.SessionId, workerUri, gatewayUris);
+        return new SessionMcpBinding(token, registration.SessionId, workerUri, gatewayUris)
+        {
+            CustomServerUris = customServerUris,
+        };
+    }
+
+    private static void BuildCustomServers(
+        IReadOnlyList<NamedCustomMcpServer> registrations,
+        Dictionary<string, McpGatewayUpstream> upstreams,
+        Uri baseUri,
+        string token,
+        out Dictionary<string, RegisteredCustomServer> customServers,
+        out Dictionary<string, Uri> customServerUris)
+    {
+        customServers = new(StringComparer.Ordinal);
+        customServerUris = new(StringComparer.Ordinal);
+
+        foreach (NamedCustomMcpServer server in registrations)
+        {
+            ArgumentNullException.ThrowIfNull(server, nameof(registrations));
+            ArgumentException.ThrowIfNullOrWhiteSpace(server.Name, nameof(registrations));
+
+            if (string.Equals(server.Name, ReservedWorkerServerName, StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Custom MCP server name '{server.Name}' is reserved.", nameof(registrations));
+            }
+
+            if (upstreams.ContainsKey(server.Name))
+            {
+                throw new ArgumentException($"Custom MCP server name '{server.Name}' collides with an upstream server.", nameof(registrations));
+            }
+
+            if (customServers.ContainsKey(server.Name))
+            {
+                throw new ArgumentException($"Duplicate custom MCP server name '{server.Name}'.", nameof(registrations));
+            }
+
+            Dictionary<string, ICustomMcpTool> serverTools = new(StringComparer.Ordinal);
+            foreach (ICustomMcpTool tool in server.Tools)
+            {
+                serverTools[tool.Name] = tool;
+            }
+
+            ListToolsResult serverListTools = WorkerToolPackDispatcher.BuildCustomServerListToolsResult(serverTools);
+            customServers[server.Name] = new RegisteredCustomServer(serverTools, serverListTools);
+            customServerUris[server.Name] = new Uri(
+                baseUri,
+                $"mcp-custom/{token}/{Uri.EscapeDataString(server.Name)}");
+        }
     }
 
     /// <summary>
@@ -326,19 +386,28 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     private async Task GuardAndAdaptMcpEndpointAsync(HttpContext context, RequestDelegate next)
     {
         string path = context.Request.Path.Value ?? string.Empty;
-        if (!path.StartsWith(McpPathPrefix, StringComparison.Ordinal))
+        bool isCustomRoute = path.StartsWith(McpCustomPathPrefix, StringComparison.Ordinal);
+        if (!isCustomRoute && !path.StartsWith(McpPathPrefix, StringComparison.Ordinal))
         {
             await next(context).ConfigureAwait(false);
             return;
         }
 
-        if (!TryAuthenticateByPath(context, path, out RegisteredSession? session))
+        string prefix = isCustomRoute ? McpCustomPathPrefix : McpPathPrefix;
+        if (!TryAuthenticateByPath(context, path, prefix, out RegisteredSession? session, out ReadOnlySpan<char> rest))
         {
             context.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
         }
 
-        context.Items[SessionItemKey] = session;
+        RegisteredCustomServer? customServer = null;
+        if (isCustomRoute && !TryResolveCustomServer(session, rest, out customServer))
+        {
+            context.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        context.Items[SessionItemKey] = new McpRouteContext(session, customServer);
 
         // Stateless 2026-07-28 transport: no server-side SSE GET stream or session state to delete.
         if (HttpMethods.IsDelete(context.Request.Method))
@@ -452,11 +521,12 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         CancellationToken ct)
     {
         if (!httpContext.Items.TryGetValue(SessionItemKey, out object? item)
-            || item is not RegisteredSession session)
+            || item is not McpRouteContext routeContext)
         {
             throw new InvalidOperationException("Authenticated session context is missing for MCP request.");
         }
 
+        ListToolsResult listTools = routeContext.CustomServer?.ListToolsResult ?? routeContext.Session.ListToolsResult;
         mcpOptions.ProtocolVersion = ProtocolVersion;
         mcpOptions.ServerInfo = new Implementation { Name = "AgentSdk.Mcp", Version = "1.0.0" };
         mcpOptions.Capabilities = new ServerCapabilities
@@ -465,15 +535,15 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         };
         mcpOptions.Handlers = new McpServerHandlers
         {
-            ListToolsHandler = (_, _) => ValueTask.FromResult(session.ListToolsResult),
-            CallToolHandler = (request, cancellationToken) => HandleMcpCallToolAsync(session, request, cancellationToken),
+            ListToolsHandler = (_, _) => ValueTask.FromResult(listTools),
+            CallToolHandler = (request, cancellationToken) => HandleMcpCallToolAsync(routeContext, request, cancellationToken),
         };
 
         return Task.CompletedTask;
     }
 
     private async ValueTask<CallToolResult> HandleMcpCallToolAsync(
-        RegisteredSession session,
+        McpRouteContext routeContext,
         RequestContext<CallToolRequestParams> request,
         CancellationToken ct)
     {
@@ -486,31 +556,69 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         IReadOnlyDictionary<string, JsonElement>? arguments = request.Params!.Arguments is { } args
             ? (IReadOnlyDictionary<string, JsonElement>)args
             : null;
-        McpToolCallResult? result = await WorkerToolPackDispatcher.ExecuteAuthorizedToolAsync(
-            session.Registration,
-            session.Packs,
-            session.CustomTools,
-            toolName,
-            arguments,
-            _artifactStore,
-            _collaborationHandler,
-            _subagentHandler,
-            _humanGateHandler,
-            _behaviorHandler,
-            GetStatus,
-            ct).ConfigureAwait(false);
+        RegisteredSession session = routeContext.Session;
+        McpToolCallResult? result = routeContext.CustomServer is { } customServer
+            ? await WorkerToolPackDispatcher.ExecuteCustomServerToolAsync(
+                session.Registration,
+                customServer.Tools,
+                toolName,
+                arguments,
+                ct).ConfigureAwait(false)
+            : await WorkerToolPackDispatcher.ExecuteAuthorizedToolAsync(
+                session.Registration,
+                session.Packs,
+                session.CustomTools,
+                toolName,
+                arguments,
+                _artifactStore,
+                _collaborationHandler,
+                _subagentHandler,
+                _humanGateHandler,
+                _behaviorHandler,
+                GetStatus,
+                ct).ConfigureAwait(false);
 
         if (result is null)
         {
+            string scope = routeContext.CustomServer is null ? "session" : "custom server";
             throw new McpProtocolException(
-                $"Tool '{toolName}' is not available for this session.",
+                $"Tool '{toolName}' is not available for this {scope}.",
                 McpErrorCode.MethodNotFound);
+        }
+
+        return ToProtocolCallToolResult(result);
+    }
+
+    private static CallToolResult ToProtocolCallToolResult(McpToolCallResult result)
+    {
+        if (result.Blocks is not { Count: > 0 } blocks)
+        {
+            return new CallToolResult
+            {
+                IsError = result.IsError,
+                Content = [new TextContentBlock { Text = result.Content }],
+            };
+        }
+
+        ContentBlock[] content = new ContentBlock[blocks.Count];
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            McpContentBlock block = blocks[i];
+            content[i] = block.Kind switch
+            {
+                McpContentKind.Image => new ImageContentBlock
+                {
+                    Data = Encoding.UTF8.GetBytes(block.Base64Data ?? string.Empty),
+                    MimeType = block.MimeType ?? string.Empty,
+                },
+                _ => new TextContentBlock { Text = block.Text ?? string.Empty },
+            };
         }
 
         return new CallToolResult
         {
             IsError = result.IsError,
-            Content = [new TextContentBlock { Text = result.Content }],
+            Content = content,
         };
     }
 
@@ -536,17 +644,21 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     private bool TryAuthenticateByPath(
         HttpContext context,
         string path,
-        [NotNullWhen(true)] out RegisteredSession? session)
+        string prefix,
+        [NotNullWhen(true)] out RegisteredSession? session,
+        out ReadOnlySpan<char> remainingPath)
     {
         if (!IsValidLoopbackHost(context.Request.Host))
         {
             session = null;
+            remainingPath = default;
             return false;
         }
 
-        ReadOnlySpan<char> afterPrefix = path.AsSpan(McpPathPrefix.Length);
+        ReadOnlySpan<char> afterPrefix = path.AsSpan(prefix.Length);
         int slashIndex = afterPrefix.IndexOf('/');
         ReadOnlySpan<char> tokenSpan = slashIndex >= 0 ? afterPrefix[..slashIndex] : afterPrefix;
+        remainingPath = slashIndex >= 0 ? afterPrefix[(slashIndex + 1)..] : default;
         if (!tokenSpan.IsEmpty && _sessions.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(tokenSpan, out session))
         {
             return true;
@@ -554,6 +666,29 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
 
         session = null;
         return false;
+    }
+
+    private static bool TryResolveCustomServer(
+        RegisteredSession session,
+        ReadOnlySpan<char> remainingPath,
+        [NotNullWhen(true)] out RegisteredCustomServer? customServer)
+    {
+        if (remainingPath.IsEmpty)
+        {
+            customServer = null;
+            return false;
+        }
+
+        int slashIndex = remainingPath.IndexOf('/');
+        ReadOnlySpan<char> rawServerSpan = slashIndex >= 0 ? remainingPath[..slashIndex] : remainingPath;
+        if (rawServerSpan.IsEmpty)
+        {
+            customServer = null;
+            return false;
+        }
+
+        string serverName = Uri.UnescapeDataString(rawServerSpan.ToString());
+        return session.CustomServers.TryGetValue(serverName, out customServer);
     }
 
     private bool TryAuthenticate(HttpContext context, [NotNullWhen(true)] out RegisteredSession? session)
@@ -630,17 +765,31 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
         }
     }
 
+    private sealed record McpRouteContext(
+        RegisteredSession Session,
+        RegisteredCustomServer? CustomServer);
+
+    private sealed class RegisteredCustomServer(
+        Dictionary<string, ICustomMcpTool> tools,
+        ListToolsResult listToolsResult)
+    {
+        public Dictionary<string, ICustomMcpTool> Tools { get; } = tools;
+        public ListToolsResult ListToolsResult { get; } = listToolsResult;
+    }
+
     private sealed class RegisteredSession(
         SessionCapabilityRegistration registration,
         HashSet<string> packs,
         Dictionary<string, ICustomMcpTool> customTools,
         Dictionary<string, McpGatewayUpstream> upstreams,
+        Dictionary<string, RegisteredCustomServer> customServers,
         ListToolsResult listToolsResult)
     {
         public SessionCapabilityRegistration Registration { get; } = registration;
         public HashSet<string> Packs { get; } = packs;
         public Dictionary<string, ICustomMcpTool> CustomTools { get; } = customTools;
         public Dictionary<string, McpGatewayUpstream> Upstreams { get; } = upstreams;
+        public Dictionary<string, RegisteredCustomServer> CustomServers { get; } = customServers;
         public ListToolsResult ListToolsResult { get; } = listToolsResult;
     }
 }

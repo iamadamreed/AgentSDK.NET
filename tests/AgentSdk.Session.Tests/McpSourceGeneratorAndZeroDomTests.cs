@@ -43,6 +43,9 @@ public sealed partial class McpSourceGeneratorAndZeroDomTests
             ("McpStatusSnapshot", JsonSerializer.Serialize(new McpStatusSnapshot(true, WorkerMcpServer.ProtocolVersion, 2, ["gh"]), McpJsonContext.Default.McpStatusSnapshot)),
             ("McpToolDefinition", JsonSerializer.Serialize(new McpToolDefinition("t", "desc", "{}"), McpJsonContext.Default.McpToolDefinition)),
             ("McpToolCallResult", JsonSerializer.Serialize(new McpToolCallResult("ok", IsError: false), McpJsonContext.Default.McpToolCallResult)),
+            ("McpContentBlock.Text", JsonSerializer.Serialize(McpContentBlock.FromText("hi"), McpJsonContext.Default.McpContentBlock)),
+            ("McpContentBlock.Image", JsonSerializer.Serialize(McpContentBlock.FromImage([1, 2, 3], "image/png"), McpJsonContext.Default.McpContentBlock)),
+            ("McpToolCallResult.WithBlocks", JsonSerializer.Serialize(McpToolCallResult.Image([1, 2, 3], "image/png", captionText: "preview"), McpJsonContext.Default.McpToolCallResult)),
             ("WriteArtifactResult", JsonSerializer.Serialize(new WriteArtifactResult("art-1", 99, "deadbeef"), McpJsonContext.Default.WriteArtifactResult)),
             ("ReadArtifactResult", JsonSerializer.Serialize(new ReadArtifactResult("body", "text/plain", "deadbeef"), McpJsonContext.Default.ReadArtifactResult)),
             ("ArtifactListItem", JsonSerializer.Serialize(artifactItem, McpJsonContext.Default.ArtifactListItem)),
@@ -190,6 +193,33 @@ public sealed partial class McpSourceGeneratorAndZeroDomTests
     }
 
     [Test]
+    public async Task Generated_Custom_Tool_Annotations_Emit_Static_Metadata_Only_When_Specified()
+    {
+        IReadOnlyList<ICustomMcpTool> tools = AnnotatedToolPack.CreateCustomTools();
+        await Assert.That(tools.Count).IsEqualTo(3);
+
+        ICustomMcpTool full = tools.Single(static t => string.Equals(t.Name, "inspect_state", StringComparison.Ordinal));
+        await Assert.That(full.Annotations).IsNotNull();
+        await Assert.That(ReferenceEquals(full.Annotations, full.Annotations)).IsTrue();
+        await Assert.That(full.Annotations!.Title).IsEqualTo("Inspect State");
+        await Assert.That(full.Annotations.ReadOnlyHint).IsTrue();
+        await Assert.That(full.Annotations.DestructiveHint).IsFalse();
+        await Assert.That(full.Annotations.IdempotentHint).IsTrue();
+        await Assert.That(full.Annotations.OpenWorldHint).IsFalse();
+
+        ICustomMcpTool partial = tools.Single(static t => string.Equals(t.Name, "write_state", StringComparison.Ordinal));
+        await Assert.That(partial.Annotations).IsNotNull();
+        await Assert.That(partial.Annotations!.Title).IsNull();
+        await Assert.That(partial.Annotations.ReadOnlyHint).IsFalse();
+        await Assert.That(partial.Annotations.DestructiveHint).IsNull();
+        await Assert.That(partial.Annotations.IdempotentHint).IsNull();
+        await Assert.That(partial.Annotations.OpenWorldHint).IsNull();
+
+        ICustomMcpTool none = tools.Single(static t => string.Equals(t.Name, "plain_op", StringComparison.Ordinal));
+        await Assert.That(none.Annotations).IsNull();
+    }
+
+    [Test]
     public async Task SourceGenerator_Emits_AGMCP001_AGMCP002_AGMCP003()
     {
         ImmutableArray<Diagnostic> d1 = RunGenerator(
@@ -278,5 +308,25 @@ public sealed partial class McpSourceGeneratorAndZeroDomTests
             int total = raw * (scale ?? 1);
             return Task.FromResult(McpToolCallResult.Text($"{sessionId.Value}:{mode}:{total}:{verbose}"));
         }
+    }
+
+    [GeneratedMcpToolPack]
+    public static partial class AnnotatedToolPack
+    {
+        [McpTool(
+            "inspect_state",
+            "Reads current state.",
+            Title = "Inspect State",
+            ReadOnlyHint = true,
+            DestructiveHint = false,
+            IdempotentHint = true,
+            OpenWorldHint = false)]
+        public static McpToolCallResult InspectState() => McpToolCallResult.Text("ok");
+
+        [McpTool("write_state", "Mutates state.", ReadOnlyHint = false)]
+        public static McpToolCallResult WriteState() => McpToolCallResult.Text("written");
+
+        [McpTool("plain_op", "No annotations.")]
+        public static McpToolCallResult PlainOp() => McpToolCallResult.Text("plain");
     }
 }

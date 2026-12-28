@@ -50,7 +50,8 @@ namespace AgentSdk.Extensions.AI;
 /// <see cref="ChatFinishReason.Stop"/>; <see cref="TurnOutcome.MaxTurns"/>,
 /// <see cref="TurnOutcome.BudgetExceeded"/>, and <see cref="TurnOutcome.QuotaLimit"/> map to
 /// <see cref="ChatFinishReason.Length"/>; <see cref="TurnOutcome.Yielded"/> maps to
-/// <see cref="ChatFinishReason.ToolCalls"/>; other outcomes yield <see langword="null"/>.
+/// <see cref="ChatFinishReason.ToolCalls"/>; <see cref="TurnOutcome.Refusal"/> maps to
+/// <see cref="ChatFinishReason.ContentFilter"/>; other outcomes yield <see langword="null"/>.
 /// Token counts in <see cref="UsageDetails"/> are clamped/saturated to <see cref="long"/>.
 /// </para>
 /// <para>
@@ -457,14 +458,7 @@ public sealed class AgentClientChatClient : IChatClient
         switch (agentEvent)
         {
             case ContentDeltaEvent delta:
-                streamedItemIds.Record(delta.ItemId);
-                return new ChatResponseUpdate(ChatRole.Assistant, delta.DeltaText)
-                {
-                    ConversationId = delta.SessionId.Value,
-                    MessageId = delta.ItemId,
-                    ModelId = modelId,
-                    CreatedAt = delta.SourceTimestampUtc,
-                };
+                return MapContentDelta(delta, modelId, ref streamedItemIds);
 
             case TranscriptItemEvent item when item.IsCompleted:
                 return MapTranscriptItem(item, modelId, in streamedItemIds);
@@ -502,6 +496,42 @@ public sealed class AgentClientChatClient : IChatClient
         }
     }
 
+    private static ChatResponseUpdate? MapContentDelta(
+        ContentDeltaEvent delta,
+        string? modelId,
+        ref StreamedItemTracker streamedItemIds)
+    {
+        if (delta.ParentToolUseId is not null)
+        {
+            return null;
+        }
+
+        if (delta.Kind == ContentDeltaKind.Text)
+        {
+            streamedItemIds.Record(delta.ItemId);
+            return new ChatResponseUpdate(ChatRole.Assistant, delta.DeltaText)
+            {
+                ConversationId = delta.SessionId.Value,
+                MessageId = delta.ItemId,
+                ModelId = modelId,
+                CreatedAt = delta.SourceTimestampUtc,
+            };
+        }
+
+        if (delta.Kind == ContentDeltaKind.Thinking)
+        {
+            return new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent(delta.DeltaText)])
+            {
+                ConversationId = delta.SessionId.Value,
+                MessageId = delta.ItemId,
+                ModelId = modelId,
+                CreatedAt = delta.SourceTimestampUtc,
+            };
+        }
+
+        return null;
+    }
+
     private static ChatResponseUpdate? MapTranscriptItem(
         TranscriptItemEvent item,
         string? modelId,
@@ -509,7 +539,7 @@ public sealed class AgentClientChatClient : IChatClient
     {
         AIContent? content = item.Kind switch
         {
-            "assistant_text" when !streamedItemIds.Contains(item.ItemId) && !string.IsNullOrEmpty(item.Text)
+            "assistant_text" when item.ParentToolUseId is null && !streamedItemIds.Contains(item.ItemId) && !string.IsNullOrEmpty(item.Text)
                 => new TextContent(item.Text),
             "thinking" when !string.IsNullOrEmpty(item.Text)
                 => new TextReasoningContent(item.Text),
@@ -590,6 +620,7 @@ public sealed class AgentClientChatClient : IChatClient
             TurnOutcome.Success => ChatFinishReason.Stop,
             TurnOutcome.MaxTurns or TurnOutcome.BudgetExceeded or TurnOutcome.QuotaLimit => ChatFinishReason.Length,
             TurnOutcome.Yielded => ChatFinishReason.ToolCalls,
+            TurnOutcome.Refusal => ChatFinishReason.ContentFilter,
             _ => null,
         };
     }

@@ -37,6 +37,12 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         SupportsWarmMultiTurn: true)
     {
         SupportsConcurrentOAuthAccounts = true,
+        SupportsMcpImageResults = true,
+        SupportsCliTurnLimit = false,
+        SupportsCliBudgetLimit = false,
+        SupportsExplicitToolSet = false,
+        SupportsFallbackModel = false,
+        SupportsProviderSettings = false,
     };
 
     private const string ForceFileTokenStorageEnvVar = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";

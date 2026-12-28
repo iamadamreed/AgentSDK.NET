@@ -58,6 +58,7 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
             ["run_terminal_command"] = CanonicalToolKind.ShellExec,
             ["terminal"] = CanonicalToolKind.ShellExec,
             ["use_tool"] = CanonicalToolKind.McpTool,
+            ["search_tool"] = CanonicalToolKind.ToolDiscovery,
             ["web_fetch"] = CanonicalToolKind.WebFetch,
             ["webfetch"] = CanonicalToolKind.WebFetch,
             ["x_thread_fetch"] = CanonicalToolKind.WebFetch,
@@ -150,7 +151,24 @@ public sealed class GrokHarnessConnection : AcpHarnessConnectionBase
             return CanonicalToolKind.McpTool;
         }
 
+        if (string.Equals(xaiToolName, "search_tool", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(GetXaiToolProperty(toolCall, "kind"u8), "search_tool", StringComparison.OrdinalIgnoreCase))
+        {
+            return CanonicalToolKind.ToolDiscovery;
+        }
+
         return base.ClassifyPermissionToolCall(toolCall, rawToolName);
+    }
+
+    /// <inheritdoc />
+    protected override IReadOnlyList<KeyValuePair<string, string>> GetInitialSessionConfigOptions(HarnessStartSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        // Prevents Grok's campaign-driven session/new default (such as grok-4.7) from hijacking --model.
+        return string.IsNullOrWhiteSpace(spec.Model)
+            ? []
+            : [new KeyValuePair<string, string>("model", spec.Model)];
     }
 
     /// <summary>

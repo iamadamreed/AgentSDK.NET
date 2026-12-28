@@ -64,6 +64,8 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly IAccountCredentialStore? _accountCredentialStore;
     private readonly IOAuthRefreshCoordinator? _oauthRefreshCoordinator;
     private readonly IAccountPool? _accountPool;
+    private readonly IReadOnlyList<NamedCustomMcpServer> _defaultCustomMcpServers;
+    private readonly Func<SessionId, AgentSessionOptions, IReadOnlyList<NamedCustomMcpServer>>? _customMcpServersFactory;
     private readonly bool _allowAccountSwitchOnResume;
     private readonly bool _allowPreOutputAccountFailover;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
@@ -103,6 +105,8 @@ public sealed class DirectAgentClient : IAgentClient
                 ? new SingleFlightOAuthRefreshCoordinator(credentialStore)
                 : null);
         _accountPool = options.AccountPool;
+        _defaultCustomMcpServers = options.DefaultCustomMcpServers;
+        _customMcpServersFactory = options.CustomMcpServersFactory;
         _allowAccountSwitchOnResume = options.AllowAccountSwitchOnResume;
         _allowPreOutputAccountFailover = options.AllowPreOutputAccountFailover;
 
@@ -136,10 +140,26 @@ public sealed class DirectAgentClient : IAgentClient
             timeProvider: _timeProvider);
     }
 
+#pragma warning disable RS0026 // Unshipped API: interface overload delegates to the custom-server overload.
     /// <inheritdoc />
+    public Task<IAgentSession> CreateSessionAsync(
+        AgentSessionOptions options,
+        CancellationToken ct = default) =>
+        CreateSessionAsync(options, customMcpServers: null, ct);
+
+    /// <summary>
+    /// Creates a new agent session with optional per-session named custom MCP servers exposed via
+    /// <c>/mcp-custom/{token}/{serverName}</c>.
+    /// </summary>
+    /// <param name="options">Session creation options.</param>
+    /// <param name="customMcpServers">Optional per-session named custom MCP servers.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The created session handle.</returns>
     public async Task<IAgentSession> CreateSessionAsync(
         AgentSessionOptions options,
+        IReadOnlyList<NamedCustomMcpServer>? customMcpServers,
         CancellationToken ct = default)
+#pragma warning restore RS0026
     {
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -161,14 +181,17 @@ public sealed class DirectAgentClient : IAgentClient
         ReasoningEffort? effort = options.EffortOverride ?? package.Model.Effort;
         string systemPrompt = options.SystemPromptOverride ?? package.SystemPrompt;
 
+        List<NamedCustomMcpServer> mergedCustomServers = MergeCustomMcpServers(sessionId, options, customMcpServers);
         (SessionMcpBinding? mcpBinding, List<McpServerConfig> mcpConfigs, Dictionary<string, Uri> gatewayEndpoints) =
-            await BindMcpServerAsync(sessionId, options.RunId, package, ct).ConfigureAwait(false);
+            await BindMcpServerAsync(sessionId, options.RunId, package, mergedCustomServers, ct).ConfigureAwait(false);
 
+        List<string> additionalMcpNames = BuildAdditionalMcpServerNames(mcpBinding, mergedCustomServers);
         BundleMaterializationResult materialized = await MaterializeBundleAsync(
             provider,
             package,
             configDir,
             gatewayEndpoints,
+            additionalMcpNames,
             ct).ConfigureAwait(false);
 
         mcpConfigs.AddRange(materialized.McpServers);
@@ -243,7 +266,7 @@ public sealed class DirectAgentClient : IAgentClient
         List<McpServerConfig> mcpConfigs)
     {
         CompiledToolPermissionPolicy permissionPolicy = new(
-            package.Tools,
+            ResolveEffectiveToolPolicy(package),
             workingDir,
             _toolPolicyCompiler,
             initialSnapshot.Provider);
@@ -270,6 +293,7 @@ public sealed class DirectAgentClient : IAgentClient
             AllowAccountSwitchOnResume = options.AllowAccountSwitchOnResume || _allowAccountSwitchOnResume,
             AllowPreOutputAccountFailover = options.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
             Bundle = materialized.Bundle,
+            DisableBackgroundTasks = options.DisableBackgroundTasks,
             AllowedTools = materialized.ToolPolicy.AllowedTools,
             DisallowedTools = materialized.ToolPolicy.DisallowedTools,
             McpServers = mcpConfigs,
@@ -277,6 +301,13 @@ public sealed class DirectAgentClient : IAgentClient
             IdleSleepTimeout = options.IdleSleepTimeout ?? _defaultIdleSleepTimeout,
             MaxTurns = options.MaxTurns ?? package.Budgets.MaxTurns,
             MaxCostUsd = options.MaxCostUsd ?? package.Budgets.MaxCostUsd,
+            FallbackModel = options.FallbackModel,
+            CliMaxTurns = options.CliMaxTurns,
+            CliMaxBudgetUsd = options.CliMaxBudgetUsd,
+            ExplicitToolSet = options.ExplicitToolSet,
+            AdditionalPathDirectories = options.AdditionalPathDirectories,
+            ExtraEnvironment = options.ExtraEnvironment,
+            ProviderSettingsJson = options.ProviderSettingsJson,
             TimeProvider = _timeProvider,
             CrashLoopBreaker = _crashLoopBreaker,
             AdmissionController = _admissionController,
@@ -336,6 +367,7 @@ public sealed class DirectAgentClient : IAgentClient
                 package,
                 configDir,
                 new Dictionary<string, Uri>(StringComparer.Ordinal),
+                [],
                 ct).ConfigureAwait(false);
         }
 
@@ -563,11 +595,71 @@ public sealed class DirectAgentClient : IAgentClient
         throw new InvalidOperationException("No harness drivers are registered on DirectAgentClient.");
     }
 
+    private List<NamedCustomMcpServer> MergeCustomMcpServers(
+        SessionId sessionId,
+        AgentSessionOptions options,
+        IReadOnlyList<NamedCustomMcpServer>? perCallServers)
+    {
+        List<NamedCustomMcpServer> merged = [];
+        if (_defaultCustomMcpServers.Count > 0)
+        {
+            merged.AddRange(_defaultCustomMcpServers);
+        }
+
+        if (_customMcpServersFactory is not null)
+        {
+            IReadOnlyList<NamedCustomMcpServer> factoryServers = _customMcpServersFactory(sessionId, options);
+            if (factoryServers.Count > 0)
+            {
+                merged.AddRange(factoryServers);
+            }
+        }
+
+        if (perCallServers is { Count: > 0 })
+        {
+            merged.AddRange(perCallServers);
+        }
+
+        return merged;
+    }
+
+    private static ToolPolicySpec ResolveEffectiveToolPolicy(AgentPackage package)
+    {
+        ToolPolicySpec policy = package.Tools;
+        if (package.Skills.Count > 0
+            && !policy.Denied.Contains(ToolCapability.SkillInvoke)
+            && !policy.Allowed.Contains(ToolCapability.SkillInvoke))
+        {
+            return policy with { Allowed = [.. policy.Allowed, ToolCapability.SkillInvoke] };
+        }
+
+        return policy;
+    }
+
+    private static List<string> BuildAdditionalMcpServerNames(
+        SessionMcpBinding? mcpBinding,
+        List<NamedCustomMcpServer> customServers)
+    {
+        if (mcpBinding is null)
+        {
+            return [];
+        }
+
+        List<string> names = new(1 + customServers.Count) { "agentsdk-worker" };
+        foreach (NamedCustomMcpServer server in customServers)
+        {
+            names.Add(server.Name);
+        }
+
+        return names;
+    }
+
     private async Task<(SessionMcpBinding? Binding, List<McpServerConfig> McpConfigs, Dictionary<string, Uri> GatewayEndpoints)>
         BindMcpServerAsync(
             SessionId sessionId,
             RunId? runId,
             AgentPackage package,
+            IReadOnlyList<NamedCustomMcpServer> customServers,
             CancellationToken ct)
     {
         List<McpServerConfig> mcpConfigs = [];
@@ -589,6 +681,7 @@ public sealed class DirectAgentClient : IAgentClient
             RunId = runId,
             AgentSlug = package.Slug,
             GrantedToolPacks = toolPacks,
+            CustomServers = customServers,
             ArtifactStore = _artifactStore,
             CollaborationHandler = _collaborationHandler,
             HumanGateHandler = _yieldHandler,
@@ -602,6 +695,17 @@ public sealed class DirectAgentClient : IAgentClient
             Transport = McpTransportKind.StreamableHttp,
             Endpoint = binding.WorkerMcpUri,
         });
+
+        foreach (NamedCustomMcpServer server in customServers)
+        {
+            mcpConfigs.Add(new McpServerConfig
+            {
+                Name = server.Name,
+                Transport = McpTransportKind.StreamableHttp,
+                Endpoint = binding.CustomServerUris[server.Name],
+                AlwaysLoad = server.AlwaysLoad,
+            });
+        }
 
         foreach (KeyValuePair<string, Uri> kvp in binding.GatewayUris)
         {
@@ -708,6 +812,7 @@ public sealed class DirectAgentClient : IAgentClient
         AgentPackage package,
         string configDir,
         IReadOnlyDictionary<string, Uri> gatewayEndpoints,
+        IReadOnlyList<string> additionalMcpServerNames,
         CancellationToken ct)
     {
         List<SkillPackage> skills = [];
@@ -749,6 +854,7 @@ public sealed class DirectAgentClient : IAgentClient
                 McpServers = mcpServers,
                 Subagents = subagents,
                 GatewayEndpoints = gatewayEndpoints,
+                AdditionalMcpServerNames = additionalMcpServerNames,
                 ConfigDirectory = configDir,
             },
             ct).ConfigureAwait(false);

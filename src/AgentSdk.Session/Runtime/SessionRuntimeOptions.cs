@@ -154,6 +154,28 @@ public sealed record SessionRuntimeOptions
     /// <summary>Gets the optional maximum USD spend budget.</summary>
     public decimal? MaxCostUsd { get; init; }
 
+    /// <summary>Gets an optional fallback model identifier forwarded to supporting harness drivers.</summary>
+    public string? FallbackModel { get; init; }
+
+    /// <summary>Gets an optional per-turn CLI turn limit forwarded to supporting harness drivers.</summary>
+    public int? CliMaxTurns { get; init; }
+
+    /// <summary>Gets an optional per-turn CLI USD budget cap forwarded to supporting harness drivers.</summary>
+    public decimal? CliMaxBudgetUsd { get; init; }
+
+    /// <summary>Gets an optional explicit built-in tool list (<c>null</c> = driver default; empty = strip all built-ins).</summary>
+    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+
+    /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c>.</summary>
+    public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
+
+    /// <summary>Gets optional non-secret environment variables overlaid onto the isolated child environment.</summary>
+    public IReadOnlyDictionary<string, string> ExtraEnvironment { get; init; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Gets optional provider-specific settings JSON staged at launch.</summary>
+    public string? ProviderSettingsJson { get; init; }
+
     /// <summary>Gets the time provider used for timestamps and idle sleep timers.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;
 

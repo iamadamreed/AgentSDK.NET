@@ -477,4 +477,54 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
 
         return (root.GetProperty("id").GetInt64(), parameters.GetProperty("value").GetString());
     }
+
+    [Test]
+    public async Task StaticCapabilities_Reports_Expected_New_Parity_Flags()
+    {
+        using TempSandbox sandbox = new();
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
+
+        await Assert.That(driver.StaticCapabilities.SupportsMcpImageResults).IsTrue();
+        await Assert.That(driver.StaticCapabilities.SupportsCliTurnLimit).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsCliBudgetLimit).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsExplicitToolSet).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsFallbackModel).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsProviderSettings).IsFalse();
+    }
+
+    [Test]
+    public async Task SessionNew_Emits_EagerMcpServers_Meta_For_AlwaysLoad_Servers()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider time = new(BaseTime);
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, time);
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with
+        {
+            McpServers =
+            [
+                new McpServerConfig { Name = "topics", Transport = McpTransportKind.StreamableHttp, Endpoint = new Uri("http://127.0.0.1:9001/mcp"), AlwaysLoad = true },
+                new McpServerConfig { Name = "lazy", Transport = McpTransportKind.StreamableHttp, Endpoint = new Uri("http://127.0.0.1:9002/mcp"), AlwaysLoad = false },
+                new McpServerConfig { Name = "channel", Transport = McpTransportKind.StreamableHttp, Endpoint = new Uri("http://127.0.0.1:9003/mcp"), AlwaysLoad = true },
+            ],
+        };
+
+        RecordingLineWriter stdin = new();
+        IHarnessConnection connection = await driver.OpenConnectionAsync(
+            spec,
+            stdin,
+            new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true)))).ConfigureAwait(false);
+        ulong line = 0;
+        long initId = ReadJsonRpcId(stdin.Frames[0]);
+        await connection.OnLineAsync(
+            ++line,
+            Encoding.UTF8.GetBytes($$"""{"jsonrpc":"2.0","id":{{initId}},"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true,"mcpCapabilities":{"http":true} } } }"""),
+            time.GetUtcNow()).ConfigureAwait(false);
+
+        using JsonDocument doc = JsonDocument.Parse(stdin.Frames[^1]);
+        JsonElement eager = doc.RootElement.GetProperty("params").GetProperty("_meta").GetProperty("antigravity").GetProperty("eagerMcpServers");
+        string[] names = [.. eager.EnumerateArray().Select(static e => e.GetString()!)];
+        await Assert.That(names).IsEquivalentTo(ExpectedEagerServers);
+    }
+
+    private static readonly string[] ExpectedEagerServers = ["channel", "topics"];
 }

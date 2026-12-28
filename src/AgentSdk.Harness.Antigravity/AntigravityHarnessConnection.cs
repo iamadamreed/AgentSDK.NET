@@ -95,8 +95,9 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase
         ArgumentNullException.ThrowIfNull(writer);
         ArgumentNullException.ThrowIfNull(spec);
 
-        // Live-verified on agy 1.6.3: systemPrompt.append is additive on session/resume and session/fork.
-        if (spec.Mode != StartMode.New || string.IsNullOrWhiteSpace(spec.SystemPromptSnapshot))
+        bool includeSystemPrompt = spec.Mode == StartMode.New && !string.IsNullOrWhiteSpace(spec.SystemPromptSnapshot);
+        string[] eagerServers = GetEagerMcpServerNames(spec.McpServers);
+        if (!includeSystemPrompt && eagerServers.Length == 0)
         {
             return;
         }
@@ -105,12 +106,47 @@ public sealed class AntigravityHarnessConnection : AcpHarnessConnectionBase
         writer.WriteStartObject();
         writer.WritePropertyName("antigravity"u8);
         writer.WriteStartObject();
-        writer.WritePropertyName("systemPrompt"u8);
-        writer.WriteStartObject();
-        writer.WriteString("append"u8, spec.SystemPromptSnapshot);
+        if (includeSystemPrompt)
+        {
+            writer.WritePropertyName("systemPrompt"u8);
+            writer.WriteStartObject();
+            writer.WriteString("append"u8, spec.SystemPromptSnapshot);
+            writer.WriteEndObject();
+        }
+
+        if (eagerServers.Length > 0)
+        {
+            writer.WritePropertyName("eagerMcpServers"u8);
+            writer.WriteStartArray();
+            foreach (string serverName in eagerServers)
+            {
+                writer.WriteStringValue(serverName);
+            }
+
+            writer.WriteEndArray();
+        }
+
         writer.WriteEndObject();
         writer.WriteEndObject();
-        writer.WriteEndObject();
+    }
+
+    private static string[] GetEagerMcpServerNames(IReadOnlyList<McpServerConfig> servers)
+    {
+        if (servers.Count == 0)
+        {
+            return [];
+        }
+
+        SortedSet<string> names = new(StringComparer.Ordinal);
+        foreach (McpServerConfig server in servers)
+        {
+            if (server.AlwaysLoad && !string.IsNullOrWhiteSpace(server.Name))
+            {
+                names.Add(server.Name);
+            }
+        }
+
+        return names.Count == 0 ? [] : [.. names];
     }
 
     /// <inheritdoc />

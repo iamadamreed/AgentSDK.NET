@@ -35,4 +35,7 @@ public sealed record BundleMaterializationRequest
 
     /// <summary>Gets optional delegated subagent definitions compiled into the bundle.</summary>
     public IReadOnlyList<AgentPackage> Subagents { get; init; } = [];
+
+    /// <summary>Gets optional additional MCP server names (for example worker or per-session custom servers) included in tool policy compilation.</summary>
+    public IReadOnlyList<string> AdditionalMcpServerNames { get; init; } = [];
 }

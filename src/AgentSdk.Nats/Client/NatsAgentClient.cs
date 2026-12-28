@@ -253,6 +253,14 @@ public sealed class NatsAgentClient : IAgentClient
         ParentSessionId = options.ParentSessionId?.Value,
         Depth = options.Depth,
         ClientId = clientId,
+        FallbackModel = options.FallbackModel,
+        CliMaxTurns = options.CliMaxTurns,
+        CliMaxBudgetUsd = options.CliMaxBudgetUsd,
+        ExplicitToolSet = options.ExplicitToolSet,
+        AdditionalPathDirectories = options.AdditionalPathDirectories.Count > 0 ? options.AdditionalPathDirectories : null,
+        ExtraEnvironment = options.ExtraEnvironment.Count > 0 ? options.ExtraEnvironment : null,
+        DisableBackgroundTasks = options.DisableBackgroundTasks,
+        ProviderSettingsJson = options.ProviderSettingsJson,
     };
 
     internal static WorkerId? SelectMatchingWorker(

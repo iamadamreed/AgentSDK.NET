@@ -258,21 +258,38 @@ internal static class ProtoPrimitives
         return SessionState.Unspecified;
     }
 
-    // Wire enum values 0..8 match AgentSdk.Abstractions.Events.TurnOutcome identically.
+    // Wire enum values 0..9 match AgentSdk.Abstractions.Events.TurnOutcome identically.
     internal static TurnOutcomeProto ToTurnOutcomeProto(TurnOutcome value) =>
-        (uint)value <= (uint)TurnOutcome.ProcessExit
+        (uint)value <= (uint)TurnOutcome.Refusal
             ? (TurnOutcomeProto)value
             : throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported TurnOutcome value.");
 
     internal static TurnOutcome FromTurnOutcomeProto(TurnOutcomeProto value)
     {
-        if ((uint)value <= (uint)TurnOutcomeProto.ProcessExit)
+        if ((uint)value <= (uint)TurnOutcomeProto.Refusal)
         {
             return (TurnOutcome)value;
         }
 
         RecordUnknownEvent($"enum:TurnOutcomeProto:{(int)value}");
         return TurnOutcome.Unspecified;
+    }
+
+    // Wire enum values 0..2 match AgentSdk.Abstractions.Events.ContentDeltaKind identically.
+    internal static ContentDeltaKindProto ToContentDeltaKindProto(ContentDeltaKind value) =>
+        (uint)value <= (uint)ContentDeltaKind.ToolInputJson
+            ? (ContentDeltaKindProto)value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported ContentDeltaKind value.");
+
+    internal static ContentDeltaKind FromContentDeltaKindProto(ContentDeltaKindProto value)
+    {
+        if ((uint)value <= (uint)ContentDeltaKindProto.ToolInputJson)
+        {
+            return (ContentDeltaKind)value;
+        }
+
+        RecordUnknownEvent($"enum:ContentDeltaKindProto:{(int)value}");
+        return ContentDeltaKind.Text;
     }
 
     // Wire enum values 0..10 match AgentSdk.Abstractions.Hosting.ProcessExitReason identically.
@@ -461,6 +478,24 @@ internal static class ProtoPrimitives
     internal static int ComputeVarintFieldSize(int tagSize, ulong value) =>
         value == 0 ? 0 : tagSize + CodedOutputStream.ComputeUInt64Size(value);
 
+    internal static int ComputeOptionalInt32FieldSize(int tagSize, int? value) =>
+        value.HasValue ? tagSize + CodedOutputStream.ComputeInt32Size(value.Value) : 0;
+
+    internal static int ComputeOptionalInt64FieldSize(int tagSize, long? value) =>
+        value.HasValue ? tagSize + CodedOutputStream.ComputeInt64Size(value.Value) : 0;
+
+    internal static int ComputeRepeatedStringFieldSize(int tagSize, IReadOnlyList<string> values)
+    {
+        int total = 0;
+        for (int i = 0; i < values.Count; i++)
+        {
+            int bytes = GetUtf8ByteCount(values[i]);
+            total += tagSize + CodedOutputStream.ComputeLengthSize(bytes) + bytes;
+        }
+
+        return total;
+    }
+
     internal static int ComputeTimestampFieldSize(int tagSize, long utcTicks, int offsetMinutes, out int bodySize)
     {
         bodySize = ComputeTimestampSize(utcTicks, offsetMinutes);
@@ -509,6 +544,7 @@ internal static class ProtoPrimitives
         public readonly EventHeaderSizes Header;
         public readonly int ItemIdBytes;
         public readonly int DeltaTextBytes;
+        public readonly int ParentToolUseIdBytes;
         public readonly int PayloadSize;
         public readonly int TotalSize;
 
@@ -517,9 +553,12 @@ internal static class ProtoPrimitives
             Header = new EventHeaderSizes(value);
             ItemIdBytes = GetUtf8ByteCount(value.ItemId);
             DeltaTextBytes = GetUtf8ByteCount(value.DeltaText);
+            ParentToolUseIdBytes = GetUtf8ByteCount(value.ParentToolUseId);
             PayloadSize = ComputeStringFieldSize(1, ItemIdBytes)
                 + ComputeVarintFieldSize(1, value.ByteOffset)
-                + ComputeStringFieldSize(1, DeltaTextBytes);
+                + ComputeStringFieldSize(1, DeltaTextBytes)
+                + ComputeVarintFieldSize(1, (ulong)ToContentDeltaKindProto(value.Kind))
+                + ComputeOptionalStringFieldSize(1, value.ParentToolUseId, ParentToolUseIdBytes);
             TotalSize = Header.TotalSize + 1 + CodedOutputStream.ComputeLengthSize(PayloadSize) + PayloadSize;
         }
     }
@@ -532,6 +571,12 @@ internal static class ProtoPrimitives
         public readonly int PromptKeyBytes;
         public readonly int StopReasonBytes;
         public readonly int StructuredOutputJsonBytes;
+        public readonly int ResultTextBytes;
+        public readonly int RawSubtypeBytes;
+        public readonly int TerminalReasonBytes;
+        public readonly int ApiErrorTypeBytes;
+        public readonly int ApiErrorOriginBytes;
+        public readonly int ApiErrorBytes;
         public readonly long QuotaResetUtcTicks;
         public readonly int QuotaResetOffsetMinutes;
         public readonly int QuotaResetTsBodySize;
@@ -546,6 +591,12 @@ internal static class ProtoPrimitives
             PromptKeyBytes = GetUtf8ByteCount(value.PromptKey);
             StopReasonBytes = GetUtf8ByteCount(value.StopReason);
             StructuredOutputJsonBytes = GetUtf8ByteCount(value.StructuredOutputJson);
+            ResultTextBytes = GetUtf8ByteCount(value.ResultText);
+            RawSubtypeBytes = GetUtf8ByteCount(value.RawSubtype);
+            TerminalReasonBytes = GetUtf8ByteCount(value.TerminalReason);
+            ApiErrorTypeBytes = GetUtf8ByteCount(value.ApiErrorType);
+            ApiErrorOriginBytes = GetUtf8ByteCount(value.ApiErrorOrigin);
+            ApiErrorBytes = GetUtf8ByteCount(value.ApiError);
             HasQuotaReset = value.QuotaResetAtUtc.HasValue;
             if (value.QuotaResetAtUtc is { } reset)
             {
@@ -560,16 +611,30 @@ internal static class ProtoPrimitives
                 QuotaResetTsBodySize = 0;
             }
 
-            PayloadSize = ComputeStringFieldSize(1, TurnIdBytes)
-                + (value.IsCompleted ? 2 : 0)
-                + ComputeOptionalStringFieldSize(1, value.PromptKey, PromptKeyBytes)
-                + ComputeVarintFieldSize(1, (ulong)ToTurnOutcomeProto(value.Outcome))
-                + ComputeOptionalStringFieldSize(1, value.StopReason, StopReasonBytes)
-                + ComputeVarintFieldSize(1, unchecked((ulong)value.DurationMs))
-                + (HasQuotaReset ? 1 + CodedOutputStream.ComputeLengthSize(QuotaResetTsBodySize) + QuotaResetTsBodySize : 0)
-                + ComputeOptionalStringFieldSize(1, value.StructuredOutputJson, StructuredOutputJsonBytes);
+            PayloadSize = ComputeTurnPayloadSize(value, in this);
             TotalSize = Header.TotalSize + 1 + CodedOutputStream.ComputeLengthSize(PayloadSize) + PayloadSize;
         }
+
+        private static int ComputeTurnPayloadSize(TurnEvent value, in TurnEventSizes s) =>
+            ComputeStringFieldSize(1, s.TurnIdBytes)
+            + (value.IsCompleted ? 2 : 0)
+            + ComputeOptionalStringFieldSize(1, value.PromptKey, s.PromptKeyBytes)
+            + ComputeVarintFieldSize(1, (ulong)ToTurnOutcomeProto(value.Outcome))
+            + ComputeOptionalStringFieldSize(1, value.StopReason, s.StopReasonBytes)
+            + ComputeVarintFieldSize(1, unchecked((ulong)value.DurationMs))
+            + (s.HasQuotaReset ? 1 + CodedOutputStream.ComputeLengthSize(s.QuotaResetTsBodySize) + s.QuotaResetTsBodySize : 0)
+            + ComputeOptionalStringFieldSize(1, value.StructuredOutputJson, s.StructuredOutputJsonBytes)
+            + ComputeOptionalStringFieldSize(1, value.ResultText, s.ResultTextBytes)
+            + ComputeRepeatedStringFieldSize(1, value.Errors)
+            + ComputeOptionalInt32FieldSize(1, value.NumTurns)
+            + ComputeOptionalInt64FieldSize(1, value.DurationApiMs)
+            + ComputeOptionalStringFieldSize(1, value.RawSubtype, s.RawSubtypeBytes)
+            + ComputeOptionalStringFieldSize(1, value.TerminalReason, s.TerminalReasonBytes)
+            + ComputeOptionalInt32FieldSize(1, value.ApiErrorStatus)
+            + ComputeOptionalStringFieldSize(2, value.ApiErrorType, s.ApiErrorTypeBytes)
+            + ComputeOptionalStringFieldSize(2, value.ApiErrorOrigin, s.ApiErrorOriginBytes)
+            + ComputeOptionalStringFieldSize(2, value.ApiError, s.ApiErrorBytes)
+            + ComputeOptionalInt32FieldSize(2, value.SafetyStops);
     }
 
     internal static void WriteEventHeader(Span<byte> destination, ref int offset, AgentEvent value, in EventHeaderSizes sizes)
@@ -594,6 +659,8 @@ internal static class ProtoPrimitives
         WriteStringFieldSized(destination, ref offset, 0x0A, value.ItemId, sizes.ItemIdBytes);
         WriteUInt64Field(destination, ref offset, 0x10, value.ByteOffset);
         WriteStringFieldSized(destination, ref offset, 0x1A, value.DeltaText, sizes.DeltaTextBytes);
+        WriteUInt64Field(destination, ref offset, 0x20, (ulong)ToContentDeltaKindProto(value.Kind));
+        WriteOptionalStringFieldSized(destination, ref offset, 0x2A, value.ParentToolUseId, sizes.ParentToolUseIdBytes);
     }
 
     internal static void WriteTurnEventFast(Span<byte> destination, TurnEvent value, in TurnEventSizes sizes)
@@ -614,6 +681,27 @@ internal static class ProtoPrimitives
         }
 
         WriteOptionalStringFieldSized(destination, ref offset, 0x42, value.StructuredOutputJson, sizes.StructuredOutputJsonBytes);
+        WriteTurnExtendedFields(destination, ref offset, value, in sizes);
+    }
+
+    private static void WriteTurnExtendedFields(Span<byte> destination, ref int offset, TurnEvent value, in TurnEventSizes sizes)
+    {
+        WriteOptionalStringFieldSized(destination, ref offset, 0x4A, value.ResultText, sizes.ResultTextBytes);
+        for (int i = 0; i < value.Errors.Count; i++)
+        {
+            string err = value.Errors[i];
+            WriteRepeatedStringField(destination, ref offset, 0x52, err, GetUtf8ByteCount(err));
+        }
+
+        WriteOptionalInt32Field(destination, ref offset, 0x58, value.NumTurns);
+        WriteOptionalInt64Field(destination, ref offset, 0x60, value.DurationApiMs);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x6A, value.RawSubtype, sizes.RawSubtypeBytes);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x72, value.TerminalReason, sizes.TerminalReasonBytes);
+        WriteOptionalInt32Field(destination, ref offset, 0x78, value.ApiErrorStatus);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x82, 0x01, value.ApiErrorType, sizes.ApiErrorTypeBytes);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x8A, 0x01, value.ApiErrorOrigin, sizes.ApiErrorOriginBytes);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x92, 0x01, value.ApiError, sizes.ApiErrorBytes);
+        WriteOptionalInt32Field(destination, ref offset, 0x98, 0x01, value.SafetyStops);
     }
 
     internal static int FormatCostUtf8(decimal cost, Span<byte> buffer)
@@ -713,6 +801,57 @@ internal static class ProtoPrimitives
             Encoding.UTF8.GetBytes(value, destination.Slice(offset, utf8ByteCount));
             offset += utf8ByteCount;
         }
+    }
+
+    internal static void WriteOptionalStringFieldSized(Span<byte> destination, ref int offset, byte tag0, byte tag1, string? value, int utf8ByteCount)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        destination[offset++] = tag0;
+        destination[offset++] = tag1;
+        WriteVarint(destination, ref offset, (ulong)utf8ByteCount);
+        if (utf8ByteCount > 0)
+        {
+            Encoding.UTF8.GetBytes(value, destination.Slice(offset, utf8ByteCount));
+            offset += utf8ByteCount;
+        }
+    }
+
+    internal static void WriteOptionalInt32Field(Span<byte> destination, ref int offset, byte tag, int? value)
+    {
+        if (!value.HasValue)
+        {
+            return;
+        }
+
+        destination[offset++] = tag;
+        WriteVarint(destination, ref offset, unchecked((ulong)(long)value.Value));
+    }
+
+    internal static void WriteOptionalInt32Field(Span<byte> destination, ref int offset, byte tag0, byte tag1, int? value)
+    {
+        if (!value.HasValue)
+        {
+            return;
+        }
+
+        destination[offset++] = tag0;
+        destination[offset++] = tag1;
+        WriteVarint(destination, ref offset, unchecked((ulong)(long)value.Value));
+    }
+
+    internal static void WriteOptionalInt64Field(Span<byte> destination, ref int offset, byte tag, long? value)
+    {
+        if (!value.HasValue)
+        {
+            return;
+        }
+
+        destination[offset++] = tag;
+        WriteVarint(destination, ref offset, unchecked((ulong)value.Value));
     }
 
     internal static void WriteRepeatedStringField(Span<byte> destination, ref int offset, byte tag, string value, int utf8ByteCount)

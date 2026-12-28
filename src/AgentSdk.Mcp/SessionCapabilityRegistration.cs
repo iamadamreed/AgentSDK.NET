@@ -28,6 +28,9 @@ public sealed record SessionCapabilityRegistration
     /// <summary>Host-application custom tools available when <c>"custom"</c> is present in <see cref="GrantedToolPacks"/>.</summary>
     public IReadOnlyList<ICustomMcpTool> CustomTools { get; init; } = [];
 
+    /// <summary>Named per-session custom MCP servers exposed through <c>/mcp-custom/{token}/{serverName}</c>.</summary>
+    public IReadOnlyList<NamedCustomMcpServer> CustomServers { get; init; } = [];
+
     /// <summary>Optional per-session collaboration handler overriding the server-level handler.</summary>
     public ICollaborationBusHandler? CollaborationHandler { get; init; }
 

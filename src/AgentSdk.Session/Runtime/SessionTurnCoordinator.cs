@@ -140,7 +140,8 @@ internal sealed class SessionTurnCoordinator(
         TurnOutcome outcome,
         string? structuredOutputJson,
         IReadOnlyDictionary<string, PendingInteraction> pendingInteractions,
-        long? durationMsOverride = null)
+        long? durationMsOverride = null,
+        TurnEvent? completedEvent = null)
     {
         long durationMs = durationMsOverride is > 0
             ? durationMsOverride.Value
@@ -164,6 +165,18 @@ internal sealed class SessionTurnCoordinator(
             },
             DurationMs = durationMs,
             PendingInteractions = pendingInteractions.Count == 0 ? [] : [.. pendingInteractions.Values],
+            StopReason = completedEvent?.StopReason,
+            ResultText = completedEvent?.ResultText,
+            Errors = completedEvent?.Errors ?? [],
+            NumTurns = completedEvent?.NumTurns,
+            DurationApiMs = completedEvent?.DurationApiMs,
+            RawSubtype = completedEvent?.RawSubtype,
+            TerminalReason = completedEvent?.TerminalReason,
+            ApiErrorStatus = completedEvent?.ApiErrorStatus,
+            ApiErrorType = completedEvent?.ApiErrorType,
+            ApiErrorOrigin = completedEvent?.ApiErrorOrigin,
+            ApiError = completedEvent?.ApiError,
+            SafetyStops = completedEvent?.SafetyStops,
         };
     }
 

@@ -107,6 +107,8 @@ AgentSdk.Capabilities.Importers.ClaudeMarkdownImporter
 AgentSdk.Capabilities.Importers.ManifestPackageLoader
 AgentSdk.Capabilities.Materialization.BundleMaterializationRequest
 AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.<Clone>$() -> AgentSdk.Capabilities.Materialization.BundleMaterializationRequest!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.AdditionalMcpServerNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.AdditionalMcpServerNames.init -> void
 AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Agent.get -> AgentSdk.Capabilities.Agents.AgentPackage!
 AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.Agent.init -> void
 AgentSdk.Capabilities.Materialization.BundleMaterializationRequest.BundleMaterializationRequest() -> void
@@ -140,6 +142,8 @@ AgentSdk.Capabilities.Materialization.BundleMaterializer.MaterializeAsync(AgentS
 AgentSdk.Capabilities.Materialization.IBundleMaterializer
 AgentSdk.Capabilities.Materialization.IBundleMaterializer.MaterializeAsync(AgentSdk.Capabilities.Materialization.BundleMaterializationRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Capabilities.Materialization.BundleMaterializationResult!>!
 AgentSdk.Capabilities.Mcp.CanonicalMcpServer
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.AlwaysLoad.get -> bool
+AgentSdk.Capabilities.Mcp.CanonicalMcpServer.AlwaysLoad.init -> void
 AgentSdk.Capabilities.Mcp.CanonicalMcpServer.CanonicalMcpServer() -> void
 AgentSdk.Capabilities.Mcp.CanonicalMcpServer.CanonicalMcpServer(AgentSdk.Capabilities.Mcp.CanonicalMcpServer! original) -> void
 AgentSdk.Capabilities.Mcp.CanonicalMcpServer.Credentials.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CredentialRef!>!
@@ -346,6 +350,8 @@ AgentSdk.Capabilities.Tools.ToolCapability.FileSearch = 2 -> AgentSdk.Capabiliti
 AgentSdk.Capabilities.Tools.ToolCapability.FileWrite = 3 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.McpAccess = 7 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.ShellExec = 4 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.SkillInvoke = 9 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.ToolDiscovery = 8 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.WebFetch = 5 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.WebSearch = 6 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolPolicyCompiler

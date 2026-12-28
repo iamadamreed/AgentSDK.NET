@@ -164,6 +164,18 @@ internal static class SessionModelProtoMapper
             DurationMs = proto.DurationMs,
             Usage = proto.Usage is null ? new TurnUsage() : FromTurnUsageProto(proto.Usage),
             PendingInteractions = interactions,
+            StopReason = proto.HasStopReason ? proto.StopReason : null,
+            ResultText = proto.HasResultText ? proto.ResultText : null,
+            Errors = proto.Errors.Count == 0 ? [] : [.. proto.Errors],
+            NumTurns = proto.HasNumTurns ? proto.NumTurns : null,
+            DurationApiMs = proto.HasDurationApiMs ? proto.DurationApiMs : null,
+            RawSubtype = proto.HasRawSubtype ? proto.RawSubtype : null,
+            TerminalReason = proto.HasTerminalReason ? proto.TerminalReason : null,
+            ApiErrorStatus = proto.HasApiErrorStatus ? proto.ApiErrorStatus : null,
+            ApiErrorType = proto.HasApiErrorType ? proto.ApiErrorType : null,
+            ApiErrorOrigin = proto.HasApiErrorOrigin ? proto.ApiErrorOrigin : null,
+            ApiError = proto.HasApiError ? proto.ApiError : null,
+            SafetyStops = proto.HasSafetyStops ? proto.SafetyStops : null,
         };
     }
 
@@ -330,6 +342,19 @@ internal static class SessionModelProtoMapper
         {
             proto.StructuredOutputJson = value.StructuredOutputJson;
         }
+
+        if (value.StopReason is not null) proto.StopReason = value.StopReason;
+        if (value.ResultText is not null) proto.ResultText = value.ResultText;
+        if (value.Errors.Count > 0) proto.Errors.AddRange(value.Errors);
+        if (value.NumTurns is { } numTurns) proto.NumTurns = numTurns;
+        if (value.DurationApiMs is { } durationApiMs) proto.DurationApiMs = durationApiMs;
+        if (value.RawSubtype is not null) proto.RawSubtype = value.RawSubtype;
+        if (value.TerminalReason is not null) proto.TerminalReason = value.TerminalReason;
+        if (value.ApiErrorStatus is { } apiErrorStatus) proto.ApiErrorStatus = apiErrorStatus;
+        if (value.ApiErrorType is not null) proto.ApiErrorType = value.ApiErrorType;
+        if (value.ApiErrorOrigin is not null) proto.ApiErrorOrigin = value.ApiErrorOrigin;
+        if (value.ApiError is not null) proto.ApiError = value.ApiError;
+        if (value.SafetyStops is { } safetyStops) proto.SafetyStops = safetyStops;
 
         for (int i = 0; i < value.PendingInteractions.Count; i++)
         {

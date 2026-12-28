@@ -1,8 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
+using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Hosting.Processes.Rpc;
 using AgentSdk.Nats.Mcp;
 using AgentSdk.Nats.Serialization;
@@ -296,6 +298,85 @@ public sealed class WorkItemPayloadAndNatsJsonFastPathTests
         IReadOnlySet<string>? empty = NatsMcpStreamChunkHeaders.DeserializeToolSet("[]");
         await Assert.That(empty).IsNotNull();
         await Assert.That(empty!.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task NatsJsonContext_RoundTrips_NatsSessionCreateRequest_Stage2_Fields()
+    {
+        NatsSessionCreateRequest defaults = new();
+        await Assert.That(defaults.DisableBackgroundTasks).IsTrue();
+        await Assert.That(defaults.AdditionalPathDirectories).IsNull();
+        await Assert.That(defaults.ExtraEnvironment).IsNull();
+        await Assert.That(defaults.ExplicitToolSet).IsNull();
+
+        NatsSessionCreateRequest populated = new()
+        {
+            SessionId = "sess-nats-s2",
+            WorkingDirectory = "/tmp/repo",
+            FallbackModel = "claude-haiku-4-5",
+            CliMaxTurns = 12,
+            CliMaxBudgetUsd = 2.50m,
+            ExplicitToolSet = [],
+            AdditionalPathDirectories = ["/opt/tools/bin", "/usr/local/bin"],
+            ExtraEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { ["FOO"] = "bar" },
+            DisableBackgroundTasks = false,
+            ProviderSettingsJson = """{"setting":true}""",
+        };
+
+        string reqJson = JsonSerializer.Serialize(populated, NatsJsonContext.Default.NatsSessionCreateRequest);
+        NatsSessionCreateRequest reqRt = JsonSerializer.Deserialize(reqJson, NatsJsonContext.Default.NatsSessionCreateRequest)!;
+        await Assert.That(reqRt.FallbackModel).IsEqualTo(populated.FallbackModel);
+        await Assert.That(reqRt.CliMaxTurns).IsEqualTo(12);
+        await Assert.That(reqRt.CliMaxBudgetUsd).IsEqualTo(2.50m);
+        await Assert.That(reqRt.ExplicitToolSet).IsNotNull();
+        await Assert.That(reqRt.ExplicitToolSet!.Count).IsEqualTo(0);
+        await Assert.That(reqRt.AdditionalPathDirectories).IsNotNull();
+        await Assert.That(reqRt.AdditionalPathDirectories!).IsEquivalentTo(populated.AdditionalPathDirectories!);
+        await Assert.That(reqRt.ExtraEnvironment).IsNotNull();
+        await Assert.That(reqRt.ExtraEnvironment!["FOO"]).IsEqualTo("bar");
+        await Assert.That(reqRt.DisableBackgroundTasks).IsFalse();
+        await Assert.That(reqRt.ProviderSettingsJson).IsEqualTo(populated.ProviderSettingsJson);
+    }
+
+    [Test]
+    public async Task NatsJsonContext_RoundTrips_TurnResult_Stage2_Fields()
+    {
+        TurnResult result = new()
+        {
+            SessionId = new SessionId("sess-nats-s2"),
+            TurnId = "turn-s2",
+            SendKey = "send-s2",
+            Outcome = TurnOutcome.Refusal,
+            ResponseText = "refused",
+            StopReason = "refusal",
+            ResultText = "Policy refusal",
+            Errors = ["err-1", "err-2"],
+            NumTurns = 3,
+            DurationApiMs = 450,
+            RawSubtype = "error_refusal",
+            TerminalReason = "safety",
+            ApiErrorStatus = 400,
+            ApiErrorType = "policy_error",
+            ApiErrorOrigin = "upstream",
+            ApiError = "content_policy",
+            SafetyStops = 1,
+        };
+
+        string resJson = JsonSerializer.Serialize(result, NatsJsonContext.Default.TurnResult);
+        TurnResult resRt = JsonSerializer.Deserialize(resJson, NatsJsonContext.Default.TurnResult)!;
+        await Assert.That(resRt.Outcome).IsEqualTo(TurnOutcome.Refusal);
+        await Assert.That(resRt.StopReason).IsEqualTo("refusal");
+        await Assert.That(resRt.ResultText).IsEqualTo("Policy refusal");
+        await Assert.That(resRt.Errors).IsEquivalentTo(result.Errors);
+        await Assert.That(resRt.NumTurns).IsEqualTo(3);
+        await Assert.That(resRt.DurationApiMs).IsEqualTo(450L);
+        await Assert.That(resRt.RawSubtype).IsEqualTo("error_refusal");
+        await Assert.That(resRt.TerminalReason).IsEqualTo("safety");
+        await Assert.That(resRt.ApiErrorStatus).IsEqualTo(400);
+        await Assert.That(resRt.ApiErrorType).IsEqualTo("policy_error");
+        await Assert.That(resRt.ApiErrorOrigin).IsEqualTo("upstream");
+        await Assert.That(resRt.ApiError).IsEqualTo("content_policy");
+        await Assert.That(resRt.SafetyStops).IsEqualTo(1);
     }
 
     [Test]

@@ -32,6 +32,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.WebFetch,
         ToolCapability.WebSearch,
         ToolCapability.McpAccess,
+        ToolCapability.ToolDiscovery,
+        ToolCapability.SkillInvoke,
     ];
 
     private static readonly FrozenDictionary<string, CanonicalToolKind> s_claudeTools =
@@ -48,6 +50,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             ["Bash"] = CanonicalToolKind.ShellExec,
             ["WebFetch"] = CanonicalToolKind.WebFetch,
             ["WebSearch"] = CanonicalToolKind.WebSearch,
+            ["ToolSearch"] = CanonicalToolKind.ToolDiscovery,
+            ["Skill"] = CanonicalToolKind.SkillInvoke,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     private static readonly FrozenDictionary<string, CanonicalToolKind> s_antigravityTools =
@@ -92,6 +96,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             ["run_command"] = CanonicalToolKind.ShellExec,
             ["run_terminal_command"] = CanonicalToolKind.ShellExec,
             ["use_tool"] = CanonicalToolKind.McpTool,
+            ["search_tool"] = CanonicalToolKind.ToolDiscovery,
             ["web_fetch"] = CanonicalToolKind.WebFetch,
             ["fetch_url"] = CanonicalToolKind.WebFetch,
             ["web_search"] = CanonicalToolKind.WebSearch,
@@ -120,6 +125,12 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             {
                 allowed.Add(capability);
             }
+        }
+
+        // MCP-enabled personas may use deferred tool discovery (ToolSearch / search_tool) unless explicitly denied.
+        if (allowed.Contains(ToolCapability.McpAccess) && !denied.Contains(ToolCapability.ToolDiscovery))
+        {
+            allowed.Add(ToolCapability.ToolDiscovery);
         }
 
         // Any capability not explicitly allowed is added to denied when policy specifies an allowlist.
@@ -233,6 +244,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         CanonicalToolKind.WebFetch => ToolCapability.WebFetch,
         CanonicalToolKind.WebSearch => ToolCapability.WebSearch,
         CanonicalToolKind.McpTool => ToolCapability.McpAccess,
+        CanonicalToolKind.ToolDiscovery => ToolCapability.ToolDiscovery,
+        CanonicalToolKind.SkillInvoke => ToolCapability.SkillInvoke,
         _ => null,
     };
 
@@ -290,6 +303,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.ShellExec => ["Bash"],
         ToolCapability.WebFetch => ["WebFetch"],
         ToolCapability.WebSearch => ["WebSearch"],
+        ToolCapability.ToolDiscovery => ["ToolSearch"],
+        ToolCapability.SkillInvoke => ["Skill"],
         _ => [],
     };
 
@@ -312,6 +327,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.ShellExec => ["run_terminal_command"],
         ToolCapability.WebFetch => ["web_fetch"],
         ToolCapability.WebSearch => ["web_search"],
+        ToolCapability.ToolDiscovery => ["search_tool"],
         _ => [],
     };
 

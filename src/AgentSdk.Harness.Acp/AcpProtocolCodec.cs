@@ -434,6 +434,20 @@ internal static class AcpProtocolCodec
             ? parsed
             : null;
 
+    public static int? GetOptionalInt32(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt32(out int parsed)
+            ? parsed
+            : null;
+
+    public static long? GetOptionalInt64(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
+        obj.TryGetProperty(propertyName, out JsonElement value)
+        && value.ValueKind == JsonValueKind.Number
+        && value.TryGetInt64(out long parsed)
+            ? parsed
+            : null;
+
     public static string? GetString(JsonElement obj, ReadOnlySpan<byte> propertyName) =>
         obj.TryGetProperty(propertyName, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()

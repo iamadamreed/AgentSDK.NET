@@ -13,4 +13,11 @@ public sealed record SessionMcpBinding(
     string Token,
     SessionId SessionId,
     Uri WorkerMcpUri,
-    IReadOnlyDictionary<string, Uri> GatewayUris);
+    IReadOnlyDictionary<string, Uri> GatewayUris)
+{
+    private static readonly IReadOnlyDictionary<string, Uri> EmptyCustomServerUris =
+        new Dictionary<string, Uri>(StringComparer.Ordinal);
+
+    /// <summary>Map of named custom server name to its loopback endpoint URI.</summary>
+    public IReadOnlyDictionary<string, Uri> CustomServerUris { get; init; } = EmptyCustomServerUris;
+}

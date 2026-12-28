@@ -66,8 +66,19 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(initResponse), now).ConfigureAwait(false);
 
         long sessionOpenId = ReadJsonRpcId(stdin.Frames[^1]);
+        int framesBeforeOpenResponse = stdin.Frames.Count;
         string sessionOpenResponse = $$"""{"jsonrpc":"2.0","id":{{sessionOpenId}},"result":{"sessionId":"grok-vendor-1"} }""";
-        return await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(sessionOpenResponse), now).ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> events = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(sessionOpenResponse), now).ConfigureAwait(false);
+
+        int framesAfterOpenResponse = stdin.Frames.Count;
+        for (int i = framesBeforeOpenResponse; i < framesAfterOpenResponse; i++)
+        {
+            long configId = ReadJsonRpcId(stdin.Frames[i]);
+            string configResponse = $$"""{"jsonrpc":"2.0","id":{{configId}},"result":{} }""";
+            events = await connection.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(configResponse), now).ConfigureAwait(false);
+        }
+
+        return events;
     }
 
     protected override async Task<IReadOnlyList<AgentEvent>> DriveTurnWithUsageAsync(
@@ -405,6 +416,155 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         finally
         {
             await connection.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task StaticCapabilities_Reports_Expected_New_Parity_Flags()
+    {
+        using TempSandbox sandbox = new();
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
+
+        await Assert.That(driver.StaticCapabilities.SupportsMcpImageResults).IsTrue();
+        await Assert.That(driver.StaticCapabilities.SupportsCliTurnLimit).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsCliBudgetLimit).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsExplicitToolSet).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsFallbackModel).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsProviderSettings).IsFalse();
+    }
+
+    [Test]
+    [Arguments("grok-4.7-beta", true)]
+    [Arguments(null, false)]
+    [Arguments("   ", false)]
+    public async Task InitialSessionConfigOptions_Sets_Model_Only_When_NonWhitespace(string? model, bool expectConfigOption)
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        IHarnessConnection conn = await driver
+            .OpenConnectionAsync(
+                sandbox.CreateSpec(StartMode.New, model: model),
+                stdin,
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+            .ConfigureAwait(false);
+
+        try
+        {
+            long initId = ReadJsonRpcId(stdin.Frames[0]);
+            string initResponse = $$"""{"jsonrpc":"2.0","id":{{initId}},"result":{"protocolVersion":1,"agentCapabilities":{"sessionCapabilities":{"close":{},"resume":{} } } } }""";
+            await conn.OnLineAsync(1, Encoding.UTF8.GetBytes(initResponse), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            long openId = ReadJsonRpcId(stdin.Frames[^1]);
+            int framesBeforeOpen = stdin.Frames.Count;
+            string openResponse = $$"""{"jsonrpc":"2.0","id":{{openId}},"result":{"sessionId":"grok-model-cfg"} }""";
+            IReadOnlyList<AgentEvent> openEvents = await conn
+                .OnLineAsync(2, Encoding.UTF8.GetBytes(openResponse), timeProvider.GetUtcNow())
+                .ConfigureAwait(false);
+
+            if (!expectConfigOption)
+            {
+                await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen);
+                await Assert.That(openEvents.OfType<AgentProcessEvent>().Single().Phase).IsEqualTo("ready");
+                return;
+            }
+
+            await Assert.That(openEvents.OfType<AgentProcessEvent>().Count()).IsEqualTo(0);
+            await Assert.That(stdin.Frames.Count).IsEqualTo(framesBeforeOpen + 1);
+            await Assert.That(ReadJsonRpcMethod(stdin.Frames[^1])).IsEqualTo("session/set_config_option");
+
+            using JsonDocument req = JsonDocument.Parse(stdin.Frames[^1]);
+            JsonElement parameters = req.RootElement.GetProperty("params");
+            await Assert.That(parameters.GetProperty("sessionId").GetString()).IsEqualTo("grok-model-cfg");
+            await Assert.That(parameters.GetProperty("configId").GetString()).IsEqualTo("model");
+            await Assert.That(parameters.GetProperty("value").GetString()).IsEqualTo(model);
+
+            long configId = req.RootElement.GetProperty("id").GetInt64();
+            IReadOnlyList<AgentEvent> readyEvents = await conn
+                .OnLineAsync(3, Encoding.UTF8.GetBytes($$"""{"jsonrpc":"2.0","id":{{configId}},"result":{} }"""), timeProvider.GetUtcNow())
+                .ConfigureAwait(false);
+            await Assert.That(readyEvents.OfType<AgentProcessEvent>().Single().Phase).IsEqualTo("ready");
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task SearchTool_Classifies_As_ToolDiscovery_Via_RawName_And_XaiMeta()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        List<ToolPermissionRequest> captured = [];
+        IHarnessConnection conn = await driver
+            .OpenConnectionAsync(
+                sandbox.CreateSpec(StartMode.New),
+                stdin,
+                new DelegatePermissionCallback((req, _) =>
+                {
+                    captured.Add(req);
+                    return ValueTask.FromResult(new ToolPermissionDecision(true));
+                }))
+            .ConfigureAwait(false);
+
+        try
+        {
+            _ = await CompleteHandshakeAsync(conn, stdin, CreateCounter(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            string rawNamePerm = """{"jsonrpc":"2.0","id":20,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"allow-once"}],"toolCall":{"toolCallId":"s1","title":"search_tool","rawInput":{"query":"foo"} } } }""";
+            string metaNamePerm = """{"jsonrpc":"2.0","id":21,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"allow-once"}],"toolCall":{"toolCallId":"s2","kind":"other","title":"Discover tool","_meta":{"x.ai/tool":{"name":"search_tool"}},"rawInput":{"query":"bar"} } } }""";
+            string metaKindPerm = """{"jsonrpc":"2.0","id":22,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"allow-once"}],"toolCall":{"toolCallId":"s3","kind":"other","title":"custom_discovery","_meta":{"x.ai/tool":{"name":"custom_discovery","kind":"search_tool"}},"rawInput":{"query":"baz"} } } }""";
+
+            await conn.OnLineAsync(10, Encoding.UTF8.GetBytes(rawNamePerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            await conn.OnLineAsync(11, Encoding.UTF8.GetBytes(metaNamePerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            await conn.OnLineAsync(12, Encoding.UTF8.GetBytes(metaKindPerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            await Assert.That(captured.Count).IsEqualTo(3);
+            await Assert.That(captured[0].CanonicalKind).IsEqualTo(CanonicalToolKind.ToolDiscovery);
+            await Assert.That(captured[1].CanonicalKind).IsEqualTo(CanonicalToolKind.ToolDiscovery);
+            await Assert.That(captured[2].CanonicalKind).IsEqualTo(CanonicalToolKind.ToolDiscovery);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task MetaUsage_Extracts_NumTurns_And_ApiDurationMs_Onto_TurnEvent()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        IHarnessConnection conn = await driver
+            .OpenConnectionAsync(
+                sandbox.CreateSpec(StartMode.New),
+                stdin,
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+            .ConfigureAwait(false);
+
+        try
+        {
+            _ = await CompleteHandshakeAsync(conn, stdin, CreateCounter(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            await conn.SendPromptAsync(PromptInput.FromText("hi"), "u-meta").ConfigureAwait(false);
+            long promptId = ReadJsonRpcId(stdin.Frames[^1]);
+            string usageResp = $$"""{"jsonrpc":"2.0","id":{{promptId}},"result":{"stopReason":"end_turn","_meta":{"usage":{"inputTokens":50,"outputTokens":10,"numTurns":3,"apiDurationMs":1420} } } }""";
+            IReadOnlyList<AgentEvent> events = await conn.OnLineAsync(10, Encoding.UTF8.GetBytes(usageResp), timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            TurnEvent turn = events.OfType<TurnEvent>().Single();
+            await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Success);
+            await Assert.That(turn.NumTurns).IsEqualTo(3);
+            await Assert.That(turn.DurationApiMs).IsEqualTo(1420L);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
         }
     }
 }

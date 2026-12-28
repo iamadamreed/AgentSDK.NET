@@ -752,6 +752,227 @@ public sealed class ProtobufWireCompatibilityTests
         PendingInteractions = [CreatePendingInteraction()],
     };
 
+    [Test]
+    public async Task Stage2_ContentDelta_TranscriptItem_TurnEvent_And_TurnResult_RoundTrip_Losslessly()
+    {
+        await VerifyStage2ContentDeltaRoundTripAsync().ConfigureAwait(false);
+        await VerifyStage2TranscriptItemRoundTripAsync().ConfigureAwait(false);
+        await VerifyStage2TurnEventRoundTripAndTagsAsync().ConfigureAwait(false);
+        await VerifyStage2TurnResultRoundTripAsync().ConfigureAwait(false);
+    }
+
+    private static async Task VerifyStage2ContentDeltaRoundTripAsync()
+    {
+        ContentDeltaKind[] kinds = [ContentDeltaKind.Text, ContentDeltaKind.Thinking, ContentDeltaKind.ToolInputJson];
+        string?[] parentIds = [null, string.Empty, "toolu_parent_🚀"];
+
+        foreach (ContentDeltaKind kind in kinds)
+        {
+            foreach (string? parentId in parentIds)
+            {
+                ContentDeltaEvent expected = new()
+                {
+                    SessionId = TestSessionId,
+                    Sequence = 0,
+                    JournalEpoch = "j-s2",
+                    WorkerEpoch = 1,
+                    AgentEpoch = 2,
+                    SourceLine = 10,
+                    SourceTimestampUtc = NegSixOffset,
+                    PublishedAtUtc = PosFiveThirtyOffset,
+                    EventId = $"evt-delta-{kind}-{(parentId is null ? "null" : parentId.Length)}",
+                    ItemId = "item-s2",
+                    ByteOffset = 123,
+                    DeltaText = "delta-text-✨",
+                    Kind = kind,
+                    ParentToolUseId = parentId,
+                };
+
+                ReadOnlyMemory<byte> bytes = Serializer.Serialize<AgentEvent>(expected);
+                ContentDeltaEvent actual = (ContentDeltaEvent)Serializer.Deserialize<AgentEvent>(bytes.Span);
+                await Assert.That(actual).IsEqualTo(expected);
+                await Assert.That(actual.Kind).IsEqualTo(kind);
+                await Assert.That(actual.ParentToolUseId).IsEqualTo(parentId);
+            }
+        }
+    }
+
+    private static async Task VerifyStage2TranscriptItemRoundTripAsync()
+    {
+        (string? ParentId, int? BlockIndex)[] cases =
+        [
+            (null, null),
+            (string.Empty, 0),
+            ("toolu_sub_1", 3),
+            ("toolu_sub_2", -1),
+        ];
+
+        foreach ((string? parentId, int? blockIndex) in cases)
+        {
+            TranscriptItemEvent expected = new()
+            {
+                SessionId = TestSessionId,
+                Sequence = 7,
+                JournalEpoch = "j-s2",
+                ItemId = "item-tx",
+                Kind = "assistant_text",
+                IsCompleted = true,
+                Text = "hello",
+                ParentToolUseId = parentId,
+                BlockIndex = blockIndex,
+                SourceTimestampUtc = NegSixOffset,
+                PublishedAtUtc = PosFiveThirtyOffset,
+                EventId = "evt-tx-s2",
+            };
+
+            ReadOnlyMemory<byte> bytes = Serializer.Serialize<AgentEvent>(expected);
+            TranscriptItemEvent actual = (TranscriptItemEvent)Serializer.Deserialize<AgentEvent>(bytes.Span);
+            await Assert.That(actual).IsEqualTo(expected);
+            await Assert.That(actual.ParentToolUseId).IsEqualTo(parentId);
+            await Assert.That(actual.BlockIndex).IsEqualTo(blockIndex);
+        }
+    }
+
+    private static async Task VerifyStage2TurnEventRoundTripAndTagsAsync()
+    {
+        TurnEvent expected = new()
+        {
+            SessionId = TestSessionId,
+            Sequence = 19,
+            JournalEpoch = "j-s2",
+            TurnId = "turn-refusal-1",
+            IsCompleted = true,
+            PromptKey = "pk-1",
+            Outcome = TurnOutcome.Refusal,
+            StopReason = "refusal",
+            DurationMs = 456,
+            QuotaResetAtUtc = LaterPosOffset,
+            StructuredOutputJson = """{"blocked":true}""",
+            ResultText = "Safety refusal explanation",
+            Errors = ["err-one", string.Empty, "err-three-🔥"],
+            NumTurns = 0,
+            DurationApiMs = 0,
+            RawSubtype = "error_refusal",
+            TerminalReason = "safety_stop",
+            ApiErrorStatus = 0,
+            ApiErrorType = "invalid_request_error",
+            ApiErrorOrigin = "upstream",
+            ApiError = "content_policy_violation",
+            SafetyStops = 2,
+            SourceTimestampUtc = NegSixOffset,
+            PublishedAtUtc = PosFiveThirtyOffset,
+            EventId = "evt-turn-s2",
+        };
+
+        ReadOnlyMemory<byte> bytes = Serializer.Serialize<AgentEvent>(expected);
+        System.Buffers.ArrayBufferWriter<byte> writer = new();
+        Serializer.Serialize<AgentEvent>(expected, writer);
+        await Assert.That(writer.WrittenSpan.SequenceEqual(bytes.Span)).IsTrue();
+
+        // Validate 2-byte varint tags for TurnPayloadProto fields 16..19 using CodedInputStream.
+        Dictionary<uint, string> seenTags = ReadTurnPayloadFieldTags(bytes.Span);
+        await Assert.That(seenTags.ContainsKey(16)).IsTrue();
+        await Assert.That(seenTags.ContainsKey(17)).IsTrue();
+        await Assert.That(seenTags.ContainsKey(18)).IsTrue();
+        await Assert.That(seenTags.ContainsKey(19)).IsTrue();
+
+        TurnEvent actual = (TurnEvent)Serializer.Deserialize<AgentEvent>(bytes.Span);
+        await AssertTurnEventExtendedFieldsAsync(actual, expected).ConfigureAwait(false);
+
+        // Also confirm negative optional int32 / int64 sign-extension round-trips cleanly.
+        TurnEvent negatives = expected with { NumTurns = -1, DurationApiMs = -123456L, ApiErrorStatus = -2, SafetyStops = -3 };
+        ReadOnlyMemory<byte> negBytes = Serializer.Serialize<AgentEvent>(negatives);
+        TurnEvent actualNeg = (TurnEvent)Serializer.Deserialize<AgentEvent>(negBytes.Span);
+        await Assert.That(actualNeg.NumTurns).IsEqualTo(-1);
+        await Assert.That(actualNeg.DurationApiMs).IsEqualTo(-123456L);
+        await Assert.That(actualNeg.ApiErrorStatus).IsEqualTo(-2);
+        await Assert.That(actualNeg.SafetyStops).IsEqualTo(-3);
+    }
+
+    private static async Task AssertTurnEventExtendedFieldsAsync(TurnEvent actual, TurnEvent expected)
+    {
+        await Assert.That(actual.Outcome).IsEqualTo(TurnOutcome.Refusal);
+        await Assert.That(actual.ResultText).IsEqualTo(expected.ResultText);
+        await Assert.That(actual.Errors.SequenceEqual(expected.Errors, StringComparer.Ordinal)).IsTrue();
+        await Assert.That(actual.NumTurns).IsEqualTo(expected.NumTurns);
+        await Assert.That(actual.DurationApiMs).IsEqualTo(expected.DurationApiMs);
+        await Assert.That(actual.RawSubtype).IsEqualTo(expected.RawSubtype);
+        await Assert.That(actual.TerminalReason).IsEqualTo(expected.TerminalReason);
+        await Assert.That(actual.ApiErrorStatus).IsEqualTo(expected.ApiErrorStatus);
+        await Assert.That(actual.ApiErrorType).IsEqualTo(expected.ApiErrorType);
+        await Assert.That(actual.ApiErrorOrigin).IsEqualTo(expected.ApiErrorOrigin);
+        await Assert.That(actual.ApiError).IsEqualTo(expected.ApiError);
+        await Assert.That(actual.SafetyStops).IsEqualTo(expected.SafetyStops);
+    }
+
+    private static async Task VerifyStage2TurnResultRoundTripAsync()
+    {
+        TurnResult expected = new()
+        {
+            SessionId = TestSessionId,
+            TurnId = "turn-res-s2",
+            SendKey = "send-s2",
+            Outcome = TurnOutcome.Refusal,
+            ResponseText = "declined",
+            StructuredOutputJson = """{"reason":"policy"}""",
+            DurationMs = 789,
+            Usage = new TurnUsage { InputTokens = 11, OutputTokens = 22, EstimatedCostUsd = 0.05m },
+            PendingInteractions = [CreatePendingInteraction()],
+            StopReason = "refusal",
+            ResultText = "Final refusal detail",
+            Errors = ["e1", string.Empty, "e2"],
+            NumTurns = 0,
+            DurationApiMs = 321,
+            RawSubtype = "error_refusal",
+            TerminalReason = "policy",
+            ApiErrorStatus = 400,
+            ApiErrorType = "policy_error",
+            ApiErrorOrigin = "model",
+            ApiError = "refused",
+            SafetyStops = 1,
+        };
+
+        TurnResult actual = Serializer.Deserialize<TurnResult>(Serializer.Serialize(expected).Span);
+        await Assert.That(actual.Outcome).IsEqualTo(TurnOutcome.Refusal);
+        await Assert.That(actual.StopReason).IsEqualTo(expected.StopReason);
+        await Assert.That(actual.ResultText).IsEqualTo(expected.ResultText);
+        await Assert.That(actual.Errors.SequenceEqual(expected.Errors, StringComparer.Ordinal)).IsTrue();
+        await Assert.That(actual.NumTurns).IsEqualTo(expected.NumTurns);
+        await Assert.That(actual.DurationApiMs).IsEqualTo(expected.DurationApiMs);
+        await Assert.That(actual.RawSubtype).IsEqualTo(expected.RawSubtype);
+        await Assert.That(actual.TerminalReason).IsEqualTo(expected.TerminalReason);
+        await Assert.That(actual.ApiErrorStatus).IsEqualTo(expected.ApiErrorStatus);
+        await Assert.That(actual.ApiErrorType).IsEqualTo(expected.ApiErrorType);
+        await Assert.That(actual.ApiErrorOrigin).IsEqualTo(expected.ApiErrorOrigin);
+        await Assert.That(actual.ApiError).IsEqualTo(expected.ApiError);
+        await Assert.That(actual.SafetyStops).IsEqualTo(expected.SafetyStops);
+    }
+
+    private static Dictionary<uint, string> ReadTurnPayloadFieldTags(ReadOnlySpan<byte> envelopeBytes)
+    {
+        Dictionary<uint, string> tags = [];
+        CodedInputStream input = new(envelopeBytes.ToArray());
+        while (input.ReadTag() is uint tag && tag != 0)
+        {
+            if (WireFormat.GetTagFieldNumber(tag) == 11)
+            {
+                ByteString payload = input.ReadBytes();
+                CodedInputStream inner = new(payload.ToByteArray());
+                while (inner.ReadTag() is uint innerTag && innerTag != 0)
+                {
+                    tags[(uint)WireFormat.GetTagFieldNumber(innerTag)] = WireFormat.GetTagWireType(innerTag).ToString();
+                    inner.SkipLastField();
+                }
+
+                break;
+            }
+
+            input.SkipLastField();
+        }
+
+        return tags;
+    }
+
     private static WorkerNodeInfo CreateWorkerNodeInfo() => new()
     {
         WorkerId = TestWorkerId,

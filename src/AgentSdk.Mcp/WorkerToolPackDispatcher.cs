@@ -94,12 +94,55 @@ internal static class WorkerToolPackDispatcher
                 tools.Add(CreateCanonicalTool(
                     tool.Name,
                     tool.Description,
-                    DeterministicSchemaWriter.CanonicalizeJson(tool.InputSchemaJson)));
+                    DeterministicSchemaWriter.CanonicalizeJson(tool.InputSchemaJson),
+                    tool.Annotations));
             }
         }
 
         tools.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
         return new ListToolsResult { Tools = tools };
+    }
+
+    public static ListToolsResult BuildCustomServerListToolsResult(Dictionary<string, ICustomMcpTool> customTools)
+    {
+        List<Tool> tools = new(customTools.Count);
+        foreach (ICustomMcpTool tool in customTools.Values)
+        {
+            tools.Add(CreateCanonicalTool(
+                tool.Name,
+                tool.Description,
+                DeterministicSchemaWriter.CanonicalizeJson(tool.InputSchemaJson),
+                tool.Annotations));
+        }
+
+        tools.Sort(static (left, right) => string.CompareOrdinal(left.Name, right.Name));
+        return new ListToolsResult { Tools = tools };
+    }
+
+    public static async Task<McpToolCallResult?> ExecuteCustomServerToolAsync(
+        SessionCapabilityRegistration registration,
+        Dictionary<string, ICustomMcpTool> customTools,
+        string toolName,
+        IReadOnlyDictionary<string, JsonElement>? arguments,
+        CancellationToken ct)
+    {
+        if (!customTools.TryGetValue(toolName, out ICustomMcpTool? customTool))
+        {
+            return null;
+        }
+
+        try
+        {
+            return await ExecuteCustomToolAsync(registration, customTool, arguments, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or JsonException or KeyNotFoundException or TimeoutException or IOException)
+        {
+            return McpToolCallResult.Text(SecretRedactor.Redact(ex.Message), isError: true);
+        }
     }
 
     public static async Task<McpToolCallResult?> ExecuteAuthorizedToolAsync(
@@ -165,7 +208,11 @@ internal static class WorkerToolPackDispatcher
         }
     }
 
-    private static Tool CreateCanonicalTool(string name, string description, string canonicalSchema)
+    private static Tool CreateCanonicalTool(
+        string name,
+        string description,
+        string canonicalSchema,
+        McpToolAnnotations? annotations = null)
     {
         using JsonDocument schemaDoc = JsonDocument.Parse(canonicalSchema);
         return new Tool
@@ -173,6 +220,24 @@ internal static class WorkerToolPackDispatcher
             Name = name,
             Description = description,
             InputSchema = schemaDoc.RootElement.Clone(),
+            Annotations = ToProtocolAnnotations(annotations),
+        };
+    }
+
+    private static ToolAnnotations? ToProtocolAnnotations(McpToolAnnotations? annotations)
+    {
+        if (annotations is null)
+        {
+            return null;
+        }
+
+        return new ToolAnnotations
+        {
+            Title = annotations.Title,
+            ReadOnlyHint = annotations.ReadOnlyHint,
+            DestructiveHint = annotations.DestructiveHint,
+            IdempotentHint = annotations.IdempotentHint,
+            OpenWorldHint = annotations.OpenWorldHint,
         };
     }
 
@@ -538,19 +603,68 @@ internal static class WorkerToolPackDispatcher
             .ExecuteAsync(registration.SessionId, arguments, ct)
             .ConfigureAwait(false);
 
-        if (!result.IsError && result.Content.Length > 0 && result.Content[0] is '{' or '[')
+        return CanonicalizeCustomToolResult(result);
+    }
+
+    private static McpToolCallResult CanonicalizeCustomToolResult(McpToolCallResult result)
+    {
+        if (result.IsError)
         {
-            try
+            return result;
+        }
+
+        string canonicalContent = CanonicalizeIfJson(result.Content);
+        if (result.Blocks is not { Count: > 0 } blocks)
+        {
+            return ReferenceEquals(canonicalContent, result.Content)
+                ? result
+                : result with { Content = canonicalContent };
+        }
+
+        McpContentBlock[]? updatedBlocks = null;
+        for (int i = 0; i < blocks.Count; i++)
+        {
+            McpContentBlock block = blocks[i];
+            if (block.Kind != McpContentKind.Text || block.Text is null)
             {
-                return result with { Content = DeterministicSchemaWriter.CanonicalizeJson(result.Content) };
+                continue;
             }
-            catch (JsonException)
+
+            string canonicalText = CanonicalizeIfJson(block.Text);
+            if (!ReferenceEquals(canonicalText, block.Text))
             {
-                return result;
+                updatedBlocks ??= [.. blocks];
+                updatedBlocks[i] = block with { Text = canonicalText };
             }
         }
 
-        return result;
+        if (updatedBlocks is null && ReferenceEquals(canonicalContent, result.Content))
+        {
+            return result;
+        }
+
+        return result with
+        {
+            Content = canonicalContent,
+            Blocks = updatedBlocks ?? result.Blocks,
+        };
+    }
+
+    private static string CanonicalizeIfJson(string text)
+    {
+        if (text.Length > 0 && text[0] is '{' or '[')
+        {
+            try
+            {
+                return DeterministicSchemaWriter.CanonicalizeJson(text);
+            }
+            catch (JsonException)
+            {
+                return text;
+            }
+        }
+
+        return text;
     }
 
     internal static string SerializeArguments(IReadOnlyDictionary<string, JsonElement>? arguments)

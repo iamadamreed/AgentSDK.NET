@@ -68,6 +68,17 @@ public abstract class HarnessDriverBase : IHarnessDriver
         }
     }
 
+    private static readonly HashSet<string> s_reservedIsolationEnvKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "PATH",
+        "HOME",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "XDG_CACHE_HOME",
+    };
+
     /// <summary>
     /// Builds a clean environment dictionary from scratch with zero inherited host variables.
     /// </summary>
@@ -80,6 +91,11 @@ public abstract class HarnessDriverBase : IHarnessDriver
     {
         ArgumentNullException.ThrowIfNull(spec);
 
+        foreach (string dir in spec.AdditionalPathDirectories)
+        {
+            ValidateRootedDirectory(dir, nameof(spec.AdditionalPathDirectories));
+        }
+
         Dictionary<string, string> env = new(StringComparer.Ordinal)
         {
             ["HOME"] = Path.Combine(spec.ConfigDirectory, "home"),
@@ -88,14 +104,29 @@ public abstract class HarnessDriverBase : IHarnessDriver
             ["XDG_DATA_HOME"] = Path.Combine(spec.ConfigDirectory, "xdg", "data"),
             ["XDG_STATE_HOME"] = Path.Combine(spec.ConfigDirectory, "xdg", "state"),
             ["XDG_CACHE_HOME"] = Path.Combine(spec.ConfigDirectory, "xdg", "cache"),
-            ["PATH"] = BuildSafePath(spec.Bundle?.SkillBinDirectory, executableDirectory),
+            ["PATH"] = BuildSafePath(spec.Bundle?.SkillBinDirectory, executableDirectory, spec.AdditionalPathDirectories),
             ["LANG"] = "en_US.UTF-8",
         };
 
-        if (spec.Bundle?.ExtraEnvironment is { Count: > 0 } extra)
+        if (spec.Bundle?.ExtraEnvironment is { Count: > 0 } bundleExtra)
         {
-            foreach (KeyValuePair<string, string> kvp in extra)
+            foreach (KeyValuePair<string, string> kvp in bundleExtra)
             {
+                env[kvp.Key] = kvp.Value;
+            }
+        }
+
+        if (spec.ExtraEnvironment is { Count: > 0 } specExtra)
+        {
+            foreach (KeyValuePair<string, string> kvp in specExtra)
+            {
+                if (s_reservedIsolationEnvKeys.Contains(kvp.Key))
+                {
+                    throw new ArgumentException(
+                        $"ExtraEnvironment cannot override reserved isolation variable '{kvp.Key}'. Use AdditionalPathDirectories for PATH additions.",
+                        nameof(spec));
+                }
+
                 env[kvp.Key] = kvp.Value;
             }
         }
@@ -287,13 +318,24 @@ public abstract class HarnessDriverBase : IHarnessDriver
         }
     }
 
-    private static string BuildSafePath(string? skillBinDirectory, string? executableDirectory)
+    private static string BuildSafePath(
+        string? skillBinDirectory,
+        string? executableDirectory,
+        IReadOnlyList<string>? additionalPathDirectories)
     {
         List<string> entries = [];
         HashSet<string> seen = new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
 
         AddIfValid(skillBinDirectory, entries, seen);
         AddIfValid(executableDirectory, entries, seen);
+
+        if (additionalPathDirectories is { Count: > 0 })
+        {
+            foreach (string dir in additionalPathDirectories)
+            {
+                AddIfValid(dir, entries, seen);
+            }
+        }
 
         if (OperatingSystem.IsWindows())
         {

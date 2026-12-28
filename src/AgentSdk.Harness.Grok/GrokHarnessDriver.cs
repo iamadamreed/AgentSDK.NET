@@ -25,6 +25,11 @@ namespace AgentSdk.Harness.Grok;
 /// optional <c>--model</c>, optional <c>--reasoning-effort</c>, optional <c>--plugin-dir</c>) sit between
 /// <c>agent</c> and <c>stdio</c>.
 /// </para>
+/// <para>
+/// Grok's MCP image extractor requires <c>&gt;= 1,024</c> base64 characters (~768 B), <c>&lt;= 10 MiB</c>,
+/// at most 5 images per tool result, MIME type <c>png</c>, <c>jpeg</c>, <c>gif</c>, <c>webp</c>, <c>bmp</c>,
+/// or <c>tiff</c>, a non-error tool result, and a vision-capable model such as <c>grok-4.7</c>.
+/// </para>
 /// </remarks>
 public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 {
@@ -48,7 +53,15 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         SupportsReasoningEffort: true,
         SupportsHttpMcp: true,
         SupportsStdioMcp: true,
-        SupportsWarmMultiTurn: true);
+        SupportsWarmMultiTurn: true)
+    {
+        SupportsMcpImageResults = true,
+        SupportsCliTurnLimit = false,
+        SupportsCliBudgetLimit = false,
+        SupportsExplicitToolSet = false,
+        SupportsFallbackModel = false,
+        SupportsProviderSettings = false,
+    };
 
     private readonly string? _executablePathOverride;
     private readonly string? _hostSearchPath;

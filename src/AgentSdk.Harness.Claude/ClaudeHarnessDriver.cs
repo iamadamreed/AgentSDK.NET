@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
@@ -32,6 +33,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
     private const string DefaultExecutableName = "claude";
     private const string SystemPromptFileName = "system-prompt.txt";
     private const string McpConfigFileName = "mcp-config.json";
+    private const string SettingsFileName = "settings.json";
     private const string CredentialsFileName = ".credentials.json";
     private const string ClaudeStateFileName = ".claude.json";
     private const long SyntheticOAuthExpiresAtUnixMs = 4_102_444_800_000L;
@@ -69,30 +71,53 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         SupportsReasoningEffort: true,
         SupportsHttpMcp: true,
         SupportsStdioMcp: true,
-        SupportsWarmMultiTurn: true);
+        SupportsWarmMultiTurn: true)
+    {
+        SupportsMcpImageResults = true,
+        SupportsCliTurnLimit = true,
+        SupportsCliBudgetLimit = true,
+        SupportsExplicitToolSet = true,
+        SupportsFallbackModel = true,
+        SupportsProviderSettings = true,
+    };
 
+    private readonly ClaudeHarnessDriverOptions _options;
     private readonly string? _executablePathOverride;
     private readonly string? _hostSearchPath;
     private readonly string[] _candidatePaths;
     private readonly TimeProvider _timeProvider;
 
+#pragma warning disable RS0026 // Distinct non-ambiguous first parameter types (string? vs ClaudeHarnessDriverOptions).
     /// <summary>
     /// Initializes a new instance of <see cref="ClaudeHarnessDriver"/>.
     /// </summary>
     /// <param name="executablePath">Optional explicit path or command name overriding <c>claude</c> lookup.</param>
     /// <param name="timeProvider">Optional time provider used for synthetic exit event timestamps.</param>
     public ClaudeHarnessDriver(string? executablePath = null, TimeProvider? timeProvider = null)
+        : this(new ClaudeHarnessDriverOptions { ExecutablePath = executablePath }, timeProvider)
     {
-        if (executablePath is not null)
+    }
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="ClaudeHarnessDriver"/> with explicit driver options.
+    /// </summary>
+    /// <param name="options">Driver configuration options.</param>
+    /// <param name="timeProvider">Optional time provider used for synthetic exit event timestamps.</param>
+    public ClaudeHarnessDriver(ClaudeHarnessDriverOptions options, TimeProvider? timeProvider = null)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.ExecutablePath is not null)
         {
-            ArgumentException.ThrowIfNullOrWhiteSpace(executablePath);
+            ArgumentException.ThrowIfNullOrWhiteSpace(options.ExecutablePath, nameof(options));
         }
 
-        _executablePathOverride = executablePath;
+        _options = options;
+        _executablePathOverride = options.ExecutablePath;
         _hostSearchPath = Environment.GetEnvironmentVariable("PATH");
         _candidatePaths = BuildCandidatePaths(Environment.GetEnvironmentVariable("HOME"));
         _timeProvider = timeProvider ?? TimeProvider.System;
     }
+#pragma warning restore RS0026
 
     /// <summary>Gets the provider identifier for Claude (<c>claude</c>).</summary>
     public override AgentProviderId ProviderId => AgentProviderId.Claude;
@@ -229,13 +254,15 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             [mcpConfigPath] = SerializeMcpConfig(spec.McpServers),
         };
 
+        string? settingsPath = StageSettingsFile(claudeConfigDir, _options.DefaultSettings, spec.ProviderSettingsJson, preLaunchFiles);
+
         List<CredentialBinding> credentials = [];
         if (spec.AccountAuth is { } auth)
         {
             ApplyAccountAuth(auth, claudeConfigDir, environment, preLaunchFiles, credentials);
         }
 
-        IReadOnlyList<string> arguments = BuildArguments(spec, mcpConfigPath, systemPromptPath);
+        IReadOnlyList<string> arguments = BuildArguments(spec, mcpConfigPath, systemPromptPath, settingsPath, _options);
         ValidateBareModeAuthCompatibility(arguments, environment, credentials);
 
         return new AgentLaunchPlan
@@ -418,10 +445,45 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         return [.. candidates];
     }
 
+    private static string? StageSettingsFile(
+        string claudeConfigDir,
+        ClaudeSettingsSpec? defaultSettings,
+        string? overrideSettingsJson,
+        Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles)
+    {
+        string? baseJson = defaultSettings is not null
+            ? ClaudeSettingsBuilder.BuildJson(defaultSettings)
+            : null;
+
+        string? resolvedJson;
+        if (overrideSettingsJson is not null)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(overrideSettingsJson);
+            resolvedJson = baseJson is not null
+                ? ClaudeSettingsBuilder.MergeJson(baseJson, overrideSettingsJson)
+                : ClaudeSettingsBuilder.ValidateAndNormalizeObjectJson(overrideSettingsJson, nameof(overrideSettingsJson));
+        }
+        else
+        {
+            resolvedJson = string.Equals(baseJson, "{}", StringComparison.Ordinal) ? null : baseJson;
+        }
+
+        if (resolvedJson is null)
+        {
+            return null;
+        }
+
+        string settingsPath = Path.Combine(claudeConfigDir, SettingsFileName);
+        preLaunchFiles[settingsPath] = Encoding.UTF8.GetBytes(resolvedJson);
+        return settingsPath;
+    }
+
     private static List<string> BuildArguments(
         HarnessStartSpec spec,
         string mcpConfigPath,
-        string systemPromptPath)
+        string systemPromptPath,
+        string? settingsPath,
+        ClaudeHarnessDriverOptions options)
     {
         // Note: Pure skills live under $CLAUDE_CONFIG_DIR/skills — never pass --plugin-dir or --session-mirror.
         List<string> args =
@@ -438,25 +500,14 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             "--permission-prompt-tool", "stdio",
         ];
 
+        if (settingsPath is not null)
+        {
+            args.Add("--settings");
+            args.Add(settingsPath);
+        }
+
         AddModeArguments(args, spec);
-
-        if (!string.IsNullOrWhiteSpace(spec.Model))
-        {
-            args.Add("--model");
-            args.Add(spec.Model);
-        }
-
-        if (spec.Effort is { } effort)
-        {
-            args.Add("--effort");
-            args.Add(FormatReasoningEffort(effort));
-        }
-
-        if (!string.IsNullOrWhiteSpace(spec.OutputJsonSchema))
-        {
-            args.Add("--json-schema");
-            args.Add(spec.OutputJsonSchema);
-        }
+        AddOptionalRuntimeArguments(args, spec, options);
 
         AddToolListFlag(args, "--allowedTools", spec.AllowedTools);
         IReadOnlyList<string> disallowedTools = spec.DisableBackgroundTasks
@@ -465,6 +516,76 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         AddToolListFlag(args, "--disallowedTools", disallowedTools);
 
         return args;
+    }
+
+    private static void AddOptionalRuntimeArguments(
+        List<string> args,
+        HarnessStartSpec spec,
+        ClaudeHarnessDriverOptions options)
+    {
+        if (!string.IsNullOrWhiteSpace(spec.Model))
+        {
+            args.Add("--model");
+            args.Add(spec.Model);
+        }
+
+        if (!string.IsNullOrWhiteSpace(spec.FallbackModel))
+        {
+            args.Add("--fallback-model");
+            args.Add(spec.FallbackModel);
+        }
+
+        if (spec.Effort is { } effort)
+        {
+            args.Add("--effort");
+            args.Add(FormatReasoningEffort(effort));
+        }
+
+        AddLimitAndSchemaArguments(args, spec);
+        AddDriverOptionArguments(args, options);
+    }
+
+    private static void AddLimitAndSchemaArguments(List<string> args, HarnessStartSpec spec)
+    {
+        if (spec.MaxTurns is { } maxTurns)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxTurns, 0, nameof(spec));
+            args.Add("--max-turns");
+            args.Add(maxTurns.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (spec.MaxBudgetUsd is { } maxBudgetUsd)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxBudgetUsd, 0m, nameof(spec));
+            args.Add("--max-budget-usd");
+            args.Add(maxBudgetUsd.ToString(CultureInfo.InvariantCulture));
+        }
+
+        if (!string.IsNullOrWhiteSpace(spec.OutputJsonSchema))
+        {
+            args.Add("--json-schema");
+            args.Add(spec.OutputJsonSchema);
+        }
+
+        if (spec.ExplicitToolSet is { } explicitToolSet)
+        {
+            string[] normalized = NormalizeToolNames(explicitToolSet);
+            args.Add("--tools");
+            args.Add(normalized.Length == 0 ? string.Empty : string.Join(',', normalized));
+        }
+    }
+
+    private static void AddDriverOptionArguments(List<string> args, ClaudeHarnessDriverOptions options)
+    {
+        if (options.IncludeHookEvents)
+        {
+            args.Add("--include-hook-events");
+        }
+
+        if (options.ForwardSubagentText)
+        {
+            args.Add("--forward-subagent-text");
+        }
     }
 
     private static void AddModeArguments(List<string> args, HarnessStartSpec spec)
@@ -504,17 +625,19 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             return;
         }
 
-        string[] normalized = [.. tools
-            .Where(static t => !string.IsNullOrWhiteSpace(t))
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(static t => t, StringComparer.Ordinal)];
-
+        string[] normalized = NormalizeToolNames(tools);
         if (normalized.Length > 0)
         {
             args.Add(flagName);
             args.Add(string.Join(',', normalized));
         }
     }
+
+    private static string[] NormalizeToolNames(IReadOnlyList<string> tools) =>
+        [.. tools
+            .Where(static t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(static t => t, StringComparer.Ordinal)];
 
     private static ReadOnlyMemory<byte> SerializeMcpConfig(IReadOnlyList<McpServerConfig> mcpServers)
     {
@@ -558,50 +681,15 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         switch (server.Transport)
         {
             case McpTransportKind.Stdio:
-                if (string.IsNullOrWhiteSpace(server.Command))
-                {
-                    throw new ArgumentException(
-                        $"Stdio MCP server '{server.Name}' requires a non-empty Command.",
-                        nameof(server));
-                }
-
-                writer.WriteString("type"u8, "stdio"u8);
-                writer.WriteString("command"u8, server.Command);
-                writer.WritePropertyName("args"u8);
-                writer.WriteStartArray();
-                foreach (string arg in server.Args)
-                {
-                    writer.WriteStringValue(arg);
-                }
-
-                writer.WriteEndArray();
-                WriteSortedStringMap(writer, "env"u8, server.Env);
+                WriteStdioMcpEntry(writer, server);
                 break;
 
             case McpTransportKind.StreamableHttp:
-                if (server.Endpoint is null)
-                {
-                    throw new ArgumentException(
-                        $"HTTP MCP server '{server.Name}' requires an Endpoint URI.",
-                        nameof(server));
-                }
-
-                writer.WriteString("type"u8, "http"u8);
-                writer.WriteString("url"u8, server.Endpoint.AbsoluteUri);
-                WriteSortedStringMap(writer, "headers"u8, server.Headers);
+                WriteEndpointMcpEntry(writer, server, "http"u8, "HTTP");
                 break;
 
             case McpTransportKind.LegacySse:
-                if (server.Endpoint is null)
-                {
-                    throw new ArgumentException(
-                        $"SSE MCP server '{server.Name}' requires an Endpoint URI.",
-                        nameof(server));
-                }
-
-                writer.WriteString("type"u8, "sse"u8);
-                writer.WriteString("url"u8, server.Endpoint.AbsoluteUri);
-                WriteSortedStringMap(writer, "headers"u8, server.Headers);
+                WriteEndpointMcpEntry(writer, server, "sse"u8, "SSE");
                 break;
 
             default:
@@ -610,7 +698,52 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
                     nameof(server));
         }
 
+        if (server.AlwaysLoad)
+        {
+            writer.WriteBoolean("alwaysLoad"u8, true);
+        }
+
         writer.WriteEndObject();
+    }
+
+    private static void WriteStdioMcpEntry(Utf8JsonWriter writer, McpServerConfig server)
+    {
+        if (string.IsNullOrWhiteSpace(server.Command))
+        {
+            throw new ArgumentException(
+                $"Stdio MCP server '{server.Name}' requires a non-empty Command.",
+                nameof(server));
+        }
+
+        writer.WriteString("type"u8, "stdio"u8);
+        writer.WriteString("command"u8, server.Command);
+        writer.WritePropertyName("args"u8);
+        writer.WriteStartArray();
+        foreach (string arg in server.Args)
+        {
+            writer.WriteStringValue(arg);
+        }
+
+        writer.WriteEndArray();
+        WriteSortedStringMap(writer, "env"u8, server.Env);
+    }
+
+    private static void WriteEndpointMcpEntry(
+        Utf8JsonWriter writer,
+        McpServerConfig server,
+        ReadOnlySpan<byte> typeUtf8,
+        string label)
+    {
+        if (server.Endpoint is null)
+        {
+            throw new ArgumentException(
+                $"{label} MCP server '{server.Name}' requires an Endpoint URI.",
+                nameof(server));
+        }
+
+        writer.WriteString("type"u8, typeUtf8);
+        writer.WriteString("url"u8, server.Endpoint.AbsoluteUri);
+        WriteSortedStringMap(writer, "headers"u8, server.Headers);
     }
 
     private static void WriteSortedStringMap(

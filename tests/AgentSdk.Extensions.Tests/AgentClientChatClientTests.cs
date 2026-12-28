@@ -149,6 +149,7 @@ public sealed class AgentClientChatClientTests
     [Arguments(TurnOutcome.BudgetExceeded, "length")]
     [Arguments(TurnOutcome.QuotaLimit, "length")]
     [Arguments(TurnOutcome.Yielded, "tool_calls")]
+    [Arguments(TurnOutcome.Refusal, "content_filter")]
     [Arguments(TurnOutcome.Error, null)]
     [Arguments(TurnOutcome.Interrupted, null)]
     public async Task GetResponseAsync_Maps_All_TurnOutcomes_To_FinishReasons(TurnOutcome outcome, string? expectedReason)
@@ -205,6 +206,61 @@ public sealed class AgentClientChatClientTests
             }
 
             await AssertStreamingUpdatesAsync(updates).ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task GetStreamingResponseAsync_Filters_Delta_Kinds_Subagents_And_Maps_Refusal()
+    {
+        FakeAgentClient fake = new();
+        await using (fake.ConfigureAwait(false))
+        {
+            fake.EnqueueStreamEvents(
+            [
+                SessionTestFixtures.CreateContentDelta(DefaultSessionId, "root-text", "hello ", eventId: "d1") with
+                {
+                    Kind = ContentDeltaKind.Text,
+                },
+                SessionTestFixtures.CreateContentDelta(DefaultSessionId, "root-think", "pondering", eventId: "d2") with
+                {
+                    Kind = ContentDeltaKind.Thinking,
+                },
+                SessionTestFixtures.CreateContentDelta(DefaultSessionId, "root-tool-json", """{"a":""", eventId: "d3") with
+                {
+                    Kind = ContentDeltaKind.ToolInputJson,
+                },
+                SessionTestFixtures.CreateContentDelta(DefaultSessionId, "sub-text", "hidden-sub", eventId: "d4") with
+                {
+                    Kind = ContentDeltaKind.Text,
+                    ParentToolUseId = "toolu_parent_1",
+                },
+                SessionTestFixtures.CreateContentDelta(DefaultSessionId, "sub-think", "hidden-think", eventId: "d5") with
+                {
+                    Kind = ContentDeltaKind.Thinking,
+                    ParentToolUseId = "toolu_parent_1",
+                },
+                MakeTranscriptItem(1, "root-text", "assistant_text", true, text: "hello ", eventId: "t1"),
+                MakeTranscriptItem(2, "sub-tx", "assistant_text", true, text: "sub-final", eventId: "t2") with
+                {
+                    ParentToolUseId = "toolu_parent_1",
+                },
+                SessionTestFixtures.CreateTurnCompleted(DefaultSessionId, outcome: TurnOutcome.Refusal, sequence: 3, eventId: "t3"),
+            ]);
+
+            using IChatClient chat = fake.AsIChatClient(() => SessionTestFixtures.CreateSessionOptions());
+            List<ChatResponseUpdate> updates = [];
+            await foreach (ChatResponseUpdate update in chat
+                .GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "go")])
+                .ConfigureAwait(false))
+            {
+                updates.Add(update);
+            }
+
+            await Assert.That(updates.Count).IsEqualTo(3);
+            await Assert.That(updates[0].Text).IsEqualTo("hello ");
+            await Assert.That(updates[1].Contents[0]).IsTypeOf<TextReasoningContent>();
+            await Assert.That(((TextReasoningContent)updates[1].Contents[0]).Text).IsEqualTo("pondering");
+            await Assert.That(updates[2].FinishReason).IsEqualTo(ChatFinishReason.ContentFilter);
         }
     }
 

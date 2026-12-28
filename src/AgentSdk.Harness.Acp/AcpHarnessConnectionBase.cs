@@ -91,6 +91,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private string? _activePromptKey;
     private DateTimeOffset _turnStartedAtUtc;
     private ulong _assistantByteOffset;
+    private ulong _thinkingByteOffset;
     private bool _turnYielded;
     private bool _turnCancelled;
     private bool _assistantOutputTruncated;
@@ -900,7 +901,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         EmitFinalizedTurnItems(events, lineNumber, readAtUtc);
 
-        (TurnOutcome outcome, string? stopReason) = await ResolvePromptCompletionAsync(
+        PromptCompletionResult completion = await ResolvePromptCompletionAsync(
             promptTask,
             turnId,
             wasYielded,
@@ -921,16 +922,19 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             TurnId = turnId,
             IsCompleted = true,
             PromptKey = promptKey,
-            Outcome = outcome,
-            StopReason = stopReason,
+            Outcome = completion.Outcome,
+            StopReason = completion.StopReason,
             DurationMs = durationMs,
+            Errors = completion.Errors,
+            NumTurns = completion.NumTurns,
+            DurationApiMs = completion.DurationApiMs,
         });
 
         ClearTurnState();
         FlushNextQueuedPrompt();
     }
 
-    private async ValueTask<(TurnOutcome Outcome, string? StopReason)> ResolvePromptCompletionAsync(
+    private async ValueTask<PromptCompletionResult> ResolvePromptCompletionAsync(
         Task<JsonElement> promptTask,
         string turnId,
         bool wasYielded,
@@ -946,19 +950,24 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         }
         catch (OperationCanceledException)
         {
-            return (TurnOutcome.Interrupted, "cancelled");
+            return new PromptCompletionResult(TurnOutcome.Interrupted, "cancelled", [], null, null);
         }
         catch (JsonRpcException rpcEx)
         {
             return wasCancelled
-                ? (TurnOutcome.Interrupted, "cancelled")
-                : (AcpProtocolCodec.IsQuotaError(rpcEx.Error) ? TurnOutcome.QuotaLimit : TurnOutcome.Error, rpcEx.Error.Message);
+                ? new PromptCompletionResult(TurnOutcome.Interrupted, "cancelled", [], null, null)
+                : new PromptCompletionResult(
+                    AcpProtocolCodec.IsQuotaError(rpcEx.Error) ? TurnOutcome.QuotaLimit : TurnOutcome.Error,
+                    rpcEx.Error.Message,
+                    string.IsNullOrWhiteSpace(rpcEx.Error.Message) ? [] : [rpcEx.Error.Message],
+                    null,
+                    null);
         }
         catch (Exception ex)
         {
             return wasCancelled
-                ? (TurnOutcome.Interrupted, "cancelled")
-                : (TurnOutcome.Error, ex.Message);
+                ? new PromptCompletionResult(TurnOutcome.Interrupted, "cancelled", [], null, null)
+                : new PromptCompletionResult(TurnOutcome.Error, ex.Message, [], null, null);
         }
 
         string? stopReason = result.ValueKind == JsonValueKind.Object ? AcpProtocolCodec.GetString(result, "stopReason"u8) : null;
@@ -968,23 +977,55 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             events.Add(usage!);
         }
 
+        (int? numTurns, long? durationApiMs) = ExtractTurnMetrics(result);
+        TurnOutcome outcome = MapPromptStopOutcome(stopReason, wasYielded, wasCancelled);
+        string resolvedStopReason = stopReason ?? (wasYielded ? "yield" : wasCancelled ? "cancelled" : "end_turn");
+        return new PromptCompletionResult(outcome, resolvedStopReason, [], numTurns, durationApiMs);
+    }
+
+    private (int? NumTurns, long? DurationApiMs) ExtractTurnMetrics(JsonElement result)
+    {
+        if (result.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null);
+        }
+
+        JsonElement usage = ResolveUsageElement(result);
+        if (usage.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null);
+        }
+
+        return (
+            AcpProtocolCodec.GetOptionalInt32(usage, "numTurns"u8),
+            AcpProtocolCodec.GetOptionalInt64(usage, "apiDurationMs"u8));
+    }
+
+    private static TurnOutcome MapPromptStopOutcome(string? stopReason, bool wasYielded, bool wasCancelled)
+    {
         if (wasYielded)
         {
-            return (TurnOutcome.Yielded, stopReason ?? "yield");
+            return TurnOutcome.Yielded;
         }
 
         if (wasCancelled || string.Equals(stopReason, "cancelled", StringComparison.OrdinalIgnoreCase))
         {
-            return (TurnOutcome.Interrupted, stopReason ?? "cancelled");
+            return TurnOutcome.Interrupted;
+        }
+
+        if (string.Equals(stopReason, "refusal", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(stopReason, "content_filter", StringComparison.OrdinalIgnoreCase))
+        {
+            return TurnOutcome.Refusal;
         }
 
         if (string.Equals(stopReason, "max_tokens", StringComparison.OrdinalIgnoreCase)
             || string.Equals(stopReason, "max_turn_requests", StringComparison.OrdinalIgnoreCase))
         {
-            return (TurnOutcome.MaxTurns, stopReason);
+            return TurnOutcome.MaxTurns;
         }
 
-        return (TurnOutcome.Success, stopReason ?? "end_turn");
+        return TurnOutcome.Success;
     }
 
     private void HandleSessionUpdate(
@@ -1059,6 +1100,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             ItemId = _activeAssistantItemId,
             ByteOffset = _assistantByteOffset,
             DeltaText = accepted,
+            Kind = ContentDeltaKind.Text,
         });
         _assistantByteOffset += (ulong)Encoding.UTF8.GetByteCount(accepted);
     }
@@ -1077,9 +1119,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return;
         }
 
-        events.Add(new TranscriptItemEvent
+        events.Add(new ContentDeltaEvent
         {
             SessionId = _spec.SessionId,
+            Sequence = 0,
             JournalEpoch = DefaultJournalEpoch,
             AgentEpoch = _spec.AgentEpoch,
             SourceLine = lineNumber,
@@ -1087,10 +1130,11 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             PublishedAtUtc = _timeProvider.GetUtcNow(),
             EventId = NextEventId(lineNumber, events.Count),
             ItemId = _activeThinkingItemId,
-            Kind = "thinking",
-            IsCompleted = false,
-            Text = accepted,
+            ByteOffset = _thinkingByteOffset,
+            DeltaText = accepted,
+            Kind = ContentDeltaKind.Thinking,
         });
+        _thinkingByteOffset += (ulong)Encoding.UTF8.GetByteCount(accepted);
     }
 
     private string AppendBounded(
@@ -1278,6 +1322,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _assistantTextBuilder.Clear();
         _thinkingTextBuilder.Clear();
         _assistantByteOffset = 0;
+        _thinkingByteOffset = 0;
         _turnYielded = false;
         _turnCancelled = false;
         _assistantOutputTruncated = false;
@@ -1378,6 +1423,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _thinkingTextBuilder.Clear();
         _toolNamesByCallId.Clear();
         _assistantByteOffset = 0;
+        _thinkingByteOffset = 0;
         _turnYielded = false;
         _turnCancelled = false;
         _assistantOutputTruncated = false;
@@ -1668,6 +1714,13 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     }
 
     private sealed record QueuedPrompt(PromptInput Prompt, string SendKey);
+
+    private readonly record struct PromptCompletionResult(
+        TurnOutcome Outcome,
+        string? StopReason,
+        IReadOnlyList<string> Errors,
+        int? NumTurns,
+        long? DurationApiMs);
 
     private sealed class LazyEventList : IList<AgentEvent>
     {

@@ -17,6 +17,9 @@ public interface ICustomMcpTool
     /// <summary>JSON Schema describing the tool's input object.</summary>
     string InputSchemaJson { get; }
 
+    /// <summary>Optional behavioral hints and display metadata advertised via <c>tools/list</c>.</summary>
+    McpToolAnnotations? Annotations => null;
+
     /// <summary>
     /// Executes the custom tool on behalf of <paramref name="sessionId"/>.
     /// </summary>

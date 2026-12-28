@@ -231,6 +231,13 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
                 parsed.IsStreamEvent = true;
             }
+            else if (reader.ValueTextEquals("parent_tool_use_id"u8))
+            {
+                if (!TryReadOptionalString(ref reader, out parsed.ParentToolUseId))
+                {
+                    return false;
+                }
+            }
             else if (reader.ValueTextEquals("event"u8))
             {
                 if (!reader.Read())
@@ -268,52 +275,79 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 return false;
             }
 
-            if (reader.ValueTextEquals("type"u8))
-            {
-                if (!TryReadStreamEventKind(ref reader, out parsed.EventKind))
-                {
-                    return false;
-                }
-            }
-            else if (reader.ValueTextEquals("index"u8))
-            {
-                if (!reader.Read())
-                {
-                    return false;
-                }
-
-                if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int parsedIndex))
-                {
-                    parsed.BlockIndex = parsedIndex;
-                }
-                else
-                {
-                    reader.Skip();
-                }
-            }
-            else if (reader.ValueTextEquals("delta"u8))
-            {
-                if (!reader.Read())
-                {
-                    return false;
-                }
-
-                if (reader.TokenType != JsonTokenType.StartObject)
-                {
-                    reader.Skip();
-                    continue;
-                }
-
-                parsed.HasValidDeltaObject = true;
-                if (!TryReadDeltaObject(ref reader, ref parsed))
-                {
-                    return false;
-                }
-            }
-            else if (!SkipPropertyValue(ref reader))
+            if (!TryReadStreamEventProperty(ref reader, ref parsed))
             {
                 return false;
             }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadStreamEventProperty(ref Utf8JsonReader reader, ref ParsedStreamEvent parsed)
+    {
+        if (reader.ValueTextEquals("type"u8))
+        {
+            return TryReadStreamEventKind(ref reader, out parsed.EventKind);
+        }
+
+        if (reader.ValueTextEquals("index"u8))
+        {
+            return TryReadBlockIndex(ref reader, out parsed.BlockIndex);
+        }
+
+        if (reader.ValueTextEquals("content_block"u8))
+        {
+            if (!reader.Read())
+            {
+                return false;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                reader.Skip();
+                return true;
+            }
+
+            parsed.HasValidContentBlock = true;
+            return TryReadContentBlockObject(ref reader, ref parsed);
+        }
+
+        if (reader.ValueTextEquals("delta"u8))
+        {
+            if (!reader.Read())
+            {
+                return false;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                reader.Skip();
+                return true;
+            }
+
+            parsed.HasValidDeltaObject = true;
+            return TryReadDeltaObject(ref reader, ref parsed);
+        }
+
+        return SkipPropertyValue(ref reader);
+    }
+
+    private static bool TryReadBlockIndex(ref Utf8JsonReader reader, out int blockIndex)
+    {
+        blockIndex = 0;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType == JsonTokenType.Number && reader.TryGetInt32(out int parsedIndex))
+        {
+            blockIndex = parsedIndex;
+        }
+        else
+        {
+            reader.Skip();
         }
 
         return true;
@@ -441,6 +475,98 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return true;
     }
 
+    private static bool TryReadContentBlockObject(ref Utf8JsonReader reader, ref ParsedStreamEvent parsed)
+    {
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            if (reader.TokenType != JsonTokenType.PropertyName)
+            {
+                return false;
+            }
+
+            if (reader.ValueTextEquals("type"u8))
+            {
+                if (!TryReadContentBlockKind(ref reader, out parsed.ContentBlockKind))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("id"u8))
+            {
+                if (!TryReadOptionalString(ref reader, out parsed.ContentBlockId))
+                {
+                    return false;
+                }
+            }
+            else if (reader.ValueTextEquals("name"u8))
+            {
+                if (!TryReadOptionalString(ref reader, out parsed.ContentBlockName))
+                {
+                    return false;
+                }
+            }
+            else if (!SkipPropertyValue(ref reader))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool TryReadContentBlockKind(ref Utf8JsonReader reader, out ContentBlockKind kind)
+    {
+        kind = ContentBlockKind.Other;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            reader.Skip();
+            return true;
+        }
+
+        if (reader.ValueTextEquals("tool_use"u8))
+        {
+            kind = ContentBlockKind.ToolUse;
+        }
+        else if (reader.ValueTextEquals("thinking"u8))
+        {
+            kind = ContentBlockKind.Thinking;
+        }
+        else if (reader.ValueTextEquals("text"u8))
+        {
+            kind = ContentBlockKind.Text;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadOptionalString(ref Utf8JsonReader reader, out string? value)
+    {
+        value = null;
+        if (!reader.Read())
+        {
+            return false;
+        }
+
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            value = reader.GetString();
+            return true;
+        }
+
+        if (reader.TokenType == JsonTokenType.Null)
+        {
+            return true;
+        }
+
+        reader.Skip();
+        return true;
+    }
+
     private static bool SkipPropertyValue(ref Utf8JsonReader reader)
     {
         if (!reader.Read())
@@ -464,8 +590,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         if (parsed.EventKind == StreamEventKind.ContentBlockStart)
         {
-            _blockByteOffsets[parsed.BlockIndex] = 0;
-            return [];
+            return MaterializeContentBlockStart(ref parsed, lineNumber, readAtUtc);
         }
 
         if (!parsed.HasValidDeltaObject)
@@ -473,12 +598,42 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        (string? deltaText, int deltaUtf8Len) = parsed.DeltaKind switch
+        return MaterializeContentBlockDelta(ref parsed, lineNumber, readAtUtc);
+    }
+
+    private IReadOnlyList<AgentEvent> MaterializeContentBlockStart(
+        ref ParsedStreamEvent parsed,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc)
+    {
+        _blockByteOffsets[parsed.BlockIndex] = 0;
+        if (!parsed.HasValidContentBlock)
         {
-            DeltaKind.TextDelta => (parsed.TextValue, parsed.TextUtf8Len),
-            DeltaKind.ThinkingDelta => (parsed.ThinkingValue, parsed.ThinkingUtf8Len),
-            DeltaKind.InputJsonDelta => (parsed.PartialJsonValue, parsed.PartialJsonUtf8Len),
-            _ => (parsed.TextValue, parsed.TextUtf8Len),
+            return [];
+        }
+
+        TranscriptItemEvent? startItem = CreateContentBlockStartEvent(
+            parsed.BlockIndex,
+            parsed.ContentBlockKind,
+            parsed.ContentBlockId,
+            parsed.ContentBlockName,
+            parsed.ParentToolUseId,
+            lineNumber,
+            readAtUtc);
+        return startItem is not null ? [startItem] : [];
+    }
+
+    private IReadOnlyList<AgentEvent> MaterializeContentBlockDelta(
+        ref ParsedStreamEvent parsed,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc)
+    {
+        (string? deltaText, int deltaUtf8Len, ContentDeltaKind contentDeltaKind) = parsed.DeltaKind switch
+        {
+            DeltaKind.TextDelta => (parsed.TextValue, parsed.TextUtf8Len, ContentDeltaKind.Text),
+            DeltaKind.ThinkingDelta => (parsed.ThinkingValue, parsed.ThinkingUtf8Len, ContentDeltaKind.Thinking),
+            DeltaKind.InputJsonDelta => (parsed.PartialJsonValue, parsed.PartialJsonUtf8Len, ContentDeltaKind.ToolInputJson),
+            _ => (parsed.TextValue, parsed.TextUtf8Len, ContentDeltaKind.Text),
         };
 
         if (string.IsNullOrEmpty(deltaText))
@@ -506,6 +661,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 ItemId = GetBlockItemId(parsed.BlockIndex),
                 ByteOffset = byteOffset,
                 DeltaText = deltaText,
+                Kind = contentDeltaKind,
+                ParentToolUseId = parsed.ParentToolUseId,
             },
         ];
     }
@@ -516,6 +673,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         public bool HasValidEventObject;
         public StreamEventKind EventKind;
         public int BlockIndex;
+        public string? ParentToolUseId;
+        public bool HasValidContentBlock;
+        public ContentBlockKind ContentBlockKind;
+        public string? ContentBlockId;
+        public string? ContentBlockName;
         public bool HasValidDeltaObject;
         public DeltaKind DeltaKind;
         public string? TextValue;
@@ -532,6 +694,15 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ContentBlockStart = 1,
         ContentBlockDelta = 2,
         Other = 3,
+    }
+
+    private enum ContentBlockKind
+    {
+        None = 0,
+        Text = 1,
+        Thinking = 2,
+        ToolUse = 3,
+        Other = 4,
     }
 
     private enum DeltaKind
@@ -683,6 +854,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private IReadOnlyList<AgentEvent> HandleSystemFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         string? subtype = GetOptionalString(root, "subtype"u8);
+        if (subtype is "hook_started" or "hook_progress" or "hook_response" or "model_refusal_fallback" or "model_refusal_no_fallback")
+        {
+            return [CreateSystemNoticeEvent(root, subtype, lineNumber, readAtUtc)];
+        }
+
         if (!string.Equals(subtype, "init", StringComparison.Ordinal))
         {
             return [];
@@ -721,6 +897,25 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         ];
     }
 
+    private NoticeEvent CreateSystemNoticeEvent(JsonElement root, string subtype, ulong lineNumber, DateTimeOffset readAtUtc) =>
+        new()
+        {
+            SessionId = _spec.SessionId,
+            Sequence = 0,
+            JournalEpoch = _journalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = readAtUtc,
+            EventId = FormatEventId(lineNumber, 0),
+            Level = subtype.StartsWith("model_refusal", StringComparison.Ordinal) ? "warning" : "info",
+            Code = $"claude.{subtype}",
+            Message = subtype.StartsWith("model_refusal", StringComparison.Ordinal)
+                ? $"Claude refusal event: {subtype}"
+                : $"Claude hook event: {subtype}",
+            DataJson = root.GetRawText(),
+        };
+
     private IReadOnlyList<AgentEvent> HandleStreamEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         if (!root.TryGetProperty("event"u8, out JsonElement eventElement) || eventElement.ValueKind != JsonValueKind.Object)
@@ -730,11 +925,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         string? eventType = GetOptionalString(eventElement, "type"u8);
         int blockIndex = GetOptionalInt32(eventElement, "index"u8) ?? 0;
+        string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
 
         if (string.Equals(eventType, "content_block_start", StringComparison.Ordinal))
         {
-            _blockByteOffsets[blockIndex] = 0;
-            return [];
+            return HandleContentBlockStart(eventElement, blockIndex, parentToolUseId, lineNumber, readAtUtc);
         }
 
         if (!string.Equals(eventType, "content_block_delta", StringComparison.Ordinal)
@@ -744,7 +939,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        string? deltaText = ExtractDeltaText(deltaElement);
+        (string? deltaText, ContentDeltaKind contentDeltaKind) = ExtractDelta(deltaElement);
         if (string.IsNullOrEmpty(deltaText))
         {
             return [];
@@ -770,8 +965,89 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 ItemId = itemId,
                 ByteOffset = byteOffset,
                 DeltaText = deltaText,
+                Kind = contentDeltaKind,
+                ParentToolUseId = parentToolUseId,
             },
         ];
+    }
+
+    private IReadOnlyList<AgentEvent> HandleContentBlockStart(
+        JsonElement eventElement,
+        int blockIndex,
+        string? parentToolUseId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc)
+    {
+        _blockByteOffsets[blockIndex] = 0;
+        if (!eventElement.TryGetProperty("content_block"u8, out JsonElement contentBlock)
+            || contentBlock.ValueKind != JsonValueKind.Object)
+        {
+            return [];
+        }
+
+        ContentBlockKind blockKind = GetOptionalString(contentBlock, "type"u8) switch
+        {
+            "tool_use" => ContentBlockKind.ToolUse,
+            "thinking" => ContentBlockKind.Thinking,
+            "text" => ContentBlockKind.Text,
+            _ => ContentBlockKind.Other,
+        };
+
+        TranscriptItemEvent? startItem = CreateContentBlockStartEvent(
+            blockIndex,
+            blockKind,
+            GetOptionalString(contentBlock, "id"u8),
+            GetOptionalString(contentBlock, "name"u8),
+            parentToolUseId,
+            lineNumber,
+            readAtUtc);
+        return startItem is not null ? [startItem] : [];
+    }
+
+    private TranscriptItemEvent? CreateContentBlockStartEvent(
+        int blockIndex,
+        ContentBlockKind blockKind,
+        string? toolUseId,
+        string? toolName,
+        string? parentToolUseId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc)
+    {
+        (string kind, string itemId, string? callId, string? name)? fields = blockKind switch
+        {
+            ContentBlockKind.ToolUse => (
+                "tool_call",
+                !string.IsNullOrEmpty(toolUseId) ? $"tool_call:{toolUseId}" : GetBlockItemId(blockIndex),
+                toolUseId,
+                toolName),
+            ContentBlockKind.Thinking => ("thinking", GetBlockItemId(blockIndex), null, null),
+            ContentBlockKind.Text => ("assistant_text", GetBlockItemId(blockIndex), null, null),
+            _ => null,
+        };
+
+        if (fields is not { } f)
+        {
+            return null;
+        }
+
+        return new TranscriptItemEvent
+        {
+            SessionId = _spec.SessionId,
+            Sequence = 0,
+            JournalEpoch = _journalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = readAtUtc,
+            EventId = FormatEventId(lineNumber, 0),
+            ItemId = f.itemId,
+            Kind = f.kind,
+            IsCompleted = false,
+            ToolCallId = f.callId,
+            ToolName = f.name,
+            BlockIndex = blockIndex,
+            ParentToolUseId = parentToolUseId,
+        };
     }
 
     private string GetBlockItemId(int blockIndex)
@@ -786,15 +1062,15 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return itemId;
     }
 
-    private static string? ExtractDeltaText(JsonElement deltaElement)
+    private static (string? Text, ContentDeltaKind Kind) ExtractDelta(JsonElement deltaElement)
     {
         string? deltaType = GetOptionalString(deltaElement, "type"u8);
         return deltaType switch
         {
-            "text_delta" => GetOptionalString(deltaElement, "text"u8),
-            "thinking_delta" => GetOptionalString(deltaElement, "thinking"u8),
-            "input_json_delta" => GetOptionalString(deltaElement, "partial_json"u8),
-            _ => GetOptionalString(deltaElement, "text"u8),
+            "text_delta" => (GetOptionalString(deltaElement, "text"u8), ContentDeltaKind.Text),
+            "thinking_delta" => (GetOptionalString(deltaElement, "thinking"u8), ContentDeltaKind.Thinking),
+            "input_json_delta" => (GetOptionalString(deltaElement, "partial_json"u8), ContentDeltaKind.ToolInputJson),
+            _ => (GetOptionalString(deltaElement, "text"u8), ContentDeltaKind.Text),
         };
     }
 
@@ -817,6 +1093,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         }
 
         _inTurn = true;
+        string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
         string messageId = GetOptionalString(message, "id"u8)
             ?? string.Create(CultureInfo.InvariantCulture, $"assistant:{lineNumber}");
 
@@ -824,7 +1101,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int blockIdx = 0;
         foreach (JsonElement block in content.EnumerateArray())
         {
-            TranscriptItemEvent? item = CreateAssistantBlockEvent(block, messageId, blockIdx, lineNumber, events.Count, readAtUtc);
+            TranscriptItemEvent? item = CreateAssistantBlockEvent(block, messageId, blockIdx, lineNumber, events.Count, readAtUtc, parentToolUseId);
             if (item is not null)
             {
                 events.Add(item);
@@ -842,7 +1119,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int blockIdx,
         ulong lineNumber,
         int eventIdx,
-        DateTimeOffset readAtUtc)
+        DateTimeOffset readAtUtc,
+        string? parentToolUseId)
     {
         if (block.ValueKind != JsonValueKind.Object)
         {
@@ -852,9 +1130,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         string? blockType = GetOptionalString(block, "type"u8);
         return blockType switch
         {
-            "text" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "assistant_text", GetOptionalString(block, "text"u8)),
-            "thinking" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "thinking", GetOptionalString(block, "thinking"u8)),
-            "tool_use" => CreateToolUseEvent(block, messageId, blockIdx, lineNumber, eventIdx, readAtUtc),
+            "text" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "assistant_text", GetOptionalString(block, "text"u8), parentToolUseId),
+            "thinking" => CreateTextItemEvent(messageId, blockIdx, lineNumber, eventIdx, readAtUtc, "thinking", GetOptionalString(block, "thinking"u8), parentToolUseId),
+            "tool_use" => CreateToolUseEvent(block, messageId, blockIdx, lineNumber, eventIdx, readAtUtc, parentToolUseId),
             _ => null,
         };
     }
@@ -866,7 +1144,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int eventIdx,
         DateTimeOffset readAtUtc,
         string kind,
-        string? text) =>
+        string? text,
+        string? parentToolUseId) =>
         new()
         {
             SessionId = _spec.SessionId,
@@ -881,6 +1160,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             Kind = kind,
             IsCompleted = true,
             Text = text,
+            ParentToolUseId = parentToolUseId,
         };
 
     private TranscriptItemEvent CreateToolUseEvent(
@@ -889,7 +1169,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         int blockIdx,
         ulong lineNumber,
         int eventIdx,
-        DateTimeOffset readAtUtc)
+        DateTimeOffset readAtUtc,
+        string? parentToolUseId)
     {
         string? toolCallId = GetOptionalString(block, "id"u8);
         string? toolName = GetOptionalString(block, "name"u8);
@@ -913,6 +1194,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             ToolCallId = toolCallId,
             ToolName = toolName,
             ToolInputJson = toolInputJson,
+            ParentToolUseId = parentToolUseId,
         };
     }
 
@@ -928,6 +1210,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
+        string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
         List<AgentEvent> events = [];
         int blockIdx = 0;
         foreach (JsonElement block in content.EnumerateArray())
@@ -961,6 +1244,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                     ToolCallId = toolCallId,
                     Text = text,
                     IsError = isError,
+                    ParentToolUseId = parentToolUseId,
                 });
             }
 
@@ -1191,6 +1475,17 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             DurationMs = durationMs,
             QuotaResetAtUtc = quotaReset,
             StructuredOutputJson = structuredOutputJson,
+            ResultText = GetOptionalString(root, "result"u8),
+            Errors = ExtractErrors(root),
+            NumTurns = GetOptionalInt32(root, "num_turns"u8),
+            DurationApiMs = GetOptionalInt64(root, "duration_api_ms"u8),
+            RawSubtype = GetOptionalString(root, "subtype"u8),
+            TerminalReason = GetOptionalString(root, "terminal_reason"u8),
+            ApiErrorStatus = GetOptionalInt32(root, "api_error_status"u8),
+            ApiErrorType = GetOptionalString(root, "api_error_type"u8),
+            ApiErrorOrigin = GetOptionalString(root, "api_error_origin"u8),
+            ApiError = GetOptionalStringOrRawJson(root, "api_error"u8),
+            SafetyStops = GetOptionalInt32(root, "safety_stops"u8),
         };
 
         _inTurn = false;
@@ -1284,12 +1579,59 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return TurnOutcome.QuotaLimit;
         }
 
+        if (string.Equals(stopReason, "refusal", StringComparison.OrdinalIgnoreCase))
+        {
+            return TurnOutcome.Refusal;
+        }
+
         if (isError || (subtype is not null && subtype.StartsWith("error", StringComparison.Ordinal)))
         {
             return TurnOutcome.Error;
         }
 
         return TurnOutcome.Success;
+    }
+
+    private static List<string> ExtractErrors(JsonElement root)
+    {
+        if (!root.TryGetProperty("errors"u8, out JsonElement errors) || errors.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        List<string> list = [];
+        foreach (JsonElement item in errors.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String)
+            {
+                string? text = item.GetString();
+                if (text is not null)
+                {
+                    list.Add(text);
+                }
+            }
+            else if (item.ValueKind != JsonValueKind.Null)
+            {
+                list.Add(item.GetRawText());
+            }
+        }
+
+        return list;
+    }
+
+    private static string? GetOptionalStringOrRawJson(JsonElement obj, ReadOnlySpan<byte> propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out JsonElement prop))
+        {
+            return null;
+        }
+
+        return prop.ValueKind switch
+        {
+            JsonValueKind.String => prop.GetString(),
+            JsonValueKind.Null or JsonValueKind.Undefined => null,
+            _ => prop.GetRawText(),
+        };
     }
 
     private static void WritePromptContent(Utf8JsonWriter writer, PromptInput prompt)

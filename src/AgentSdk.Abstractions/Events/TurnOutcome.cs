@@ -23,4 +23,6 @@ public enum TurnOutcome
     Yielded = 7,
     /// <summary>Ended because the underlying process exited.</summary>
     ProcessExit = 8,
+    /// <summary>Declined or refused by model safety or policy controls.</summary>
+    Refusal = 9,
 }

@@ -27,4 +27,19 @@ public sealed class McpToolAttribute : Attribute
 
     /// <summary>Gets the optional logical tool pack name.</summary>
     public string? Pack { get; init; }
+
+    /// <summary>Gets an optional human-readable title for the tool.</summary>
+    public string? Title { get; init; }
+
+    /// <summary>Gets a value indicating whether the tool does not modify its environment.</summary>
+    public bool ReadOnlyHint { get; init; }
+
+    /// <summary>Gets a value indicating whether the tool can perform destructive updates to its environment.</summary>
+    public bool DestructiveHint { get; init; }
+
+    /// <summary>Gets a value indicating whether repeated calls with the same arguments have no additional effect.</summary>
+    public bool IdempotentHint { get; init; }
+
+    /// <summary>Gets a value indicating whether the tool can interact with external entities outside a closed environment.</summary>
+    public bool OpenWorldHint { get; init; }
 }

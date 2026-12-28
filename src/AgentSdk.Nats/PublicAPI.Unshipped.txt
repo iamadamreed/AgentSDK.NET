@@ -953,19 +953,33 @@ AgentSdk.Nats.Serialization.NatsSessionControlResponse.Snapshot.get -> AgentSdk.
 AgentSdk.Nats.Serialization.NatsSessionControlResponse.Snapshot.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.<Clone>$() -> AgentSdk.Nats.Serialization.NatsSessionCreateRequest!
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AdditionalPathDirectories.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AdditionalPathDirectories.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AgentSlug.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AgentSlug.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.get -> bool
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.get -> bool
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxBudgetUsd.get -> decimal?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxBudgetUsd.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxTurns.get -> int?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxTurns.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Depth.get -> int
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Depth.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBackgroundTasks.get -> bool
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBackgroundTasks.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.EffortOverride.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.EffortOverride.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Equals(AgentSdk.Nats.Serialization.NatsSessionCreateRequest? other) -> bool
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExplicitToolSet.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExplicitToolSet.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExtraEnvironment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExtraEnvironment.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.FallbackModel.get -> string?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.FallbackModel.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.IdleSleepTimeout.get -> System.TimeSpan?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.IdleSleepTimeout.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxCostUsd.get -> decimal?
@@ -985,6 +999,8 @@ AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredAccountId.get -> s
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredAccountId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredProvider.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredProvider.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderSettingsJson.get -> string?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderSettingsJson.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.RunId.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.RunId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.SessionId.get -> string?

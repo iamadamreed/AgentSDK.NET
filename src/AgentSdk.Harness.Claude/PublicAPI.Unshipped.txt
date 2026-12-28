@@ -10,11 +10,99 @@ AgentSdk.Harness.Claude.ClaudeHarnessConnection.OnProcessExit(AgentSdk.Abstracti
 AgentSdk.Harness.Claude.ClaudeHarnessConnection.SendPromptAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, string! sendKey, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 AgentSdk.Harness.Claude.ClaudeHarnessConnection.VendorSessionId.get -> string!
 AgentSdk.Harness.Claude.ClaudeHarnessDriver
+AgentSdk.Harness.Claude.ClaudeHarnessDriver.ClaudeHarnessDriver(AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions! options, System.TimeProvider? timeProvider = null) -> void
 AgentSdk.Harness.Claude.ClaudeHarnessDriver.ClaudeHarnessDriver(string? executablePath = null, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.<Clone>$() -> AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions!
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ClaudeHarnessDriverOptions() -> void
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.DefaultSettings.get -> AgentSdk.Harness.Claude.ClaudeSettingsSpec?
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.DefaultSettings.init -> void
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.Equals(AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions? other) -> bool
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ExecutablePath.get -> string?
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ExecutablePath.init -> void
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ForwardSubagentText.get -> bool
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ForwardSubagentText.init -> void
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.IncludeHookEvents.get -> bool
+AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.IncludeHookEvents.init -> void
+AgentSdk.Harness.Claude.ClaudeHookCommand
+AgentSdk.Harness.Claude.ClaudeHookCommand.<Clone>$() -> AgentSdk.Harness.Claude.ClaudeHookCommand!
+AgentSdk.Harness.Claude.ClaudeHookCommand.ClaudeHookCommand(string! Command, int? TimeoutSeconds = null, string? OnFailure = null) -> void
+AgentSdk.Harness.Claude.ClaudeHookCommand.Command.get -> string!
+AgentSdk.Harness.Claude.ClaudeHookCommand.Command.init -> void
+AgentSdk.Harness.Claude.ClaudeHookCommand.Deconstruct(out string! Command, out int? TimeoutSeconds, out string? OnFailure) -> void
+AgentSdk.Harness.Claude.ClaudeHookCommand.Equals(AgentSdk.Harness.Claude.ClaudeHookCommand? other) -> bool
+AgentSdk.Harness.Claude.ClaudeHookCommand.OnFailure.get -> string?
+AgentSdk.Harness.Claude.ClaudeHookCommand.OnFailure.init -> void
+AgentSdk.Harness.Claude.ClaudeHookCommand.TimeoutSeconds.get -> int?
+AgentSdk.Harness.Claude.ClaudeHookCommand.TimeoutSeconds.init -> void
 AgentSdk.Harness.Claude.ClaudeHookConfigBuilder
+AgentSdk.Harness.Claude.ClaudeHookRule
+AgentSdk.Harness.Claude.ClaudeHookRule.<Clone>$() -> AgentSdk.Harness.Claude.ClaudeHookRule!
+AgentSdk.Harness.Claude.ClaudeHookRule.ClaudeHookRule(string? Matcher, System.Collections.Generic.IReadOnlyList<AgentSdk.Harness.Claude.ClaudeHookCommand!>! Hooks) -> void
+AgentSdk.Harness.Claude.ClaudeHookRule.Deconstruct(out string? Matcher, out System.Collections.Generic.IReadOnlyList<AgentSdk.Harness.Claude.ClaudeHookCommand!>! Hooks) -> void
+AgentSdk.Harness.Claude.ClaudeHookRule.Equals(AgentSdk.Harness.Claude.ClaudeHookRule? other) -> bool
+AgentSdk.Harness.Claude.ClaudeHookRule.Hooks.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.Harness.Claude.ClaudeHookCommand!>!
+AgentSdk.Harness.Claude.ClaudeHookRule.Hooks.init -> void
+AgentSdk.Harness.Claude.ClaudeHookRule.Matcher.get -> string?
+AgentSdk.Harness.Claude.ClaudeHookRule.Matcher.init -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.<Clone>$() -> AgentSdk.Harness.Claude.ClaudePermissionsSettings!
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Allow.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Allow.init -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.BlockWritesOutsideWorkingDirectories.get -> bool?
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.BlockWritesOutsideWorkingDirectories.init -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.ClaudePermissionsSettings(bool? BlockWritesOutsideWorkingDirectories = null, System.Collections.Generic.IReadOnlyList<string!>? Allow = null, System.Collections.Generic.IReadOnlyList<string!>? Deny = null) -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Deconstruct(out bool? BlockWritesOutsideWorkingDirectories, out System.Collections.Generic.IReadOnlyList<string!>? Allow, out System.Collections.Generic.IReadOnlyList<string!>? Deny) -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Deny.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Deny.init -> void
+AgentSdk.Harness.Claude.ClaudePermissionsSettings.Equals(AgentSdk.Harness.Claude.ClaudePermissionsSettings? other) -> bool
+AgentSdk.Harness.Claude.ClaudeSettingsBuilder
+AgentSdk.Harness.Claude.ClaudeSettingsSpec
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.<Clone>$() -> AgentSdk.Harness.Claude.ClaudeSettingsSpec!
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.AdditionalPropertiesJson.get -> string?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.AdditionalPropertiesJson.init -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.ClaudeSettingsSpec() -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.CleanupPeriodDays.get -> int?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.CleanupPeriodDays.init -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.CrossSessionInbound.get -> bool?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.CrossSessionInbound.init -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.DisableSkillShellExecution.get -> bool?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.DisableSkillShellExecution.init -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.Equals(AgentSdk.Harness.Claude.ClaudeSettingsSpec? other) -> bool
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.Hooks.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Collections.Generic.IReadOnlyList<AgentSdk.Harness.Claude.ClaudeHookRule!>!>!
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.Hooks.init -> void
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.Permissions.get -> AgentSdk.Harness.Claude.ClaudePermissionsSettings?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.Permissions.init -> void
 override AgentSdk.Harness.Claude.ClaudeHarnessDriver.OpenConnectionAsync(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Abstractions.Hosting.ILineWriter! stdin, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Harness.IHarnessConnection!>!
 override AgentSdk.Harness.Claude.ClaudeHarnessDriver.ProviderId.get -> AgentSdk.Abstractions.Identifiers.AgentProviderId
 override AgentSdk.Harness.Claude.ClaudeHarnessDriver.StaticCapabilities.get -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+override AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.Equals(object? obj) -> bool
+override AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.GetHashCode() -> int
+override AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.ToString() -> string!
+override AgentSdk.Harness.Claude.ClaudeHookCommand.Equals(object? obj) -> bool
+override AgentSdk.Harness.Claude.ClaudeHookCommand.GetHashCode() -> int
+override AgentSdk.Harness.Claude.ClaudeHookCommand.ToString() -> string!
+override AgentSdk.Harness.Claude.ClaudeHookRule.Equals(object? obj) -> bool
+override AgentSdk.Harness.Claude.ClaudeHookRule.GetHashCode() -> int
+override AgentSdk.Harness.Claude.ClaudeHookRule.ToString() -> string!
+override AgentSdk.Harness.Claude.ClaudePermissionsSettings.Equals(object? obj) -> bool
+override AgentSdk.Harness.Claude.ClaudePermissionsSettings.GetHashCode() -> int
+override AgentSdk.Harness.Claude.ClaudePermissionsSettings.ToString() -> string!
+override AgentSdk.Harness.Claude.ClaudeSettingsSpec.Equals(object? obj) -> bool
+override AgentSdk.Harness.Claude.ClaudeSettingsSpec.GetHashCode() -> int
+override AgentSdk.Harness.Claude.ClaudeSettingsSpec.ToString() -> string!
 static AgentSdk.Harness.Claude.ClaudeHarnessDriver.StageForkSessionFiles(string! sourceConfigDir, string! targetConfigDir, string! vendorSessionId) -> void
 static AgentSdk.Harness.Claude.ClaudeHarnessDriver.ValidateBareModeAuthCompatibility(System.Collections.Generic.IReadOnlyList<string!>! arguments, System.Collections.Generic.IReadOnlyDictionary<string!, string!>! environment, System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Hosting.CredentialBinding!>! credentials) -> void
+static AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.operator !=(AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions? left, AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions.operator ==(AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions? left, AgentSdk.Harness.Claude.ClaudeHarnessDriverOptions? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeHookCommand.operator !=(AgentSdk.Harness.Claude.ClaudeHookCommand? left, AgentSdk.Harness.Claude.ClaudeHookCommand? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeHookCommand.operator ==(AgentSdk.Harness.Claude.ClaudeHookCommand? left, AgentSdk.Harness.Claude.ClaudeHookCommand? right) -> bool
 static AgentSdk.Harness.Claude.ClaudeHookConfigBuilder.BuildSettingsJson(string! shimCommand, bool enablePreToolUse = false, bool enablePostToolUse = false, string? matcher = "*", int? timeoutSeconds = null) -> string!
+static AgentSdk.Harness.Claude.ClaudeHookRule.operator !=(AgentSdk.Harness.Claude.ClaudeHookRule? left, AgentSdk.Harness.Claude.ClaudeHookRule? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeHookRule.operator ==(AgentSdk.Harness.Claude.ClaudeHookRule? left, AgentSdk.Harness.Claude.ClaudeHookRule? right) -> bool
+static AgentSdk.Harness.Claude.ClaudePermissionsSettings.operator !=(AgentSdk.Harness.Claude.ClaudePermissionsSettings? left, AgentSdk.Harness.Claude.ClaudePermissionsSettings? right) -> bool
+static AgentSdk.Harness.Claude.ClaudePermissionsSettings.operator ==(AgentSdk.Harness.Claude.ClaudePermissionsSettings? left, AgentSdk.Harness.Claude.ClaudePermissionsSettings? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeSettingsBuilder.BuildJson(AgentSdk.Harness.Claude.ClaudeSettingsSpec! spec) -> string!
+static AgentSdk.Harness.Claude.ClaudeSettingsBuilder.MergeJson(string! baseJson, string! overrideJson) -> string!
+static AgentSdk.Harness.Claude.ClaudeSettingsSpec.operator !=(AgentSdk.Harness.Claude.ClaudeSettingsSpec? left, AgentSdk.Harness.Claude.ClaudeSettingsSpec? right) -> bool
+static AgentSdk.Harness.Claude.ClaudeSettingsSpec.operator ==(AgentSdk.Harness.Claude.ClaudeSettingsSpec? left, AgentSdk.Harness.Claude.ClaudeSettingsSpec? right) -> bool

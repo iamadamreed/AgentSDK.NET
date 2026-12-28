@@ -93,6 +93,13 @@ public sealed class CompiledToolPermissionPolicy : IPermissionPolicy
             allowedMask |= ToCapabilityBit(capability);
         }
 
+        // MCP-enabled personas may use deferred tool discovery (ToolSearch / search_tool) unless explicitly denied.
+        if ((allowedMask & ToCapabilityBit(ToolCapability.McpAccess)) != 0
+            && (deniedMask & ToCapabilityBit(ToolCapability.ToolDiscovery)) == 0)
+        {
+            allowedMask |= ToCapabilityBit(ToolCapability.ToolDiscovery);
+        }
+
         _deniedMask = deniedMask;
         _allowedMask = allowedMask & ~deniedMask;
 

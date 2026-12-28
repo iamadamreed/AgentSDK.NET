@@ -238,6 +238,13 @@ internal sealed class SessionProcessSupervisor(
             AccountId = _activeAccountId ?? options.AccountId ?? snap.AccountId,
             AccountAuth = accountAuth,
             AllowAccountSwitchOnResume = _allowAccountSwitchForNextLaunch,
+            FallbackModel = options.FallbackModel,
+            MaxTurns = options.CliMaxTurns,
+            MaxBudgetUsd = options.CliMaxBudgetUsd,
+            ExplicitToolSet = options.ExplicitToolSet,
+            AdditionalPathDirectories = options.AdditionalPathDirectories,
+            ExtraEnvironment = options.ExtraEnvironment,
+            ProviderSettingsJson = options.ProviderSettingsJson,
         };
 
     public async Task<(IProcessHandle Handle, IHarnessConnection Connection)> LaunchAndOpenAsync(

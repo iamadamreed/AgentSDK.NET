@@ -760,6 +760,7 @@ public sealed class SessionRuntime : IAgentSession
                 turn.EmittedOutput = true;
                 if (item.IsCompleted
                     && string.Equals(item.Kind, "assistant_text", StringComparison.Ordinal)
+                    && item.ParentToolUseId is null
                     && !string.IsNullOrEmpty(item.Text)
                     && turn.ResponseText.Length == 0)
                 {
@@ -811,7 +812,10 @@ public sealed class SessionRuntime : IAgentSession
         if (volatileEvt is ContentDeltaEvent delta && _turns.ActiveTurn is { } turn)
         {
             turn.EmittedOutput = true;
-            await AppendTurnResponseTextAsync(turn, delta.DeltaText).ConfigureAwait(false);
+            if (delta.Kind == ContentDeltaKind.Text && delta.ParentToolUseId is null)
+            {
+                await AppendTurnResponseTextAsync(turn, delta.DeltaText).ConfigureAwait(false);
+            }
         }
 
         PublishVolatile(volatileEvt);
@@ -975,7 +979,8 @@ public sealed class SessionRuntime : IAgentSession
             outcome,
             turnEvent.StructuredOutputJson,
             CurrentSnapshot.PendingInteractions,
-            turnEvent.DurationMs);
+            turnEvent.DurationMs,
+            turnEvent);
         Exception? failure = outcome == TurnOutcome.BudgetExceeded
             ? new BudgetExceededException(CurrentSnapshot.TotalSpentUsd, _options.MaxCostUsd ?? 0m)
             : null;
@@ -1082,7 +1087,7 @@ public sealed class SessionRuntime : IAgentSession
 
         bool isFastCrash = _supervisor.IsFastCrash();
         bool excluded = cmd.ExitInfo.Reason is ProcessExitReason.Normal or ProcessExitReason.Signaled
-            || _turns.LastTurnOutcome is TurnOutcome.QuotaLimit or TurnOutcome.BudgetExceeded or TurnOutcome.Interrupted;
+            || _turns.LastTurnOutcome is TurnOutcome.QuotaLimit or TurnOutcome.BudgetExceeded or TurnOutcome.Interrupted or TurnOutcome.Refusal;
         bool succeeded = cmd.ExitInfo.Reason == ProcessExitReason.Normal;
         _supervisor.RecordCircuitOutcome(succeeded, isFastCrash, countsAsFailure: !succeeded && !excluded);
         _supervisor.ReleaseAdmissionSlot();

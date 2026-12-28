@@ -21,6 +21,8 @@ namespace AgentSdk.Abstractions.Serialization;
 [JsonSerializable(typeof(TurnEvent))]
 [JsonSerializable(typeof(TranscriptItemEvent))]
 [JsonSerializable(typeof(ContentDeltaEvent))]
+[JsonSerializable(typeof(ContentDeltaKind))]
+[JsonSerializable(typeof(IReadOnlyList<string>))]
 [JsonSerializable(typeof(InteractionRequestedEvent))]
 [JsonSerializable(typeof(InteractionResolvedEvent))]
 [JsonSerializable(typeof(SendAdmittedEvent))]

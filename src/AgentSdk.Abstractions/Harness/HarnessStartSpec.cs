@@ -76,4 +76,29 @@ public sealed record HarnessStartSpec
 
     /// <summary>Gets a value indicating whether resuming a session may switch to a different account slot.</summary>
     public bool AllowAccountSwitchOnResume { get; init; }
+
+    /// <summary>Gets an optional fallback model identifier passed to providers that support fallback routing.</summary>
+    public string? FallbackModel { get; init; }
+
+    /// <summary>Gets an optional launch-time per-turn cap passed directly to the provider CLI.</summary>
+    public int? MaxTurns { get; init; }
+
+    /// <summary>Gets an optional launch-time USD budget cap passed directly to the provider CLI.</summary>
+    public decimal? MaxBudgetUsd { get; init; }
+
+    /// <summary>
+    /// Gets an optional explicit built-in tool list (<c>null</c> = provider default; empty = strip all built-in tools;
+    /// non-empty = restrict built-in tools to the listed names).
+    /// </summary>
+    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+
+    /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c> alongside system directories.</summary>
+    public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
+
+    /// <summary>Gets optional non-secret environment variables overlaid onto the isolated child environment.</summary>
+    public IReadOnlyDictionary<string, string> ExtraEnvironment { get; init; }
+        = new Dictionary<string, string>(StringComparer.Ordinal);
+
+    /// <summary>Gets optional provider-specific settings JSON staged at launch (for example Claude <c>--settings</c>).</summary>
+    public string? ProviderSettingsJson { get; init; }
 }
