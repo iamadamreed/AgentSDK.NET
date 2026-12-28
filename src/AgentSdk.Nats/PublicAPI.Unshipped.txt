@@ -91,6 +91,7 @@ AgentSdk.Nats.Client.NatsAgentSession.ResolveInteractionAsync(AgentSdk.Abstracti
 AgentSdk.Nats.Client.NatsAgentSession.SendAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, AgentSdk.Abstractions.Sessions.SendOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Abstractions.Sessions.TurnResult!>!
 AgentSdk.Nats.Client.NatsAgentSession.SleepAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Nats.Client.NatsAgentSession.StreamTurnAsync(AgentSdk.Abstractions.Prompts.PromptInput! prompt, AgentSdk.Abstractions.Sessions.SendOptions? options = null, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
+AgentSdk.Nats.Client.NatsAgentSession.WarmAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
 AgentSdk.Nats.Client.NatsAgentSession.WatchEventsAsync(ulong afterSequence = 0, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Abstractions.Events.AgentEvent!>!
 AgentSdk.Nats.Collaboration.NatsBarrierState
 AgentSdk.Nats.Collaboration.NatsBarrierState.<Clone>$() -> AgentSdk.Nats.Collaboration.NatsBarrierState!
@@ -961,29 +962,29 @@ AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.get -> bool
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.init -> void
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxBudgetUsd.get -> decimal?
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxBudgetUsd.init -> void
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxTurns.get -> int?
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.CliMaxTurns.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Depth.get -> int
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Depth.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBackgroundTasks.get -> bool
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBackgroundTasks.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBuiltInTools.get -> bool
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.DisableBuiltInTools.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.EffortOverride.get -> AgentSdk.Abstractions.Prompts.ReasoningEffort?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.EffortOverride.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Equals(AgentSdk.Nats.Serialization.NatsSessionCreateRequest? other) -> bool
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExplicitToolSet.get -> System.Collections.Generic.IReadOnlyList<string!>?
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExplicitToolSet.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExtraEnvironment.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ExtraEnvironment.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.FallbackModel.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.FallbackModel.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.IdleSleepTimeout.get -> System.TimeSpan?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.IdleSleepTimeout.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxCostPerTurnUsd.get -> decimal?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxCostPerTurnUsd.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxCostUsd.get -> decimal?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxCostUsd.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxStepsPerTurn.get -> int?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxStepsPerTurn.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxTurns.get -> int?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.MaxTurns.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Metadata.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>?
@@ -999,8 +1000,8 @@ AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredAccountId.get -> s
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredAccountId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredProvider.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.PreferredProvider.init -> void
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderSettingsJson.get -> string?
-AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderSettingsJson.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderOptionsJson.get -> System.Collections.Generic.IReadOnlyDictionary<AgentSdk.Abstractions.Identifiers.AgentProviderId, string!>?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ProviderOptionsJson.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.RunId.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.RunId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.SessionId.get -> string?
@@ -1611,6 +1612,7 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ToolPolicySpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Tools.ToolPolicySpec>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ToolchainSpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Tools.ToolchainSpec>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TopologyHealthReport.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Registries.TopologyHealthReport>
+~AgentSdk.Nats.Serialization.NatsJsonContext.TurnDiagnostics.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnDiagnostics>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnOutcome.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnOutcome>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnResult.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnResult>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnUsage.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnUsage>

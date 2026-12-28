@@ -30,6 +30,14 @@ Standing engineering rules for contributors and coding agents working in **Agent
 - Always strip or normalize vendor-only skill syntax (`!`command`` preprocessors, hardcoded `.claude/skills/...` paths) on import so skills remain portable and prompt-cache-stable across all three harnesses.
 - **Grok `externalCompat` isolation:** `grok 1.0.116` enables `claude` and `cursor` user compatibility by default (`grok inspect --json`), which pulls host `~/.claude`/`~/.grok` hooks into un-isolated runs. Always isolate both `HOME` and `GROK_HOME` for every worker session and probe.
 
+## 2c. Consumer Feature Intake, Ring Placement & API Discipline
+
+Follow [ADR 0003](docs/adr/0003-public-api-design-and-agnostic-parity-guardrails.md) whenever adding or modifying public contracts, options, events, capabilities, or client methods:
+
+- **6-step intake rubric:** Extract the model-agnostic job-to-be-done first (never mirror raw CLI flags like `CliMaxTurns` onto Ring 0), apply the **3-Harness Rule** (`>= 2/3` drivers support it, or explicit ADR exception), prefer typed `AgentCapabilities.Supports*` over `*RawJson`/`JsonElement`/`object` escape hatches, place code in the outermost owning ring, and ground new CLI/wire behavior in scratch-isolated probes or scrubbed fixtures.
+- **4-Way Wire & PublicAPI Sync Rule:** Keep `PublicAPI.Unshipped.txt`, source-generated `JsonSerializerContext` (`Options.Converters.Count == 0`), `AgentSdk.Nats` envelopes (`NatsSessionCreateRequest` bidirectional parity with `AgentSessionOptions`), and `agentsdk/session/v1/session.proto` + mappers synchronized in the same PR.
+- **Zero downstream consumer codenames & strict symmetry:** Never put downstream consumer codenames in `src/`, test names, or XML docs. Maintain exact `IAgentClient` symmetry across `DirectAgentClient` and `NatsAgentClient` (no concrete-only overloads or unapproved `#pragma warning disable RS00*`). Enforced automatically by `tests/AgentSdk.Architecture.Tests/PublicContractGuardrailTests.cs`.
+
 ## 3. Strict Modular Boundaries (NATS Is a Feature Library)
 
 - Core Ring 0 and Ring 1 packages — `AgentSdk.Abstractions`, `AgentSdk.Hosting.Processes`, `AgentSdk.Harness.*`, `AgentSdk.Mcp`, `AgentSdk.Capabilities`, `AgentSdk.Session`, `AgentSdk.StageGates`, `AgentSdk.BehaviorTree`, and `AgentSdk.WorkQueue` — must **NEVER** reference `NATS.Net` (or any `NATS.*` package), database drivers, or sibling concrete harness drivers.

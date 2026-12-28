@@ -105,15 +105,22 @@ for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
                         f"Hygiene match [{label}] in {rel.as_posix()}:{line_no}: {match.group(0)}"
                     )
 
-# Check relative markdown links in README.md, CLAUDE.md, and docs/*.md
+# Check relative markdown links in root docs, docs/*.md, docs/adr/*.md, templates/**/README.md, and deploy/**/README.md
 link_targets: list[Path] = []
-for name in ("README.md", "CLAUDE.md"):
+for name in ("README.md", "CLAUDE.md", "CONTRIBUTING.md"):
     p = root / name
     if p.is_file():
         link_targets.append(p)
 docs_dir = root / "docs"
 if docs_dir.is_dir():
     link_targets.extend(sorted(docs_dir.glob("*.md")))
+adr_dir = docs_dir / "adr"
+if adr_dir.is_dir():
+    link_targets.extend(sorted(adr_dir.glob("*.md")))
+for sub_name in ("templates", "deploy"):
+    sub_dir = root / sub_name
+    if sub_dir.is_dir():
+        link_targets.extend(sorted(sub_dir.rglob("README.md")))
 
 md_link_re = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 fence_re = re.compile(r"^\s*(`{3,}|~{3,})")

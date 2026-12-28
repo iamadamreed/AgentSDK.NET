@@ -131,7 +131,7 @@ public sealed record SessionRuntimeOptions
     public IModelPricingCatalog? PricingCatalog { get; init; }
 
     /// <summary>Gets a value indicating whether provider-reported <c>EstimatedCostUsd</c> values on turn-total usage events are treated as cumulative per agent epoch.</summary>
-    public bool TreatProcessCostAsCumulative { get; init; } = true;
+    public bool TreatProcessCostAsCumulative { get; init; }
 
     /// <summary>Gets the optional time-to-live for answering a pending external interaction before answers are rejected as expired.</summary>
     public TimeSpan? InteractionAnswerTtl { get; init; }
@@ -154,17 +154,20 @@ public sealed record SessionRuntimeOptions
     /// <summary>Gets the optional maximum USD spend budget.</summary>
     public decimal? MaxCostUsd { get; init; }
 
+    /// <summary>Gets an optional per-turn / per-process USD spending cap (does not terminate the session across subsequent turns).</summary>
+    public decimal? MaxCostPerTurnUsd { get; init; }
+
+    /// <summary>Gets an optional compiled subset of built-in provider tool names to keep exposed in the schema.</summary>
+    public IReadOnlyList<string>? AllowedBuiltInTools { get; init; }
+
     /// <summary>Gets an optional fallback model identifier forwarded to supporting harness drivers.</summary>
     public string? FallbackModel { get; init; }
 
-    /// <summary>Gets an optional per-turn CLI turn limit forwarded to supporting harness drivers.</summary>
-    public int? CliMaxTurns { get; init; }
+    /// <summary>Gets an optional maximum number of internal model/tool steps permitted within a single turn.</summary>
+    public int? MaxStepsPerTurn { get; init; }
 
-    /// <summary>Gets an optional per-turn CLI USD budget cap forwarded to supporting harness drivers.</summary>
-    public decimal? CliMaxBudgetUsd { get; init; }
-
-    /// <summary>Gets an optional explicit built-in tool list (<c>null</c> = driver default; empty = strip all built-ins).</summary>
-    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+    /// <summary>Gets a value indicating whether built-in provider tools are stripped/denied for this session.</summary>
+    public bool DisableBuiltInTools { get; init; }
 
     /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c>.</summary>
     public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
@@ -173,8 +176,8 @@ public sealed record SessionRuntimeOptions
     public IReadOnlyDictionary<string, string> ExtraEnvironment { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);
 
-    /// <summary>Gets optional provider-specific settings JSON staged at launch.</summary>
-    public string? ProviderSettingsJson { get; init; }
+    /// <summary>Gets optional provider-specific options JSON resolved for the active provider.</summary>
+    public string? ProviderOptionsJson { get; init; }
 
     /// <summary>Gets the time provider used for timestamps and idle sleep timers.</summary>
     public TimeProvider TimeProvider { get; init; } = TimeProvider.System;

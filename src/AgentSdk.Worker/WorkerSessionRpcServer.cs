@@ -75,7 +75,8 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         IHostAdmissionController? admissionController = null,
         TimeProvider? timeProvider = null,
         IAccountCredentialStore? accountCredentialStore = null,
-        IAccountPool? accountPool = null)
+        IAccountPool? accountPool = null,
+        IEnumerable<ISessionMcpServerProvider>? customMcpServerProviders = null)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentNullException.ThrowIfNull(subjects);
@@ -119,6 +120,8 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             SessionStateRootDirectory = sessionStateRoot,
             AccountCredentialStore = accountCredentialStore,
             AccountPool = accountPool,
+            DefaultCustomMcpServers = [.. workerOptions.DefaultCustomMcpServers],
+            CustomMcpServerProviders = [.. workerOptions.CustomMcpServerProviders, .. (customMcpServerProviders ?? [])],
         });
     }
 
@@ -312,19 +315,20 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             IdleSleepTimeout = request.IdleSleepTimeout ?? _workerOptions.DefaultIdleSleepTimeout,
             OutputJsonSchema = string.IsNullOrWhiteSpace(request.OutputJsonSchema) ? null : request.OutputJsonSchema,
             MaxCostUsd = request.MaxCostUsd,
+            MaxCostPerTurnUsd = request.MaxCostPerTurnUsd,
             MaxTurns = request.MaxTurns,
             ParentSessionId = string.IsNullOrWhiteSpace(request.ParentSessionId)
                 ? null
                 : new SessionId(request.ParentSessionId),
             Depth = request.Depth,
+            Metadata = request.Metadata,
             FallbackModel = string.IsNullOrWhiteSpace(request.FallbackModel) ? null : request.FallbackModel,
-            CliMaxTurns = request.CliMaxTurns,
-            CliMaxBudgetUsd = request.CliMaxBudgetUsd,
-            ExplicitToolSet = request.ExplicitToolSet,
+            MaxStepsPerTurn = request.MaxStepsPerTurn,
+            DisableBuiltInTools = request.DisableBuiltInTools,
             AdditionalPathDirectories = request.AdditionalPathDirectories ?? [],
             ExtraEnvironment = request.ExtraEnvironment ?? new Dictionary<string, string>(StringComparer.Ordinal),
             DisableBackgroundTasks = request.DisableBackgroundTasks,
-            ProviderSettingsJson = string.IsNullOrWhiteSpace(request.ProviderSettingsJson) ? null : request.ProviderSettingsJson,
+            ProviderOptionsJson = request.ProviderOptionsJson,
         };
     }
 
@@ -577,6 +581,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         {
             "interrupt" => await ExecuteInterruptAsync(session, ct).ConfigureAwait(false),
             "resolve" or "resolve_interaction" => await ExecuteResolveAsync(session, request.Resolution, ct).ConfigureAwait(false),
+            "warm" => await ExecuteWarmAsync(session, ct).ConfigureAwait(false),
             "sleep" => await ExecuteSleepAsync(session, ct).ConfigureAwait(false),
             "fork" => await ExecuteForkAsync(session, request.Fork, ct).ConfigureAwait(false),
             "close" => await ExecuteCloseAsync(session, request.Reason, ct).ConfigureAwait(false),
@@ -601,6 +606,12 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         }
 
         await session.ResolveInteractionAsync(resolution, ct).ConfigureAwait(false);
+        return new NatsSessionControlResponse(true, session.CurrentSnapshot, Error: null);
+    }
+
+    private static async Task<NatsSessionControlResponse> ExecuteWarmAsync(IAgentSession session, CancellationToken ct)
+    {
+        await session.WarmAsync(ct).ConfigureAwait(false);
         return new NatsSessionControlResponse(true, session.CurrentSnapshot, Error: null);
     }
 
@@ -797,17 +808,11 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         private long _durationMs;
         private TurnUsage _usage = new();
         private string? _stopReason;
-        private string? _resultText;
         private IReadOnlyList<string> _errors = [];
         private int? _numTurns;
         private long? _durationApiMs;
-        private string? _rawSubtype;
-        private string? _terminalReason;
-        private int? _apiErrorStatus;
-        private string? _apiErrorType;
-        private string? _apiErrorOrigin;
-        private string? _apiError;
-        private int? _safetyStops;
+        private string? _model;
+        private TurnDiagnostics? _diagnostics;
 
         public void Observe(AgentEvent evt)
         {
@@ -820,23 +825,21 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
                         _sendKey = turn.PromptKey;
                     }
 
+                    if (!string.IsNullOrWhiteSpace(turn.Model))
+                    {
+                        _model = turn.Model;
+                    }
+
                     if (turn.IsCompleted)
                     {
                         _outcome = turn.Outcome;
                         _durationMs = turn.DurationMs;
                         _structuredOutputJson = turn.StructuredOutputJson;
                         _stopReason = turn.StopReason;
-                        _resultText = turn.ResultText;
                         _errors = turn.Errors;
                         _numTurns = turn.NumTurns;
                         _durationApiMs = turn.DurationApiMs;
-                        _rawSubtype = turn.RawSubtype;
-                        _terminalReason = turn.TerminalReason;
-                        _apiErrorStatus = turn.ApiErrorStatus;
-                        _apiErrorType = turn.ApiErrorType;
-                        _apiErrorOrigin = turn.ApiErrorOrigin;
-                        _apiError = turn.ApiError;
-                        _safetyStops = turn.SafetyStops;
+                        _diagnostics = turn.Diagnostics;
                     }
 
                     break;
@@ -854,16 +857,29 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
                     AppendText(ref _deltaFirst, ref _deltaFallback, delta.DeltaText);
                     break;
 
-                case UsageObservedEvent usage when usage.IsTurnTotal:
-                    _usage = new TurnUsage
-                    {
-                        InputTokens = usage.InputTokens,
-                        OutputTokens = usage.OutputTokens,
-                        CacheReadTokens = usage.CacheReadTokens,
-                        CacheWriteTokens = usage.CacheWrite5mTokens + usage.CacheWrite1hTokens,
-                        EstimatedCostUsd = usage.EstimatedCostUsd,
-                    };
+                case UsageObservedEvent usage:
+                    ObserveUsage(usage);
                     break;
+            }
+        }
+
+        private void ObserveUsage(UsageObservedEvent usage)
+        {
+            if (!string.IsNullOrWhiteSpace(usage.Model) && !string.Equals(usage.Model, "unknown", StringComparison.Ordinal))
+            {
+                _model = usage.Model;
+            }
+
+            if (usage.IsTurnTotal)
+            {
+                _usage = new TurnUsage
+                {
+                    InputTokens = usage.InputTokens,
+                    OutputTokens = usage.OutputTokens,
+                    CacheReadTokens = usage.CacheReadTokens,
+                    CacheWriteTokens = usage.CacheWrite5mTokens + usage.CacheWrite1hTokens,
+                    EstimatedCostUsd = usage.EstimatedCostUsd,
+                };
             }
         }
 
@@ -881,17 +897,11 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             Usage = _usage,
             PendingInteractions = [.. snapshot.PendingInteractions.Values],
             StopReason = _stopReason,
-            ResultText = _resultText,
             Errors = _errors,
             NumTurns = _numTurns,
             DurationApiMs = _durationApiMs,
-            RawSubtype = _rawSubtype,
-            TerminalReason = _terminalReason,
-            ApiErrorStatus = _apiErrorStatus,
-            ApiErrorType = _apiErrorType,
-            ApiErrorOrigin = _apiErrorOrigin,
-            ApiError = _apiError,
-            SafetyStops = _safetyStops,
+            Model = _model,
+            Diagnostics = _diagnostics,
         };
 
         private static void AppendText(ref string? first, ref StringBuilder? builder, string text)

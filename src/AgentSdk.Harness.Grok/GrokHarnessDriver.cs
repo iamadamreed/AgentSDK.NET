@@ -56,11 +56,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         SupportsWarmMultiTurn: true)
     {
         SupportsMcpImageResults = true,
-        SupportsCliTurnLimit = false,
-        SupportsCliBudgetLimit = false,
-        SupportsExplicitToolSet = false,
         SupportsFallbackModel = false,
-        SupportsProviderSettings = false,
     };
 
     private readonly string? _executablePathOverride;

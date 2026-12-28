@@ -1,7 +1,9 @@
 using AgentSdk.Abstractions.Accounts;
+using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Resilience;
+using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Capabilities.Tools;
 using AgentSdk.Hosting.Processes.Execution;
@@ -57,6 +59,8 @@ public static class WorkerServiceCollectionExtensions
                 sp.GetService<NatsCapabilityRegistry>());
         });
 
+        services.TryAddSingleton(CreateWorkerMcpServer);
+
         services.TryAddSingleton<AgentWorkerService>(static sp => new AgentWorkerService(
             sp.GetRequiredService<AgentWorkerOptions>(),
             sp.GetRequiredService<INatsConnection>(),
@@ -79,13 +83,24 @@ public static class WorkerServiceCollectionExtensions
             sp.GetService<TimeProvider>(),
             sp.GetService<ILogger<AgentWorkerService>>(),
             sp.GetService<IAccountCredentialStore>(),
-            sp.GetService<IAccountPool>()));
+            sp.GetService<IAccountPool>(),
+            sp.GetServices<ISessionMcpServerProvider>()));
 
         services.TryAddEnumerable(
             ServiceDescriptor.Singleton<IHostedService, AgentWorkerService>(
                 static sp => sp.GetRequiredService<AgentWorkerService>()));
         return services;
     }
+
+    private static WorkerMcpServer CreateWorkerMcpServer(IServiceProvider sp) =>
+        new(
+            artifactStore: sp.GetService<IArtifactStore>(),
+            collaborationHandler: sp.GetService<ICollaborationBusHandler>(),
+            subagentHandler: sp.GetService<ISubagentBusHandler>(),
+            humanGateHandler: sp.GetService<IHumanGateBusHandler>(),
+            behaviorHandler: sp.GetService<IBehaviorDecisionHandler>(),
+            credentialResolver: sp.GetService<ICredentialResolver>(),
+            timeProvider: sp.GetService<TimeProvider>());
 
     internal static string ResolveWorkerTempPath(AgentWorkerOptions options, string subdirectory) =>
         Path.Combine(

@@ -31,4 +31,7 @@ public enum ToolCapability
 
     /// <summary>Invoke a staged skill package (for example Claude <c>Skill</c>).</summary>
     SkillInvoke = 9,
+
+    /// <summary>Delegate work to a subagent (for example Claude <c>Agent</c>/<c>Task</c>, Antigravity <c>invoke_subagent</c>, or Grok <c>spawn_subagent</c>).</summary>
+    Subagent = 10,
 }

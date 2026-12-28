@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Events;
+using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Capabilities.Agents;
@@ -48,7 +50,9 @@ namespace AgentSdk.Nats.Serialization;
 [JsonSerializable(typeof(List<SessionSummary>))]
 [JsonSerializable(typeof(SessionFilter))]
 [JsonSerializable(typeof(TurnResult))]
+[JsonSerializable(typeof(TurnDiagnostics))]
 [JsonSerializable(typeof(TurnUsage))]
+[JsonSerializable(typeof(IReadOnlyDictionary<AgentProviderId, string>))]
 [JsonSerializable(typeof(InteractionResolution))]
 [JsonSerializable(typeof(PendingInteraction))]
 [JsonSerializable(typeof(ArtifactMetadata))]

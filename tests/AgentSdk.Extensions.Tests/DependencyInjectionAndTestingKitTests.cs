@@ -244,6 +244,57 @@ public sealed class DependencyInjectionAndTestingKitTests
         }
     }
 
+    [Test]
+    public async Task AddSessionMcpServerProvider_Wires_Generic_And_Factory_Providers_Into_IAgentClient()
+    {
+        ServiceCollection services = new();
+        FakeProcessHost fakeHost = new();
+        List<string> observedProviders = [];
+
+        services.AddSingleton<IProcessHost>(fakeHost);
+        services.AddAgentSdk(options => options.RegisterLocalProcessHost = false);
+        services.AddHarnessDriver(_ => new InMemoryHarnessDriver(AgentProviderId.Claude));
+        services.AddSessionMcpServerProvider<TestSessionMcpServerProvider>();
+        services.AddSessionMcpServerProvider(_ => DelegateSessionMcpServerProvider.FromSync((_, options) =>
+        {
+            observedProviders.Add($"factory:{options.Metadata?.GetValueOrDefault("env")}");
+            return [new NamedCustomMcpServer { Name = "factory-srv", AlwaysLoad = true }];
+        }));
+
+        ServiceProvider sp = services.BuildServiceProvider();
+        await using (sp.ConfigureAwait(false))
+        {
+            TestSessionMcpServerProvider genericProvider = sp.GetServices<ISessionMcpServerProvider>()
+                .OfType<TestSessionMcpServerProvider>()
+                .Single();
+            IAgentClient client = sp.GetRequiredService<IAgentClient>();
+            IAgentSession session = await client.CreateSessionAsync(new AgentSessionOptions
+            {
+                WorkingDirectory = "/tmp/work",
+                SystemPromptOverride = "sys",
+                Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["env"] = "staging" },
+            }).ConfigureAwait(false);
+
+            await Assert.That(genericProvider.ObservedSessions).Contains(session.Id);
+            await Assert.That(observedProviders).Contains("factory:staging");
+        }
+    }
+
+    private sealed class TestSessionMcpServerProvider : ISessionMcpServerProvider
+    {
+        public List<SessionId> ObservedSessions { get; } = [];
+
+        public ValueTask<IReadOnlyList<NamedCustomMcpServer>> GetServersAsync(
+            SessionId sessionId,
+            AgentSessionOptions options,
+            CancellationToken ct = default)
+        {
+            ObservedSessions.Add(sessionId);
+            return ValueTask.FromResult<IReadOnlyList<NamedCustomMcpServer>>(
+                [new NamedCustomMcpServer { Name = "generic-srv", AlwaysLoad = true }]);
+        }
+    }
+
     private sealed class TestGrokDriver : IHarnessDriver
     {
         private readonly InMemoryHarnessDriver _inner = new(AgentProviderId.Grok);

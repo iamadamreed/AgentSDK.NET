@@ -34,6 +34,17 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.McpAccess,
         ToolCapability.ToolDiscovery,
         ToolCapability.SkillInvoke,
+        ToolCapability.Subagent,
+    ];
+
+    private static readonly ToolCapability[] BuiltInCapabilities =
+    [
+        ToolCapability.FileRead,
+        ToolCapability.FileSearch,
+        ToolCapability.FileWrite,
+        ToolCapability.ShellExec,
+        ToolCapability.WebFetch,
+        ToolCapability.WebSearch,
     ];
 
     private static readonly FrozenDictionary<string, CanonicalToolKind> s_claudeTools =
@@ -52,6 +63,8 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             ["WebSearch"] = CanonicalToolKind.WebSearch,
             ["ToolSearch"] = CanonicalToolKind.ToolDiscovery,
             ["Skill"] = CanonicalToolKind.SkillInvoke,
+            ["Agent"] = CanonicalToolKind.Subagent,
+            ["Task"] = CanonicalToolKind.Subagent,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     private static readonly FrozenDictionary<string, CanonicalToolKind> s_antigravityTools =
@@ -72,6 +85,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             ["web_fetch"] = CanonicalToolKind.WebFetch,
             ["search_web"] = CanonicalToolKind.WebSearch,
             ["call_mcp_tool"] = CanonicalToolKind.McpTool,
+            ["invoke_subagent"] = CanonicalToolKind.Subagent,
         }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
     // Includes grok 1.0.116 native aliases: run_terminal_command, search_replace, list_dir, use_tool.
@@ -97,6 +111,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             ["run_terminal_command"] = CanonicalToolKind.ShellExec,
             ["use_tool"] = CanonicalToolKind.McpTool,
             ["search_tool"] = CanonicalToolKind.ToolDiscovery,
+            ["spawn_subagent"] = CanonicalToolKind.Subagent,
             ["web_fetch"] = CanonicalToolKind.WebFetch,
             ["fetch_url"] = CanonicalToolKind.WebFetch,
             ["web_search"] = CanonicalToolKind.WebSearch,
@@ -112,6 +127,40 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
     {
         ArgumentNullException.ThrowIfNull(policy);
 
+        (HashSet<ToolCapability> allowed, HashSet<ToolCapability> denied) = ResolveCapabilitySets(policy);
+        string[] sortedMcpServers = mcpServerNames is { Count: > 0 }
+            ? SortUnique(mcpServerNames)
+            : [];
+
+        (SortedSet<string> allowedTools, SortedSet<string> disallowedTools) =
+            ExpandToolSets(provider, allowed, denied, sortedMcpServers);
+
+        List<string> shellPrefixes = [.. policy.AllowedShellPrefixes];
+        if (extraAllowedShellPrefixes is { Count: > 0 })
+        {
+            shellPrefixes.AddRange(extraAllowedShellPrefixes);
+        }
+
+        bool disableWebSearch = !allowed.Contains(ToolCapability.WebSearch);
+        (bool disableBuiltInTools, string[]? allowedBuiltInTools) =
+            ComputeBuiltInToolSubset(provider, allowed);
+
+        return new CompiledLaunchToolPolicy(
+            AllowedTools: [.. allowedTools],
+            DisallowedTools: [.. disallowedTools],
+            AllowedShellPrefixes: SortUnique(shellPrefixes),
+            DeniedShellPatterns: SortUnique(policy.DeniedShellPatterns),
+            ProtectedPaths: SortUnique(policy.ProtectedPaths),
+            ReadOnlyWorkspace: policy.ReadOnlyWorkspace,
+            DisableWebSearch: disableWebSearch)
+        {
+            DisableBuiltInTools = disableBuiltInTools,
+            AllowedBuiltInTools = allowedBuiltInTools,
+        };
+    }
+
+    private static (HashSet<ToolCapability> Allowed, HashSet<ToolCapability> Denied) ResolveCapabilitySets(ToolPolicySpec policy)
+    {
         HashSet<ToolCapability> denied = [.. policy.Denied];
         if (policy.ReadOnlyWorkspace)
         {
@@ -142,29 +191,47 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
             }
         }
 
-        string[] sortedMcpServers = mcpServerNames is { Count: > 0 }
-            ? SortUnique(mcpServerNames)
-            : [];
+        return (allowed, denied);
+    }
 
-        (SortedSet<string> allowedTools, SortedSet<string> disallowedTools) =
-            ExpandToolSets(provider, allowed, denied, sortedMcpServers);
-
-        List<string> shellPrefixes = [.. policy.AllowedShellPrefixes];
-        if (extraAllowedShellPrefixes is { Count: > 0 })
+    private static (bool DisableAll, string[]? AllowedSubset) ComputeBuiltInToolSubset(
+        AgentProviderId provider,
+        HashSet<ToolCapability> allowed)
+    {
+        int grantedBuiltIns = 0;
+        foreach (ToolCapability capability in BuiltInCapabilities)
         {
-            shellPrefixes.AddRange(extraAllowedShellPrefixes);
+            if (allowed.Contains(capability))
+            {
+                grantedBuiltIns++;
+            }
         }
 
-        bool disableWebSearch = !allowed.Contains(ToolCapability.WebSearch);
+        if (grantedBuiltIns == 0)
+        {
+            return (true, []);
+        }
 
-        return new CompiledLaunchToolPolicy(
-            AllowedTools: [.. allowedTools],
-            DisallowedTools: [.. disallowedTools],
-            AllowedShellPrefixes: SortUnique(shellPrefixes),
-            DeniedShellPatterns: SortUnique(policy.DeniedShellPatterns),
-            ProtectedPaths: SortUnique(policy.ProtectedPaths),
-            ReadOnlyWorkspace: policy.ReadOnlyWorkspace,
-            DisableWebSearch: disableWebSearch);
+        if (grantedBuiltIns == BuiltInCapabilities.Length)
+        {
+            return (false, null);
+        }
+
+        SortedSet<string> subset = new(StringComparer.Ordinal);
+        foreach (ToolCapability capability in allowed)
+        {
+            if (capability == ToolCapability.McpAccess)
+            {
+                continue;
+            }
+
+            foreach (string name in ExpandCapability(provider, capability, [], isDeny: false))
+            {
+                subset.Add(name);
+            }
+        }
+
+        return (false, [.. subset]);
     }
 
     private static (SortedSet<string> Allowed, SortedSet<string> Disallowed) ExpandToolSets(
@@ -246,6 +313,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         CanonicalToolKind.McpTool => ToolCapability.McpAccess,
         CanonicalToolKind.ToolDiscovery => ToolCapability.ToolDiscovery,
         CanonicalToolKind.SkillInvoke => ToolCapability.SkillInvoke,
+        CanonicalToolKind.Subagent => ToolCapability.Subagent,
         _ => null,
     };
 
@@ -305,6 +373,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.WebSearch => ["WebSearch"],
         ToolCapability.ToolDiscovery => ["ToolSearch"],
         ToolCapability.SkillInvoke => ["Skill"],
+        ToolCapability.Subagent => ["Agent", "Task"],
         _ => [],
     };
 
@@ -316,6 +385,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.ShellExec => ["run_command"],
         ToolCapability.WebFetch => ["fetch_url"],
         ToolCapability.WebSearch => ["search_web"],
+        ToolCapability.Subagent => ["invoke_subagent"],
         _ => [],
     };
 
@@ -328,6 +398,7 @@ public sealed class ToolPolicyCompiler : IToolPolicyCompiler
         ToolCapability.WebFetch => ["web_fetch"],
         ToolCapability.WebSearch => ["web_search"],
         ToolCapability.ToolDiscovery => ["search_tool"],
+        ToolCapability.Subagent => ["spawn_subagent"],
         _ => [],
     };
 

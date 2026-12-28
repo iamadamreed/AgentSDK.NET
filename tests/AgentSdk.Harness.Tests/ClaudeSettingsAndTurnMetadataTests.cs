@@ -13,23 +13,19 @@ using TUnit.Core;
 
 namespace AgentSdk.Harness.Tests;
 
-public sealed class ClaudeStage2FeatureTests
+public sealed class ClaudeSettingsAndTurnMetadataTests
 {
     private static readonly DateTimeOffset s_baseTime = new(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
 
     [Test]
-    public async Task StaticCapabilities_Advertise_All_Stage2_Flags()
+    public async Task StaticCapabilities_Advertise_Supported_Flags()
     {
         using TestSandbox sandbox = new();
         ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, new FakeTimeProvider(s_baseTime));
         AgentCapabilities caps = driver.StaticCapabilities;
 
         await Assert.That(caps.SupportsMcpImageResults).IsTrue();
-        await Assert.That(caps.SupportsCliTurnLimit).IsTrue();
-        await Assert.That(caps.SupportsCliBudgetLimit).IsTrue();
-        await Assert.That(caps.SupportsExplicitToolSet).IsTrue();
         await Assert.That(caps.SupportsFallbackModel).IsTrue();
-        await Assert.That(caps.SupportsProviderSettings).IsTrue();
     }
 
     [Test]
@@ -77,9 +73,8 @@ public sealed class ClaudeStage2FeatureTests
                 Allow: ["Read"],
                 Deny: ["Bash(rm:*)"]),
             DisableSkillShellExecution = true,
-            CrossSessionInbound = false,
             CleanupPeriodDays = 14,
-            AdditionalPropertiesJson = """{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"/bin/extra"}]}]},"customFlag":true}""",
+            AdditionalPropertiesJson = """{"hooks":{"PreToolUse":[{"matcher":"Edit","hooks":[{"type":"command","command":"/bin/extra"}]}]},"crossSessionInbound":"disabled","customFlag":true}""",
         };
 
         string json = ClaudeSettingsBuilder.BuildJson(spec);
@@ -87,7 +82,7 @@ public sealed class ClaudeStage2FeatureTests
         JsonElement root = doc.RootElement;
 
         await Assert.That(root.GetProperty("disableSkillShellExecution").GetBoolean()).IsTrue();
-        await Assert.That(root.GetProperty("crossSessionInbound").GetBoolean()).IsFalse();
+        await Assert.That(root.GetProperty("crossSessionInbound").GetString()).IsEqualTo("disabled");
         await Assert.That(root.GetProperty("cleanupPeriodDays").GetInt32()).IsEqualTo(14);
         await Assert.That(root.GetProperty("customFlag").GetBoolean()).IsTrue();
         await Assert.That(root.GetProperty("permissions").GetProperty("blockWritesOutsideWorkingDirectories").GetBoolean()).IsTrue();
@@ -159,10 +154,10 @@ public sealed class ClaudeStage2FeatureTests
         HarnessStartSpec spec = sandbox.CreateSpec() with
         {
             FallbackModel = "claude-fallback",
-            MaxTurns = 5,
+            MaxStepsPerTurn = 5,
             MaxBudgetUsd = 1.25m,
-            ExplicitToolSet = ["Read", "Grep", "Read"],
-            ProviderSettingsJson = """{"crossSessionInbound":false}""",
+            DisableBuiltInTools = true,
+            ProviderOptionsJson = """{"crossSessionInbound":"disabled"}""",
             McpServers =
             [
                 new McpServerConfig
@@ -184,33 +179,37 @@ public sealed class ClaudeStage2FeatureTests
         await Assert.That(HasFlagPair(plan.Arguments, "--fallback-model", "claude-fallback")).IsTrue();
         await Assert.That(HasFlagPair(plan.Arguments, "--max-turns", "5")).IsTrue();
         await Assert.That(HasFlagPair(plan.Arguments, "--max-budget-usd", "1.25")).IsTrue();
-        await Assert.That(HasFlagPair(plan.Arguments, "--tools", "Grep,Read")).IsTrue();
+        await Assert.That(HasFlagPair(plan.Arguments, "--tools", string.Empty)).IsTrue();
         await Assert.That(plan.Arguments.Contains("--include-hook-events", StringComparer.Ordinal)).IsTrue();
         await Assert.That(plan.Arguments.Contains("--forward-subagent-text", StringComparer.Ordinal)).IsTrue();
 
         using JsonDocument settingsDoc = JsonDocument.Parse(plan.PreLaunchFiles[settingsPath]);
         await Assert.That(settingsDoc.RootElement.GetProperty("disableSkillShellExecution").GetBoolean()).IsTrue();
-        await Assert.That(settingsDoc.RootElement.GetProperty("crossSessionInbound").GetBoolean()).IsFalse();
+        await Assert.That(settingsDoc.RootElement.GetProperty("crossSessionInbound").GetString()).IsEqualTo("disabled");
 
         using JsonDocument mcpDoc = JsonDocument.Parse(plan.PreLaunchFiles[Path.Combine(claudeDir, "mcp-config.json")]);
         await Assert.That(mcpDoc.RootElement.GetProperty("mcpServers").GetProperty("eager").GetProperty("alwaysLoad").GetBoolean()).IsTrue();
     }
 
     [Test]
-    public async Task Driver_Empty_ExplicitToolSet_And_Invalid_Limits_Are_Handled()
+    public async Task Driver_DisableBuiltInTools_And_Invalid_Limits_Are_Handled()
     {
         using TestSandbox sandbox = new();
         ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, new FakeTimeProvider(s_baseTime));
 
-        AgentLaunchPlan plan = driver.PlanLaunch(sandbox.CreateSpec() with { ExplicitToolSet = [] });
-        await Assert.That(HasFlagPair(plan.Arguments, "--tools", string.Empty)).IsTrue();
-        await Assert.That(plan.Arguments.Contains("--settings", StringComparer.Ordinal)).IsFalse();
+        AgentLaunchPlan defaultPlan = driver.PlanLaunch(sandbox.CreateSpec());
+        await Assert.That(defaultPlan.Arguments.Contains("--tools", StringComparer.Ordinal)).IsFalse();
+        await Assert.That(defaultPlan.Arguments.Contains("--settings", StringComparer.Ordinal)).IsFalse();
 
-        await Assert.That(() => driver.PlanLaunch(sandbox.CreateSpec() with { MaxTurns = 0 }))
+        AgentLaunchPlan disabledPlan = driver.PlanLaunch(sandbox.CreateSpec() with { DisableBuiltInTools = true });
+        await Assert.That(HasFlagPair(disabledPlan.Arguments, "--tools", string.Empty)).IsTrue();
+        await Assert.That(disabledPlan.Arguments.Contains("--settings", StringComparer.Ordinal)).IsFalse();
+
+        await Assert.That(() => driver.PlanLaunch(sandbox.CreateSpec() with { MaxStepsPerTurn = 0 }))
             .Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => driver.PlanLaunch(sandbox.CreateSpec() with { MaxBudgetUsd = 0m }))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => driver.PlanLaunch(sandbox.CreateSpec() with { ProviderSettingsJson = "[1,2]" }))
+        await Assert.That(() => driver.PlanLaunch(sandbox.CreateSpec() with { ProviderOptionsJson = "[1,2]" }))
             .Throws<ArgumentException>();
     }
 
@@ -290,7 +289,7 @@ public sealed class ClaudeStage2FeatureTests
     }
 
     [Test]
-    public async Task ResultFrame_Maps_Refusal_Outcome_And_Populates_All_New_TurnEvent_Fields()
+    public async Task ResultFrame_Maps_Refusal_Outcome_And_Populates_TurnDiagnostics()
     {
         using TestSandbox sandbox = new();
         FakeTimeProvider time = new(s_baseTime);
@@ -303,17 +302,20 @@ public sealed class ClaudeStage2FeatureTests
 
             TurnEvent turn = (await FeedAsync(conn, 1, frame, time).ConfigureAwait(false)).OfType<TurnEvent>().Single();
             await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Refusal);
-            await Assert.That(turn.ResultText).IsEqualTo("declined");
             await Assert.That(turn.Errors).IsEquivalentTo(["e1", "e2"]);
             await Assert.That(turn.NumTurns).IsEqualTo(3);
             await Assert.That(turn.DurationApiMs).IsEqualTo(200L);
-            await Assert.That(turn.RawSubtype).IsEqualTo("success");
-            await Assert.That(turn.TerminalReason).IsEqualTo("safety");
-            await Assert.That(turn.ApiErrorStatus).IsEqualTo(400);
-            await Assert.That(turn.ApiErrorType).IsEqualTo("invalid_request_error");
-            await Assert.That(turn.ApiErrorOrigin).IsEqualTo("anthropic");
-            await Assert.That(turn.ApiError).IsEqualTo("policy_block");
-            await Assert.That(turn.SafetyStops).IsEqualTo(2);
+            await Assert.That(turn.Diagnostics).IsNotNull();
+            TurnDiagnostics diag = turn.Diagnostics!;
+            await Assert.That(diag.Summary).IsEqualTo("declined");
+            await Assert.That(diag.HttpStatusCode).IsEqualTo(400);
+            await Assert.That(diag.ErrorType).IsEqualTo("invalid_request_error");
+            await Assert.That(diag.ErrorOrigin).IsEqualTo("anthropic");
+            await Assert.That(diag.ErrorCode).IsEqualTo("policy_block");
+            await Assert.That(diag.ProviderMetadata).IsNotNull();
+            await Assert.That(diag.ProviderMetadata!["subtype"]).IsEqualTo("success");
+            await Assert.That(diag.ProviderMetadata["terminal_reason"]).IsEqualTo("safety");
+            await Assert.That(diag.ProviderMetadata["safety_stops"]).IsEqualTo("2");
         }
         finally
         {
@@ -321,16 +323,26 @@ public sealed class ClaudeStage2FeatureTests
         }
     }
 
-    private static async Task<IHarnessConnection> OpenConnectionAsync(
-        TestSandbox sandbox,
-        FakeTimeProvider time,
-        Func<ToolPermissionRequest, CancellationToken, ValueTask<ToolPermissionDecision>>? callback = null)
+    [Test]
+    public async Task ResultFrame_With_No_Diagnostic_Fields_Leaves_Diagnostics_Null()
     {
-        ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, time);
-        return await driver.OpenConnectionAsync(
-            sandbox.CreateSpec(),
-            new RecordingLineWriter(),
-            new DelegatePermissionCallback(callback ?? ((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))).ConfigureAwait(false);
+        using TestSandbox sandbox = new();
+        FakeTimeProvider time = new(s_baseTime);
+        IHarnessConnection conn = await OpenConnectionAsync(sandbox, time).ConfigureAwait(false);
+
+        try
+        {
+            await conn.SendPromptAsync(PromptInput.FromText("test"), "r-2").ConfigureAwait(false);
+            string frame = """{"type":"result","is_error":false,"duration_ms":10,"usage":{"input_tokens":1,"output_tokens":1}}""";
+
+            TurnEvent turn = (await FeedAsync(conn, 1, frame, time).ConfigureAwait(false)).OfType<TurnEvent>().Single();
+            await Assert.That(turn.Outcome).IsEqualTo(TurnOutcome.Success);
+            await Assert.That(turn.Diagnostics).IsNull();
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     [Test]
@@ -376,6 +388,174 @@ public sealed class ClaudeStage2FeatureTests
         NoticeEvent noFallback = (await FeedAsync(conn, 3, """{"type":"system","subtype":"model_refusal_no_fallback","original_model":"a"}""", time).ConfigureAwait(false)).OfType<NoticeEvent>().Single();
         await Assert.That(noFallback.Code).IsEqualTo("claude.model_refusal_no_fallback");
         await Assert.That(noFallback.Level).IsEqualTo("warning");
+    }
+
+    [Test]
+    public async Task Subagent_Assistant_Frame_And_ModelUsage_Preserve_TopLevel_Model()
+    {
+        using TestSandbox sandbox = new();
+        FakeTimeProvider time = new(s_baseTime);
+        ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, time);
+        IHarnessConnection conn = await driver.OpenConnectionAsync(
+            sandbox.CreateSpec() with { Model = "claude-sonnet-4" },
+            new RecordingLineWriter(),
+            new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true)))).ConfigureAwait(false);
+
+        try
+        {
+            await conn.SendPromptAsync(PromptInput.FromText("hi"), "m-1").ConfigureAwait(false);
+            await FeedAsync(conn, 1, """{"type":"assistant","parent_tool_use_id":"sub-1","message":{"id":"ms1","model":"claude-haiku-3","content":[{"type":"text","text":"sub"}]}}""", time).ConfigureAwait(false);
+
+            IReadOnlyList<AgentEvent> resultEvents = await FeedAsync(
+                conn,
+                2,
+                """{"type":"result","is_error":false,"duration_ms":50,"usage":{"input_tokens":10,"output_tokens":5},"modelUsage":{"claude-haiku-3":{"contextWindow":100000},"claude-sonnet-4":{"contextWindow":200000}}}""",
+                time).ConfigureAwait(false);
+
+            UsageObservedEvent usage = resultEvents.OfType<UsageObservedEvent>().Single();
+            TurnEvent turn = resultEvents.OfType<TurnEvent>().Single();
+            await Assert.That(usage.Model).IsEqualTo("claude-sonnet-4");
+            await Assert.That(usage.ContextWindowTokens).IsEqualTo(200000UL);
+            await Assert.That(turn.Model).IsEqualTo("claude-sonnet-4");
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task ResultFrame_Differences_Cumulative_DurationApiMs_Across_Turns()
+    {
+        using TestSandbox sandbox = new();
+        FakeTimeProvider time = new(s_baseTime);
+        IHarnessConnection conn = await OpenConnectionAsync(sandbox, time).ConfigureAwait(false);
+
+        try
+        {
+            await conn.SendPromptAsync(PromptInput.FromText("one"), "d-1").ConfigureAwait(false);
+            TurnEvent turn1 = (await FeedAsync(conn, 1, """{"type":"result","is_error":false,"duration_ms":1500,"duration_api_ms":1200,"usage":{"input_tokens":1,"output_tokens":1}}""", time).ConfigureAwait(false)).OfType<TurnEvent>().Single();
+
+            await conn.SendPromptAsync(PromptInput.FromText("two"), "d-2").ConfigureAwait(false);
+            TurnEvent turn2 = (await FeedAsync(conn, 2, """{"type":"result","is_error":false,"duration_ms":1000,"duration_api_ms":2000,"usage":{"input_tokens":2,"output_tokens":2}}""", time).ConfigureAwait(false)).OfType<TurnEvent>().Single();
+
+            await Assert.That(turn1.DurationApiMs).IsEqualTo(1200L);
+            await Assert.That(turn2.DurationApiMs).IsEqualTo(800L);
+            await Assert.That(turn1.Model).IsNull();
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task Driver_Suppresses_Matching_FallbackModel_And_Formats_AllowedBuiltInTools()
+    {
+        using TestSandbox sandbox = new();
+        ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, new FakeTimeProvider(s_baseTime));
+
+        AgentLaunchPlan sameModelPlan = driver.PlanLaunch(sandbox.CreateSpec() with
+        {
+            Model = "claude-sonnet-4",
+            FallbackModel = "claude-sonnet-4",
+            AllowedBuiltInTools = ["Read", "Glob", "Grep", "Read"],
+        });
+        await Assert.That(sameModelPlan.Arguments.Contains("--fallback-model", StringComparer.Ordinal)).IsFalse();
+        await Assert.That(HasFlagPair(sameModelPlan.Arguments, "--tools", "Glob,Grep,Read")).IsTrue();
+
+        AgentLaunchPlan emptySubsetPlan = driver.PlanLaunch(sandbox.CreateSpec() with
+        {
+            AllowedBuiltInTools = [],
+        });
+        await Assert.That(HasFlagPair(emptySubsetPlan.Arguments, "--tools", string.Empty)).IsTrue();
+    }
+
+    [Test]
+    public async Task StreamEvents_Emit_NonCompleted_Item_For_Other_Block_Types()
+    {
+        using TestSandbox sandbox = new();
+        FakeTimeProvider time = new(s_baseTime);
+        IHarnessConnection conn = await OpenConnectionAsync(sandbox, time).ConfigureAwait(false);
+
+        try
+        {
+            await conn.SendPromptAsync(PromptInput.FromText("hi"), "o-1").ConfigureAwait(false);
+
+            TranscriptItemEvent serverTool = (await FeedAsync(conn, 1, """{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"server_tool_use","id":"srv-1","name":"web_search"}}}""", time).ConfigureAwait(false)).OfType<TranscriptItemEvent>().Single();
+            await Assert.That(serverTool.Kind).IsEqualTo("server_tool_use");
+            await Assert.That(serverTool.IsCompleted).IsFalse();
+            await Assert.That(serverTool.ToolCallId).IsEqualTo("srv-1");
+            await Assert.That(serverTool.ToolName).IsEqualTo("web_search");
+            await Assert.That(serverTool.BlockIndex).IsEqualTo(0);
+
+            TranscriptItemEvent missingType = (await FeedAsync(conn, 2, """{"type":"stream_event","event":{"type":"content_block_start","index":1,"content_block":{}}}""", time).ConfigureAwait(false)).OfType<TranscriptItemEvent>().Single();
+            await Assert.That(missingType.Kind).IsEqualTo("other");
+            await Assert.That(missingType.IsCompleted).IsFalse();
+            await Assert.That(missingType.BlockIndex).IsEqualTo(1);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task ToolClassifier_Maps_Agent_And_Task_To_Subagent()
+    {
+        using TestSandbox sandbox = new();
+        FakeTimeProvider time = new(s_baseTime);
+        List<ToolPermissionRequest> observed = [];
+        IHarnessConnection conn = await OpenConnectionAsync(
+            sandbox,
+            time,
+            (req, _) =>
+            {
+                observed.Add(req);
+                return ValueTask.FromResult(new ToolPermissionDecision(true));
+            }).ConfigureAwait(false);
+
+        try
+        {
+            await FeedAsync(conn, 1, """{"type":"control_request","request_id":"s1","request":{"subtype":"can_use_tool","tool_name":"Agent","input":{}}}""", time).ConfigureAwait(false);
+            await FeedAsync(conn, 2, """{"type":"control_request","request_id":"s2","request":{"subtype":"can_use_tool","tool_name":"Task","input":{}}}""", time).ConfigureAwait(false);
+
+            await Assert.That(observed.Count).IsEqualTo(2);
+            await Assert.That(observed[0].CanonicalKind).IsEqualTo(CanonicalToolKind.Subagent);
+            await Assert.That(observed[1].CanonicalKind).IsEqualTo(CanonicalToolKind.Subagent);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    [Test]
+    public async Task ClaudeSettingsBuilder_Validates_CrossSessionInbound_Values()
+    {
+        foreach (string valid in new[] { "accept", "hold", "refuse" })
+        {
+            string json = ClaudeSettingsBuilder.BuildJson(new ClaudeSettingsSpec { CrossSessionInbound = valid });
+            using JsonDocument doc = JsonDocument.Parse(json);
+            await Assert.That(doc.RootElement.GetProperty("crossSessionInbound").GetString()).IsEqualTo(valid);
+        }
+
+        await Assert.That(() => ClaudeSettingsBuilder.BuildJson(new ClaudeSettingsSpec { CrossSessionInbound = "Refuse" }))
+            .Throws<ArgumentException>();
+        await Assert.That(() => ClaudeSettingsBuilder.BuildJson(new ClaudeSettingsSpec { CrossSessionInbound = "disabled" }))
+            .Throws<ArgumentException>();
+    }
+
+    private static async Task<IHarnessConnection> OpenConnectionAsync(
+        TestSandbox sandbox,
+        FakeTimeProvider time,
+        Func<ToolPermissionRequest, CancellationToken, ValueTask<ToolPermissionDecision>>? callback = null)
+    {
+        ClaudeHarnessDriver driver = new(sandbox.FakeExecutablePath, time);
+        return await driver.OpenConnectionAsync(
+            sandbox.CreateSpec(),
+            new RecordingLineWriter(),
+            new DelegatePermissionCallback(callback ?? ((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))).ConfigureAwait(false);
     }
 
     private static ValueTask<IReadOnlyList<AgentEvent>> FeedAsync(

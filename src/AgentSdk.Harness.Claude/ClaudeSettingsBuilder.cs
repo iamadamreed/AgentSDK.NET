@@ -85,6 +85,14 @@ public static class ClaudeSettingsBuilder
             ArgumentOutOfRangeException.ThrowIfLessThan(spec.CleanupPeriodDays.Value, 1, nameof(spec));
         }
 
+        if (spec.CrossSessionInbound is not null
+            && spec.CrossSessionInbound is not ("accept" or "hold" or "refuse"))
+        {
+            throw new ArgumentException(
+                $"CrossSessionInbound must be 'accept', 'hold', or 'refuse', got '{spec.CrossSessionInbound}'.",
+                nameof(spec));
+        }
+
         foreach (KeyValuePair<string, IReadOnlyList<ClaudeHookRule>> entry in spec.Hooks)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(entry.Key, nameof(spec));
@@ -146,14 +154,14 @@ public static class ClaudeSettingsBuilder
                 writer.WriteBoolean("disableSkillShellExecution"u8, spec.DisableSkillShellExecution.Value);
             }
 
-            if (spec.CrossSessionInbound.HasValue)
-            {
-                writer.WriteBoolean("crossSessionInbound"u8, spec.CrossSessionInbound.Value);
-            }
-
             if (spec.CleanupPeriodDays.HasValue)
             {
                 writer.WriteNumber("cleanupPeriodDays"u8, spec.CleanupPeriodDays.Value);
+            }
+
+            if (spec.CrossSessionInbound is not null)
+            {
+                writer.WriteString("crossSessionInbound"u8, spec.CrossSessionInbound);
             }
 
             writer.WriteEndObject();

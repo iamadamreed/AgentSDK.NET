@@ -145,11 +145,12 @@ public sealed class SessionRuntime : IAgentSession
 
         SendOptions resolvedOptions = options ?? DefaultSendOptions;
         TaskCompletionSource<TurnResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using CancellationTokenRegistration cancelReg = RegisterTurnCancellation(tcs, ct);
         await _mailbox.WriteControlAsync(
             new SendCommand(prompt, resolvedOptions, tcs, StreamSink: null, ct),
             ct).ConfigureAwait(false);
 
-        return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+        return await tcs.Task.ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -170,18 +171,45 @@ public sealed class SessionRuntime : IAgentSession
             AllowSynchronousContinuations = false,
         });
 
+        bool turnCompleted = false;
         TaskCompletionSource<TurnResult> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        await _mailbox.WriteControlAsync(
-            new SendCommand(prompt, resolvedOptions, tcs, streamChannel.Writer, ct),
-            ct).ConfigureAwait(false);
-
-        await foreach (AgentEvent evt in streamChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+        using CancellationTokenRegistration cancelReg = RegisterTurnCancellation(tcs, ct);
+        try
         {
-            yield return evt;
-        }
+            await _mailbox.WriteControlAsync(
+                new SendCommand(prompt, resolvedOptions, tcs, streamChannel.Writer, ct),
+                ct).ConfigureAwait(false);
 
-        _ = await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+            await foreach (AgentEvent evt in streamChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                yield return evt;
+            }
+
+            _ = await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+            turnCompleted = true;
+        }
+        finally
+        {
+            if (!turnCompleted && !tcs.Task.IsCompleted)
+            {
+                _mailbox.TryWriteControl(new CancelTurnCommand(tcs));
+            }
+        }
     }
+
+    private CancellationTokenRegistration RegisterTurnCancellation(
+        TaskCompletionSource<TurnResult> targetCompletion,
+        CancellationToken ct) =>
+        ct.CanBeCanceled
+            ? ct.Register(
+                static state =>
+                {
+                    (SessionRuntime self, TaskCompletionSource<TurnResult> target) =
+                        ((SessionRuntime, TaskCompletionSource<TurnResult>))state!;
+                    self._mailbox.TryWriteControl(new CancelTurnCommand(target));
+                },
+                (this, targetCompletion))
+            : default;
 
     /// <inheritdoc />
     public IAsyncEnumerable<AgentEvent> WatchEventsAsync(
@@ -318,6 +346,15 @@ public sealed class SessionRuntime : IAgentSession
         TaskCompletionSource<bool> tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await _mailbox.WriteControlAsync(new ReattachCommand(tcs, ct), ct).ConfigureAwait(false);
         return await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task WarmAsync(CancellationToken ct = default)
+    {
+        ThrowIfDisposed();
+        TaskCompletionSource tcs = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        await _mailbox.WriteControlAsync(new WarmCommand(tcs), ct).ConfigureAwait(false);
+        await tcs.Task.WaitAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -489,6 +526,14 @@ public sealed class SessionRuntime : IAgentSession
                 await HandleInterruptAsync(interrupt).ConfigureAwait(false);
                 break;
 
+            case CancelTurnCommand cancelTurn:
+                await HandleCancelTurnAsync(cancelTurn).ConfigureAwait(false);
+                break;
+
+            case WarmCommand warm:
+                await HandleWarmAsync(warm).ConfigureAwait(false);
+                break;
+
             case RegisterYieldCommand yieldCmd:
                 await HandleRegisterYieldAsync(yieldCmd).ConfigureAwait(false);
                 break;
@@ -520,6 +565,8 @@ public sealed class SessionRuntime : IAgentSession
                 throw new InvalidOperationException($"Session '{Id}' is closed.");
             }
 
+            cmd.CancellationToken.ThrowIfCancellationRequested();
+
             string sendKey = string.IsNullOrWhiteSpace(cmd.Options.IdempotencyKey)
                 ? Guid.NewGuid().ToString("N")
                 : cmd.Options.IdempotencyKey;
@@ -534,24 +581,15 @@ public sealed class SessionRuntime : IAgentSession
             SessionSnapshot snap = CurrentSnapshot;
             if (snap.AdmittedSendKeys.Contains(sendKey))
             {
-                TurnResult deduped = new()
-                {
-                    SessionId = Id,
-                    TurnId = sendKey,
-                    SendKey = sendKey,
-                    Outcome = TurnOutcome.Success,
-                    ResponseText = string.Empty,
-                    Usage = new TurnUsage(),
-                    PendingInteractions = snap.PendingInteractions.Count == 0 ? [] : [.. snap.PendingInteractions.Values],
-                };
                 cmd.StreamSink?.TryComplete();
-                cmd.Completion.TrySetResult(deduped);
+                cmd.Completion.TrySetResult(CreateDedupedTurnResult(sendKey, snap));
                 return;
             }
 
             EnforceBudgets(snap);
 
             await EnsureProcessAsync(requestedMode: null, cmd.CancellationToken).ConfigureAwait(false);
+            cmd.CancellationToken.ThrowIfCancellationRequested();
 
             await BeginPromptTurnAsync(
                 cmd.Prompt,
@@ -571,6 +609,17 @@ public sealed class SessionRuntime : IAgentSession
             cmd.Completion.TrySetException(ex);
         }
     }
+
+    private TurnResult CreateDedupedTurnResult(string sendKey, SessionSnapshot snap) => new()
+    {
+        SessionId = Id,
+        TurnId = sendKey,
+        SendKey = sendKey,
+        Outcome = TurnOutcome.Success,
+        ResponseText = string.Empty,
+        Usage = new TurnUsage(),
+        PendingInteractions = snap.PendingInteractions.Count == 0 ? [] : [.. snap.PendingInteractions.Values],
+    };
 
     private void EnforceBudgets(SessionSnapshot snap)
     {
@@ -971,6 +1020,14 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         TurnOutcome outcome = turn.YieldRequested ? TurnOutcome.Yielded : turnEvent.Outcome;
+        if (outcome == TurnOutcome.Success
+            && _options.MaxCostPerTurnUsd is { } perTurnCap
+            && turn.EstimatedCostUsd is { } turnCost
+            && turnCost >= perTurnCap)
+        {
+            outcome = TurnOutcome.BudgetExceeded;
+        }
+
         _turns.LastTurnOutcome = outcome;
         _turns.RecordTurnOperationDuration(turn, outcome);
 
@@ -981,9 +1038,7 @@ public sealed class SessionRuntime : IAgentSession
             CurrentSnapshot.PendingInteractions,
             turnEvent.DurationMs,
             turnEvent);
-        Exception? failure = outcome == TurnOutcome.BudgetExceeded
-            ? new BudgetExceededException(CurrentSnapshot.TotalSpentUsd, _options.MaxCostUsd ?? 0m)
-            : null;
+        Exception? failure = null;
 
         _watchdogs.DisposeTurnWatchdogs();
         _turns.DetachActiveTurnAndCompleteStream(turn, result, failure);
@@ -1142,6 +1197,67 @@ public sealed class SessionRuntime : IAgentSession
             if (_supervisor.Connection is { } connection)
             {
                 await connection.CancelTurnAsync(_disposeCts.Token).ConfigureAwait(false);
+            }
+
+            cmd.Completion.TrySetResult();
+        }
+        catch (Exception ex)
+        {
+            cmd.Completion.TrySetException(ex);
+        }
+    }
+
+    private async Task HandleCancelTurnAsync(CancelTurnCommand cmd)
+    {
+        if (_turns.ActiveTurn is not { } active || !ReferenceEquals(active.Completion, cmd.TargetCompletion))
+        {
+            cmd.TargetCompletion.TrySetException(new OperationCanceledException("Turn cancelled by caller."));
+            return;
+        }
+
+        CancelPendingPermissionEvaluations();
+        if (_supervisor.Connection is { } conn)
+        {
+            try
+            {
+                await conn.CancelTurnAsync(_disposeCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        _watchdogs.DisposeTurnWatchdogs();
+        OperationCanceledException cancelEx = new("Turn cancelled by caller.");
+        _turns.DetachActiveTurnAndCompleteStream(active, result: null, exception: cancelEx);
+        SessionTurnCoordinator.SignalTurnCompletion(active, result: null, exception: cancelEx);
+
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        if (!_closed && !_disposeCts.IsCancellationRequested && !IsWaitingForHuman())
+        {
+            await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "cancelled").ConfigureAwait(false);
+        }
+    }
+
+    private async Task HandleWarmAsync(WarmCommand cmd)
+    {
+        try
+        {
+            if (_closed)
+            {
+                throw new ObjectDisposedException(nameof(SessionRuntime), $"Session '{Id}' is closed.");
+            }
+
+            if (_supervisor.HasActiveProcess)
+            {
+                cmd.Completion.TrySetResult();
+                return;
+            }
+
+            await EnsureProcessAsync(requestedMode: null, _disposeCts.Token).ConfigureAwait(false);
+            if (CurrentSnapshot.State is not (SessionState.WarmIdle or SessionState.RunningTurn))
+            {
+                await AppendStateEventAsync(SessionState.WarmIdle, ct: _disposeCts.Token).ConfigureAwait(false);
             }
 
             cmd.Completion.TrySetResult();
@@ -1312,6 +1428,12 @@ public sealed class SessionRuntime : IAgentSession
             {
                 cmd.Completion.TrySetResult();
                 return;
+            }
+
+            if (!string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && _turns.ActiveTurn is not null)
+            {
+                _watchdogs.DisposeTurnWatchdogs();
+                _turns.FailActiveTurn(new OperationCanceledException("Session slept during an active turn."));
             }
 
             _watchdogs.DisposeIdleTimer();
@@ -2493,6 +2615,10 @@ public sealed class SessionRuntime : IAgentSession
     private sealed record WatchdogExpiredCommand(ulong AgentEpoch, SessionWatchdogController.WatchdogReason Reason, string? TurnId) : SessionCommand;
 
     private sealed record InterruptCommand(TaskCompletionSource Completion) : SessionCommand;
+
+    private sealed record CancelTurnCommand(TaskCompletionSource<TurnResult> TargetCompletion) : SessionCommand;
+
+    private sealed record WarmCommand(TaskCompletionSource Completion) : SessionCommand;
 
     private sealed record RegisterYieldCommand(
         string Kind,

@@ -308,6 +308,8 @@ AgentSdk.Capabilities.Skills.ToolCapabilityGrant.RawDeclaration.init -> void
 AgentSdk.Capabilities.Skills.ToolCapabilityGrant.ToolCapabilityGrant(AgentSdk.Capabilities.Tools.ToolCapability Capability, string? Pattern = null, string? RawDeclaration = null) -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.<Clone>$() -> AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy!
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedBuiltInTools.get -> System.Collections.Generic.IReadOnlyList<string!>?
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedBuiltInTools.init -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedShellPrefixes.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedShellPrefixes.init -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -316,6 +318,8 @@ AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.CompiledLaunchToolPolicy(Sy
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! AllowedTools, out System.Collections.Generic.IReadOnlyList<string!>! DisallowedTools, out System.Collections.Generic.IReadOnlyList<string!>! AllowedShellPrefixes, out System.Collections.Generic.IReadOnlyList<string!>! DeniedShellPatterns, out System.Collections.Generic.IReadOnlyList<string!>! ProtectedPaths, out bool ReadOnlyWorkspace, out bool DisableWebSearch) -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DeniedShellPatterns.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DeniedShellPatterns.init -> void
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableBuiltInTools.get -> bool
+AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableBuiltInTools.init -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableWebSearch.get -> bool
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisableWebSearch.init -> void
 AgentSdk.Capabilities.Tools.CompiledLaunchToolPolicy.DisallowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
@@ -351,6 +355,7 @@ AgentSdk.Capabilities.Tools.ToolCapability.FileWrite = 3 -> AgentSdk.Capabilitie
 AgentSdk.Capabilities.Tools.ToolCapability.McpAccess = 7 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.ShellExec = 4 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.SkillInvoke = 9 -> AgentSdk.Capabilities.Tools.ToolCapability
+AgentSdk.Capabilities.Tools.ToolCapability.Subagent = 10 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.ToolDiscovery = 8 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.WebFetch = 5 -> AgentSdk.Capabilities.Tools.ToolCapability
 AgentSdk.Capabilities.Tools.ToolCapability.WebSearch = 6 -> AgentSdk.Capabilities.Tools.ToolCapability

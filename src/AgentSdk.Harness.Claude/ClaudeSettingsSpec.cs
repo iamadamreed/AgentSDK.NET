@@ -15,11 +15,11 @@ public sealed record ClaudeSettingsSpec
     /// <summary>Gets an optional flag disabling shell execution inside staged skills.</summary>
     public bool? DisableSkillShellExecution { get; init; }
 
-    /// <summary>Gets an optional flag controlling cross-session inbound messaging.</summary>
-    public bool? CrossSessionInbound { get; init; }
-
     /// <summary>Gets an optional session retention period in days.</summary>
     public int? CleanupPeriodDays { get; init; }
+
+    /// <summary>Gets an optional cross-session inbound message policy (<c>accept</c>, <c>hold</c>, or <c>refuse</c>).</summary>
+    public string? CrossSessionInbound { get; init; }
 
     /// <summary>Gets optional raw JSON object properties merged on top of the typed settings.</summary>
     public string? AdditionalPropertiesJson { get; init; }

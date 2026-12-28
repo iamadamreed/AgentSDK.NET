@@ -14,7 +14,6 @@ AgentSDK.NET/
 ├── .config/dotnet-tools.json                # Reproducible local/CI tool manifest (dotnet-stryker, etc.)
 ├── .agents/skills/                          # Pinned MIT dev skills (dotnet/skills, TUnit, etc.)
 ├── Directory.Build.props                    # UseArtifactsOutput, net10.0;net11.0, Nullable, AnalysisLevel, package metadata
-├── Directory.Build.targets                  # Post-.csproj conditional rules (IsPackable, IsTestProject, IsAotCompatible)
 ├── Directory.Packages.props                 # CPM + CentralPackageTransitivePinningEnabled + NuGetAuditMode=all
 ├── BannedSymbols.txt                        # Global bans: DateTime.Now, Thread.Sleep, reflection JsonSerializer
 ├── BannedSymbols.Processes.txt              # Process.Start ban (excluded only for AgentSdk.Hosting.Processes)
@@ -34,7 +33,10 @@ AgentSDK.NET/
 │   ├── 09-testing-and-verification.md
 │   ├── 10-implementation-tracker.md
 │   └── assets/
-│       └── hero-architecture.png            # 2x retina PNG export of hero architecture diagram
+│       ├── hero-architecture.png            # 2x retina PNG export of hero architecture diagram
+│       ├── hero-architecture.svg            # Vector source of hero architecture diagram
+│       ├── lifecycle-and-factory.svg        # Session lifecycle & software-factory flow diagram
+│       └── release-update-card.png          # Release summary visual card
 ├── eng/
 │   ├── coverage.settings.xml                # Merged hand-written Cobertura coverage filter
 │   ├── probes/                              # Milestone 0 live CLI probe harnesses
@@ -44,6 +46,7 @@ AgentSDK.NET/
 │   ├── AgentSdk.Mcp.SourceGenerator/          # Roslyn generator packed into AgentSdk.Mcp ([GeneratedMcpToolPack])
 │   └── AgentSdk.BehaviorTree.SourceGenerator/ # Roslyn generator packed into AgentSdk.BehaviorTree ([GeneratedBehaviorTree])
 ├── src/
+│   ├── Directory.Build.props                # Library defaults: IsPackable, IsAotCompatible, PublicApiAnalyzers, RS0041 NoWarn
 │   ├── AgentSdk.Abstractions/               # Ring 0: ZERO external deps (contracts, events, value objects, errors, bundled ID generator)
 │   ├── AgentSdk.Hosting.Processes/          # Ring 0: IProcessHost, LocalProcessHost, LineTransport, JsonRpcConnection
 │   ├── AgentSdk.Harness.Acp/                # Ring 0: Shared ACP v1 driver & connection base
@@ -63,9 +66,13 @@ AgentSDK.NET/
 │   ├── AgentSdk.Extensions.DependencyInjection/ # Ring 2 [Feature]: AddAgentSdk(), AddAgentNats(), AddAgentWorker()
 │   └── AgentSdk.Testing/                    # Ring 2 [Feature]: FakeAgentClient, InMemoryHarnessDriver, FaultInjectingProcessHost, fixtures
 ├── samples/
+│   ├── Directory.Build.props                # Sample defaults: OutputType=Exe, IsPackable=false
+│   ├── AgentSdk.AotSmoke/                   # NativeAOT publish & runtime smoke verification binary
+│   ├── AgentSdk.Demo.Web/                   # Interactive web demo application
 │   ├── AgentSdk.Worker.Host/                # Standalone runnable distributed worker host
 │   └── AgentSdk.Sample.Cli/                 # Local & distributed smoke CLI across all 3 harnesses
 └── tests/
+    ├── Directory.Build.props                # Test defaults: IsTestProject, IsPackable=false, OutputType=Exe, TUnit
     ├── AgentSdk.Architecture.Tests/         # Automated layer-dependency & boundary guard tests
     ├── AgentSdk.Extensions.Tests/           # Extensions.AI & Extensions.DependencyInjection tests
     ├── AgentSdk.Harness.Tests/              # Shared HarnessConformanceSuite + 7 golden wire fixtures

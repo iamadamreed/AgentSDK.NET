@@ -142,13 +142,13 @@ Install only what you need. Dependencies point inward, and the core never depend
 |---|---|---|
 | **0 · Core** | `AgentSdk.Abstractions` | Contracts, events, bare-string `[StronglyTypedId]` IDs (`IStronglyTypedId<TSelf>`, `TryParseUtf8`, bundled generator), fast-path STJ serializer (`CanUseSerializeHandler`), and errors |
 | | `AgentSdk.Hosting.Processes` | Process hosting, containment, OS sandboxing, crash recovery, SHA-256 CLI pinning, hook shim & credential-swap proxy |
-| | `AgentSdk.Harness.Claude` | Claude Code driver |
+| | `AgentSdk.Harness.Claude` | Claude Code driver (`stream-json`, typed `ClaudeSettingsSpec`/`ClaudeSettingsBuilder`, hooks, `skills`) |
 | | `AgentSdk.Harness.Antigravity` | Antigravity driver |
 | | `AgentSdk.Harness.Grok` | Grok Build driver |
 | | `AgentSdk.Harness.Acp` | Shared base for ACP drivers |
 | **1 · Building blocks** | `AgentSdk.Session` | Local client, sessions, and in-memory storage |
 | | `AgentSdk.Capabilities` | Portable agents, skills, MCP specs, tool policies, status probes & cache-safe tail context |
-| | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), `[GeneratedMcpToolPack]` generator, zero-transcoding `SseParser`, dictionary dispatch fast path & zero-DOM RPC scanner |
+| | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), multimodal `ImageContentBlock` tool results, `ISessionMcpServerProvider` (`/mcp-custom/{token}/{serverName}`), `[GeneratedMcpToolPack]` generator, zero-transcoding `SseParser`, dictionary dispatch fast path & zero-DOM RPC scanner |
 | | `AgentSdk.StageGates` | Build/test, diff-ratchet, lockfile admission, schema, cross-model review, human-approval, `UndoWindow` & triage gates |
 | | `AgentSdk.BehaviorTree` | Deterministic Behavior Tree composite workflows, zero-alloc `readonly record struct` results/cursors, taint/gate verifier, and bundled Roslyn source generator (`0 B` generated fold) |
 | | `AgentSdk.WorkQueue` | Priority queues, typed `WorkItemPayloadSerializer` (`ReadOnlySpan<byte>`), zero-alloc `GovernanceAuthToken.TryVerify`, budgets, and subagent limits |
@@ -180,9 +180,10 @@ Install only what you need. Dependencies point inward, and the core never depend
 | [08 · Integration patterns](docs/08-integration-patterns-and-roadmap.md) | Three reference designs and the roadmap |
 | [09 · Developer tooling](docs/09-dev-tooling-skills-and-best-practices.md) | Build, test, and packaging conventions |
 | [09b · Testing & pin-bump workflow](docs/09-testing-and-verification.md) | SHA-256 CLI pin-bump re-probe checklist & offline toolchain presets |
-| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed), `1,464` passing tests, `18` packages + `3` bundled Roslyn generators & benchmarks |
+| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed), `1,590` passing tests (`1,612` total), `18` packages + `3` bundled Roslyn generators & benchmarks |
 | [ADR 0001](docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md) | Why we adopted or skipped upstream SDKs |
 | [ADR 0002](docs/adr/0002-behavior-tree-composites-and-source-generation.md) | Why we replaced raw statecharts with Behavior Tree composites and source generation |
+| [ADR 0003](docs/adr/0003-public-api-design-and-agnostic-parity-guardrails.md) | Public API design, agnostic parity rubric, Ring-placement tree & automated anti-drift guardrails |
 | [Templates](templates/README.md) | [Chat gateway](templates/chat-gateway-mcp-bridge/README.md) and [issue-to-PR factory](templates/issue-to-pr-factory/README.md) |
 | [Observability](deploy/observability/README.md) | OpenTelemetry, Prometheus alerts, and Grafana dashboard |
 | [Engineering rules](CLAUDE.md) | Standing rules for contributors and coding agents |

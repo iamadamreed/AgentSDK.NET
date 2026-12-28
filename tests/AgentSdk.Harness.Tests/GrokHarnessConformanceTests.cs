@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using AgentSdk.Abstractions.Accounts;
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
@@ -426,11 +427,69 @@ public sealed class GrokHarnessConformanceTests : HarnessConformanceSuite<GrokHa
         GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
 
         await Assert.That(driver.StaticCapabilities.SupportsMcpImageResults).IsTrue();
-        await Assert.That(driver.StaticCapabilities.SupportsCliTurnLimit).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsCliBudgetLimit).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsExplicitToolSet).IsFalse();
         await Assert.That(driver.StaticCapabilities.SupportsFallbackModel).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsProviderSettings).IsFalse();
+    }
+
+    [Test]
+    public async Task Rejects_NonEmpty_ProviderOptionsJson()
+    {
+        using TempSandbox sandbox = new();
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with { ProviderOptionsJson = "{}" };
+
+        CapabilityNotSupportedException? planError = await Assert.That(() => driver.PlanLaunch(spec))
+            .Throws<CapabilityNotSupportedException>();
+        await Assert.That(planError!.Capability).IsEqualTo("provider_options");
+
+        CapabilityNotSupportedException? openError = await Assert.That(async () =>
+            await driver.OpenConnectionAsync(
+                spec,
+                new RecordingLineWriter(),
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+                .ConfigureAwait(false))
+            .Throws<CapabilityNotSupportedException>();
+        await Assert.That(openError!.Capability).IsEqualTo("provider_options");
+    }
+
+    [Test]
+    public async Task DisableBuiltInTools_Rejects_BuiltIn_PermissionRequests_FailClosed()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        GrokHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        List<ToolPermissionRequest> observed = [];
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with { DisableBuiltInTools = true };
+        IHarnessConnection conn = await driver
+            .OpenConnectionAsync(
+                spec,
+                stdin,
+                new DelegatePermissionCallback((req, _) =>
+                {
+                    observed.Add(req);
+                    return ValueTask.FromResult(new ToolPermissionDecision(true));
+                }))
+            .ConfigureAwait(false);
+
+        try
+        {
+            Func<ulong> nextLine = CreateCounter();
+            _ = await CompleteHandshakeAsync(conn, stdin, nextLine, timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            _ = await DrivePermissionRequestAsync(conn, stdin, "b1", RawShellToolName, nextLine(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            AssertPermissionResponse(stdin.Frames[^1], expectedAllowed: false);
+            await Assert.That(observed.Count).IsEqualTo(0);
+
+            string mcpPerm = """{"jsonrpc":"2.0","id":11,"method":"session/request_permission","params":{"options":[{"kind":"allow_once","optionId":"grok-allow"},{"kind":"reject_once","optionId":"grok-deny"}],"toolCall":{"toolCallId":"m1","kind":"other","title":"probe_bus__probe_ping","_meta":{"x.ai/tool":{"name":"use_tool"}},"rawInput":{"tool_name":"probe_bus__probe_ping","tool_input":{}} } } }""";
+            await conn.OnLineAsync(nextLine(), Encoding.UTF8.GetBytes(mcpPerm), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            AssertPermissionResponse(stdin.Frames[^1], expectedAllowed: true);
+            await Assert.That(observed.Count).IsEqualTo(1);
+            await Assert.That(observed[0].CanonicalKind).IsEqualTo(CanonicalToolKind.McpTool);
+        }
+        finally
+        {
+            await conn.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     [Test]

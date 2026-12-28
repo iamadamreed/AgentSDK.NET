@@ -17,4 +17,14 @@ public sealed record CompiledLaunchToolPolicy(
     IReadOnlyList<string> DeniedShellPatterns,
     IReadOnlyList<string> ProtectedPaths,
     bool ReadOnlyWorkspace,
-    bool DisableWebSearch = false);
+    bool DisableWebSearch = false)
+{
+    /// <summary>Gets a value indicating whether all built-in provider tools are stripped/denied by this policy.</summary>
+    public bool DisableBuiltInTools { get; init; }
+
+    /// <summary>
+    /// Gets an optional compiled subset of built-in provider tool names to keep exposed in the schema
+    /// (empty when all built-in tools are disabled; <c>null</c> when all built-in capabilities are allowed).
+    /// </summary>
+    public IReadOnlyList<string>? AllowedBuiltInTools { get; init; }
+}

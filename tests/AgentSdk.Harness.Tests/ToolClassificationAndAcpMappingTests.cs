@@ -60,6 +60,31 @@ public sealed class ToolClassificationAndAcpMappingTests
     }
 
     [Test]
+    public async Task Acp_Completed_TurnEvent_Populates_Model_From_Spec()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        AntigravityHarnessDriver driver = new("/usr/bin/env", time);
+        RecordingLineWriter writer = new();
+        RecordingPermissionCallback permissions = new();
+
+        HarnessStartSpec spec = CreateSpec(AgentProviderId.Antigravity, "sess-acp-model") with
+        {
+            Model = "gemini-2.5-pro",
+        };
+        IHarnessConnection conn = await driver.OpenConnectionAsync(spec, writer, permissions).ConfigureAwait(false);
+
+        await conn.SendPromptAsync(new PromptInput([new TextContentBlock("hello")]), "k1").ConfigureAwait(false);
+        await FeedLineAsync(conn, 1, """{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.0"},"agentCapabilities":{"promptCapabilities":{}}}}""", time).ConfigureAwait(false);
+        await FeedLineAsync(conn, 2, """{"jsonrpc":"2.0","id":2,"result":{"sessionId":"vendor-acp-m"}}""", time).ConfigureAwait(false);
+        await FeedLineAsync(conn, 3, """{"jsonrpc":"2.0","id":3,"result":{}}""", time).ConfigureAwait(false);
+        IReadOnlyList<AgentEvent> events = await FeedLineAsync(conn, 4, """{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}""", time).ConfigureAwait(false);
+
+        TurnEvent turn = events.OfType<TurnEvent>().Single();
+        await Assert.That(turn.IsCompleted).IsTrue();
+        await Assert.That(turn.Model).IsEqualTo("gemini-2.5-pro");
+    }
+
+    [Test]
     public async Task Claude_Connection_Classifies_All_Tools_And_Extracts_Tool_Result_Variants()
     {
         FakeTimeProvider time = new(BaseTime);

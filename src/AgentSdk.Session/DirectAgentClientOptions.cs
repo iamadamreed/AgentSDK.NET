@@ -79,6 +79,6 @@ public sealed class DirectAgentClientOptions
     /// <summary>Gets or sets default named custom MCP servers mounted on every created session.</summary>
     public IReadOnlyList<NamedCustomMcpServer> DefaultCustomMcpServers { get; init; } = [];
 
-    /// <summary>Gets or sets an optional factory supplying per-session named custom MCP servers at session creation.</summary>
-    public Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions, IReadOnlyList<NamedCustomMcpServer>>? CustomMcpServersFactory { get; init; }
+    /// <summary>Gets or sets optional providers supplying per-session named custom MCP servers at session creation.</summary>
+    public IReadOnlyList<ISessionMcpServerProvider> CustomMcpServerProviders { get; init; } = [];
 }

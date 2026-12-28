@@ -80,17 +80,20 @@ public sealed record HarnessStartSpec
     /// <summary>Gets an optional fallback model identifier passed to providers that support fallback routing.</summary>
     public string? FallbackModel { get; init; }
 
-    /// <summary>Gets an optional launch-time per-turn cap passed directly to the provider CLI.</summary>
-    public int? MaxTurns { get; init; }
+    /// <summary>Gets an optional maximum number of internal model/tool steps permitted within a single turn.</summary>
+    public int? MaxStepsPerTurn { get; init; }
 
-    /// <summary>Gets an optional launch-time USD budget cap passed directly to the provider CLI.</summary>
+    /// <summary>Gets an optional launch-time USD budget cap passed directly to supporting providers.</summary>
     public decimal? MaxBudgetUsd { get; init; }
 
+    /// <summary>Gets a value indicating whether built-in provider tools are stripped/denied for this session.</summary>
+    public bool DisableBuiltInTools { get; init; }
+
     /// <summary>
-    /// Gets an optional explicit built-in tool list (<c>null</c> = provider default; empty = strip all built-in tools;
-    /// non-empty = restrict built-in tools to the listed names).
+    /// Gets an optional compiled subset of built-in provider tool names to keep exposed in the schema
+    /// (for example read-only personas), or <c>null</c> to use the provider default tool set.
     /// </summary>
-    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+    public IReadOnlyList<string>? AllowedBuiltInTools { get; init; }
 
     /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c> alongside system directories.</summary>
     public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
@@ -99,6 +102,6 @@ public sealed record HarnessStartSpec
     public IReadOnlyDictionary<string, string> ExtraEnvironment { get; init; }
         = new Dictionary<string, string>(StringComparer.Ordinal);
 
-    /// <summary>Gets optional provider-specific settings JSON staged at launch (for example Claude <c>--settings</c>).</summary>
-    public string? ProviderSettingsJson { get; init; }
+    /// <summary>Gets optional provider-specific settings JSON resolved for the active provider.</summary>
+    public string? ProviderOptionsJson { get; init; }
 }

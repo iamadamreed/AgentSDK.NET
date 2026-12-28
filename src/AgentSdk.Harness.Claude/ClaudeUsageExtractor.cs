@@ -38,23 +38,37 @@ internal static class ClaudeUsageExtractor
         string model = fallbackModel;
         ulong contextWindowTokens = 0;
 
-        if (root.TryGetProperty("modelUsage"u8, out JsonElement modelUsage)
-            && modelUsage.ValueKind == JsonValueKind.Object)
+        if (!root.TryGetProperty("modelUsage"u8, out JsonElement modelUsage)
+            || modelUsage.ValueKind != JsonValueKind.Object)
         {
-            foreach (JsonProperty entry in modelUsage.EnumerateObject())
+            return (model, contextWindowTokens);
+        }
+
+        if (!string.IsNullOrWhiteSpace(fallbackModel)
+            && !string.Equals(fallbackModel, "unknown", StringComparison.Ordinal))
+        {
+            if (modelUsage.TryGetProperty(fallbackModel, out JsonElement matched)
+                && matched.ValueKind == JsonValueKind.Object)
             {
-                if (!string.IsNullOrWhiteSpace(entry.Name))
-                {
-                    model = entry.Name;
-                }
-
-                if (entry.Value.ValueKind == JsonValueKind.Object)
-                {
-                    contextWindowTokens = GetOptionalUInt64(entry.Value, "contextWindow"u8) ?? 0;
-                }
-
-                break;
+                contextWindowTokens = GetOptionalUInt64(matched, "contextWindow"u8) ?? 0;
             }
+
+            return (fallbackModel, contextWindowTokens);
+        }
+
+        foreach (JsonProperty entry in modelUsage.EnumerateObject())
+        {
+            if (!string.IsNullOrWhiteSpace(entry.Name))
+            {
+                model = entry.Name;
+            }
+
+            if (entry.Value.ValueKind == JsonValueKind.Object)
+            {
+                contextWindowTokens = GetOptionalUInt64(entry.Value, "contextWindow"u8) ?? 0;
+            }
+
+            break;
         }
 
         return (model, contextWindowTokens);

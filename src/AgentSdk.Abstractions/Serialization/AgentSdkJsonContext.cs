@@ -3,6 +3,7 @@ using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Prompts;
 using AgentSdk.Abstractions.Sessions;
 
@@ -19,10 +20,13 @@ namespace AgentSdk.Abstractions.Serialization;
 [JsonSerializable(typeof(AgentEvent))]
 [JsonSerializable(typeof(SessionStateChangedEvent))]
 [JsonSerializable(typeof(TurnEvent))]
+[JsonSerializable(typeof(TurnDiagnostics))]
 [JsonSerializable(typeof(TranscriptItemEvent))]
 [JsonSerializable(typeof(ContentDeltaEvent))]
 [JsonSerializable(typeof(ContentDeltaKind))]
 [JsonSerializable(typeof(IReadOnlyList<string>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<string, string>))]
+[JsonSerializable(typeof(IReadOnlyDictionary<AgentProviderId, string>))]
 [JsonSerializable(typeof(InteractionRequestedEvent))]
 [JsonSerializable(typeof(InteractionResolvedEvent))]
 [JsonSerializable(typeof(SendAdmittedEvent))]

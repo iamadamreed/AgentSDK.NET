@@ -57,6 +57,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private string? _currentModel;
     private DateTimeOffset? _lastQuotaResetAtUtc;
     private decimal _lastCumulativeCostUsd;
+    private long _lastCumulativeDurationApiMs;
     private bool _inTurn;
     private bool _yieldDetected;
 
@@ -486,7 +487,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
             if (reader.ValueTextEquals("type"u8))
             {
-                if (!TryReadContentBlockKind(ref reader, out parsed.ContentBlockKind))
+                if (!TryReadContentBlockKind(ref reader, out parsed.ContentBlockKind, out parsed.ContentBlockType))
                 {
                     return false;
                 }
@@ -514,9 +515,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return true;
     }
 
-    private static bool TryReadContentBlockKind(ref Utf8JsonReader reader, out ContentBlockKind kind)
+    private static bool TryReadContentBlockKind(ref Utf8JsonReader reader, out ContentBlockKind kind, out string? rawType)
     {
         kind = ContentBlockKind.Other;
+        rawType = null;
         if (!reader.Read())
         {
             return false;
@@ -539,6 +541,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         else if (reader.ValueTextEquals("text"u8))
         {
             kind = ContentBlockKind.Text;
+        }
+        else
+        {
+            rawType = reader.GetString();
         }
 
         return true;
@@ -612,9 +618,14 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
+        ContentBlockKind blockKind = parsed.ContentBlockKind == ContentBlockKind.None
+            ? ContentBlockKind.Other
+            : parsed.ContentBlockKind;
+
         TranscriptItemEvent? startItem = CreateContentBlockStartEvent(
             parsed.BlockIndex,
-            parsed.ContentBlockKind,
+            blockKind,
+            parsed.ContentBlockType,
             parsed.ContentBlockId,
             parsed.ContentBlockName,
             parsed.ParentToolUseId,
@@ -676,6 +687,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         public string? ParentToolUseId;
         public bool HasValidContentBlock;
         public ContentBlockKind ContentBlockKind;
+        public string? ContentBlockType;
         public string? ContentBlockId;
         public string? ContentBlockName;
         public bool HasValidDeltaObject;
@@ -985,7 +997,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        ContentBlockKind blockKind = GetOptionalString(contentBlock, "type"u8) switch
+        string? rawBlockType = GetOptionalString(contentBlock, "type"u8);
+        ContentBlockKind blockKind = rawBlockType switch
         {
             "tool_use" => ContentBlockKind.ToolUse,
             "thinking" => ContentBlockKind.Thinking,
@@ -996,6 +1009,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         TranscriptItemEvent? startItem = CreateContentBlockStartEvent(
             blockIndex,
             blockKind,
+            rawBlockType,
             GetOptionalString(contentBlock, "id"u8),
             GetOptionalString(contentBlock, "name"u8),
             parentToolUseId,
@@ -1007,6 +1021,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private TranscriptItemEvent? CreateContentBlockStartEvent(
         int blockIndex,
         ContentBlockKind blockKind,
+        string? rawBlockType,
         string? toolUseId,
         string? toolName,
         string? parentToolUseId,
@@ -1022,6 +1037,11 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 toolName),
             ContentBlockKind.Thinking => ("thinking", GetBlockItemId(blockIndex), null, null),
             ContentBlockKind.Text => ("assistant_text", GetBlockItemId(blockIndex), null, null),
+            ContentBlockKind.Other => (
+                !string.IsNullOrWhiteSpace(rawBlockType) ? rawBlockType : "other",
+                GetBlockItemId(blockIndex),
+                toolUseId,
+                toolName),
             _ => null,
         };
 
@@ -1081,8 +1101,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
+        string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
         string? model = GetOptionalString(message, "model"u8);
-        if (!string.IsNullOrWhiteSpace(model))
+        if (parentToolUseId is null && !string.IsNullOrWhiteSpace(model))
         {
             _currentModel = model;
         }
@@ -1093,7 +1114,6 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         }
 
         _inTurn = true;
-        string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
         string messageId = GetOptionalString(message, "id"u8)
             ?? string.Create(CultureInfo.InvariantCulture, $"assistant:{lineNumber}");
 
@@ -1475,17 +1495,13 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             DurationMs = durationMs,
             QuotaResetAtUtc = quotaReset,
             StructuredOutputJson = structuredOutputJson,
-            ResultText = GetOptionalString(root, "result"u8),
             Errors = ExtractErrors(root),
+            Model = !string.IsNullOrWhiteSpace(usageEvent.Model) && !string.Equals(usageEvent.Model, "unknown", StringComparison.Ordinal)
+                ? usageEvent.Model
+                : null,
             NumTurns = GetOptionalInt32(root, "num_turns"u8),
-            DurationApiMs = GetOptionalInt64(root, "duration_api_ms"u8),
-            RawSubtype = GetOptionalString(root, "subtype"u8),
-            TerminalReason = GetOptionalString(root, "terminal_reason"u8),
-            ApiErrorStatus = GetOptionalInt32(root, "api_error_status"u8),
-            ApiErrorType = GetOptionalString(root, "api_error_type"u8),
-            ApiErrorOrigin = GetOptionalString(root, "api_error_origin"u8),
-            ApiError = GetOptionalStringOrRawJson(root, "api_error"u8),
-            SafetyStops = GetOptionalInt32(root, "safety_stops"u8),
+            DurationApiMs = NormalizeCumulativeDurationApiMs(GetOptionalInt64(root, "duration_api_ms"u8)),
+            Diagnostics = BuildTurnDiagnostics(root),
         };
 
         _inTurn = false;
@@ -1496,6 +1512,60 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _cachedBlockItem = (-1, string.Empty);
 
         return [usageEvent, turnEvent];
+    }
+
+    private static TurnDiagnostics? BuildTurnDiagnostics(JsonElement root)
+    {
+        string? summary = GetOptionalString(root, "result"u8);
+        string? subtype = GetOptionalString(root, "subtype"u8);
+        string? terminalReason = GetOptionalString(root, "terminal_reason"u8);
+        int? httpStatusCode = GetOptionalInt32(root, "api_error_status"u8);
+        string? errorType = GetOptionalString(root, "api_error_type"u8);
+        string? errorOrigin = GetOptionalString(root, "api_error_origin"u8);
+        string? errorCode = GetOptionalStringOrRawJson(root, "api_error"u8);
+        int? safetyStops = GetOptionalInt32(root, "safety_stops"u8);
+
+        if (summary is null
+            && subtype is null
+            && terminalReason is null
+            && httpStatusCode is null
+            && errorType is null
+            && errorOrigin is null
+            && errorCode is null
+            && safetyStops is null)
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? metadata = null;
+        if (subtype is not null || terminalReason is not null || safetyStops is not null)
+        {
+            metadata = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (subtype is not null)
+            {
+                metadata["subtype"] = subtype;
+            }
+
+            if (terminalReason is not null)
+            {
+                metadata["terminal_reason"] = terminalReason;
+            }
+
+            if (safetyStops is { } stops)
+            {
+                metadata["safety_stops"] = stops.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        return new TurnDiagnostics
+        {
+            HttpStatusCode = httpStatusCode,
+            ErrorCode = errorCode,
+            ErrorType = errorType,
+            ErrorOrigin = errorOrigin,
+            Summary = summary,
+            ProviderMetadata = metadata,
+        };
     }
 
     private UsageObservedEvent BuildUsageEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
@@ -1543,6 +1613,22 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         }
 
         return delta > 0m ? delta : 0m;
+    }
+
+    private long? NormalizeCumulativeDurationApiMs(long? reported)
+    {
+        if (reported is not { } value)
+        {
+            return null;
+        }
+
+        long delta = value - _lastCumulativeDurationApiMs;
+        if (value > _lastCumulativeDurationApiMs)
+        {
+            _lastCumulativeDurationApiMs = value;
+        }
+
+        return delta > 0 ? delta : 0;
     }
 
     private TurnOutcome DetermineTurnOutcome(JsonElement root)

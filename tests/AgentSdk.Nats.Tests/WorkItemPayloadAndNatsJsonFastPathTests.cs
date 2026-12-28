@@ -303,44 +303,73 @@ public sealed class WorkItemPayloadAndNatsJsonFastPathTests
     [Test]
     public async Task NatsJsonContext_RoundTrips_NatsSessionCreateRequest_Stage2_Fields()
     {
+        await Assert.That(NatsJsonContext.Default.Options.Converters.Count).IsEqualTo(0);
+
         NatsSessionCreateRequest defaults = new();
         await Assert.That(defaults.DisableBackgroundTasks).IsTrue();
+        await Assert.That(defaults.DisableBuiltInTools).IsFalse();
+        await Assert.That(defaults.MaxCostPerTurnUsd).IsNull();
+        await Assert.That(defaults.MaxStepsPerTurn).IsNull();
         await Assert.That(defaults.AdditionalPathDirectories).IsNull();
         await Assert.That(defaults.ExtraEnvironment).IsNull();
-        await Assert.That(defaults.ExplicitToolSet).IsNull();
+        await Assert.That(defaults.ProviderOptionsJson).IsNull();
+        await Assert.That(defaults.Metadata).IsNull();
 
         NatsSessionCreateRequest populated = new()
         {
             SessionId = "sess-nats-s2",
             WorkingDirectory = "/tmp/repo",
             FallbackModel = "claude-haiku-4-5",
-            CliMaxTurns = 12,
-            CliMaxBudgetUsd = 2.50m,
-            ExplicitToolSet = [],
+            MaxCostPerTurnUsd = 1.25m,
+            MaxStepsPerTurn = 12,
+            DisableBuiltInTools = true,
             AdditionalPathDirectories = ["/opt/tools/bin", "/usr/local/bin"],
             ExtraEnvironment = new Dictionary<string, string>(StringComparer.Ordinal) { ["FOO"] = "bar" },
             DisableBackgroundTasks = false,
-            ProviderSettingsJson = """{"setting":true}""",
+            ProviderOptionsJson = new Dictionary<AgentProviderId, string>
+            {
+                [AgentProviderId.Claude] = """{"setting":true}""",
+            },
+            Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["tenant"] = "acme" },
         };
 
         string reqJson = JsonSerializer.Serialize(populated, NatsJsonContext.Default.NatsSessionCreateRequest);
         NatsSessionCreateRequest reqRt = JsonSerializer.Deserialize(reqJson, NatsJsonContext.Default.NatsSessionCreateRequest)!;
         await Assert.That(reqRt.FallbackModel).IsEqualTo(populated.FallbackModel);
-        await Assert.That(reqRt.CliMaxTurns).IsEqualTo(12);
-        await Assert.That(reqRt.CliMaxBudgetUsd).IsEqualTo(2.50m);
-        await Assert.That(reqRt.ExplicitToolSet).IsNotNull();
-        await Assert.That(reqRt.ExplicitToolSet!.Count).IsEqualTo(0);
-        await Assert.That(reqRt.AdditionalPathDirectories).IsNotNull();
+        await Assert.That(reqRt.MaxCostPerTurnUsd).IsEqualTo(1.25m);
+        await Assert.That(reqRt.MaxStepsPerTurn).IsEqualTo(12);
+        await Assert.That(reqRt.DisableBuiltInTools).IsTrue();
         await Assert.That(reqRt.AdditionalPathDirectories!).IsEquivalentTo(populated.AdditionalPathDirectories!);
-        await Assert.That(reqRt.ExtraEnvironment).IsNotNull();
         await Assert.That(reqRt.ExtraEnvironment!["FOO"]).IsEqualTo("bar");
         await Assert.That(reqRt.DisableBackgroundTasks).IsFalse();
-        await Assert.That(reqRt.ProviderSettingsJson).IsEqualTo(populated.ProviderSettingsJson);
+        await Assert.That(reqRt.ProviderOptionsJson![AgentProviderId.Claude]).IsEqualTo("""{"setting":true}""");
+        await Assert.That(reqRt.Metadata!["tenant"]).IsEqualTo("acme");
     }
 
     [Test]
     public async Task NatsJsonContext_RoundTrips_TurnResult_Stage2_Fields()
     {
+        TurnDiagnostics diagnostics = new()
+        {
+            HttpStatusCode = 400,
+            ErrorCode = "content_policy",
+            ErrorType = "policy_error",
+            ErrorOrigin = "upstream",
+            Summary = "Policy refusal",
+            ProviderMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["raw_subtype"] = "error_refusal",
+                ["terminal_reason"] = "safety",
+                ["safety_stops"] = "1",
+            },
+        };
+
+        string diagJson = JsonSerializer.Serialize(diagnostics, NatsJsonContext.Default.TurnDiagnostics);
+        TurnDiagnostics diagRt = JsonSerializer.Deserialize(diagJson, NatsJsonContext.Default.TurnDiagnostics)!;
+        await Assert.That(diagRt.HttpStatusCode).IsEqualTo(400);
+        await Assert.That(diagRt.ErrorCode).IsEqualTo("content_policy");
+        await Assert.That(diagRt.ProviderMetadata!["safety_stops"]).IsEqualTo("1");
+
         TurnResult result = new()
         {
             SessionId = new SessionId("sess-nats-s2"),
@@ -349,34 +378,26 @@ public sealed class WorkItemPayloadAndNatsJsonFastPathTests
             Outcome = TurnOutcome.Refusal,
             ResponseText = "refused",
             StopReason = "refusal",
-            ResultText = "Policy refusal",
             Errors = ["err-1", "err-2"],
             NumTurns = 3,
             DurationApiMs = 450,
-            RawSubtype = "error_refusal",
-            TerminalReason = "safety",
-            ApiErrorStatus = 400,
-            ApiErrorType = "policy_error",
-            ApiErrorOrigin = "upstream",
-            ApiError = "content_policy",
-            SafetyStops = 1,
+            Model = "claude-sonnet-4-6",
+            Diagnostics = diagnostics,
         };
 
         string resJson = JsonSerializer.Serialize(result, NatsJsonContext.Default.TurnResult);
         TurnResult resRt = JsonSerializer.Deserialize(resJson, NatsJsonContext.Default.TurnResult)!;
         await Assert.That(resRt.Outcome).IsEqualTo(TurnOutcome.Refusal);
         await Assert.That(resRt.StopReason).IsEqualTo("refusal");
-        await Assert.That(resRt.ResultText).IsEqualTo("Policy refusal");
         await Assert.That(resRt.Errors).IsEquivalentTo(result.Errors);
         await Assert.That(resRt.NumTurns).IsEqualTo(3);
         await Assert.That(resRt.DurationApiMs).IsEqualTo(450L);
-        await Assert.That(resRt.RawSubtype).IsEqualTo("error_refusal");
-        await Assert.That(resRt.TerminalReason).IsEqualTo("safety");
-        await Assert.That(resRt.ApiErrorStatus).IsEqualTo(400);
-        await Assert.That(resRt.ApiErrorType).IsEqualTo("policy_error");
-        await Assert.That(resRt.ApiErrorOrigin).IsEqualTo("upstream");
-        await Assert.That(resRt.ApiError).IsEqualTo("content_policy");
-        await Assert.That(resRt.SafetyStops).IsEqualTo(1);
+        await Assert.That(resRt.Model).IsEqualTo("claude-sonnet-4-6");
+        await Assert.That(resRt.Diagnostics).IsNotNull();
+        await Assert.That(resRt.Diagnostics!.ErrorType).IsEqualTo("policy_error");
+        await Assert.That(resRt.Diagnostics.ErrorOrigin).IsEqualTo("upstream");
+        await Assert.That(resRt.Diagnostics.Summary).IsEqualTo("Policy refusal");
+        await Assert.That(resRt.Diagnostics.ProviderMetadata!["terminal_reason"]).IsEqualTo("safety");
     }
 
     [Test]

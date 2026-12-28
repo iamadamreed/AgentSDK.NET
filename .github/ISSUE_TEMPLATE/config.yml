@@ -5,4 +5,7 @@ contact_links:
     about: Current milestone, epic, issue, and package maturity status
   - name: Charter & Protocol Ground Truth
     url: https://github.com/iamadamreed/AgentSDK.NET/blob/main/docs/01-charter-and-first-principles.md
-    about: Verified CLI/SDK capabilities and open [NEEDS-PROBE] items (P-01..P-05)
+    about: Confirmed Milestone 0 CLI/SDK probes (P-01..P-05) and protocol ground truth
+  - name: Public API Design & Guardrails (ADR 0003)
+    url: https://github.com/iamadamreed/AgentSDK.NET/blob/main/docs/adr/0003-public-api-design-and-agnostic-parity-guardrails.md
+    about: Consumer feature intake rubric, ring placement, and 4-way sync rules

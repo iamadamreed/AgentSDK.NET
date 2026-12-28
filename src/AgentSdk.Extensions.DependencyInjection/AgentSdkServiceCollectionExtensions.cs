@@ -166,6 +166,8 @@ public static class AgentSdkServiceCollectionExtensions
             AccountPool = sp.GetService<IAccountPool>(),
             CrashLoopBreaker = sp.GetService<ICrashLoopBreaker>(),
             AdmissionController = sp.GetService<IHostAdmissionController>(),
+            DefaultCustomMcpServers = [.. sp.GetServices<NamedCustomMcpServer>()],
+            CustomMcpServerProviders = [.. sp.GetServices<ISessionMcpServerProvider>()],
         };
 
         resolvedOptions.ConfigureClient?.Invoke(clientOptions);
@@ -206,6 +208,37 @@ public static class AgentSdkServiceCollectionExtensions
     public static IServiceCollection AddHarnessDriver(
         this IServiceCollection services,
         Func<IServiceProvider, IHarnessDriver> factory)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(factory);
+        services.AddSingleton(factory);
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a concrete <see cref="ISessionMcpServerProvider"/> implementation as a singleton.
+    /// </summary>
+    /// <typeparam name="TProvider">The concrete MCP server provider type supplied by the host application.</typeparam>
+    /// <param name="services">The target service collection.</param>
+    /// <returns>The updated <paramref name="services"/> instance.</returns>
+    public static IServiceCollection AddSessionMcpServerProvider<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TProvider>(
+        this IServiceCollection services)
+        where TProvider : class, ISessionMcpServerProvider
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<ISessionMcpServerProvider, TProvider>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers an <see cref="ISessionMcpServerProvider"/> singleton constructed by <paramref name="factory"/>.
+    /// </summary>
+    /// <param name="services">The target service collection.</param>
+    /// <param name="factory">Factory delegate creating the MCP server provider instance.</param>
+    /// <returns>The updated <paramref name="services"/> instance.</returns>
+    public static IServiceCollection AddSessionMcpServerProvider(
+        this IServiceCollection services,
+        Func<IServiceProvider, ISessionMcpServerProvider> factory)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(factory);

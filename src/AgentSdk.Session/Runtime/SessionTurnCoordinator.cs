@@ -81,7 +81,7 @@ internal sealed class SessionTurnCoordinator(
         SignalTurnCompletion(turn, result, exception);
     }
 
-    public void DetachActiveTurnAndCompleteStream(ActiveTurnState turn, TurnResult result, Exception? exception)
+    public void DetachActiveTurnAndCompleteStream(ActiveTurnState turn, TurnResult? result, Exception? exception)
     {
         ActiveTurn = null;
         turn.Activity?.Dispose();
@@ -93,7 +93,7 @@ internal sealed class SessionTurnCoordinator(
             Volatile.Write(ref _reusableResponseBuilder, builder);
         }
 
-        if (exception is null)
+        if (exception is null && result is not null)
         {
             CacheTurnResult(turn.SendKey, result);
             turn.StreamSink?.TryComplete();
@@ -104,13 +104,13 @@ internal sealed class SessionTurnCoordinator(
         }
     }
 
-    public static void SignalTurnCompletion(ActiveTurnState turn, TurnResult result, Exception? exception)
+    public static void SignalTurnCompletion(ActiveTurnState turn, TurnResult? result, Exception? exception)
     {
-        if (exception is null)
+        if (exception is null && result is not null)
         {
             turn.Completion?.TrySetResult(result);
         }
-        else
+        else if (exception is not null)
         {
             turn.Completion?.TrySetException(exception);
         }
@@ -166,17 +166,11 @@ internal sealed class SessionTurnCoordinator(
             DurationMs = durationMs,
             PendingInteractions = pendingInteractions.Count == 0 ? [] : [.. pendingInteractions.Values],
             StopReason = completedEvent?.StopReason,
-            ResultText = completedEvent?.ResultText,
             Errors = completedEvent?.Errors ?? [],
             NumTurns = completedEvent?.NumTurns,
             DurationApiMs = completedEvent?.DurationApiMs,
-            RawSubtype = completedEvent?.RawSubtype,
-            TerminalReason = completedEvent?.TerminalReason,
-            ApiErrorStatus = completedEvent?.ApiErrorStatus,
-            ApiErrorType = completedEvent?.ApiErrorType,
-            ApiErrorOrigin = completedEvent?.ApiErrorOrigin,
-            ApiError = completedEvent?.ApiError,
-            SafetyStops = completedEvent?.SafetyStops,
+            Model = completedEvent?.Model ?? turn.LastModel,
+            Diagnostics = completedEvent?.Diagnostics,
         };
     }
 
@@ -244,15 +238,29 @@ internal sealed class SessionTurnCoordinator(
 
     public UsageObservedEvent NormalizeUsageEvent(UsageObservedEvent usage)
     {
-        IModelPricingCatalog catalog = options.PricingCatalog ?? DefaultModelPricingCatalog.Instance;
-        decimal? catalogCost = catalog.EstimateCostUsd(usage);
+        decimal? processDelta = ComputeProcessCostDelta(usage);
         ulong totalTokens = usage.InputTokens + usage.OutputTokens + usage.CacheReadTokens
             + usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
-        decimal? processDelta = ComputeProcessCostDelta(usage);
 
-        decimal? normalizedCost = catalogCost.HasValue && (catalogCost.Value > 0m || totalTokens > 0)
-            ? catalogCost.Value
-            : processDelta;
+        decimal? normalizedCost;
+        if (options.PricingCatalog is not null)
+        {
+            decimal? catalogCost = options.PricingCatalog.EstimateCostUsd(usage);
+            normalizedCost = catalogCost.HasValue && (catalogCost.Value > 0m || totalTokens > 0)
+                ? catalogCost.Value
+                : processDelta;
+        }
+        else if (processDelta.HasValue)
+        {
+            normalizedCost = processDelta.Value;
+        }
+        else
+        {
+            decimal? fallbackCost = DefaultModelPricingCatalog.Instance.EstimateCostUsd(usage);
+            normalizedCost = fallbackCost.HasValue && (fallbackCost.Value > 0m || totalTokens > 0)
+                ? fallbackCost.Value
+                : null;
+        }
 
         return normalizedCost == usage.EstimatedCostUsd
             ? usage
@@ -275,6 +283,10 @@ internal sealed class SessionTurnCoordinator(
         turn.CacheWriteTokens += usage.CacheWrite5mTokens + usage.CacheWrite1hTokens;
         turn.LastCacheReadRatio = usage.CacheReadRatio;
         turn.SawUsage = true;
+        if (!string.IsNullOrWhiteSpace(usage.Model) && !string.Equals(usage.Model, "unknown", StringComparison.Ordinal))
+        {
+            turn.LastModel = usage.Model;
+        }
         if (usage.EstimatedCostUsd.HasValue)
         {
             turn.EstimatedCostUsd = (turn.EstimatedCostUsd ?? 0m) + usage.EstimatedCostUsd.Value;
@@ -491,6 +503,7 @@ internal sealed class SessionTurnCoordinator(
         public ulong CacheReadTokens { get; set; }
         public ulong CacheWriteTokens { get; set; }
         public decimal? EstimatedCostUsd { get; set; }
+        public string? LastModel { get; set; }
         public double LastCacheReadRatio { get; set; }
         public bool SawUsage { get; set; }
         public bool CacheMissWarningEmitted { get; set; }

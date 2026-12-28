@@ -80,6 +80,11 @@ public abstract class AcpHarnessDriverBase : HarnessDriverBase
     {
         base.ValidateSpec(spec);
 
+        if (!string.IsNullOrWhiteSpace(spec.ProviderOptionsJson))
+        {
+            throw new CapabilityNotSupportedException(ProviderId, "provider_options");
+        }
+
         foreach (McpServerConfig server in spec.McpServers)
         {
             switch (server.Transport)

@@ -26,6 +26,7 @@ internal static class ClaudeToolClassifier
             "WebSearch" => CanonicalToolKind.WebSearch,
             "ToolSearch" => CanonicalToolKind.ToolDiscovery,
             "Skill" => CanonicalToolKind.SkillInvoke,
+            "Agent" or "Task" => CanonicalToolKind.Subagent,
             _ => CanonicalToolKind.Unknown,
         };
     }

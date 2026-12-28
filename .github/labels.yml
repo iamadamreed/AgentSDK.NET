@@ -72,9 +72,6 @@
 - name: area:protobuf
   color: "C2E0C6"
   description: Optional Protobuf v3 wire serialization interop
-- name: nats
-  color: "1D76DB"
-  description: Optional NATS JetStream/KV/ObjectStore feature library
 - name: mcp
   color: "0E8A16"
   description: Model Context Protocol server or gateway

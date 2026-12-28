@@ -160,7 +160,7 @@ public sealed class M10RuntimeAndAccountingTests
 
             SessionRuntime runtime = CreateRuntime(
                 tempRoot, "sess-price", driver, CreateEchoHost(time), store, time,
-                configure: o => o with { PricingCatalog = catalog, WorkerEpoch = 7 });
+                configure: o => o with { PricingCatalog = catalog, TreatProcessCostAsCumulative = true, WorkerEpoch = 7 });
             try
             {
                 _ = await runtime.SendAsync("Turn 1").ConfigureAwait(false);

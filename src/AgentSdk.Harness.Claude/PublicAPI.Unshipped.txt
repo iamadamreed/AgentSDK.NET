@@ -64,7 +64,7 @@ AgentSdk.Harness.Claude.ClaudeSettingsSpec.AdditionalPropertiesJson.init -> void
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.ClaudeSettingsSpec() -> void
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.CleanupPeriodDays.get -> int?
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.CleanupPeriodDays.init -> void
-AgentSdk.Harness.Claude.ClaudeSettingsSpec.CrossSessionInbound.get -> bool?
+AgentSdk.Harness.Claude.ClaudeSettingsSpec.CrossSessionInbound.get -> string?
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.CrossSessionInbound.init -> void
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.DisableSkillShellExecution.get -> bool?
 AgentSdk.Harness.Claude.ClaudeSettingsSpec.DisableSkillShellExecution.init -> void

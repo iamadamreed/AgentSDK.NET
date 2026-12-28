@@ -83,6 +83,13 @@ public interface IAgentSession : IAsyncDisposable
         CancellationToken ct = default);
 
     /// <summary>
+    /// Eagerly starts and completes handshake for the underlying session process before the first turn.
+    /// Safe to call when already warm (no-op).
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    Task WarmAsync(CancellationToken ct = default);
+
+    /// <summary>
     /// Cleanly exits the CLI process (0 MB RAM) while preserving durable resume state.
     /// </summary>
     /// <param name="ct">Cancellation token.</param>

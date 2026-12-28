@@ -2,6 +2,7 @@ ring-0:
   - changed-files:
       - any-glob-to-any-file:
           - src/AgentSdk.Abstractions/**
+          - gen/AgentSdk.Identifiers.SourceGenerator/**
           - src/AgentSdk.Hosting.Processes/**
           - src/AgentSdk.Harness.*/**
 
@@ -10,6 +11,7 @@ ring-1:
       - any-glob-to-any-file:
           - src/AgentSdk.Capabilities/**
           - src/AgentSdk.Mcp/**
+          - gen/AgentSdk.Mcp.SourceGenerator/**
           - src/AgentSdk.Session/**
           - src/AgentSdk.StageGates/**
           - src/AgentSdk.BehaviorTree/**
@@ -24,6 +26,7 @@ ring-2:
           - src/AgentSdk.Serialization.Protobuf/**
           - src/AgentSdk.Extensions.AI/**
           - src/AgentSdk.Extensions.DependencyInjection/**
+          - src/AgentSdk.Testing/**
 
 harness:claude:
   - changed-files:
@@ -71,6 +74,7 @@ mcp:
   - changed-files:
       - any-glob-to-any-file:
           - src/AgentSdk.Mcp/**
+          - gen/AgentSdk.Mcp.SourceGenerator/**
 
 behavior-tree:
   - changed-files:
@@ -82,6 +86,7 @@ behavior-tree:
 testing:
   - changed-files:
       - any-glob-to-any-file:
+          - src/AgentSdk.Testing/**
           - tests/**
 
 security:
@@ -106,6 +111,9 @@ ci-cd:
       - any-glob-to-any-file:
           - .github/**
           - Directory.Build.*
+          - src/Directory.Build.props
+          - tests/Directory.Build.props
+          - samples/Directory.Build.props
           - Directory.Packages.props
           - global.json
           - NuGet.Config

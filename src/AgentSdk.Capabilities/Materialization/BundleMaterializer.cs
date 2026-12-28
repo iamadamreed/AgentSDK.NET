@@ -131,6 +131,16 @@ public sealed class BundleMaterializer : IBundleMaterializer
             };
         }
 
+        if ((request.Subagents.Count > 0 || request.Agent.Subagents.AllowedSubagents.Count > 0)
+            && !effectivePolicy.Denied.Contains(ToolCapability.Subagent)
+            && !effectivePolicy.Allowed.Contains(ToolCapability.Subagent))
+        {
+            effectivePolicy = effectivePolicy with
+            {
+                Allowed = [.. effectivePolicy.Allowed, ToolCapability.Subagent],
+            };
+        }
+
         return _toolPolicyCompiler.Compile(
             request.Provider,
             effectivePolicy,

@@ -239,13 +239,28 @@ internal sealed class SessionProcessSupervisor(
             AccountAuth = accountAuth,
             AllowAccountSwitchOnResume = _allowAccountSwitchForNextLaunch,
             FallbackModel = options.FallbackModel,
-            MaxTurns = options.CliMaxTurns,
-            MaxBudgetUsd = options.CliMaxBudgetUsd,
-            ExplicitToolSet = options.ExplicitToolSet,
+            MaxStepsPerTurn = options.MaxStepsPerTurn,
+            MaxBudgetUsd = ComputeMaxBudgetUsd(options, snap),
+            DisableBuiltInTools = options.DisableBuiltInTools,
+            AllowedBuiltInTools = options.AllowedBuiltInTools,
             AdditionalPathDirectories = options.AdditionalPathDirectories,
             ExtraEnvironment = options.ExtraEnvironment,
-            ProviderSettingsJson = options.ProviderSettingsJson,
+            ProviderOptionsJson = options.ProviderOptionsJson,
         };
+
+    private static decimal? ComputeMaxBudgetUsd(SessionRuntimeOptions options, SessionSnapshot snap)
+    {
+        decimal? lifetimeRemaining = options.MaxCostUsd is { } maxCost
+            ? (snap.TotalSpentUsd > 0m && maxCost > snap.TotalSpentUsd ? maxCost - snap.TotalSpentUsd : maxCost)
+            : null;
+        return (options.MaxCostPerTurnUsd, lifetimeRemaining) switch
+        {
+            ({ } perTurn, { } remaining) => Math.Min(perTurn, remaining),
+            ({ } perTurn, null) => perTurn,
+            (null, { } remaining) => remaining,
+            _ => null,
+        };
+    }
 
     public async Task<(IProcessHandle Handle, IHarnessConnection Connection)> LaunchAndOpenAsync(
         HarnessStartSpec spec,

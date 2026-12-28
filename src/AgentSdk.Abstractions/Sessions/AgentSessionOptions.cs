@@ -47,8 +47,11 @@ public sealed record AgentSessionOptions
     /// <summary>Gets an optional structured output JSON schema override.</summary>
     public string? OutputJsonSchema { get; init; }
 
-    /// <summary>Gets an optional USD spending cap for the session.</summary>
+    /// <summary>Gets an optional USD spending cap for the session lifetime.</summary>
     public decimal? MaxCostUsd { get; init; }
+
+    /// <summary>Gets an optional per-turn / per-process USD spending cap (does not terminate the session across subsequent turns).</summary>
+    public decimal? MaxCostPerTurnUsd { get; init; }
 
     /// <summary>Gets an optional maximum turn count for the session.</summary>
     public int? MaxTurns { get; init; }
@@ -62,14 +65,11 @@ public sealed record AgentSessionOptions
     /// <summary>Gets an optional fallback model identifier for providers that support fallback routing.</summary>
     public string? FallbackModel { get; init; }
 
-    /// <summary>Gets an optional per-turn CLI turn limit passed directly to supporting harness drivers.</summary>
-    public int? CliMaxTurns { get; init; }
+    /// <summary>Gets an optional maximum number of internal model/tool steps permitted within a single turn.</summary>
+    public int? MaxStepsPerTurn { get; init; }
 
-    /// <summary>Gets an optional per-turn CLI USD budget cap passed directly to supporting harness drivers.</summary>
-    public decimal? CliMaxBudgetUsd { get; init; }
-
-    /// <summary>Gets an optional explicit built-in tool list (<c>null</c> = driver default; empty = strip all built-in tools).</summary>
-    public IReadOnlyList<string>? ExplicitToolSet { get; init; }
+    /// <summary>Gets a value indicating whether built-in provider tools are disabled for this session.</summary>
+    public bool DisableBuiltInTools { get; init; }
 
     /// <summary>Gets optional rooted directories appended to the child process <c>PATH</c>.</summary>
     public IReadOnlyList<string> AdditionalPathDirectories { get; init; } = [];
@@ -81,6 +81,9 @@ public sealed record AgentSessionOptions
     /// <summary>Gets a value indicating whether in-harness background tasks are disabled for deterministic turns.</summary>
     public bool DisableBackgroundTasks { get; init; } = true;
 
-    /// <summary>Gets optional provider-specific settings JSON staged at launch.</summary>
-    public string? ProviderSettingsJson { get; init; }
+    /// <summary>Gets optional provider-keyed settings JSON payloads staged only when the matching provider is active.</summary>
+    public IReadOnlyDictionary<AgentProviderId, string>? ProviderOptionsJson { get; init; }
+
+    /// <summary>Gets optional caller-defined key-value metadata associated with the session.</summary>
+    public IReadOnlyDictionary<string, string>? Metadata { get; init; }
 }

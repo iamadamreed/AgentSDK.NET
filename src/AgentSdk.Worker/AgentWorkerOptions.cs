@@ -1,5 +1,6 @@
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
+using AgentSdk.Mcp;
 
 namespace AgentSdk.Worker;
 
@@ -83,4 +84,10 @@ public sealed class AgentWorkerOptions
 
     /// <summary>Gets or sets a value indicating whether the JetStream work-queue pull consumer loop is started when an executor is registered.</summary>
     public bool EnableWorkQueueConsumer { get; set; } = true;
+
+    /// <summary>Gets or sets default named custom MCP servers mounted on every created session.</summary>
+    public IReadOnlyList<NamedCustomMcpServer> DefaultCustomMcpServers { get; set; } = [];
+
+    /// <summary>Gets or sets optional providers supplying per-session named custom MCP servers at session creation.</summary>
+    public IReadOnlyList<ISessionMcpServerProvider> CustomMcpServerProviders { get; set; } = [];
 }

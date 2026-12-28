@@ -249,18 +249,19 @@ public sealed class NatsAgentClient : IAgentClient
         IdleSleepTimeout = options.IdleSleepTimeout,
         OutputJsonSchema = options.OutputJsonSchema,
         MaxCostUsd = options.MaxCostUsd,
+        MaxCostPerTurnUsd = options.MaxCostPerTurnUsd,
         MaxTurns = options.MaxTurns,
         ParentSessionId = options.ParentSessionId?.Value,
         Depth = options.Depth,
         ClientId = clientId,
+        Metadata = options.Metadata is { Count: > 0 } ? options.Metadata : null,
         FallbackModel = options.FallbackModel,
-        CliMaxTurns = options.CliMaxTurns,
-        CliMaxBudgetUsd = options.CliMaxBudgetUsd,
-        ExplicitToolSet = options.ExplicitToolSet,
+        MaxStepsPerTurn = options.MaxStepsPerTurn,
+        DisableBuiltInTools = options.DisableBuiltInTools,
         AdditionalPathDirectories = options.AdditionalPathDirectories.Count > 0 ? options.AdditionalPathDirectories : null,
         ExtraEnvironment = options.ExtraEnvironment.Count > 0 ? options.ExtraEnvironment : null,
         DisableBackgroundTasks = options.DisableBackgroundTasks,
-        ProviderSettingsJson = options.ProviderSettingsJson,
+        ProviderOptionsJson = options.ProviderOptionsJson is { Count: > 0 } ? options.ProviderOptionsJson : null,
     };
 
     internal static WorkerId? SelectMatchingWorker(

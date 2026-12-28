@@ -310,6 +310,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             Outcome = wasCancelled ? TurnOutcome.Interrupted : TurnOutcome.ProcessExit,
             StopReason = reason.ToString(),
             DurationMs = ComputeDurationMs(turnStartedAtUtc, now),
+            Model = !string.IsNullOrWhiteSpace(_spec.Model) ? _spec.Model : null,
         });
     }
 
@@ -666,6 +667,13 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             : default;
         CanonicalToolKind canonicalKind = ClassifyPermissionToolCall(toolCall, rawToolName);
 
+        if (_spec.DisableBuiltInTools
+            && canonicalKind is not (CanonicalToolKind.McpTool or CanonicalToolKind.ToolDiscovery or CanonicalToolKind.SkillInvoke))
+        {
+            string rejectOptionId = AcpProtocolCodec.SelectPermissionOptionId(parameters, "reject_once");
+            return AcpProtocolCodec.BuildPermissionOutcomePayload(rejectOptionId);
+        }
+
         ToolPermissionDecision decision = await _permissionCallback
             .EvaluateAsync(new ToolPermissionRequest(requestId, rawToolName, canonicalKind, inputJson), ct)
             .ConfigureAwait(false);
@@ -926,6 +934,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             StopReason = completion.StopReason,
             DurationMs = durationMs,
             Errors = completion.Errors,
+            Model = !string.IsNullOrWhiteSpace(_spec.Model) ? _spec.Model : null,
             NumTurns = completion.NumTurns,
             DurationApiMs = completion.DurationApiMs,
         });

@@ -74,11 +74,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         SupportsWarmMultiTurn: true)
     {
         SupportsMcpImageResults = true,
-        SupportsCliTurnLimit = true,
-        SupportsCliBudgetLimit = true,
-        SupportsExplicitToolSet = true,
         SupportsFallbackModel = true,
-        SupportsProviderSettings = true,
     };
 
     private readonly ClaudeHarnessDriverOptions _options;
@@ -254,7 +250,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             [mcpConfigPath] = SerializeMcpConfig(spec.McpServers),
         };
 
-        string? settingsPath = StageSettingsFile(claudeConfigDir, _options.DefaultSettings, spec.ProviderSettingsJson, preLaunchFiles);
+        string? settingsPath = StageSettingsFile(claudeConfigDir, _options.DefaultSettings, spec.ProviderOptionsJson, preLaunchFiles);
 
         List<CredentialBinding> credentials = [];
         if (spec.AccountAuth is { } auth)
@@ -529,7 +525,8 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             args.Add(spec.Model);
         }
 
-        if (!string.IsNullOrWhiteSpace(spec.FallbackModel))
+        if (!string.IsNullOrWhiteSpace(spec.FallbackModel)
+            && !string.Equals(spec.FallbackModel, spec.Model, StringComparison.Ordinal))
         {
             args.Add("--fallback-model");
             args.Add(spec.FallbackModel);
@@ -547,11 +544,11 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 
     private static void AddLimitAndSchemaArguments(List<string> args, HarnessStartSpec spec)
     {
-        if (spec.MaxTurns is { } maxTurns)
+        if (spec.MaxStepsPerTurn is { } maxStepsPerTurn)
         {
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxTurns, 0, nameof(spec));
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(maxStepsPerTurn, 0, nameof(spec));
             args.Add("--max-turns");
-            args.Add(maxTurns.ToString(CultureInfo.InvariantCulture));
+            args.Add(maxStepsPerTurn.ToString(CultureInfo.InvariantCulture));
         }
 
         if (spec.MaxBudgetUsd is { } maxBudgetUsd)
@@ -567,11 +564,15 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
             args.Add(spec.OutputJsonSchema);
         }
 
-        if (spec.ExplicitToolSet is { } explicitToolSet)
+        if (spec.DisableBuiltInTools)
         {
-            string[] normalized = NormalizeToolNames(explicitToolSet);
             args.Add("--tools");
-            args.Add(normalized.Length == 0 ? string.Empty : string.Join(',', normalized));
+            args.Add(string.Empty);
+        }
+        else if (spec.AllowedBuiltInTools is { } subset)
+        {
+            args.Add("--tools");
+            args.Add(subset.Count == 0 ? string.Empty : string.Join(',', NormalizeToolNames(subset)));
         }
     }
 

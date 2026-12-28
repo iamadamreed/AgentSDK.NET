@@ -340,6 +340,13 @@ internal static class SessionEventProtoMapper
             }
         }
 
+        TurnDiagnostics? diagnostics = null;
+        if (s.HasDiagnostics && !ProtoPrimitives.TryReadTurnDiagnostics(s.Diagnostics, out diagnostics))
+        {
+            result = null;
+            return false;
+        }
+
         result = new TurnEvent
         {
             SessionId = h.SessionId,
@@ -359,17 +366,11 @@ internal static class SessionEventProtoMapper
             DurationMs = s.DurationMs,
             QuotaResetAtUtc = s.HasResetTs ? ProtoPrimitives.FromTimestampTicks(s.ResetTicks, s.ResetOffset) : null,
             StructuredOutputJson = s.HasStructuredJson ? ProtoPrimitives.DecodeString(s.StructuredJson) : null,
-            ResultText = s.HasResultText ? ProtoPrimitives.DecodeString(s.ResultText) : null,
             Errors = s.Errors is null ? Array.Empty<string>() : s.Errors,
             NumTurns = s.HasNumTurns ? s.NumTurns : null,
             DurationApiMs = s.HasDurationApiMs ? s.DurationApiMs : null,
-            RawSubtype = s.HasRawSubtype ? ProtoPrimitives.DecodeString(s.RawSubtype) : null,
-            TerminalReason = s.HasTerminalReason ? ProtoPrimitives.DecodeString(s.TerminalReason) : null,
-            ApiErrorStatus = s.HasApiErrorStatus ? s.ApiErrorStatus : null,
-            ApiErrorType = s.HasApiErrorType ? ProtoPrimitives.DecodeString(s.ApiErrorType) : null,
-            ApiErrorOrigin = s.HasApiErrorOrigin ? ProtoPrimitives.DecodeString(s.ApiErrorOrigin) : null,
-            ApiError = s.HasApiError ? ProtoPrimitives.DecodeString(s.ApiError) : null,
-            SafetyStops = s.HasSafetyStops ? s.SafetyStops : null,
+            Diagnostics = diagnostics,
+            Model = s.HasModel ? ProtoPrimitives.DecodeString(s.Model) : null,
         };
         return true;
     }
@@ -389,27 +390,15 @@ internal static class SessionEventProtoMapper
         public bool HasResetTs;
         public ReadOnlySpan<byte> StructuredJson;
         public bool HasStructuredJson;
-        public ReadOnlySpan<byte> ResultText;
-        public bool HasResultText;
         public List<string>? Errors;
         public int NumTurns;
         public bool HasNumTurns;
         public long DurationApiMs;
         public bool HasDurationApiMs;
-        public ReadOnlySpan<byte> RawSubtype;
-        public bool HasRawSubtype;
-        public ReadOnlySpan<byte> TerminalReason;
-        public bool HasTerminalReason;
-        public int ApiErrorStatus;
-        public bool HasApiErrorStatus;
-        public ReadOnlySpan<byte> ApiErrorType;
-        public bool HasApiErrorType;
-        public ReadOnlySpan<byte> ApiErrorOrigin;
-        public bool HasApiErrorOrigin;
-        public ReadOnlySpan<byte> ApiError;
-        public bool HasApiError;
-        public int SafetyStops;
-        public bool HasSafetyStops;
+        public ReadOnlySpan<byte> Diagnostics;
+        public bool HasDiagnostics;
+        public ReadOnlySpan<byte> Model;
+        public bool HasModel;
     }
 
     private static bool TryReadTurnField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref TurnSlice s)
@@ -424,20 +413,14 @@ internal static class SessionEventProtoMapper
             case 0x30: return ProtoPrimitives.TryReadInt64(sub, ref offset, out s.DurationMs);
             case 0x3A: s.HasResetTs = true; return ProtoPrimitives.TryReadTimestampField(sub, ref offset, ref s.ResetTicks, ref s.ResetOffset);
             case 0x42: s.HasStructuredJson = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.StructuredJson);
-            case 0x4A: s.HasResultText = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ResultText);
             case 0x52:
                 if (!ProtoPrimitives.TryReadString(sub, ref offset, out string err)) return false;
                 (s.Errors ??= []).Add(err);
                 return true;
             case 0x58: s.HasNumTurns = true; return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.NumTurns);
             case 0x60: s.HasDurationApiMs = true; return ProtoPrimitives.TryReadInt64(sub, ref offset, out s.DurationApiMs);
-            case 0x6A: s.HasRawSubtype = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.RawSubtype);
-            case 0x72: s.HasTerminalReason = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.TerminalReason);
-            case 0x78: s.HasApiErrorStatus = true; return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.ApiErrorStatus);
-            case 0x82: s.HasApiErrorType = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ApiErrorType);
-            case 0x8A: s.HasApiErrorOrigin = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ApiErrorOrigin);
-            case 0x92: s.HasApiError = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.ApiError);
-            case 0x98: s.HasSafetyStops = true; return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.SafetyStops);
+            case 0xA2: s.HasDiagnostics = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Diagnostics); // field 20 (tag bytes 0xA2, 0x01)
+            case 0xAA: s.HasModel = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Model); // field 21 (tag bytes 0xAA, 0x01)
             default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
         }
     }
@@ -1099,17 +1082,11 @@ internal static class SessionEventProtoMapper
         if (value.StopReason is not null) proto.StopReason = value.StopReason;
         if (value.QuotaResetAtUtc is { } quotaResetAtUtc) proto.QuotaResetAtUtc = ProtoPrimitives.ToTimestamp(quotaResetAtUtc);
         if (value.StructuredOutputJson is not null) proto.StructuredOutputJson = value.StructuredOutputJson;
-        if (value.ResultText is not null) proto.ResultText = value.ResultText;
         if (value.Errors.Count > 0) proto.Errors.AddRange(value.Errors);
         if (value.NumTurns is { } numTurns) proto.NumTurns = numTurns;
         if (value.DurationApiMs is { } durationApiMs) proto.DurationApiMs = durationApiMs;
-        if (value.RawSubtype is not null) proto.RawSubtype = value.RawSubtype;
-        if (value.TerminalReason is not null) proto.TerminalReason = value.TerminalReason;
-        if (value.ApiErrorStatus is { } apiErrorStatus) proto.ApiErrorStatus = apiErrorStatus;
-        if (value.ApiErrorType is not null) proto.ApiErrorType = value.ApiErrorType;
-        if (value.ApiErrorOrigin is not null) proto.ApiErrorOrigin = value.ApiErrorOrigin;
-        if (value.ApiError is not null) proto.ApiError = value.ApiError;
-        if (value.SafetyStops is { } safetyStops) proto.SafetyStops = safetyStops;
+        if (value.Diagnostics is { } diagnostics) proto.Diagnostics = ProtoPrimitives.ToTurnDiagnosticsProto(diagnostics);
+        if (value.Model is not null) proto.Model = value.Model;
 
         return proto;
     }
@@ -1396,17 +1373,11 @@ internal static class SessionEventProtoMapper
             DurationMs = payload.DurationMs,
             QuotaResetAtUtc = ProtoPrimitives.FromOptionalTimestamp(payload.QuotaResetAtUtc),
             StructuredOutputJson = payload.HasStructuredOutputJson ? payload.StructuredOutputJson : null,
-            ResultText = payload.HasResultText ? payload.ResultText : null,
             Errors = payload.Errors.Count == 0 ? Array.Empty<string>() : [.. payload.Errors],
             NumTurns = payload.HasNumTurns ? payload.NumTurns : null,
             DurationApiMs = payload.HasDurationApiMs ? payload.DurationApiMs : null,
-            RawSubtype = payload.HasRawSubtype ? payload.RawSubtype : null,
-            TerminalReason = payload.HasTerminalReason ? payload.TerminalReason : null,
-            ApiErrorStatus = payload.HasApiErrorStatus ? payload.ApiErrorStatus : null,
-            ApiErrorType = payload.HasApiErrorType ? payload.ApiErrorType : null,
-            ApiErrorOrigin = payload.HasApiErrorOrigin ? payload.ApiErrorOrigin : null,
-            ApiError = payload.HasApiError ? payload.ApiError : null,
-            SafetyStops = payload.HasSafetyStops ? payload.SafetyStops : null,
+            Diagnostics = payload.Diagnostics is null ? null : ProtoPrimitives.FromTurnDiagnosticsProto(payload.Diagnostics),
+            Model = payload.HasModel ? payload.Model : null,
         };
 
     private static TranscriptItemEvent FromTranscriptItem(in EventHeader h, TranscriptItemPayloadProto payload) =>

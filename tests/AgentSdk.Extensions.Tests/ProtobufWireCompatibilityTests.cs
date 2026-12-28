@@ -835,74 +835,150 @@ public sealed class ProtobufWireCompatibilityTests
 
     private static async Task VerifyStage2TurnEventRoundTripAndTagsAsync()
     {
-        TurnEvent expected = new()
-        {
-            SessionId = TestSessionId,
-            Sequence = 19,
-            JournalEpoch = "j-s2",
-            TurnId = "turn-refusal-1",
-            IsCompleted = true,
-            PromptKey = "pk-1",
-            Outcome = TurnOutcome.Refusal,
-            StopReason = "refusal",
-            DurationMs = 456,
-            QuotaResetAtUtc = LaterPosOffset,
-            StructuredOutputJson = """{"blocked":true}""",
-            ResultText = "Safety refusal explanation",
-            Errors = ["err-one", string.Empty, "err-three-🔥"],
-            NumTurns = 0,
-            DurationApiMs = 0,
-            RawSubtype = "error_refusal",
-            TerminalReason = "safety_stop",
-            ApiErrorStatus = 0,
-            ApiErrorType = "invalid_request_error",
-            ApiErrorOrigin = "upstream",
-            ApiError = "content_policy_violation",
-            SafetyStops = 2,
-            SourceTimestampUtc = NegSixOffset,
-            PublishedAtUtc = PosFiveThirtyOffset,
-            EventId = "evt-turn-s2",
-        };
+        TurnEvent expected = CreateStage2TurnEventWithDiagnostics();
 
         ReadOnlyMemory<byte> bytes = Serializer.Serialize<AgentEvent>(expected);
         System.Buffers.ArrayBufferWriter<byte> writer = new();
         Serializer.Serialize<AgentEvent>(expected, writer);
         await Assert.That(writer.WrittenSpan.SequenceEqual(bytes.Span)).IsTrue();
 
-        // Validate 2-byte varint tags for TurnPayloadProto fields 16..19 using CodedInputStream.
+        // Validate 2-byte varint tags for TurnPayloadProto field 20 (0xA2, 0x01) and field 21 (0xAA, 0x01), and reserved legacy fields absent.
         Dictionary<uint, string> seenTags = ReadTurnPayloadFieldTags(bytes.Span);
-        await Assert.That(seenTags.ContainsKey(16)).IsTrue();
-        await Assert.That(seenTags.ContainsKey(17)).IsTrue();
-        await Assert.That(seenTags.ContainsKey(18)).IsTrue();
-        await Assert.That(seenTags.ContainsKey(19)).IsTrue();
+        await Assert.That(seenTags.ContainsKey(20)).IsTrue();
+        await Assert.That(seenTags[20]).IsEqualTo(nameof(WireFormat.WireType.LengthDelimited));
+        await Assert.That(bytes.Span.IndexOf((ReadOnlySpan<byte>)[0xA2, 0x01])).IsGreaterThanOrEqualTo(0);
+        await Assert.That(seenTags.ContainsKey(21)).IsTrue();
+        await Assert.That(seenTags[21]).IsEqualTo(nameof(WireFormat.WireType.LengthDelimited));
+        await Assert.That(bytes.Span.IndexOf((ReadOnlySpan<byte>)[0xAA, 0x01])).IsGreaterThanOrEqualTo(0);
+        await Assert.That(seenTags.ContainsKey(9)).IsFalse();
+        for (uint reserved = 13; reserved <= 19; reserved++)
+        {
+            await Assert.That(seenTags.ContainsKey(reserved)).IsFalse();
+        }
 
         TurnEvent actual = (TurnEvent)Serializer.Deserialize<AgentEvent>(bytes.Span);
         await AssertTurnEventExtendedFieldsAsync(actual, expected).ConfigureAwait(false);
+        await VerifyTurnEventNullAndNegativeDiagnosticsAsync(expected, bytes.Length).ConfigureAwait(false);
+    }
 
-        // Also confirm negative optional int32 / int64 sign-extension round-trips cleanly.
-        TurnEvent negatives = expected with { NumTurns = -1, DurationApiMs = -123456L, ApiErrorStatus = -2, SafetyStops = -3 };
-        ReadOnlyMemory<byte> negBytes = Serializer.Serialize<AgentEvent>(negatives);
-        TurnEvent actualNeg = (TurnEvent)Serializer.Deserialize<AgentEvent>(negBytes.Span);
+    private static TurnEvent CreateStage2TurnEventWithDiagnostics() => new()
+    {
+        SessionId = TestSessionId,
+        Sequence = 19,
+        JournalEpoch = "j-s2",
+        TurnId = "turn-refusal-1",
+        IsCompleted = true,
+        PromptKey = "pk-1",
+        Outcome = TurnOutcome.Refusal,
+        StopReason = "refusal",
+        DurationMs = 456,
+        QuotaResetAtUtc = LaterPosOffset,
+        StructuredOutputJson = """{"blocked":true}""",
+        Errors = ["err-one", string.Empty, "err-three-🔥"],
+        NumTurns = 0,
+        DurationApiMs = 0,
+        Model = "claude-sonnet-4-6",
+        Diagnostics = new TurnDiagnostics
+        {
+            HttpStatusCode = 0,
+            ErrorCode = "content_policy_violation",
+            ErrorType = "invalid_request_error",
+            ErrorOrigin = "upstream",
+            Summary = "Safety refusal explanation",
+            ProviderMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["raw_subtype"] = "error_refusal",
+                ["terminal_reason"] = "safety_stop",
+                ["safety_stops"] = "2",
+            },
+        },
+        SourceTimestampUtc = NegSixOffset,
+        PublishedAtUtc = PosFiveThirtyOffset,
+        EventId = "evt-turn-s2",
+    };
+
+    private static async Task VerifyTurnEventNullAndNegativeDiagnosticsAsync(TurnEvent expected, int populatedLength)
+    {
+        TurnEvent withNull = expected with { Diagnostics = null };
+        ReadOnlyMemory<byte> nullBytes = Serializer.Serialize<AgentEvent>(withNull);
+        await Assert.That(ReadTurnPayloadFieldTags(nullBytes.Span).ContainsKey(20)).IsFalse();
+        await Assert.That(nullBytes.Length).IsLessThan(populatedLength);
+        TurnEvent actualNull = (TurnEvent)Serializer.Deserialize<AgentEvent>(nullBytes.Span);
+        await Assert.That(actualNull.Diagnostics).IsNull();
+
+        TurnEvent withNullModel = expected with { Model = null };
+        ReadOnlyMemory<byte> nullModelBytes = Serializer.Serialize<AgentEvent>(withNullModel);
+        await Assert.That(ReadTurnPayloadFieldTags(nullModelBytes.Span).ContainsKey(21)).IsFalse();
+        await Assert.That(nullModelBytes.Length).IsLessThan(populatedLength);
+        TurnEvent actualNullModel = (TurnEvent)Serializer.Deserialize<AgentEvent>(nullModelBytes.Span);
+        await Assert.That(actualNullModel.Model).IsNull();
+
+        TurnEvent withEmptyModel = expected with { Model = string.Empty };
+        ReadOnlyMemory<byte> emptyModelBytes = Serializer.Serialize<AgentEvent>(withEmptyModel);
+        await Assert.That(ReadTurnPayloadFieldTags(emptyModelBytes.Span).ContainsKey(21)).IsTrue();
+        TurnEvent actualEmptyModel = (TurnEvent)Serializer.Deserialize<AgentEvent>(emptyModelBytes.Span);
+        await Assert.That(actualEmptyModel.Model).IsEqualTo(string.Empty);
+
+        TurnEvent withEmpty = expected with { Diagnostics = new TurnDiagnostics() };
+        ReadOnlyMemory<byte> emptyBytes = Serializer.Serialize<AgentEvent>(withEmpty);
+        await Assert.That(ReadTurnPayloadFieldTags(emptyBytes.Span).ContainsKey(20)).IsTrue();
+        await Assert.That(emptyBytes.Length).IsGreaterThan(nullBytes.Length);
+        await Assert.That(emptyBytes.Length).IsLessThan(populatedLength);
+        TurnEvent actualEmpty = (TurnEvent)Serializer.Deserialize<AgentEvent>(emptyBytes.Span);
+        await Assert.That(actualEmpty.Diagnostics).IsNotNull();
+        await Assert.That(actualEmpty.Diagnostics!.HttpStatusCode).IsNull();
+        await Assert.That(actualEmpty.Diagnostics.ProviderMetadata).IsNull();
+
+        // Confirm negative optional int32 / int64 sign-extension round-trips cleanly.
+        TurnEvent negatives = expected with
+        {
+            NumTurns = -1,
+            DurationApiMs = -123456L,
+            Diagnostics = expected.Diagnostics! with { HttpStatusCode = -2 },
+        };
+        TurnEvent actualNeg = (TurnEvent)Serializer.Deserialize<AgentEvent>(Serializer.Serialize<AgentEvent>(negatives).Span);
         await Assert.That(actualNeg.NumTurns).IsEqualTo(-1);
         await Assert.That(actualNeg.DurationApiMs).IsEqualTo(-123456L);
-        await Assert.That(actualNeg.ApiErrorStatus).IsEqualTo(-2);
-        await Assert.That(actualNeg.SafetyStops).IsEqualTo(-3);
+        await Assert.That(actualNeg.Diagnostics!.HttpStatusCode).IsEqualTo(-2);
     }
 
     private static async Task AssertTurnEventExtendedFieldsAsync(TurnEvent actual, TurnEvent expected)
     {
         await Assert.That(actual.Outcome).IsEqualTo(TurnOutcome.Refusal);
-        await Assert.That(actual.ResultText).IsEqualTo(expected.ResultText);
         await Assert.That(actual.Errors.SequenceEqual(expected.Errors, StringComparer.Ordinal)).IsTrue();
         await Assert.That(actual.NumTurns).IsEqualTo(expected.NumTurns);
         await Assert.That(actual.DurationApiMs).IsEqualTo(expected.DurationApiMs);
-        await Assert.That(actual.RawSubtype).IsEqualTo(expected.RawSubtype);
-        await Assert.That(actual.TerminalReason).IsEqualTo(expected.TerminalReason);
-        await Assert.That(actual.ApiErrorStatus).IsEqualTo(expected.ApiErrorStatus);
-        await Assert.That(actual.ApiErrorType).IsEqualTo(expected.ApiErrorType);
-        await Assert.That(actual.ApiErrorOrigin).IsEqualTo(expected.ApiErrorOrigin);
-        await Assert.That(actual.ApiError).IsEqualTo(expected.ApiError);
-        await Assert.That(actual.SafetyStops).IsEqualTo(expected.SafetyStops);
+        await Assert.That(actual.Model).IsEqualTo(expected.Model);
+        await AssertTurnDiagnosticsAsync(actual.Diagnostics, expected.Diagnostics).ConfigureAwait(false);
+    }
+
+    private static async Task AssertTurnDiagnosticsAsync(TurnDiagnostics? actual, TurnDiagnostics? expected)
+    {
+        if (expected is null)
+        {
+            await Assert.That(actual).IsNull();
+            return;
+        }
+
+        await Assert.That(actual).IsNotNull();
+        await Assert.That(actual!.HttpStatusCode).IsEqualTo(expected.HttpStatusCode);
+        await Assert.That(actual.ErrorCode).IsEqualTo(expected.ErrorCode);
+        await Assert.That(actual.ErrorType).IsEqualTo(expected.ErrorType);
+        await Assert.That(actual.ErrorOrigin).IsEqualTo(expected.ErrorOrigin);
+        await Assert.That(actual.Summary).IsEqualTo(expected.Summary);
+
+        if (expected.ProviderMetadata is null)
+        {
+            await Assert.That(actual.ProviderMetadata).IsNull();
+            return;
+        }
+
+        await Assert.That(actual.ProviderMetadata).IsNotNull();
+        await Assert.That(actual.ProviderMetadata!.Count).IsEqualTo(expected.ProviderMetadata.Count);
+        foreach (KeyValuePair<string, string> entry in expected.ProviderMetadata)
+        {
+            await Assert.That(actual.ProviderMetadata[entry.Key]).IsEqualTo(entry.Value);
+        }
     }
 
     private static async Task VerifyStage2TurnResultRoundTripAsync()
@@ -919,33 +995,48 @@ public sealed class ProtobufWireCompatibilityTests
             Usage = new TurnUsage { InputTokens = 11, OutputTokens = 22, EstimatedCostUsd = 0.05m },
             PendingInteractions = [CreatePendingInteraction()],
             StopReason = "refusal",
-            ResultText = "Final refusal detail",
             Errors = ["e1", string.Empty, "e2"],
             NumTurns = 0,
             DurationApiMs = 321,
-            RawSubtype = "error_refusal",
-            TerminalReason = "policy",
-            ApiErrorStatus = 400,
-            ApiErrorType = "policy_error",
-            ApiErrorOrigin = "model",
-            ApiError = "refused",
-            SafetyStops = 1,
+            Model = "claude-opus-4-6",
+            Diagnostics = new TurnDiagnostics
+            {
+                HttpStatusCode = 400,
+                ErrorCode = "refused",
+                ErrorType = "policy_error",
+                ErrorOrigin = "model",
+                Summary = "Final refusal detail",
+                ProviderMetadata = new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["raw_subtype"] = "error_refusal",
+                    ["terminal_reason"] = "policy",
+                    ["safety_stops"] = "1",
+                },
+            },
         };
 
-        TurnResult actual = Serializer.Deserialize<TurnResult>(Serializer.Serialize(expected).Span);
+        ReadOnlyMemory<byte> populatedBytes = Serializer.Serialize(expected);
+        TurnResult actual = Serializer.Deserialize<TurnResult>(populatedBytes.Span);
         await Assert.That(actual.Outcome).IsEqualTo(TurnOutcome.Refusal);
         await Assert.That(actual.StopReason).IsEqualTo(expected.StopReason);
-        await Assert.That(actual.ResultText).IsEqualTo(expected.ResultText);
         await Assert.That(actual.Errors.SequenceEqual(expected.Errors, StringComparer.Ordinal)).IsTrue();
         await Assert.That(actual.NumTurns).IsEqualTo(expected.NumTurns);
         await Assert.That(actual.DurationApiMs).IsEqualTo(expected.DurationApiMs);
-        await Assert.That(actual.RawSubtype).IsEqualTo(expected.RawSubtype);
-        await Assert.That(actual.TerminalReason).IsEqualTo(expected.TerminalReason);
-        await Assert.That(actual.ApiErrorStatus).IsEqualTo(expected.ApiErrorStatus);
-        await Assert.That(actual.ApiErrorType).IsEqualTo(expected.ApiErrorType);
-        await Assert.That(actual.ApiErrorOrigin).IsEqualTo(expected.ApiErrorOrigin);
-        await Assert.That(actual.ApiError).IsEqualTo(expected.ApiError);
-        await Assert.That(actual.SafetyStops).IsEqualTo(expected.SafetyStops);
+        await Assert.That(actual.Model).IsEqualTo(expected.Model);
+        await AssertTurnDiagnosticsAsync(actual.Diagnostics, expected.Diagnostics).ConfigureAwait(false);
+
+        ReadOnlyMemory<byte> nullBytes = Serializer.Serialize(expected with { Diagnostics = null });
+        await Assert.That(nullBytes.Length).IsLessThan(populatedBytes.Length);
+        TurnResult actualNull = Serializer.Deserialize<TurnResult>(nullBytes.Span);
+        await Assert.That(actualNull.Diagnostics).IsNull();
+
+        ReadOnlyMemory<byte> nullModelBytes = Serializer.Serialize(expected with { Model = null });
+        await Assert.That(nullModelBytes.Length).IsLessThan(populatedBytes.Length);
+        TurnResult actualNullModel = Serializer.Deserialize<TurnResult>(nullModelBytes.Span);
+        await Assert.That(actualNullModel.Model).IsNull();
+
+        TurnResult actualEmptyModel = Serializer.Deserialize<TurnResult>(Serializer.Serialize(expected with { Model = string.Empty }).Span);
+        await Assert.That(actualEmptyModel.Model).IsEqualTo(string.Empty);
     }
 
     private static Dictionary<uint, string> ReadTurnPayloadFieldTags(ReadOnlySpan<byte> envelopeBytes)

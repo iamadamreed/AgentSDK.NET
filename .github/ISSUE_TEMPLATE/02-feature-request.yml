@@ -29,11 +29,29 @@ body:
     id: proposal
     attributes:
       label: Proposed Design & Agnostic Parity Check
-      description: Describe the contract and how it works uniformly across Claude, Antigravity, and Grok.
+      description: Describe the model-agnostic job-to-be-done, contract shape, and how it works uniformly across Claude, Antigravity, and Grok (see ADR 0003).
     validations:
       required: true
+  - type: dropdown
+    id: generalization
+    attributes:
+      label: Generalization Check (3-Harness Rule)
+      description: How many of the three concrete harnesses (Claude, Antigravity, Grok) support this capability natively or equivalently?
+      options:
+        - All 3 harnesses (Claude, Antigravity, Grok)
+        - 2 of 3 harnesses
+        - 1 of 3 harnesses (requires explicit ADR exception or driver-local placement)
+        - N/A (tooling, docs, or Ring 2 feature library)
+    validations:
+      required: true
+  - type: textarea
+    id: wire_impact
+    attributes:
+      label: Wire, NATS & Protobuf Impact (4-Way Sync Rule)
+      description: Does this affect PublicAPI.Unshipped.txt, JsonSerializerContext (Converters.Count == 0), AgentSdk.Nats (NatsSessionCreateRequest), or session.proto?
+      placeholder: "- PublicAPI.Unshipped.txt: \n- JsonSerializerContext: \n- AgentSdk.Nats: \n- session.proto: "
   - type: textarea
     id: acceptance
     attributes:
       label: Acceptance Criteria
-      placeholder: "- [ ] Builds cleanly on net10.0;net11.0\n- [ ] PublicAPI.Unshipped.txt updated\n- [ ] TUnit tests added"
+      placeholder: "- [ ] Builds cleanly on net10.0;net11.0\n- [ ] 4-way sync updated (PublicAPI.Unshipped.txt, STJ context, NATS, Protobuf)\n- [ ] TUnit & Architecture guardrail tests pass"

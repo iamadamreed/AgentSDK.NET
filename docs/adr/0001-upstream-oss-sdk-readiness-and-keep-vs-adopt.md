@@ -60,6 +60,8 @@ All candidate versions below were verified against NuGet as of **December 2026**
 
 ### 3.1 `AgentSdk.Statechart` — Pure Harel Statechart Engine & Static Path Checker
 
+> **Superseded Note:** `AgentSdk.Statechart` was subsequently superseded by **`AgentSdk.BehaviorTree`** (composite behavior trees, compositional taint verification, and Roslyn source generation) — see [ADR 0002](0002-behavior-tree-composites-and-source-generation.md). The historical evaluation below is preserved for traceability.
+
 - **Evaluated Candidates:**
   - **Stately C# `XState` (`0.1.0-beta.1`):** Pre-1.0 beta release; lacks an equivalent to the static BFS `@xstate/graph` checker and does not target `net11.0`.
   - **`Stateless`:** Mature general-purpose FSM library, but models mutable runtime state machines without Harel orthogonal (parallel) regions or deep history states needed for `STOP`/`PARK`/`RESUME` and concurrent review fan-out.

@@ -320,6 +320,16 @@ public sealed class NatsAgentSession : IAgentSession
     }
 
     /// <inheritdoc />
+    public async Task WarmAsync(CancellationToken ct = default)
+    {
+        NatsSessionControlResponse response = await SendControlAsync(
+            "control",
+            new NatsSessionControlRequest("warm"),
+            ct).ConfigureAwait(false);
+        ApplySnapshotIfPresent(response.Snapshot);
+    }
+
+    /// <inheritdoc />
     public async Task CloseAsync(
         SessionCloseReason reason = SessionCloseReason.Completed,
         CancellationToken ct = default)

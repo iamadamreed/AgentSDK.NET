@@ -53,6 +53,9 @@ AgentSdk.Mcp.HumanGateYieldResult.InteractionId.get -> string!
 AgentSdk.Mcp.HumanGateYieldResult.InteractionId.init -> void
 AgentSdk.Mcp.HumanGateYieldResult.Message.get -> string!
 AgentSdk.Mcp.HumanGateYieldResult.Message.init -> void
+AgentSdk.Mcp.DelegateSessionMcpServerProvider
+AgentSdk.Mcp.DelegateSessionMcpServerProvider.DelegateSessionMcpServerProvider(System.Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions!, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.NamedCustomMcpServer!>!>>! resolver) -> void
+AgentSdk.Mcp.DelegateSessionMcpServerProvider.GetServersAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.NamedCustomMcpServer!>!>
 AgentSdk.Mcp.HumanQuestionOption
 AgentSdk.Mcp.HumanQuestionOption.<Clone>$() -> AgentSdk.Mcp.HumanQuestionOption!
 AgentSdk.Mcp.HumanQuestionOption.Deconstruct(out string! Id, out string! Label, out string? Description) -> void
@@ -86,6 +89,8 @@ AgentSdk.Mcp.IMcpStatusProvider.GetStatus() -> AgentSdk.Mcp.McpStatusSnapshot!
 AgentSdk.Mcp.IMcpUpstreamTunnel
 AgentSdk.Mcp.IMcpUpstreamTunnel.SendStreamingAsync(AgentSdk.Mcp.McpTunnelRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<AgentSdk.Mcp.McpTunnelResponse!>!
 AgentSdk.Mcp.IMcpUpstreamTunnel.SendUnaryAsync(AgentSdk.Mcp.McpTunnelRequest! request, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.McpTunnelResponse!>!
+AgentSdk.Mcp.ISessionMcpServerProvider
+AgentSdk.Mcp.ISessionMcpServerProvider.GetServersAsync(AgentSdk.Abstractions.Identifiers.SessionId sessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions! options, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.NamedCustomMcpServer!>!>
 AgentSdk.Mcp.ISubagentBusHandler
 AgentSdk.Mcp.ISubagentBusHandler.AwaitSubagentsAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, System.Collections.Generic.IReadOnlyList<string!>! childIds, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<string!>!
 AgentSdk.Mcp.ISubagentBusHandler.ForkSubagentAsync(AgentSdk.Abstractions.Identifiers.SessionId parentSessionId, string! branchName, string! taskPrompt, System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task<AgentSdk.Mcp.ForkSubagentResult!>!
@@ -482,6 +487,7 @@ static AgentSdk.Mcp.ForkSubagentResult.operator !=(AgentSdk.Mcp.ForkSubagentResu
 static AgentSdk.Mcp.ForkSubagentResult.operator ==(AgentSdk.Mcp.ForkSubagentResult? left, AgentSdk.Mcp.ForkSubagentResult? right) -> bool
 static AgentSdk.Mcp.HumanGateYieldResult.operator !=(AgentSdk.Mcp.HumanGateYieldResult? left, AgentSdk.Mcp.HumanGateYieldResult? right) -> bool
 static AgentSdk.Mcp.HumanGateYieldResult.operator ==(AgentSdk.Mcp.HumanGateYieldResult? left, AgentSdk.Mcp.HumanGateYieldResult? right) -> bool
+static AgentSdk.Mcp.DelegateSessionMcpServerProvider.FromSync(System.Func<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Sessions.AgentSessionOptions!, System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.NamedCustomMcpServer!>!>! resolver) -> AgentSdk.Mcp.DelegateSessionMcpServerProvider!
 static AgentSdk.Mcp.HumanQuestionOption.operator !=(AgentSdk.Mcp.HumanQuestionOption? left, AgentSdk.Mcp.HumanQuestionOption? right) -> bool
 static AgentSdk.Mcp.HumanQuestionOption.operator ==(AgentSdk.Mcp.HumanQuestionOption? left, AgentSdk.Mcp.HumanQuestionOption? right) -> bool
 static AgentSdk.Mcp.InboxMessageItem.operator !=(AgentSdk.Mcp.InboxMessageItem? left, AgentSdk.Mcp.InboxMessageItem? right) -> bool

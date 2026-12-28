@@ -563,6 +563,201 @@ internal static class ProtoPrimitives
         }
     }
 
+    internal static TurnDiagnosticsProto ToTurnDiagnosticsProto(TurnDiagnostics value)
+    {
+        TurnDiagnosticsProto proto = new();
+        if (value.HttpStatusCode is { } httpStatusCode)
+        {
+            proto.HttpStatusCode = httpStatusCode;
+        }
+
+        if (value.ErrorCode is not null)
+        {
+            proto.ErrorCode = value.ErrorCode;
+        }
+
+        if (value.ErrorType is not null)
+        {
+            proto.ErrorType = value.ErrorType;
+        }
+
+        if (value.ErrorOrigin is not null)
+        {
+            proto.ErrorOrigin = value.ErrorOrigin;
+        }
+
+        if (value.Summary is not null)
+        {
+            proto.Summary = value.Summary;
+        }
+
+        if (value.ProviderMetadata is { Count: > 0 } metadata)
+        {
+            foreach (KeyValuePair<string, string> entry in metadata)
+            {
+                proto.ProviderMetadata.Add(entry.Key, entry.Value);
+            }
+        }
+
+        return proto;
+    }
+
+    internal static TurnDiagnostics FromTurnDiagnosticsProto(TurnDiagnosticsProto proto)
+    {
+        Dictionary<string, string>? metadata = null;
+        if (proto.ProviderMetadata.Count > 0)
+        {
+            metadata = new Dictionary<string, string>(proto.ProviderMetadata.Count, StringComparer.Ordinal);
+            foreach (KeyValuePair<string, string> entry in proto.ProviderMetadata)
+            {
+                metadata.Add(entry.Key, entry.Value);
+            }
+        }
+
+        return new TurnDiagnostics
+        {
+            HttpStatusCode = proto.HasHttpStatusCode ? proto.HttpStatusCode : null,
+            ErrorCode = proto.HasErrorCode ? proto.ErrorCode : null,
+            ErrorType = proto.HasErrorType ? proto.ErrorType : null,
+            ErrorOrigin = proto.HasErrorOrigin ? proto.ErrorOrigin : null,
+            Summary = proto.HasSummary ? proto.Summary : null,
+            ProviderMetadata = metadata,
+        };
+    }
+
+    internal static bool TryReadTurnDiagnostics(
+        ReadOnlySpan<byte> sub,
+        out TurnDiagnostics? diagnostics)
+    {
+        int? httpStatusCode = null;
+        string? errorCode = null;
+        string? errorType = null;
+        string? errorOrigin = null;
+        string? summary = null;
+        Dictionary<string, string>? metadata = null;
+
+        int offset = 0;
+        while (offset < sub.Length)
+        {
+            if (!TryReadVarint(sub, ref offset, out ulong tag) || tag == 0
+                || !TryReadTurnDiagnosticsField(sub, ref offset, tag, ref httpStatusCode, ref errorCode, ref errorType, ref errorOrigin, ref summary, ref metadata))
+            {
+                diagnostics = null;
+                return false;
+            }
+        }
+
+        diagnostics = new TurnDiagnostics
+        {
+            HttpStatusCode = httpStatusCode,
+            ErrorCode = errorCode,
+            ErrorType = errorType,
+            ErrorOrigin = errorOrigin,
+            Summary = summary,
+            ProviderMetadata = metadata,
+        };
+        return true;
+    }
+
+    private static bool TryReadTurnDiagnosticsField(
+        ReadOnlySpan<byte> sub,
+        ref int offset,
+        ulong tag,
+        ref int? httpStatusCode,
+        ref string? errorCode,
+        ref string? errorType,
+        ref string? errorOrigin,
+        ref string? summary,
+        ref Dictionary<string, string>? metadata)
+    {
+        switch (tag)
+        {
+            case 0x08:
+                if (!TryReadInt32(sub, ref offset, out int status)) return false;
+                httpStatusCode = status;
+                return true;
+            case 0x12:
+                if (!TryReadString(sub, ref offset, out string ec)) return false;
+                errorCode = ec;
+                return true;
+            case 0x1A:
+                if (!TryReadString(sub, ref offset, out string et)) return false;
+                errorType = et;
+                return true;
+            case 0x22:
+                if (!TryReadString(sub, ref offset, out string eo)) return false;
+                errorOrigin = eo;
+                return true;
+            case 0x2A:
+                if (!TryReadString(sub, ref offset, out string sum)) return false;
+                summary = sum;
+                return true;
+            case 0x32:
+                return TryReadStringMapEntry(sub, ref offset, ref metadata);
+            default:
+                return TrySkipField(sub, ref offset, (int)(tag & 0x7));
+        }
+    }
+
+    private static bool TryReadStringMapEntry(
+        ReadOnlySpan<byte> data,
+        ref int offset,
+        ref Dictionary<string, string>? metadata)
+    {
+        if (!TryReadLengthDelimited(data, ref offset, out ReadOnlySpan<byte> entry))
+        {
+            return false;
+        }
+
+        string key = string.Empty;
+        string value = string.Empty;
+        int entryOffset = 0;
+        while (entryOffset < entry.Length)
+        {
+            if (!TryReadVarint(entry, ref entryOffset, out ulong tag) || tag == 0)
+            {
+                return false;
+            }
+
+            switch (tag)
+            {
+                case 0x0A:
+                    if (!TryReadString(entry, ref entryOffset, out key)) return false;
+                    break;
+                case 0x12:
+                    if (!TryReadString(entry, ref entryOffset, out value)) return false;
+                    break;
+                default:
+                    if (!TrySkipField(entry, ref entryOffset, (int)(tag & 0x7))) return false;
+                    break;
+            }
+        }
+
+        (metadata ??= new Dictionary<string, string>(StringComparer.Ordinal))[key] = value;
+        return true;
+    }
+
+    internal static int ComputeTurnDiagnosticsBodySize(TurnDiagnostics value)
+    {
+        int size = ComputeOptionalInt32FieldSize(1, value.HttpStatusCode)
+            + ComputeOptionalStringFieldSize(1, value.ErrorCode, GetUtf8ByteCount(value.ErrorCode))
+            + ComputeOptionalStringFieldSize(1, value.ErrorType, GetUtf8ByteCount(value.ErrorType))
+            + ComputeOptionalStringFieldSize(1, value.ErrorOrigin, GetUtf8ByteCount(value.ErrorOrigin))
+            + ComputeOptionalStringFieldSize(1, value.Summary, GetUtf8ByteCount(value.Summary));
+
+        if (value.ProviderMetadata is { Count: > 0 } metadata)
+        {
+            foreach (KeyValuePair<string, string> entry in metadata)
+            {
+                int entryBodySize = ComputeStringFieldSize(1, GetUtf8ByteCount(entry.Key))
+                    + ComputeStringFieldSize(1, GetUtf8ByteCount(entry.Value));
+                size += 1 + CodedOutputStream.ComputeLengthSize(entryBodySize) + entryBodySize;
+            }
+        }
+
+        return size;
+    }
+
     [StructLayout(LayoutKind.Auto)]
     internal readonly struct TurnEventSizes
     {
@@ -571,12 +766,9 @@ internal static class ProtoPrimitives
         public readonly int PromptKeyBytes;
         public readonly int StopReasonBytes;
         public readonly int StructuredOutputJsonBytes;
-        public readonly int ResultTextBytes;
-        public readonly int RawSubtypeBytes;
-        public readonly int TerminalReasonBytes;
-        public readonly int ApiErrorTypeBytes;
-        public readonly int ApiErrorOriginBytes;
-        public readonly int ApiErrorBytes;
+        public readonly int DiagnosticsBodySize;
+        public readonly bool HasDiagnostics;
+        public readonly int ModelBytes;
         public readonly long QuotaResetUtcTicks;
         public readonly int QuotaResetOffsetMinutes;
         public readonly int QuotaResetTsBodySize;
@@ -591,12 +783,9 @@ internal static class ProtoPrimitives
             PromptKeyBytes = GetUtf8ByteCount(value.PromptKey);
             StopReasonBytes = GetUtf8ByteCount(value.StopReason);
             StructuredOutputJsonBytes = GetUtf8ByteCount(value.StructuredOutputJson);
-            ResultTextBytes = GetUtf8ByteCount(value.ResultText);
-            RawSubtypeBytes = GetUtf8ByteCount(value.RawSubtype);
-            TerminalReasonBytes = GetUtf8ByteCount(value.TerminalReason);
-            ApiErrorTypeBytes = GetUtf8ByteCount(value.ApiErrorType);
-            ApiErrorOriginBytes = GetUtf8ByteCount(value.ApiErrorOrigin);
-            ApiErrorBytes = GetUtf8ByteCount(value.ApiError);
+            HasDiagnostics = value.Diagnostics is not null;
+            DiagnosticsBodySize = value.Diagnostics is { } diagnostics ? ComputeTurnDiagnosticsBodySize(diagnostics) : 0;
+            ModelBytes = GetUtf8ByteCount(value.Model);
             HasQuotaReset = value.QuotaResetAtUtc.HasValue;
             if (value.QuotaResetAtUtc is { } reset)
             {
@@ -624,17 +813,11 @@ internal static class ProtoPrimitives
             + ComputeVarintFieldSize(1, unchecked((ulong)value.DurationMs))
             + (s.HasQuotaReset ? 1 + CodedOutputStream.ComputeLengthSize(s.QuotaResetTsBodySize) + s.QuotaResetTsBodySize : 0)
             + ComputeOptionalStringFieldSize(1, value.StructuredOutputJson, s.StructuredOutputJsonBytes)
-            + ComputeOptionalStringFieldSize(1, value.ResultText, s.ResultTextBytes)
             + ComputeRepeatedStringFieldSize(1, value.Errors)
             + ComputeOptionalInt32FieldSize(1, value.NumTurns)
             + ComputeOptionalInt64FieldSize(1, value.DurationApiMs)
-            + ComputeOptionalStringFieldSize(1, value.RawSubtype, s.RawSubtypeBytes)
-            + ComputeOptionalStringFieldSize(1, value.TerminalReason, s.TerminalReasonBytes)
-            + ComputeOptionalInt32FieldSize(1, value.ApiErrorStatus)
-            + ComputeOptionalStringFieldSize(2, value.ApiErrorType, s.ApiErrorTypeBytes)
-            + ComputeOptionalStringFieldSize(2, value.ApiErrorOrigin, s.ApiErrorOriginBytes)
-            + ComputeOptionalStringFieldSize(2, value.ApiError, s.ApiErrorBytes)
-            + ComputeOptionalInt32FieldSize(2, value.SafetyStops);
+            + (s.HasDiagnostics ? 2 + CodedOutputStream.ComputeLengthSize(s.DiagnosticsBodySize) + s.DiagnosticsBodySize : 0)
+            + ComputeOptionalStringFieldSize(2, value.Model, s.ModelBytes);
     }
 
     internal static void WriteEventHeader(Span<byte> destination, ref int offset, AgentEvent value, in EventHeaderSizes sizes)
@@ -686,7 +869,6 @@ internal static class ProtoPrimitives
 
     private static void WriteTurnExtendedFields(Span<byte> destination, ref int offset, TurnEvent value, in TurnEventSizes sizes)
     {
-        WriteOptionalStringFieldSized(destination, ref offset, 0x4A, value.ResultText, sizes.ResultTextBytes);
         for (int i = 0; i < value.Errors.Count; i++)
         {
             string err = value.Errors[i];
@@ -695,13 +877,43 @@ internal static class ProtoPrimitives
 
         WriteOptionalInt32Field(destination, ref offset, 0x58, value.NumTurns);
         WriteOptionalInt64Field(destination, ref offset, 0x60, value.DurationApiMs);
-        WriteOptionalStringFieldSized(destination, ref offset, 0x6A, value.RawSubtype, sizes.RawSubtypeBytes);
-        WriteOptionalStringFieldSized(destination, ref offset, 0x72, value.TerminalReason, sizes.TerminalReasonBytes);
-        WriteOptionalInt32Field(destination, ref offset, 0x78, value.ApiErrorStatus);
-        WriteOptionalStringFieldSized(destination, ref offset, 0x82, 0x01, value.ApiErrorType, sizes.ApiErrorTypeBytes);
-        WriteOptionalStringFieldSized(destination, ref offset, 0x8A, 0x01, value.ApiErrorOrigin, sizes.ApiErrorOriginBytes);
-        WriteOptionalStringFieldSized(destination, ref offset, 0x92, 0x01, value.ApiError, sizes.ApiErrorBytes);
-        WriteOptionalInt32Field(destination, ref offset, 0x98, 0x01, value.SafetyStops);
+        WriteTurnDiagnosticsField(destination, ref offset, value.Diagnostics, sizes.DiagnosticsBodySize);
+        WriteOptionalStringFieldSized(destination, ref offset, 0xAA, 0x01, value.Model, sizes.ModelBytes);
+    }
+
+    private static void WriteTurnDiagnosticsField(
+        Span<byte> destination,
+        ref int offset,
+        TurnDiagnostics? value,
+        int bodySize)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        destination[offset++] = 0xA2; // field 20, wire type 2
+        destination[offset++] = 0x01;
+        WriteVarint(destination, ref offset, (ulong)bodySize);
+        WriteOptionalInt32Field(destination, ref offset, 0x08, value.HttpStatusCode);
+        WriteOptionalStringFieldSized(destination, ref offset, 0x12, value.ErrorCode, GetUtf8ByteCount(value.ErrorCode));
+        WriteOptionalStringFieldSized(destination, ref offset, 0x1A, value.ErrorType, GetUtf8ByteCount(value.ErrorType));
+        WriteOptionalStringFieldSized(destination, ref offset, 0x22, value.ErrorOrigin, GetUtf8ByteCount(value.ErrorOrigin));
+        WriteOptionalStringFieldSized(destination, ref offset, 0x2A, value.Summary, GetUtf8ByteCount(value.Summary));
+
+        if (value.ProviderMetadata is { Count: > 0 } metadata)
+        {
+            foreach (KeyValuePair<string, string> entry in metadata)
+            {
+                int keyBytes = GetUtf8ByteCount(entry.Key);
+                int valBytes = GetUtf8ByteCount(entry.Value);
+                int entryBodySize = ComputeStringFieldSize(1, keyBytes) + ComputeStringFieldSize(1, valBytes);
+                destination[offset++] = 0x32; // field 6, wire type 2
+                WriteVarint(destination, ref offset, (ulong)entryBodySize);
+                WriteStringFieldSized(destination, ref offset, 0x0A, entry.Key, keyBytes);
+                WriteStringFieldSized(destination, ref offset, 0x12, entry.Value, valBytes);
+            }
+        }
     }
 
     internal static int FormatCostUtf8(decimal cost, Span<byte> buffer)

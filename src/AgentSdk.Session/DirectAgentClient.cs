@@ -44,6 +44,18 @@ public sealed class DirectAgentClient : IAgentClient
         ToolCapability.WebFetch,
         ToolCapability.WebSearch,
         ToolCapability.McpAccess,
+        ToolCapability.ToolDiscovery,
+        ToolCapability.Subagent,
+    ];
+
+    private static readonly ToolCapability[] BuiltInCapabilities =
+    [
+        ToolCapability.FileRead,
+        ToolCapability.FileSearch,
+        ToolCapability.FileWrite,
+        ToolCapability.ShellExec,
+        ToolCapability.WebFetch,
+        ToolCapability.WebSearch,
     ];
 
     private readonly ICapabilityRegistry _capabilityRegistry;
@@ -65,10 +77,11 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly IOAuthRefreshCoordinator? _oauthRefreshCoordinator;
     private readonly IAccountPool? _accountPool;
     private readonly IReadOnlyList<NamedCustomMcpServer> _defaultCustomMcpServers;
-    private readonly Func<SessionId, AgentSessionOptions, IReadOnlyList<NamedCustomMcpServer>>? _customMcpServersFactory;
+    private readonly IReadOnlyList<ISessionMcpServerProvider> _customMcpServerProviders;
     private readonly bool _allowAccountSwitchOnResume;
     private readonly bool _allowPreOutputAccountFailover;
     private readonly ConcurrentDictionary<string, SessionRuntime> _sessions = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, AgentSessionOptions> _sessionOptionsById = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, string> _mcpTokensBySession = new(StringComparer.Ordinal);
     private readonly InMemoryCollaborationBusHandler _collaborationHandler;
     private readonly InMemorySubagentBusHandler _subagentHandler;
@@ -106,7 +119,7 @@ public sealed class DirectAgentClient : IAgentClient
                 : null);
         _accountPool = options.AccountPool;
         _defaultCustomMcpServers = options.DefaultCustomMcpServers;
-        _customMcpServersFactory = options.CustomMcpServersFactory;
+        _customMcpServerProviders = options.CustomMcpServerProviders;
         _allowAccountSwitchOnResume = options.AllowAccountSwitchOnResume;
         _allowPreOutputAccountFailover = options.AllowPreOutputAccountFailover;
 
@@ -140,26 +153,10 @@ public sealed class DirectAgentClient : IAgentClient
             timeProvider: _timeProvider);
     }
 
-#pragma warning disable RS0026 // Unshipped API: interface overload delegates to the custom-server overload.
     /// <inheritdoc />
-    public Task<IAgentSession> CreateSessionAsync(
-        AgentSessionOptions options,
-        CancellationToken ct = default) =>
-        CreateSessionAsync(options, customMcpServers: null, ct);
-
-    /// <summary>
-    /// Creates a new agent session with optional per-session named custom MCP servers exposed via
-    /// <c>/mcp-custom/{token}/{serverName}</c>.
-    /// </summary>
-    /// <param name="options">Session creation options.</param>
-    /// <param name="customMcpServers">Optional per-session named custom MCP servers.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>The created session handle.</returns>
     public async Task<IAgentSession> CreateSessionAsync(
         AgentSessionOptions options,
-        IReadOnlyList<NamedCustomMcpServer>? customMcpServers,
         CancellationToken ct = default)
-#pragma warning restore RS0026
     {
         ArgumentNullException.ThrowIfNull(options);
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
@@ -175,25 +172,19 @@ public sealed class DirectAgentClient : IAgentClient
 
         SessionId sessionId = options.SessionId ?? new SessionId(string.Concat("sess-", Guid.NewGuid().ToString("N")));
         (string configDir, string tempDir) = CreateSessionDirectories(sessionId);
-
-        string workingDir = Path.GetFullPath(options.WorkingDirectory);
-        string? model = ResolveModel(options, package, provider);
-        ReasoningEffort? effort = options.EffortOverride ?? package.Model.Effort;
-        string systemPrompt = options.SystemPromptOverride ?? package.SystemPrompt;
-
-        List<NamedCustomMcpServer> mergedCustomServers = MergeCustomMcpServers(sessionId, options, customMcpServers);
+        List<NamedCustomMcpServer> mergedCustomServers = await ResolveCustomMcpServersAsync(sessionId, options, ct)
+            .ConfigureAwait(false);
         (SessionMcpBinding? mcpBinding, List<McpServerConfig> mcpConfigs, Dictionary<string, Uri> gatewayEndpoints) =
             await BindMcpServerAsync(sessionId, options.RunId, package, mergedCustomServers, ct).ConfigureAwait(false);
 
         List<string> additionalMcpNames = BuildAdditionalMcpServerNames(mcpBinding, mergedCustomServers);
-        BundleMaterializationResult materialized = await MaterializeBundleAsync(
-            provider,
-            package,
-            configDir,
-            gatewayEndpoints,
-            additionalMcpNames,
-            ct).ConfigureAwait(false);
+        ToolPolicySpec effectivePolicy = ResolveEffectiveToolPolicy(package, options.DisableBuiltInTools);
+        AgentPackage effectivePackage = options.DisableBuiltInTools
+            ? package with { Tools = effectivePolicy }
+            : package;
 
+        BundleMaterializationResult materialized = await MaterializeBundleAsync(
+            provider, effectivePackage, configDir, gatewayEndpoints, additionalMcpNames, ct).ConfigureAwait(false);
         mcpConfigs.AddRange(materialized.McpServers);
         if (mcpBinding is not null)
         {
@@ -206,13 +197,14 @@ public sealed class DirectAgentClient : IAgentClient
         return StartRuntime(
             initialSnapshot,
             driver,
+            effectivePolicy,
             package,
-            workingDir,
+            Path.GetFullPath(options.WorkingDirectory),
             configDir,
             tempDir,
-            systemPrompt,
-            model,
-            effort,
+            options.SystemPromptOverride ?? package.SystemPrompt,
+            ResolveModel(options, package, provider),
+            options.EffortOverride ?? package.Model.Effort,
             options,
             materialized,
             mcpConfigs);
@@ -254,6 +246,7 @@ public sealed class DirectAgentClient : IAgentClient
     private SessionRuntime StartRuntime(
         SessionSnapshot initialSnapshot,
         IHarnessDriver driver,
+        ToolPolicySpec effectivePolicy,
         AgentPackage package,
         string workingDir,
         string configDir,
@@ -266,7 +259,7 @@ public sealed class DirectAgentClient : IAgentClient
         List<McpServerConfig> mcpConfigs)
     {
         CompiledToolPermissionPolicy permissionPolicy = new(
-            ResolveEffectiveToolPolicy(package),
+            effectivePolicy,
             workingDir,
             _toolPolicyCompiler,
             initialSnapshot.Provider);
@@ -296,18 +289,19 @@ public sealed class DirectAgentClient : IAgentClient
             DisableBackgroundTasks = options.DisableBackgroundTasks,
             AllowedTools = materialized.ToolPolicy.AllowedTools,
             DisallowedTools = materialized.ToolPolicy.DisallowedTools,
+            AllowedBuiltInTools = materialized.ToolPolicy.AllowedBuiltInTools,
             McpServers = mcpConfigs,
             OutputJsonSchema = options.OutputJsonSchema ?? package.OutputJsonSchema,
             IdleSleepTimeout = options.IdleSleepTimeout ?? _defaultIdleSleepTimeout,
             MaxTurns = options.MaxTurns ?? package.Budgets.MaxTurns,
             MaxCostUsd = options.MaxCostUsd ?? package.Budgets.MaxCostUsd,
+            MaxCostPerTurnUsd = options.MaxCostPerTurnUsd,
             FallbackModel = options.FallbackModel,
-            CliMaxTurns = options.CliMaxTurns,
-            CliMaxBudgetUsd = options.CliMaxBudgetUsd,
-            ExplicitToolSet = options.ExplicitToolSet,
+            MaxStepsPerTurn = options.MaxStepsPerTurn,
+            DisableBuiltInTools = options.DisableBuiltInTools || materialized.ToolPolicy.DisableBuiltInTools,
             AdditionalPathDirectories = options.AdditionalPathDirectories,
             ExtraEnvironment = options.ExtraEnvironment,
-            ProviderSettingsJson = options.ProviderSettingsJson,
+            ProviderOptionsJson = ResolveProviderOptionsJson(options, initialSnapshot.Provider),
             TimeProvider = _timeProvider,
             CrashLoopBreaker = _crashLoopBreaker,
             AdmissionController = _admissionController,
@@ -317,6 +311,7 @@ public sealed class DirectAgentClient : IAgentClient
         });
 
         _sessions[initialSnapshot.SessionId.Value] = runtime;
+        _sessionOptionsById[initialSnapshot.SessionId.Value] = options;
         return runtime;
     }
 
@@ -331,7 +326,12 @@ public sealed class DirectAgentClient : IAgentClient
 
         if (_sessions.TryGetValue(sessionId.Value, out SessionRuntime? existing))
         {
-            return existing;
+            if (existing.CurrentSnapshot.State != SessionState.Closed)
+            {
+                return existing;
+            }
+
+            _sessions.TryRemove(sessionId.Value, out _);
         }
 
         SessionSnapshot? snapshot = await _registry.GetAsync(sessionId, ct).ConfigureAwait(false);
@@ -348,31 +348,9 @@ public sealed class DirectAgentClient : IAgentClient
         IReadOnlyList<AgentEvent> history = await _journal.ReadRangeAsync(sessionId, afterSequence: 0, maxCount: int.MaxValue, ct)
             .ConfigureAwait(false);
         SessionSnapshot replayed = history.Count > 0 ? SessionFold.Replay(snapshot, history) : snapshot;
-
-        AgentPackage? package = replayed.AgentSlug is not null
-            ? _capabilityRegistry.GetAgent(replayed.AgentSlug)
-            : null;
-        AgentPackage effectivePackage = package ?? CreateAdHocPackage();
-        string sessionRoot = Path.Combine(_sessionStateRoot, sessionId.Value);
-        string configDir = Path.Combine(sessionRoot, "config");
-        string tempDir = Path.Combine(sessionRoot, "tmp");
-
-        BundleMaterializationResult? materialized = null;
-        if (package is not null && IsConfigDirectoryMissingOrEmpty(configDir))
-        {
-            Directory.CreateDirectory(configDir);
-            Directory.CreateDirectory(tempDir);
-            materialized = await MaterializeBundleAsync(
-                replayed.Provider,
-                package,
-                configDir,
-                new Dictionary<string, Uri>(StringComparer.Ordinal),
-                [],
-                ct).ConfigureAwait(false);
-        }
-
-        SessionRuntime runtime = CreateAttachedRuntime(replayed, driver, effectivePackage, configDir, tempDir, materialized);
-        _sessions[sessionId.Value] = runtime;
+        AgentSessionOptions effectiveOptions = ResolveAttachOptions(sessionId, replayed, options);
+        SessionRuntime runtime = await PrepareAttachedRuntimeAsync(sessionId, replayed, driver, effectiveOptions, ct)
+            .ConfigureAwait(false);
 
         if (replayed.ActiveProcess is not null && replayed.AgentEpoch > 0)
         {
@@ -382,14 +360,84 @@ public sealed class DirectAgentClient : IAgentClient
         return runtime;
     }
 
+    private AgentSessionOptions ResolveAttachOptions(
+        SessionId sessionId,
+        SessionSnapshot replayed,
+        SessionAttachOptions? attachOptions)
+    {
+        if (attachOptions?.SessionOptions is { } supplied)
+        {
+            _sessionOptionsById[sessionId.Value] = supplied;
+            return supplied;
+        }
+
+        return _sessionOptionsById.GetValueOrDefault(sessionId.Value) ?? BuildFallbackAttachOptions(replayed);
+    }
+
+    private AgentSessionOptions BuildFallbackAttachOptions(SessionSnapshot replayed) => new()
+    {
+        SessionId = replayed.SessionId,
+        RunId = replayed.RunId,
+        Agent = replayed.AgentSlug,
+        ProviderOverride = replayed.Provider,
+        AccountId = replayed.AccountId,
+        WorkingDirectory = _defaultWorkingDirectory,
+    };
+
+    private async Task<SessionRuntime> PrepareAttachedRuntimeAsync(
+        SessionId sessionId,
+        SessionSnapshot replayed,
+        IHarnessDriver driver,
+        AgentSessionOptions effectiveOptions,
+        CancellationToken ct)
+    {
+        AgentPackage effectivePackage = replayed.AgentSlug is not null
+            ? _capabilityRegistry.GetAgent(replayed.AgentSlug) ?? CreateAdHocPackage()
+            : CreateAdHocPackage();
+        (string configDir, string tempDir) = CreateSessionDirectories(sessionId);
+
+        List<NamedCustomMcpServer> mergedCustomServers = await ResolveCustomMcpServersAsync(sessionId, effectiveOptions, ct)
+            .ConfigureAwait(false);
+        (SessionMcpBinding? mcpBinding, List<McpServerConfig> mcpConfigs, Dictionary<string, Uri> gatewayEndpoints) =
+            await BindMcpServerAsync(sessionId, replayed.RunId ?? effectiveOptions.RunId, effectivePackage, mergedCustomServers, ct)
+                .ConfigureAwait(false);
+        if (mcpBinding is not null)
+        {
+            _mcpTokensBySession[sessionId.Value] = mcpBinding.Token;
+        }
+
+        List<string> additionalMcpNames = BuildAdditionalMcpServerNames(mcpBinding, mergedCustomServers);
+        ToolPolicySpec effectivePolicy = ResolveEffectiveToolPolicy(effectivePackage, effectiveOptions.DisableBuiltInTools);
+        AgentPackage policyPackage = effectiveOptions.DisableBuiltInTools
+            ? effectivePackage with { Tools = effectivePolicy }
+            : effectivePackage;
+
+        BundleMaterializationResult materialized = await MaterializeBundleAsync(
+            replayed.Provider, policyPackage, configDir, gatewayEndpoints, additionalMcpNames, ct).ConfigureAwait(false);
+        mcpConfigs.AddRange(materialized.McpServers);
+
+        SessionRuntime runtime = CreateAttachedRuntime(
+            replayed, driver, effectivePackage, effectivePolicy, effectiveOptions, configDir, tempDir, materialized, mcpConfigs);
+        _sessions[sessionId.Value] = runtime;
+        return runtime;
+    }
+
     private SessionRuntime CreateAttachedRuntime(
         SessionSnapshot replayed,
         IHarnessDriver driver,
         AgentPackage effectivePackage,
+        ToolPolicySpec effectivePolicy,
+        AgentSessionOptions effectiveOptions,
         string configDir,
         string tempDir,
-        BundleMaterializationResult? materialized)
+        BundleMaterializationResult materialized,
+        List<McpServerConfig> mcpConfigs)
     {
+        string workingDir = Path.GetFullPath(
+            string.IsNullOrWhiteSpace(effectiveOptions.WorkingDirectory)
+                ? _defaultWorkingDirectory
+                : effectiveOptions.WorkingDirectory);
+
         return new SessionRuntime(new SessionRuntimeOptions
         {
             InitialSnapshot = replayed,
@@ -397,25 +445,41 @@ public sealed class DirectAgentClient : IAgentClient
             ProcessHost = _processHost,
             Journal = _journal,
             Registry = _registry,
-            PermissionPolicy = new CompiledToolPermissionPolicy(effectivePackage.Tools, _defaultWorkingDirectory, _toolPolicyCompiler, replayed.Provider),
-            WorkingDirectory = _defaultWorkingDirectory,
+            PermissionPolicy = new CompiledToolPermissionPolicy(
+                effectivePolicy,
+                workingDir,
+                _toolPolicyCompiler,
+                replayed.Provider),
+            WorkingDirectory = workingDir,
             ConfigDirectory = configDir,
             TempDirectory = tempDir,
-            SystemPromptSnapshot = effectivePackage.SystemPrompt,
+            SystemPromptSnapshot = effectiveOptions.SystemPromptOverride ?? effectivePackage.SystemPrompt,
             InitialStartMode = string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
-            AccountId = replayed.AccountId,
+            Model = ResolveModel(effectiveOptions, effectivePackage, replayed.Provider),
+            Effort = effectiveOptions.EffortOverride ?? effectivePackage.Model.Effort,
+            AccountId = effectiveOptions.AccountId ?? replayed.AccountId,
             AccountCredentialStore = _accountCredentialStore,
             OAuthRefreshCoordinator = _oauthRefreshCoordinator,
             AccountPool = _accountPool,
-            AllowAccountSwitchOnResume = _allowAccountSwitchOnResume,
-            AllowPreOutputAccountFailover = _allowPreOutputAccountFailover,
-            Bundle = materialized?.Bundle,
-            AllowedTools = materialized?.ToolPolicy.AllowedTools ?? [],
-            DisallowedTools = materialized?.ToolPolicy.DisallowedTools ?? [],
-            McpServers = materialized?.McpServers ?? [],
-            IdleSleepTimeout = _defaultIdleSleepTimeout,
-            MaxTurns = effectivePackage.Budgets.MaxTurns,
-            MaxCostUsd = effectivePackage.Budgets.MaxCostUsd,
+            AllowAccountSwitchOnResume = effectiveOptions.AllowAccountSwitchOnResume || _allowAccountSwitchOnResume,
+            AllowPreOutputAccountFailover = effectiveOptions.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
+            Bundle = materialized.Bundle,
+            DisableBackgroundTasks = effectiveOptions.DisableBackgroundTasks,
+            AllowedTools = materialized.ToolPolicy.AllowedTools,
+            DisallowedTools = materialized.ToolPolicy.DisallowedTools,
+            AllowedBuiltInTools = materialized.ToolPolicy.AllowedBuiltInTools,
+            DisableBuiltInTools = effectiveOptions.DisableBuiltInTools || materialized.ToolPolicy.DisableBuiltInTools,
+            McpServers = mcpConfigs,
+            OutputJsonSchema = effectiveOptions.OutputJsonSchema ?? effectivePackage.OutputJsonSchema,
+            IdleSleepTimeout = effectiveOptions.IdleSleepTimeout ?? _defaultIdleSleepTimeout,
+            MaxTurns = effectiveOptions.MaxTurns ?? effectivePackage.Budgets.MaxTurns,
+            MaxCostUsd = effectiveOptions.MaxCostUsd ?? effectivePackage.Budgets.MaxCostUsd,
+            MaxCostPerTurnUsd = effectiveOptions.MaxCostPerTurnUsd,
+            FallbackModel = effectiveOptions.FallbackModel,
+            MaxStepsPerTurn = effectiveOptions.MaxStepsPerTurn,
+            AdditionalPathDirectories = effectiveOptions.AdditionalPathDirectories,
+            ExtraEnvironment = effectiveOptions.ExtraEnvironment,
+            ProviderOptionsJson = ResolveProviderOptionsJson(effectiveOptions, replayed.Provider),
             TimeProvider = _timeProvider,
             CrashLoopBreaker = _crashLoopBreaker,
             AdmissionController = _admissionController,
@@ -424,9 +488,6 @@ public sealed class DirectAgentClient : IAgentClient
             OnClosed = CleanupSessionBindingsAsync,
         });
     }
-
-    private static bool IsConfigDirectoryMissingOrEmpty(string configDir) =>
-        !Directory.Exists(configDir) || !Directory.EnumerateFileSystemEntries(configDir).Any();
 
     /// <inheritdoc />
     public async Task<IAgentSession> ForkSessionAsync(
@@ -525,6 +586,7 @@ public sealed class DirectAgentClient : IAgentClient
 
         List<SessionRuntime> runtimes = [.. _sessions.Values];
         _sessions.Clear();
+        _sessionOptionsById.Clear();
 
         foreach (SessionRuntime runtime in runtimes)
         {
@@ -595,10 +657,10 @@ public sealed class DirectAgentClient : IAgentClient
         throw new InvalidOperationException("No harness drivers are registered on DirectAgentClient.");
     }
 
-    private List<NamedCustomMcpServer> MergeCustomMcpServers(
+    private async Task<List<NamedCustomMcpServer>> ResolveCustomMcpServersAsync(
         SessionId sessionId,
         AgentSessionOptions options,
-        IReadOnlyList<NamedCustomMcpServer>? perCallServers)
+        CancellationToken ct)
     {
         List<NamedCustomMcpServer> merged = [];
         if (_defaultCustomMcpServers.Count > 0)
@@ -606,26 +668,45 @@ public sealed class DirectAgentClient : IAgentClient
             merged.AddRange(_defaultCustomMcpServers);
         }
 
-        if (_customMcpServersFactory is not null)
+        foreach (ISessionMcpServerProvider provider in _customMcpServerProviders)
         {
-            IReadOnlyList<NamedCustomMcpServer> factoryServers = _customMcpServersFactory(sessionId, options);
-            if (factoryServers.Count > 0)
+            IReadOnlyList<NamedCustomMcpServer> provided = await provider
+                .GetServersAsync(sessionId, options, ct)
+                .ConfigureAwait(false);
+            if (provided.Count > 0)
             {
-                merged.AddRange(factoryServers);
+                merged.AddRange(provided);
             }
-        }
-
-        if (perCallServers is { Count: > 0 })
-        {
-            merged.AddRange(perCallServers);
         }
 
         return merged;
     }
 
-    private static ToolPolicySpec ResolveEffectiveToolPolicy(AgentPackage package)
+    private static string? ResolveProviderOptionsJson(AgentSessionOptions options, AgentProviderId provider) =>
+        options.ProviderOptionsJson is { } map
+        && map.TryGetValue(provider, out string? json)
+        && !string.IsNullOrWhiteSpace(json)
+            ? json
+            : null;
+
+    private static ToolPolicySpec ResolveEffectiveToolPolicy(AgentPackage package, bool disableBuiltInTools = false)
     {
         ToolPolicySpec policy = package.Tools;
+        if (disableBuiltInTools)
+        {
+            List<ToolCapability> allowed = [.. policy.Allowed.Where(static c => !IsBuiltInCapability(c))];
+            List<ToolCapability> denied = [.. policy.Denied];
+            foreach (ToolCapability builtIn in BuiltInCapabilities)
+            {
+                if (!denied.Contains(builtIn))
+                {
+                    denied.Add(builtIn);
+                }
+            }
+
+            policy = policy with { Allowed = allowed, Denied = denied };
+        }
+
         if (package.Skills.Count > 0
             && !policy.Denied.Contains(ToolCapability.SkillInvoke)
             && !policy.Allowed.Contains(ToolCapability.SkillInvoke))
@@ -635,6 +716,14 @@ public sealed class DirectAgentClient : IAgentClient
 
         return policy;
     }
+
+    private static bool IsBuiltInCapability(ToolCapability capability) =>
+        capability is ToolCapability.FileRead
+            or ToolCapability.FileSearch
+            or ToolCapability.FileWrite
+            or ToolCapability.ShellExec
+            or ToolCapability.WebFetch
+            or ToolCapability.WebSearch;
 
     private static List<string> BuildAdditionalMcpServerNames(
         SessionMcpBinding? mcpBinding,
@@ -868,6 +957,8 @@ public sealed class DirectAgentClient : IAgentClient
 
     private Task CleanupSessionBindingsAsync(SessionId sessionId)
     {
+        _sessions.TryRemove(sessionId.Value, out _);
+        _sessionOptionsById.TryRemove(sessionId.Value, out _);
         if (_mcpTokensBySession.TryRemove(sessionId.Value, out string? token))
         {
             _mcpServer?.RevokeSession(token);

@@ -77,7 +77,8 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
         TimeProvider? timeProvider = null,
         ILogger<AgentWorkerService>? logger = null,
         IAccountCredentialStore? accountCredentialStore = null,
-        IAccountPool? accountPool = null)
+        IAccountPool? accountPool = null,
+        IEnumerable<ISessionMcpServerProvider>? customMcpServerProviders = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(connection);
@@ -130,7 +131,8 @@ public sealed partial class AgentWorkerService : IHostedService, IAsyncDisposabl
             admissionController,
             _timeProvider,
             accountCredentialStore,
-            accountPool);
+            accountPool,
+            customMcpServerProviders);
 
         _currentAdvertisement = BuildAdvertisement(maxConcurrency: options.MaxConcurrency);
     }

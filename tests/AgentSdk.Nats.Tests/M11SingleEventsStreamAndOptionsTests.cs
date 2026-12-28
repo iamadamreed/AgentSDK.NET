@@ -194,6 +194,7 @@ public sealed class M11SingleEventsStreamAndOptionsTests
             IdleSleepTimeout = TimeSpan.FromMinutes(12),
             OutputJsonSchema = """{"type":"object"}""",
             MaxCostUsd = 3.25m,
+            MaxCostPerTurnUsd = 1.25m,
             MaxTurns = 9,
             ParentSessionId = "sess-parent-1",
             Depth = 3,
@@ -204,6 +205,111 @@ public sealed class M11SingleEventsStreamAndOptionsTests
         NatsSessionCreateRequest decoded = serializer.Deserialize<NatsSessionCreateRequest>(bytes.Span);
         await Assert.That(decoded).IsEqualTo(original);
     }
+
+    [Test]
+    public async Task NatsAgentClient_RoundTrips_Metadata_MaxSteps_DisableBuiltInTools_And_ProviderOptionsJson_To_HarnessStartSpec()
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        NatsConnection conn = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+        await using (conn.ConfigureAwait(false))
+        {
+            (_, SubjectRegistry subjects, NatsFabricProvisioner provisioner) = NatsBrokerFixture.CreateIsolatedFabric(conn);
+            await provisioner.ProvisionAsync().ConfigureAwait(false);
+
+            string workDir = Path.Combine(Path.GetTempPath(), $"agentsdk-m11-prov-opts-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(workDir);
+            try
+            {
+                await VerifyProviderOptionsAndMetadataRoundTripAsync(conn, subjects, provisioner, workDir).ConfigureAwait(false);
+            }
+            finally
+            {
+                DeleteDirectorySafe(workDir);
+            }
+        }
+    }
+
+    private static async Task VerifyProviderOptionsAndMetadataRoundTripAsync(
+        NatsConnection conn,
+        SubjectRegistry subjects,
+        NatsFabricProvisioner provisioner,
+        string workDir)
+    {
+        IAgentSerializer serializer = NatsSerializerFactory.CreateDefault();
+        FakeTimeProvider clock = new(BaseTime);
+        NatsSessionJournal journal = new(conn, provisioner, subjects, serializer, clock);
+        NatsSessionRegistry sessionRegistry = new(conn, provisioner, subjects, serializer);
+        NatsWorkerRegistry workerRegistry = new(conn, provisioner, subjects, serializer, clock);
+        NatsCapabilityRegistry capabilityRegistry = new(conn, provisioner, subjects, serializer);
+        await PublishTestAgentPackageAsync(capabilityRegistry, "Test agent for provider options round-trip.").ConfigureAwait(false);
+        NatsArtifactStore artifactStore = new(conn, provisioner, subjects, serializer, clock);
+
+        HarnessStartSpec? capturedSpec = null;
+        InMemoryHarnessDriver driver = CreateCapturingDriver(spec => capturedSpec = spec);
+        AgentWorkerOptions workerOpts = CreateTestWorkerOptions("w-prov-opts-1", workDir);
+        WorkerSessionRpcServer server = new(
+            conn, subjects, journal, sessionRegistry, workerRegistry, capabilityRegistry,
+            artifactStore, serializer, workerOpts, [driver],
+            processHost: new FakeProcessHost(clock, _ => CreateEchoScript()),
+            timeProvider: clock);
+        await using (server.ConfigureAwait(false))
+        {
+            await server.StartAsync().ConfigureAwait(false);
+            NatsAgentClient client = new(conn, subjects, journal, sessionRegistry, workerRegistry, serializer, clock);
+            await using (client.ConfigureAwait(false))
+            {
+                AgentSessionOptions options = BuildProviderOptionsSessionOptions(workDir);
+                IAgentSession session = await client.CreateSessionAsync(options).ConfigureAwait(false);
+                await using (session.ConfigureAwait(false))
+                {
+                    _ = await session.SendAsync(PromptInput.FromText("verify")).ConfigureAwait(false);
+                    await Assert.That(capturedSpec).IsNotNull();
+                    await Assert.That(capturedSpec!.MaxBudgetUsd).IsEqualTo(1.50m);
+                    await Assert.That(capturedSpec.MaxStepsPerTurn).IsEqualTo(11);
+                    await Assert.That(capturedSpec.DisableBuiltInTools).IsTrue();
+                    await Assert.That(capturedSpec.ProviderOptionsJson).IsEqualTo("""{"claudeOpt":1}""");
+                }
+            }
+        }
+    }
+
+    private static Task PublishTestAgentPackageAsync(NatsCapabilityRegistry registry, string description) =>
+        registry.PublishAgentAsync(new AgentPackage
+        {
+            Slug = "dotnet-expert",
+            Version = "1.0.0",
+            DisplayName = "Dotnet Expert",
+            Description = description,
+            SystemPrompt = "You are a helpful coding assistant.",
+            Model = new ModelIntent(ModelTier.BalancedCoding),
+            Tools = new ToolPolicySpec(),
+        });
+
+    private static AgentWorkerOptions CreateTestWorkerOptions(string workerId, string workDir) => new()
+    {
+        WorkerId = new WorkerId(workerId),
+        Profile = "prod",
+        Os = "linux",
+        MaxConcurrency = 2,
+        WorkingDirectoryRoot = workDir,
+    };
+
+    private static AgentSessionOptions BuildProviderOptionsSessionOptions(string workDir) => new()
+    {
+        SessionId = new SessionId("sess-prov-opts"),
+        Agent = "dotnet-expert",
+        ProviderOverride = AgentProviderId.Claude,
+        WorkingDirectory = workDir,
+        MaxCostPerTurnUsd = 1.50m,
+        MaxStepsPerTurn = 11,
+        DisableBuiltInTools = true,
+        Metadata = new Dictionary<string, string>(StringComparer.Ordinal) { ["trace"] = "t-1", ["env"] = "ci" },
+        ProviderOptionsJson = new Dictionary<AgentProviderId, string>
+        {
+            [AgentProviderId.Claude] = """{"claudeOpt":1}""",
+            [AgentProviderId.Grok] = """{"grokOpt":2}""",
+        },
+    };
 
     private static async Task VerifyFullOptionsRoundTripAsync(
         NatsConnection conn,

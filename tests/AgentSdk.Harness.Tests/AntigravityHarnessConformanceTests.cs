@@ -485,11 +485,68 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
         AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
 
         await Assert.That(driver.StaticCapabilities.SupportsMcpImageResults).IsTrue();
-        await Assert.That(driver.StaticCapabilities.SupportsCliTurnLimit).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsCliBudgetLimit).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsExplicitToolSet).IsFalse();
         await Assert.That(driver.StaticCapabilities.SupportsFallbackModel).IsFalse();
-        await Assert.That(driver.StaticCapabilities.SupportsProviderSettings).IsFalse();
+    }
+
+    [Test]
+    public async Task Rejects_NonEmpty_ProviderOptionsJson()
+    {
+        using TempSandbox sandbox = new();
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, new FakeTimeProvider(BaseTime));
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with { ProviderOptionsJson = "{}" };
+
+        CapabilityNotSupportedException? planError = await Assert.That(() => driver.PlanLaunch(spec))
+            .Throws<CapabilityNotSupportedException>();
+        await Assert.That(planError!.Capability).IsEqualTo("provider_options");
+
+        CapabilityNotSupportedException? openError = await Assert.That(async () =>
+            await driver.OpenConnectionAsync(
+                spec,
+                new RecordingLineWriter(),
+                new DelegatePermissionCallback((_, _) => ValueTask.FromResult(new ToolPermissionDecision(true))))
+                .ConfigureAwait(false))
+            .Throws<CapabilityNotSupportedException>();
+        await Assert.That(openError!.Capability).IsEqualTo("provider_options");
+    }
+
+    [Test]
+    public async Task DisableBuiltInTools_Rejects_BuiltIn_PermissionRequests_FailClosed()
+    {
+        using TempSandbox sandbox = new();
+        FakeTimeProvider timeProvider = new(BaseTime);
+        AntigravityHarnessDriver driver = CreateDriver(sandbox.FakeExecutablePath, timeProvider);
+        RecordingLineWriter stdin = new();
+        List<ToolPermissionRequest> observed = [];
+        HarnessStartSpec spec = sandbox.CreateSpec(StartMode.New) with { DisableBuiltInTools = true };
+        IHarnessConnection connection = await driver
+            .OpenConnectionAsync(
+                spec,
+                stdin,
+                new DelegatePermissionCallback((req, _) =>
+                {
+                    observed.Add(req);
+                    return ValueTask.FromResult(new ToolPermissionDecision(true));
+                }))
+            .ConfigureAwait(false);
+
+        try
+        {
+            Func<ulong> nextLine = CreateCounter();
+            _ = await CompleteHandshakeAsync(connection, stdin, nextLine, timeProvider.GetUtcNow()).ConfigureAwait(false);
+
+            _ = await DrivePermissionRequestAsync(connection, stdin, "b1", RawShellToolName, nextLine(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            AssertPermissionResponse(stdin.Frames[^1], expectedAllowed: false);
+            await Assert.That(observed.Count).IsEqualTo(0);
+
+            _ = await DrivePermissionRequestAsync(connection, stdin, "m1", "mcp__server__tool", nextLine(), timeProvider.GetUtcNow()).ConfigureAwait(false);
+            AssertPermissionResponse(stdin.Frames[^1], expectedAllowed: true);
+            await Assert.That(observed.Count).IsEqualTo(1);
+            await Assert.That(observed[0].CanonicalKind).IsEqualTo(CanonicalToolKind.McpTool);
+        }
+        finally
+        {
+            await connection.CloseAsync().ConfigureAwait(false);
+        }
     }
 
     [Test]
