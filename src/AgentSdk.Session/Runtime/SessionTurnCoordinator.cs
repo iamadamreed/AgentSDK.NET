@@ -77,6 +77,12 @@ internal sealed class SessionTurnCoordinator(
 
     public void CompleteActiveTurn(ActiveTurnState turn, TurnResult result, Exception? exception)
     {
+        DetachActiveTurnAndCompleteStream(turn, result, exception);
+        SignalTurnCompletion(turn, result, exception);
+    }
+
+    public void DetachActiveTurnAndCompleteStream(ActiveTurnState turn, TurnResult result, Exception? exception)
+    {
         ActiveTurn = null;
         turn.Activity?.Dispose();
 
@@ -91,11 +97,21 @@ internal sealed class SessionTurnCoordinator(
         {
             CacheTurnResult(turn.SendKey, result);
             turn.StreamSink?.TryComplete();
-            turn.Completion?.TrySetResult(result);
         }
         else
         {
             turn.StreamSink?.TryComplete(exception);
+        }
+    }
+
+    public static void SignalTurnCompletion(ActiveTurnState turn, TurnResult result, Exception? exception)
+    {
+        if (exception is null)
+        {
+            turn.Completion?.TrySetResult(result);
+        }
+        else
+        {
             turn.Completion?.TrySetException(exception);
         }
     }

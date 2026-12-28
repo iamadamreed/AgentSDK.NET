@@ -28,7 +28,7 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
     private readonly IAgentSerializer _serializer;
     private readonly TimeProvider _timeProvider;
     private readonly RevisionTracker _revisions = new();
-
+    private readonly Lock _applyGate = new();
     private readonly Lock _watchGate = new();
     private CancellationTokenSource? _watchCts;
     private Task? _watchTask;
@@ -271,18 +271,21 @@ public sealed class NatsAccountQuotaSync : IAsyncDisposable
         DateTimeOffset resetsAtUtc,
         string reason)
     {
-        if (resetsAtUtc <= _timeProvider.GetUtcNow())
+        using (_applyGate.EnterScope())
         {
-            return;
-        }
+            if (resetsAtUtc <= _timeProvider.GetUtcNow())
+            {
+                return;
+            }
 
-        AccountPoolEntry? existing = FindPoolEntry(provider, accountId);
-        if (existing?.Cooldown is { } cooldown && cooldown.BlockedUntilUtc >= resetsAtUtc)
-        {
-            return;
-        }
+            AccountPoolEntry? existing = FindPoolEntry(provider, accountId);
+            if (existing?.Cooldown is { } cooldown && cooldown.BlockedUntilUtc >= resetsAtUtc)
+            {
+                return;
+            }
 
-        _accountPool.MarkCooldown(provider, accountId, resetsAtUtc, reason);
+            _accountPool.MarkCooldown(provider, accountId, resetsAtUtc, reason);
+        }
     }
 
     private AccountPoolEntry? FindPoolEntry(AgentProviderId provider, AccountId accountId)

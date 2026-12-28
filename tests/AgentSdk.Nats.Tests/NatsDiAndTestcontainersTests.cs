@@ -22,7 +22,6 @@ using TUnit.Core;
 
 namespace AgentSdk.Nats.Tests;
 
-[NotInParallel("FakeProcessHost.CreatedCount")]
 public sealed class NatsDiAndTestcontainersTests
 {
     [Test]
@@ -99,7 +98,9 @@ public sealed class NatsDiAndTestcontainersTests
     [Test]
     public async Task AddAgentWorker_Preserves_Custom_ImplementationType_When_Decorated_With_Sandbox()
     {
+        ProcessHostCreationCounter counter = new();
         ServiceCollection services = new();
+        services.AddSingleton(counter);
         services.AddSingleton<IProcessHost, FakeProcessHost>();
         services.AddAgentNats(opts =>
         {
@@ -116,17 +117,18 @@ public sealed class NatsDiAndTestcontainersTests
         ServiceProvider provider = services.BuildServiceProvider();
         await using (provider.ConfigureAwait(false))
         {
-            FakeProcessHost.CreatedCount = 0;
             IProcessHost resolved = provider.GetRequiredService<IProcessHost>();
             await Assert.That(resolved).IsTypeOf<SandboxedProcessHost>();
-            await Assert.That(FakeProcessHost.CreatedCount).IsEqualTo(1);
+            await Assert.That(counter.Count).IsEqualTo(1);
         }
     }
 
     [Test]
     public async Task AddAgentWorker_DoubleRegistration_Is_Idempotent()
     {
+        ProcessHostCreationCounter counter = new();
         ServiceCollection services = new();
+        services.AddSingleton(counter);
         services.AddSingleton<IProcessHost, FakeProcessHost>();
         services.AddAgentNats(opts =>
         {
@@ -153,16 +155,20 @@ public sealed class NatsDiAndTestcontainersTests
 
             IProcessHost resolved = provider.GetRequiredService<IProcessHost>();
             await Assert.That(resolved).IsTypeOf<SandboxedProcessHost>();
+            await Assert.That(counter.Count).IsEqualTo(1);
         }
+    }
+
+    private sealed class ProcessHostCreationCounter
+    {
+        public int Count { get; set; }
     }
 
     private sealed class FakeProcessHost : IProcessHost
     {
-        public static int CreatedCount { get; set; }
-
-        public FakeProcessHost()
+        public FakeProcessHost(ProcessHostCreationCounter counter)
         {
-            CreatedCount++;
+            counter.Count++;
         }
 
         public Task<IProcessHandle> LaunchAsync(ProcessLaunchRequest request, CancellationToken ct = default) =>

@@ -866,21 +866,33 @@ public sealed class SessionRuntime : IAgentSession
             return;
         }
 
+        TurnResult? quotaResult = null;
         if (turn is not null)
         {
-            TurnResult result = _turns.BuildTurnResult(turn, TurnOutcome.QuotaLimit, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
-            CompleteActiveTurn(turn, result, exception: null);
+            quotaResult = _turns.BuildTurnResult(turn, TurnOutcome.QuotaLimit, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
+            _watchdogs.DisposeTurnWatchdogs();
+            _turns.DetachActiveTurnAndCompleteStream(turn, quotaResult, exception: null);
         }
 
-        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        try
+        {
+            await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
 
-        await AppendStateEventAsync(
-            SessionState.AsleepIdle,
-            sleepReason: "quota",
-            wakeAtUtc: quota.ResetsAtUtc,
-            detail: quota.LimitingWindow is not null
-                ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
-                : "Quota rejected").ConfigureAwait(false);
+            await AppendStateEventAsync(
+                SessionState.AsleepIdle,
+                sleepReason: "quota",
+                wakeAtUtc: quota.ResetsAtUtc,
+                detail: quota.LimitingWindow is not null
+                    ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
+                    : "Quota rejected").ConfigureAwait(false);
+        }
+        finally
+        {
+            if (turn is not null && quotaResult is not null)
+            {
+                SessionTurnCoordinator.SignalTurnCompletion(turn, quotaResult, exception: null);
+            }
+        }
     }
 
     private async Task<bool> TryPreOutputAccountFailoverAsync(SessionTurnCoordinator.ActiveTurnState turn)
@@ -968,8 +980,16 @@ public sealed class SessionRuntime : IAgentSession
             ? new BudgetExceededException(CurrentSnapshot.TotalSpentUsd, _options.MaxCostUsd ?? 0m)
             : null;
 
-        CompleteActiveTurn(turn, result, failure);
-        await TransitionAfterTurnAsync(outcome, turnEvent.QuotaResetAtUtc).ConfigureAwait(false);
+        _watchdogs.DisposeTurnWatchdogs();
+        _turns.DetachActiveTurnAndCompleteStream(turn, result, failure);
+        try
+        {
+            await TransitionAfterTurnAsync(outcome, turnEvent.QuotaResetAtUtc).ConfigureAwait(false);
+        }
+        finally
+        {
+            SessionTurnCoordinator.SignalTurnCompletion(turn, result, failure);
+        }
     }
 
     private async Task TransitionAfterTurnAsync(TurnOutcome outcome, DateTimeOffset? quotaResetAtUtc)
@@ -1042,12 +1062,6 @@ public sealed class SessionRuntime : IAgentSession
         return AppendDurableAsync(evt, ct == default ? _disposeCts.Token : ct);
     }
 
-    private void CompleteActiveTurn(SessionTurnCoordinator.ActiveTurnState turn, TurnResult result, Exception? exception)
-    {
-        _watchdogs.DisposeTurnWatchdogs();
-        _turns.CompleteActiveTurn(turn, result, exception);
-    }
-
     private async Task AppendTurnResponseTextAsync(SessionTurnCoordinator.ActiveTurnState turn, string text)
     {
         if (_turns.TryAppendResponseText(turn, text, out int exceededLimit))
@@ -1085,20 +1099,33 @@ public sealed class SessionRuntime : IAgentSession
             }
         }
 
-        if (_turns.ActiveTurn is { } turn)
+        SessionTurnCoordinator.ActiveTurnState? detachedTurn = _turns.ActiveTurn;
+        TurnResult? detachedResult = null;
+        if (detachedTurn is not null)
         {
             _turns.LastTurnOutcome = TurnOutcome.ProcessExit;
-            TurnResult exitResult = _turns.BuildTurnResult(turn, TurnOutcome.ProcessExit, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
-            CompleteActiveTurn(turn, exitResult, exception: null);
+            detachedResult = _turns.BuildTurnResult(detachedTurn, TurnOutcome.ProcessExit, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
+            _watchdogs.DisposeTurnWatchdogs();
+            _turns.DetachActiveTurnAndCompleteStream(detachedTurn, detachedResult, exception: null);
         }
 
-        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
+        try
         {
-            string? redactedDetail = string.IsNullOrEmpty(cmd.ExitInfo.StderrTail)
-                ? null
-                : SecretRedactor.Redact(cmd.ExitInfo.StderrTail);
-            await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "exit", detail: redactedDetail)
-                .ConfigureAwait(false);
+            if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
+            {
+                string? redactedDetail = string.IsNullOrEmpty(cmd.ExitInfo.StderrTail)
+                    ? null
+                    : SecretRedactor.Redact(cmd.ExitInfo.StderrTail);
+                await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "exit", detail: redactedDetail)
+                    .ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (detachedTurn is not null && detachedResult is not null)
+            {
+                SessionTurnCoordinator.SignalTurnCompletion(detachedTurn, detachedResult, exception: null);
+            }
         }
     }
 
@@ -1874,20 +1901,35 @@ public sealed class SessionRuntime : IAgentSession
             .ConfigureAwait(false);
         await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
 
-        if (_turns.ActiveTurn is { } turn)
+        SessionTurnCoordinator.ActiveTurnState? detachedTurn = _turns.ActiveTurn;
+        TurnResult? detachedResult = null;
+        TimeoutException? timeoutEx = null;
+        if (detachedTurn is not null)
         {
             _turns.LastTurnOutcome = TurnOutcome.Error;
-            _turns.RecordTurnOperationDuration(turn, TurnOutcome.Error);
-            TurnResult errorResult = _turns.BuildTurnResult(turn, TurnOutcome.Error, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
-            CompleteActiveTurn(turn, errorResult, new TimeoutException(message));
+            _turns.RecordTurnOperationDuration(detachedTurn, TurnOutcome.Error);
+            detachedResult = _turns.BuildTurnResult(detachedTurn, TurnOutcome.Error, structuredOutputJson: null, CurrentSnapshot.PendingInteractions);
+            timeoutEx = new TimeoutException(message);
+            _watchdogs.DisposeTurnWatchdogs();
+            _turns.DetachActiveTurnAndCompleteStream(detachedTurn, detachedResult, timeoutEx);
         }
 
-        if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
+        try
         {
-            await AppendStateEventAsync(
-                SessionState.AsleepIdle,
-                sleepReason: reasonTag,
-                detail: SecretRedactor.Redact(message)).ConfigureAwait(false);
+            if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
+            {
+                await AppendStateEventAsync(
+                    SessionState.AsleepIdle,
+                    sleepReason: reasonTag,
+                    detail: SecretRedactor.Redact(message)).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (detachedTurn is not null && detachedResult is not null)
+            {
+                SessionTurnCoordinator.SignalTurnCompletion(detachedTurn, detachedResult, timeoutEx);
+            }
         }
     }
 

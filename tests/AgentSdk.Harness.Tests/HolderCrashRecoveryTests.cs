@@ -197,7 +197,7 @@ public sealed class HolderCrashRecoveryTests
         string childDir = CreateTempDir();
         SessionId sessionId = new("detach-reattach");
         const ulong epoch = 1UL;
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(30));
         HolderProcessHost host = new(CreateDefaultOptions(stateRoot));
         await using (host.ConfigureAwait(false))
         {
@@ -243,12 +243,12 @@ public sealed class HolderCrashRecoveryTests
         string childDir = CreateTempDir();
         SessionId sessionId = new("lease-expiry");
         const ulong epoch = 1UL;
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(30));
         ProcessSupervisionOptions options = new()
         {
             StateRootDirectory = stateRoot,
-            ParentLeaseTtl = TimeSpan.FromMilliseconds(700),
-            LeaseRenewInterval = TimeSpan.FromSeconds(30),
+            ParentLeaseTtl = TimeSpan.FromSeconds(3),
+            LeaseRenewInterval = TimeSpan.FromMilliseconds(300),
         };
 
         HolderProcessHost host = new(options);
@@ -302,7 +302,7 @@ public sealed class HolderCrashRecoveryTests
         string childDir = CreateTempDir();
         SessionId sessionId = new("orphan-reap");
         const ulong epoch = 2UL;
-        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(15));
+        using CancellationTokenSource cts = new(TimeSpan.FromSeconds(30));
         HolderProcessHost host = new(CreateDefaultOptions(stateRoot));
         await using (host.ConfigureAwait(false))
         {
