@@ -39,6 +39,26 @@ jobs:
           cache: true
           cache-dependency-path: Directory.Packages.props
 
+      - name: Install nats-server (Unix)
+        shell: bash
+        run: |
+          set -euo pipefail
+          NATS_VERSION="v2.15.1"
+          OS_NAME="$(uname -s | tr '[:upper:]' '[:lower:]')"
+          ARCH_RAW="$(uname -m)"
+          case "$ARCH_RAW" in
+            x86_64|amd64) ARCH="amd64" ;;
+            arm64|aarch64) ARCH="arm64" ;;
+            *) echo "Unsupported architecture: $ARCH_RAW" >&2; exit 1 ;;
+          esac
+          PKG="nats-server-${NATS_VERSION}-${OS_NAME}-${ARCH}"
+          DEST="${RUNNER_TEMP}/nats-server"
+          mkdir -p "$DEST"
+          curl -fsSL "https://github.com/nats-io/nats-server/releases/download/${NATS_VERSION}/${PKG}.tar.gz" -o "${DEST}/${PKG}.tar.gz"
+          tar -xzf "${DEST}/${PKG}.tar.gz" -C "$DEST"
+          echo "${DEST}/${PKG}" >> "$GITHUB_PATH"
+          "${DEST}/${PKG}/nats-server" --version
+
       - name: Verify OSS hygiene and markdown links
         run: ./scripts/verify-oss-hygiene.sh
 
@@ -49,7 +69,7 @@ jobs:
         run: dotnet build AgentSDK.slnx --configuration Release
 
       - name: Run tests (Microsoft.Testing.Platform)
-        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build
+        run: dotnet test --solution AgentSDK.slnx --configuration Release --no-build -- --timeout 5m
 
       - name: Pack NuGet packages and validate API compatibility
         run: dotnet pack AgentSDK.slnx --configuration Release --no-build
@@ -98,13 +118,29 @@ jobs:
             release-packages/*.nupkg
             release-packages/*.snupkg
 
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
       - name: Push packages to GitHub Packages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          dotnet nuget push release-packages/*.nupkg \
-            --api-key "${{ secrets.GITHUB_TOKEN }}" \
-            --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
-            --no-symbols \
-            --skip-duplicate
+          set -euo pipefail
+          dotnet nuget add source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
+            --name github \
+            --username "${{ github.actor }}" \
+            --password "${GITHUB_TOKEN}" \
+            --store-password-in-clear-text
+          for pkg in release-packages/*.nupkg; do
+            echo "Pushing ${pkg}..."
+            dotnet nuget push "${pkg}" \
+              --source github \
+              --api-key "${GITHUB_TOKEN}" \
+              --no-symbols \
+              --skip-duplicate
+          done
 
   create-github-release:
     name: Create GitHub Release
@@ -124,7 +160,9 @@ jobs:
       - name: Create GitHub Release with package artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
+          set -euo pipefail
           PRERELEASE_FLAG=""
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
             PRERELEASE_FLAG="--prerelease"
@@ -132,5 +170,7 @@ jobs:
           gh release create "${GITHUB_REF_NAME}" \
             release-packages/*.nupkg \
             release-packages/*.snupkg \
+            --repo "${{ github.repository }}" \
+            --title "${GITHUB_REF_NAME}" \
             --generate-notes \
             ${PRERELEASE_FLAG}
