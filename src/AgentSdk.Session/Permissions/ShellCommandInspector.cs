@@ -13,7 +13,7 @@ internal sealed partial class ShellCommandInspector
 {
     private const int MaxShellInspectionDepth = 8;
 
-    private static readonly TimeSpan RegexTimeout = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(1);
 
     private static readonly FrozenSet<string> MutatingSingleCommands = FrozenSet.ToFrozenSet(
         [
@@ -439,13 +439,13 @@ internal sealed partial class ShellCommandInspector
     [GeneratedRegex(
         @"\b(?:open|write|writeFile|writeFileSync|appendFile|appendFileSync|unlink|unlinkSync|remove|rmSync|rmdir|rmdirSync|mkdir|mkdirSync|rename|renameSync|chmod|chown|system|popen|exec|execSync|execFile|spawn|spawnSync|subprocess|shutil)\b",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.ExplicitCapture,
-        matchTimeoutMilliseconds: 200)]
+        matchTimeoutMilliseconds: 1000)]
     private static partial Regex CodeInterpreterMutationRegex();
 
     [GeneratedRegex(
         @"(?:^|[\s'""=:/\\])(?:docker|podman|containerd)\.sock(?:$|[\s'""/:;&|<>),])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking | RegexOptions.ExplicitCapture,
-        matchTimeoutMilliseconds: 200)]
+        matchTimeoutMilliseconds: 1000)]
     private static partial Regex ContainerRuntimeSocketRegex();
 
     private enum QuoteTransition
