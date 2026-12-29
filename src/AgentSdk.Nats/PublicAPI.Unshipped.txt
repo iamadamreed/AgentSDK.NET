@@ -962,6 +962,10 @@ AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowAccountSwitchOnResume.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.get -> bool
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AllowPreOutputAccountFailover.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AutonomousTurnGraceWindow.get -> System.TimeSpan?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.AutonomousTurnGraceWindow.init -> void
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.BackgroundTaskHoldTimeout.get -> System.TimeSpan?
+AgentSdk.Nats.Serialization.NatsSessionCreateRequest.BackgroundTaskHoldTimeout.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.get -> string?
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.ClientId.init -> void
 AgentSdk.Nats.Serialization.NatsSessionCreateRequest.Depth.get -> int
@@ -1510,6 +1514,9 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutServerId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutRequestClaims.AuthCalloutServerId>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutUserBody.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutUserClaims.AuthCalloutUserBody>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.AuthCalloutUserClaims.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Security.AuthCalloutUserClaims>
+~AgentSdk.Nats.Serialization.NatsJsonContext.BackgroundTaskInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.BackgroundTaskInfo>
+~AgentSdk.Nats.Serialization.NatsJsonContext.BackgroundTasksChangedEvent.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.BackgroundTasksChangedEvent>
+~AgentSdk.Nats.Serialization.NatsJsonContext.BackgroundTaskStatus.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.BackgroundTaskStatus>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.Boolean.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<bool>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.BudgetSpec.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Capabilities.Agents.BudgetSpec>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.ByteArray.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<byte[]>
@@ -1522,11 +1529,13 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.GovernanceRunState.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.WorkQueue.Governance.GovernanceRunState>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.HumanQuestionOption.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Mcp.HumanQuestionOption>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryAgentProviderIdString.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<AgentSdk.Abstractions.Identifiers.AgentProviderId, string>>
+~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryStringBackgroundTaskInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<string, AgentSdk.Abstractions.Events.BackgroundTaskInfo>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryStringInt32.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<string, int>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryStringMcpToolFilter.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<string, AgentSdk.Capabilities.Mcp.McpToolFilter>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryStringPendingInteraction.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<string, AgentSdk.Abstractions.Sessions.PendingInteraction>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyDictionaryStringString.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyDictionary<string, string>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyListAgentProviderId.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Identifiers.AgentProviderId>>
+~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyListBackgroundTaskInfo.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<AgentSdk.Abstractions.Events.BackgroundTaskInfo>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyListCredentialRef.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Mcp.CredentialRef>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyListHumanQuestionOption.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<AgentSdk.Mcp.HumanQuestionOption>>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.IReadOnlyListInstalledToolchain.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<System.Collections.Generic.IReadOnlyList<AgentSdk.Capabilities.Tools.InstalledToolchain>>
@@ -1614,6 +1623,7 @@ static readonly AgentSdk.Nats.Security.NatsScopedUserIssuer.MinLifetime -> Syste
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TopologyHealthReport.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Nats.Registries.TopologyHealthReport>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnDiagnostics.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnDiagnostics>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnOutcome.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnOutcome>
+~AgentSdk.Nats.Serialization.NatsJsonContext.TurnOrigin.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Events.TurnOrigin>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnResult.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnResult>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.TurnUsage.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<AgentSdk.Abstractions.Sessions.TurnUsage>
 ~AgentSdk.Nats.Serialization.NatsJsonContext.UInt64.get -> System.Text.Json.Serialization.Metadata.JsonTypeInfo<ulong>

@@ -67,6 +67,34 @@ enum ProcessExitReasonProto {
   PROCESS_EXIT_REASON_PROTO_OUTPUT_LIMIT_EXCEEDED = 10;
 }
 
+enum TurnOriginProto {
+  TURN_ORIGIN_PROTO_USER = 0;
+  TURN_ORIGIN_PROTO_AUTONOMOUS = 1;
+}
+
+enum BackgroundTaskStatusProto {
+  BACKGROUND_TASK_STATUS_PROTO_UNSPECIFIED = 0;
+  BACKGROUND_TASK_STATUS_PROTO_RUNNING = 1;
+  BACKGROUND_TASK_STATUS_PROTO_COMPLETED = 2;
+  BACKGROUND_TASK_STATUS_PROTO_FAILED = 3;
+  BACKGROUND_TASK_STATUS_PROTO_STOPPED = 4;
+}
+
+message BackgroundTaskInfoProto {
+  string task_id = 1;
+  BackgroundTaskStatusProto status = 2;
+  optional string kind = 3;
+  optional string description = 4;
+  optional string tool_use_id = 5;
+  TimestampOffsetProto started_at_utc = 6;
+  TimestampOffsetProto completed_at_utc = 7;
+  optional string summary = 8;
+}
+
+message BackgroundTasksChangedPayloadProto {
+  repeated BackgroundTaskInfoProto active_tasks = 1;
+}
+
 message AgentEventEnvelopeProto {
   string session_id = 1;
   uint64 sequence = 2;
@@ -92,6 +120,7 @@ message AgentEventEnvelopeProto {
     NoticePayloadProto notice = 20;
     FlowControlPayloadProto flow_control = 21;
     UnknownEventPayloadProto unknown_event = 22;
+    BackgroundTasksChangedPayloadProto background_tasks_changed = 23;
   }
 }
 
@@ -132,6 +161,7 @@ message TurnPayloadProto {
   optional int64 duration_api_ms = 12;
   TurnDiagnosticsProto diagnostics = 20;
   optional string model = 21;
+  TurnOriginProto origin = 22;
 }
 
 message TranscriptItemPayloadProto {
@@ -269,6 +299,7 @@ message TurnResultProto {
   optional int64 duration_api_ms = 14;
   TurnDiagnosticsProto diagnostics = 22;
   optional string model = 23;
+  TurnOriginProto origin = 24;
 }
 
 message SessionSnapshotProto {
@@ -302,6 +333,12 @@ message SessionSnapshotProto {
   ProcessIdentityProto active_process = 28;
   uint64 last_processed_source_line = 29;
   int32 consecutive_process_failures = 30;
+  map<string, BackgroundTaskInfoProto> active_background_tasks = 31;
+  int32 completed_autonomous_turns = 32;
+  uint64 total_cache_write_5m_tokens = 33;
+  uint64 total_cache_write_1h_tokens = 34;
+  optional string last_cumulative_process_cost_usd = 35;
+  int32 unknown_event_count = 36;
 }
 
 message SessionSummaryProto {

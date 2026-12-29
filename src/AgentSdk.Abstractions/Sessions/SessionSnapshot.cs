@@ -48,8 +48,11 @@ public sealed record SessionSnapshot
     /// <summary>Gets the currently executing turn identifier, if any.</summary>
     public string? ActiveTurnId { get; init; }
 
-    /// <summary>Gets the total number of completed turns.</summary>
+    /// <summary>Gets the total number of completed user turns.</summary>
     public int CompletedTurns { get; init; }
+
+    /// <summary>Gets the total number of completed autonomous harness-initiated turns.</summary>
+    public int CompletedAutonomousTurns { get; init; }
 
     /// <summary>Gets cumulative uncached input tokens.</summary>
     public ulong TotalInputTokens { get; init; }
@@ -90,6 +93,10 @@ public sealed record SessionSnapshot
     /// <summary>Gets currently open external interactions.</summary>
     public IReadOnlyDictionary<string, PendingInteraction> PendingInteractions { get; init; }
         = FrozenDictionary<string, PendingInteraction>.Empty;
+
+    /// <summary>Gets currently active in-harness background tasks keyed by task identifier.</summary>
+    public IReadOnlyDictionary<string, BackgroundTaskInfo> ActiveBackgroundTasks { get; init; }
+        = FrozenDictionary<string, BackgroundTaskInfo>.Empty;
 
     /// <summary>Gets idempotency send keys admitted into this session.</summary>
     [JsonConverter(typeof(ReadOnlySetStringJsonConverter))]

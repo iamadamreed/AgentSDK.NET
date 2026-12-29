@@ -361,6 +361,56 @@ public sealed class MutationAndCoverageGapTests
     }
 
     [Test]
+    public async Task ExecutableResolver_ExplicitPath_NeverFallsBack_And_PrefersRealBinaryOverHomeShim()
+    {
+        string tempDir = Path.Combine(Path.GetTempPath(), $"agentsdk-exec-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        try
+        {
+            string shimDir = Path.Combine(tempDir, "shim-bin");
+            string realDir = Path.Combine(tempDir, "real-bin");
+            Directory.CreateDirectory(shimDir);
+            Directory.CreateDirectory(realDir);
+
+            string exeName = OperatingSystem.IsWindows() ? "tool.exe" : "tool";
+            string realPath = Path.Combine(realDir, exeName);
+            await File.WriteAllTextAsync(realPath, "binary-stub").ConfigureAwait(false);
+            if (!OperatingSystem.IsWindows())
+            {
+                File.SetUnixFileMode(
+                    realPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+
+            string missingRooted = Path.Combine(tempDir, "does-not-exist", exeName);
+            CliNotFoundException? explicitMissing = CaptureSync<CliNotFoundException>(
+                () => ExecutableResolver.Resolve(AgentProviderId.Claude, missingRooted, [realPath], searchPath: realDir));
+            await Assert.That(explicitMissing).IsNotNull();
+
+            if (!OperatingSystem.IsWindows())
+            {
+                string shimPath = Path.Combine(shimDir, exeName);
+                await File.WriteAllTextAsync(shimPath, "#!/bin/bash\nexec \"$HOME/.local/bin/tool\" \"$@\"\n").ConfigureAwait(false);
+                File.SetUnixFileMode(
+                    shimPath,
+                    UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+
+                string searchPath = string.Concat(shimDir, Path.PathSeparator, realDir);
+                string resolved = ExecutableResolver.Resolve(AgentProviderId.Claude, exeName, candidatePaths: null, searchPath: searchPath);
+                await Assert.That(resolved).IsEqualTo(Path.GetFullPath(realPath));
+
+                // When only the shim exists on PATH, fall back to the shim instead of throwing.
+                string resolvedFallback = ExecutableResolver.Resolve(AgentProviderId.Claude, exeName, candidatePaths: null, searchPath: shimDir);
+                await Assert.That(resolvedFallback).IsEqualTo(Path.GetFullPath(shimPath));
+            }
+        }
+        finally
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Test]
     public async Task AcpBase_MapCanonicalToolKind_Covers_All_Branches()
     {
         using TestAcpHarness harness = await TestAcpHarness.CreateAsync(CreateSpec("acp-tools")).ConfigureAwait(false);

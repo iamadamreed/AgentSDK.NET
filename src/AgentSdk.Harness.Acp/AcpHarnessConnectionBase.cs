@@ -94,9 +94,11 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private ulong _thinkingByteOffset;
     private bool _turnYielded;
     private bool _turnCancelled;
+    private bool _isAutonomousTurnActive;
     private bool _assistantOutputTruncated;
     private bool _thinkingOutputTruncated;
     private long _turnCounter;
+    private long _autonomousTurnCounter;
     private long _permissionCounter;
     private int _closed;
     private int _disposed;
@@ -141,7 +143,32 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     public string VendorSessionId => _vendorSessionId;
 
     /// <inheritdoc />
-    public bool IsQuiet => _activePromptTask is null && _pendingPrompts.Count == 0;
+    public bool IsQuiet =>
+        _activePromptTask is null
+        && !(_isAutonomousTurnActive && SupportsAutonomousTurnBoundaries)
+        && _pendingPrompts.Count == 0
+        && !HasActiveBackgroundWork;
+
+    /// <summary>Gets a value indicating whether provider-tracked background work is currently active.</summary>
+    protected virtual bool HasActiveBackgroundWork => false;
+
+    /// <summary>
+    /// Gets a value indicating whether unsolicited turn-content updates open and track autonomous turn boundaries
+    /// when no user prompt is active.
+    /// </summary>
+    protected virtual bool SupportsAutonomousTurnBoundaries => false;
+
+    /// <summary>Gets a value indicating whether a caller-initiated prompt request is currently in flight.</summary>
+    protected bool HasActiveUserPrompt => _activePromptTask is not null;
+
+    /// <summary>Gets a value indicating whether an autonomous turn is currently active.</summary>
+    protected bool HasActiveAutonomousTurn => _isAutonomousTurnActive;
+
+    /// <summary>Gets a value indicating whether the session-open handshake has completed.</summary>
+    protected bool HasOpenedSession => _hasOpenedSession;
+
+    /// <summary>Gets the identifier of the currently active user or autonomous turn, if any.</summary>
+    protected string? ActiveTurnId => _activeTurnId;
 
     /// <summary>Gets the session start specification.</summary>
     protected HarnessStartSpec Spec => _spec;
@@ -224,6 +251,14 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             await HandlePromptCompletedAsync(promptTask, lineNumber, readAtUtc, events).ConfigureAwait(false);
         }
 
+        if (_phase == ConnectionPhase.Ready
+            && _activePromptTask is null
+            && !(_isAutonomousTurnActive && SupportsAutonomousTurnBoundaries)
+            && _pendingPrompts.Count > 0)
+        {
+            FlushNextQueuedPrompt();
+        }
+
         return events ?? (IReadOnlyList<AgentEvent>)[];
     }
 
@@ -235,7 +270,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         List<AgentEvent> events = [];
         DateTimeOffset now = _timeProvider.GetUtcNow();
 
-        bool hadActiveTurn = _activePromptTask is not null && !string.IsNullOrEmpty(_activeTurnId);
+        bool hadActiveUserTurn = _activePromptTask is not null && !string.IsNullOrEmpty(_activeTurnId);
+        bool hadActiveAutonomousTurn = !hadActiveUserTurn && _isAutonomousTurnActive && !string.IsNullOrEmpty(_activeTurnId);
+        bool hadActiveTurn = hadActiveUserTurn || hadActiveAutonomousTurn;
+        TurnOrigin activeTurnOrigin = hadActiveAutonomousTurn ? TurnOrigin.Autonomous : TurnOrigin.User;
         string? turnId = _activeTurnId;
         string? promptKey = _activePromptKey;
         DateTimeOffset turnStartedAtUtc = _turnStartedAtUtc;
@@ -243,9 +281,11 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         _phase = ConnectionPhase.Closed;
         _activePromptTask = null;
+        _isAutonomousTurnActive = false;
         _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
         _toolNamesByCallId.Clear();
+        OnConnectionClosed();
         if (Volatile.Read(ref _disposed) == 0)
         {
             try
@@ -262,7 +302,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         if (hadActiveTurn && turnId is not null)
         {
-            EmitProcessExitTurnEvent(events, now, turnId, promptKey, turnStartedAtUtc, wasCancelled, exitInfo.Reason);
+            EmitProcessExitTurnEvent(events, now, turnId, promptKey, turnStartedAtUtc, wasCancelled, exitInfo.Reason, activeTurnOrigin);
             ClearTurnState();
         }
 
@@ -292,7 +332,8 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         string? promptKey,
         DateTimeOffset turnStartedAtUtc,
         bool wasCancelled,
-        ProcessExitReason reason)
+        ProcessExitReason reason,
+        TurnOrigin origin)
     {
         EmitFinalizedTurnItems(events, _lastLineNumber, now);
         events.Add(new TurnEvent
@@ -311,6 +352,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             StopReason = reason.ToString(),
             DurationMs = ComputeDurationMs(turnStartedAtUtc, now),
             Model = !string.IsNullOrWhiteSpace(_spec.Model) ? _spec.Model : null,
+            Origin = origin,
         });
     }
 
@@ -325,7 +367,9 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             throw new InvalidOperationException("Cannot send a prompt on a closed or failed ACP connection.");
         }
 
-        if (_phase != ConnectionPhase.Ready || _activePromptTask is not null)
+        if (_phase != ConnectionPhase.Ready
+            || _activePromptTask is not null
+            || (_isAutonomousTurnActive && SupportsAutonomousTurnBoundaries))
         {
             if (_pendingPrompts.Count >= MaxQueuedPrompts)
             {
@@ -437,9 +481,84 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         _pendingConfigTasks.Clear();
         _pendingPrompts.Clear();
         _toolNamesByCallId.Clear();
+        OnConnectionClosed();
         DisposeHandshakeTimeout();
         _rpc.Dispose();
         _connectionCts.Dispose();
+    }
+
+    /// <summary>
+    /// Invoked when the connection closes, exits, or is disposed so subclasses can release tracked state.
+    /// </summary>
+    protected virtual void OnConnectionClosed()
+    {
+    }
+
+    /// <summary>
+    /// Finalizes the active (or implicitly opened) autonomous turn and emits its terminal <see cref="TurnEvent"/>.
+    /// </summary>
+    /// <param name="lineNumber">The 1-based stdout line number.</param>
+    /// <param name="readAtUtc">UTC timestamp when the line was read.</param>
+    /// <param name="events">Output event collection.</param>
+    /// <param name="stopReason">Optional provider stop reason.</param>
+    /// <param name="usageContainer">Optional JSON element carrying usage or turn metrics.</param>
+    /// <param name="elapsedMs">Optional provider-reported elapsed duration in milliseconds.</param>
+    /// <param name="errorMessage">Optional error message reported for the autonomous turn.</param>
+    /// <param name="errorKind">Optional error kind or code reported for the autonomous turn.</param>
+    protected void CompleteAutonomousTurn(
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        IList<AgentEvent> events,
+        string? stopReason = null,
+        JsonElement usageContainer = default,
+        long? elapsedMs = null,
+        string? errorMessage = null,
+        string? errorKind = null)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+
+        if (_activePromptTask is not null)
+        {
+            return;
+        }
+
+        string turnId = _isAutonomousTurnActive && !string.IsNullOrEmpty(_activeTurnId)
+            ? _activeTurnId
+            : EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
+        long durationMs = elapsedMs is >= 0 ? elapsedMs.Value : ComputeDurationMs(_turnStartedAtUtc, readAtUtc);
+        bool wasYielded = _turnYielded;
+        bool wasCancelled = _turnCancelled;
+
+        EmitFinalizedTurnItems(events, lineNumber, readAtUtc);
+
+        (int? numTurns, long? durationApiMs) = ExtractAutonomousUsage(usageContainer, turnId, lineNumber, readAtUtc, events);
+        TurnOutcome outcome = MapAutonomousStopOutcome(stopReason, wasYielded, wasCancelled, errorMessage, errorKind);
+        string resolvedStopReason = ResolveAutonomousStopReason(stopReason, errorKind, outcome, wasYielded, wasCancelled);
+        IReadOnlyList<string> errors = string.IsNullOrWhiteSpace(errorMessage) ? [] : [errorMessage];
+
+        events.Add(new TurnEvent
+        {
+            SessionId = _spec.SessionId,
+            JournalEpoch = DefaultJournalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = _timeProvider.GetUtcNow(),
+            EventId = NextEventId(lineNumber, events.Count),
+            TurnId = turnId,
+            IsCompleted = true,
+            PromptKey = null,
+            Outcome = outcome,
+            StopReason = resolvedStopReason,
+            DurationMs = durationMs,
+            Errors = errors,
+            Model = !string.IsNullOrWhiteSpace(_spec.Model) ? _spec.Model : null,
+            NumTurns = numTurns,
+            DurationApiMs = durationApiMs,
+            Origin = TurnOrigin.Autonomous,
+        });
+
+        ClearTurnState();
     }
 
     /// <summary>
@@ -690,12 +809,18 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             return ValueTask.CompletedTask;
         }
 
+        bool isForeignSession = IsForeignSession(parameters);
         if (string.Equals(method, "session/update", StringComparison.Ordinal))
         {
+            if (isForeignSession)
+            {
+                return ValueTask.CompletedTask;
+            }
+
             HandleSessionUpdate(parameters, _activeSourceLine, _activeReadAtUtc, _lazyNotificationEvents);
         }
 
-        if (!HasUsageEvent(_lazyNotificationEvents))
+        if (!isForeignSession && !HasUsageEvent(_lazyNotificationEvents))
         {
             string turnId = _activeTurnId ?? "turn-0";
             if (TryExtractNotificationMetaUsage(parameters, turnId, _activeSourceLine, _activeReadAtUtc, _lazyNotificationEvents.Count, out UsageObservedEvent? usage))
@@ -1037,6 +1162,155 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         return TurnOutcome.Success;
     }
 
+    private (int? NumTurns, long? DurationApiMs) ExtractAutonomousUsage(
+        JsonElement usageContainer,
+        string turnId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        IList<AgentEvent> events)
+    {
+        if (usageContainer.ValueKind != JsonValueKind.Object)
+        {
+            return (null, null);
+        }
+
+        if (!HasUsageEvent(events)
+            && TryExtractUsage(usageContainer, turnId, isTurnTotal: true, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage))
+        {
+            events.Add(usage!);
+        }
+
+        return ExtractTurnMetrics(usageContainer);
+    }
+
+    private static TurnOutcome MapAutonomousStopOutcome(
+        string? stopReason,
+        bool wasYielded,
+        bool wasCancelled,
+        string? errorMessage,
+        string? errorKind)
+    {
+        if (wasYielded)
+        {
+            return TurnOutcome.Yielded;
+        }
+
+        if (wasCancelled
+            || string.Equals(stopReason, "cancelled", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(stopReason, "interrupted", StringComparison.OrdinalIgnoreCase))
+        {
+            return TurnOutcome.Interrupted;
+        }
+
+        if (IsQuotaErrorText(errorKind)
+            || IsQuotaErrorText(errorMessage)
+            || string.Equals(stopReason, "quota_limit", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(stopReason, "rate_limit", StringComparison.OrdinalIgnoreCase))
+        {
+            return TurnOutcome.QuotaLimit;
+        }
+
+        if (!string.IsNullOrWhiteSpace(errorMessage)
+            || !string.IsNullOrWhiteSpace(errorKind)
+            || string.Equals(stopReason, "error", StringComparison.OrdinalIgnoreCase))
+        {
+            return TurnOutcome.Error;
+        }
+
+        return MapPromptStopOutcome(stopReason, wasYielded: false, wasCancelled: false);
+    }
+
+    private static string ResolveAutonomousStopReason(
+        string? stopReason,
+        string? errorKind,
+        TurnOutcome outcome,
+        bool wasYielded,
+        bool wasCancelled)
+    {
+        if (!string.IsNullOrWhiteSpace(stopReason))
+        {
+            return stopReason;
+        }
+
+        if (!string.IsNullOrWhiteSpace(errorKind))
+        {
+            return errorKind;
+        }
+
+        if (wasYielded)
+        {
+            return "yield";
+        }
+
+        if (wasCancelled)
+        {
+            return "cancelled";
+        }
+
+        return outcome == TurnOutcome.Error ? "error" : "end_turn";
+    }
+
+    private static bool IsQuotaErrorText(string? text) =>
+        !string.IsNullOrWhiteSpace(text)
+        && (text.Contains("quota", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("rate limit", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("rate_limit", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("429", StringComparison.Ordinal)
+            || text.Contains("resource exhausted", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("resource_exhausted", StringComparison.OrdinalIgnoreCase));
+
+    private bool IsForeignSession(JsonElement parameters) =>
+        _hasOpenedSession
+        && !string.IsNullOrWhiteSpace(_vendorSessionId)
+        && parameters.ValueKind == JsonValueKind.Object
+        && AcpProtocolCodec.GetString(parameters, "sessionId"u8) is { Length: > 0 } frameSessionId
+        && !string.Equals(frameSessionId, _vendorSessionId, StringComparison.Ordinal);
+
+    private string EnsureAutonomousTurnStarted(ulong lineNumber, DateTimeOffset readAtUtc, IList<AgentEvent> events)
+    {
+        if (_activePromptTask is not null
+            || _isAutonomousTurnActive
+            || _phase != ConnectionPhase.Ready
+            || !SupportsAutonomousTurnBoundaries)
+        {
+            return _activeTurnId ?? "turn-0";
+        }
+
+        long seq = Interlocked.Increment(ref _autonomousTurnCounter);
+        string turnId = string.Create(CultureInfo.InvariantCulture, $"auto-turn-{seq}");
+        _isAutonomousTurnActive = true;
+        _activeTurnId = turnId;
+        _activeAssistantItemId = string.Concat(turnId, ":assistant");
+        _activeThinkingItemId = string.Concat(turnId, ":thinking");
+        _activePromptKey = null;
+        _turnStartedAtUtc = readAtUtc;
+        _assistantTextBuilder.Clear();
+        _thinkingTextBuilder.Clear();
+        _assistantByteOffset = 0;
+        _thinkingByteOffset = 0;
+        _turnYielded = false;
+        _turnCancelled = false;
+        _assistantOutputTruncated = false;
+        _thinkingOutputTruncated = false;
+
+        events.Add(new TurnEvent
+        {
+            SessionId = _spec.SessionId,
+            JournalEpoch = DefaultJournalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = _timeProvider.GetUtcNow(),
+            EventId = NextEventId(lineNumber, events.Count),
+            TurnId = turnId,
+            IsCompleted = false,
+            PromptKey = null,
+            Origin = TurnOrigin.Autonomous,
+        });
+
+        return turnId;
+    }
+
     private void HandleSessionUpdate(
         JsonElement parameters,
         ulong lineNumber,
@@ -1044,6 +1318,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
         IList<AgentEvent> events)
     {
         if (parameters.ValueKind != JsonValueKind.Object
+            || IsForeignSession(parameters)
             || !parameters.TryGetProperty("update"u8, out JsonElement update)
             || update.ValueKind != JsonValueKind.Object)
         {
@@ -1058,23 +1333,27 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
         if (updateTypeElement.ValueEquals("agent_message_chunk"u8))
         {
+            EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
             EmitMessageChunk(update, lineNumber, readAtUtc, events);
         }
         else if (updateTypeElement.ValueEquals("agent_thought_chunk"u8))
         {
+            EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
             EmitThoughtChunk(update, lineNumber, readAtUtc, events);
         }
         else if (updateTypeElement.ValueEquals("tool_call"u8))
         {
+            EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
             EmitToolCall(update, lineNumber, readAtUtc, events);
         }
         else if (updateTypeElement.ValueEquals("tool_call_update"u8))
         {
+            EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
             EmitToolCallUpdate(update, lineNumber, readAtUtc, events);
         }
         else if (updateTypeElement.ValueEquals("usage_update"u8))
         {
-            string turnId = _activeTurnId ?? "turn-0";
+            string turnId = EnsureAutonomousTurnStarted(lineNumber, readAtUtc, events);
             if (TryExtractUsage(update, turnId, isTurnTotal: false, lineNumber, readAtUtc, events.Count, out UsageObservedEvent? usage))
             {
                 events.Add(usage!);
@@ -1307,7 +1586,10 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
 
     private void FlushNextQueuedPrompt()
     {
-        if (_phase != ConnectionPhase.Ready || _activePromptTask is not null || _pendingPrompts.Count == 0)
+        if (_phase != ConnectionPhase.Ready
+            || _activePromptTask is not null
+            || (_isAutonomousTurnActive && SupportsAutonomousTurnBoundaries)
+            || _pendingPrompts.Count == 0)
         {
             return;
         }
@@ -1323,6 +1605,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             ? string.Create(CultureInfo.InvariantCulture, $"turn-{turnSeq}")
             : sendKey;
 
+        _isAutonomousTurnActive = false;
         _activeTurnId = turnId;
         _activeAssistantItemId = string.Concat(turnId, ":assistant");
         _activeThinkingItemId = string.Concat(turnId, ":thinking");
@@ -1355,7 +1638,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
             TaskScheduler.Default);
     }
 
-    private void EmitFinalizedTurnItems(List<AgentEvent> events, ulong lineNumber, DateTimeOffset readAtUtc)
+    private void EmitFinalizedTurnItems(IList<AgentEvent> events, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         DateTimeOffset now = _timeProvider.GetUtcNow();
         if (_thinkingTextBuilder.Length > 0)
@@ -1424,6 +1707,7 @@ public abstract class AcpHarnessConnectionBase : IHarnessConnection, IDisposable
     private void ClearTurnState()
     {
         _activePromptTask = null;
+        _isAutonomousTurnActive = false;
         _activeTurnId = null;
         _activeAssistantItemId = DefaultAssistantItemId;
         _activeThinkingItemId = DefaultThinkingItemId;

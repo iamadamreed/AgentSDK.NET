@@ -49,4 +49,7 @@ public sealed record TurnEvent : AgentEvent
 
     /// <summary>Gets optional structured diagnostics and provider metadata attached to this turn.</summary>
     public TurnDiagnostics? Diagnostics { get; init; }
+
+    /// <summary>Gets whether this turn originated from a caller prompt or autonomously from the harness.</summary>
+    public TurnOrigin Origin { get; init; } = TurnOrigin.User;
 }

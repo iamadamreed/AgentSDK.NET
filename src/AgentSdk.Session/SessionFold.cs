@@ -229,6 +229,7 @@ public static class SessionFold
         {
             SessionStateChangedEvent stateChanged => ApplyStateChanged(state, stateChanged, in meta),
             TurnEvent turn => ApplyTurnEvent(state, turn, in meta),
+            BackgroundTasksChangedEvent bg => ApplyBackgroundTasksChanged(state, bg, in meta),
             UsageObservedEvent usage => ApplyUsage(state, usage, in meta, treatProcessCostAsCumulative),
             QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase) => ApplyQuotaRejected(state, quota, in meta),
             AgentProcessEvent proc => ApplyProcessEvent(state, proc, in meta),
@@ -266,7 +267,43 @@ public static class SessionFold
             LastDetail = evt.Detail ?? state.LastDetail,
             SleepReason = evt.SleepReason,
             WakeAtUtc = evt.WakeAtUtc,
+            ActiveBackgroundTasks = evt.State is SessionState.AsleepIdle or SessionState.Closed
+                ? FrozenDictionary<string, BackgroundTaskInfo>.Empty
+                : state.ActiveBackgroundTasks,
         };
+
+    private static SessionSnapshot ApplyBackgroundTasksChanged(
+        SessionSnapshot state,
+        BackgroundTasksChangedEvent evt,
+        in FoldMetadata meta) =>
+        state with
+        {
+            LastSequence = meta.LastSequence,
+            JournalEpoch = meta.JournalEpoch,
+            WorkerEpoch = meta.WorkerEpoch,
+            AgentEpoch = meta.AgentEpoch,
+            LastCumulativeProcessCostUsd = meta.LastCumulativeProcessCostUsd,
+            LastProcessedSourceLine = meta.LastProcessedSourceLine,
+            UpdatedAtUtc = meta.UpdatedAtUtc,
+            ActiveBackgroundTasks = BuildActiveBackgroundTasks(evt.ActiveTasks),
+        };
+
+    private static FrozenDictionary<string, BackgroundTaskInfo> BuildActiveBackgroundTasks(
+        IReadOnlyList<BackgroundTaskInfo> activeTasks)
+    {
+        if (activeTasks.Count == 0)
+        {
+            return FrozenDictionary<string, BackgroundTaskInfo>.Empty;
+        }
+
+        Dictionary<string, BackgroundTaskInfo> map = new(activeTasks.Count, StringComparer.Ordinal);
+        foreach (BackgroundTaskInfo task in activeTasks)
+        {
+            map[task.TaskId] = task;
+        }
+
+        return map.ToFrozenDictionary(StringComparer.Ordinal);
+    }
 
     private static SessionSnapshot ApplyTurnEvent(SessionSnapshot state, TurnEvent turn, in FoldMetadata meta)
     {
@@ -299,6 +336,7 @@ public static class SessionFold
             state.PendingInteractions.Count > 0,
             turn);
 
+        bool isAutonomous = turn.Origin == TurnOrigin.Autonomous;
         return state with
         {
             LastSequence = meta.LastSequence,
@@ -309,10 +347,14 @@ public static class SessionFold
             LastProcessedSourceLine = meta.LastProcessedSourceLine,
             UpdatedAtUtc = meta.UpdatedAtUtc,
             ActiveTurnId = activeTurnId,
-            CompletedTurns = state.CompletedTurns + 1,
+            CompletedTurns = isAutonomous ? state.CompletedTurns : state.CompletedTurns + 1,
+            CompletedAutonomousTurns = isAutonomous ? state.CompletedAutonomousTurns + 1 : state.CompletedAutonomousTurns,
             State = nextState,
             SleepReason = sleepReason,
             WakeAtUtc = wakeAtUtc,
+            ActiveBackgroundTasks = nextState == SessionState.AsleepIdle
+                ? FrozenDictionary<string, BackgroundTaskInfo>.Empty
+                : state.ActiveBackgroundTasks,
             LastDetail = turn.StopReason ?? state.LastDetail,
         };
     }
@@ -330,6 +372,7 @@ public static class SessionFold
             State = SessionState.AsleepIdle,
             SleepReason = "quota",
             WakeAtUtc = quota.ResetsAtUtc,
+            ActiveBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty,
             LastDetail = quota.LimitingWindow is not null
                 ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
                 : "Quota rejected",
@@ -365,6 +408,7 @@ public static class SessionFold
                 UpdatedAtUtc = meta.UpdatedAtUtc,
                 VendorSessionId = vendorSessionId,
                 ActiveProcess = null,
+                ActiveBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty,
                 ConsecutiveProcessFailures = ComputeExitFailures(state.ConsecutiveProcessFailures, proc.ExitReason),
                 LastDetail = FormatProcessExitedDetail(proc.ExitReason),
             };
@@ -735,6 +779,8 @@ public static class SessionFold
         private decimal? _lastCumulativeProcessCostUsd;
         private double _lastCacheReadRatio;
         private int _completedTurns;
+        private int _completedAutonomousTurns;
+        private IReadOnlyDictionary<string, BackgroundTaskInfo> _activeBackgroundTasks;
         private int _unknownEventCount;
         private string? _lastDetail;
         private DateTimeOffset _updatedAtUtc;
@@ -770,6 +816,8 @@ public static class SessionFold
             _lastCumulativeProcessCostUsd = initial.LastCumulativeProcessCostUsd;
             _lastCacheReadRatio = initial.LastCacheReadRatio;
             _completedTurns = initial.CompletedTurns;
+            _completedAutonomousTurns = initial.CompletedAutonomousTurns;
+            _activeBackgroundTasks = initial.ActiveBackgroundTasks;
             _unknownEventCount = initial.UnknownEventCount;
             _lastDetail = initial.LastDetail;
             _updatedAtUtc = initial.UpdatedAtUtc;
@@ -821,6 +869,8 @@ public static class SessionFold
                     LastCumulativeProcessCostUsd = _lastCumulativeProcessCostUsd,
                     LastCacheReadRatio = _lastCacheReadRatio,
                     CompletedTurns = _completedTurns,
+                    CompletedAutonomousTurns = _completedAutonomousTurns,
+                    ActiveBackgroundTasks = _activeBackgroundTasks,
                     UnknownEventCount = _unknownEventCount,
                     LastDetail = _lastDetail,
                     UpdatedAtUtc = _updatedAtUtc,
@@ -923,47 +973,28 @@ public static class SessionFold
             switch (evt)
             {
                 case SessionStateChangedEvent stateChanged:
-                    _state = stateChanged.State;
-                    _lastDetail = stateChanged.Detail ?? _lastDetail;
-                    _sleepReason = stateChanged.SleepReason;
-                    _wakeAtUtc = stateChanged.WakeAtUtc;
+                    ApplyStateChangedEvent(stateChanged);
                     break;
                 case TurnEvent turn:
                     ApplyTurnEvent(turn);
+                    break;
+                case BackgroundTasksChangedEvent bg:
+                    _activeBackgroundTasks = BuildActiveBackgroundTasks(bg.ActiveTasks);
                     break;
                 case UsageObservedEvent usage:
                     ApplyUsageEvent(usage);
                     break;
                 case QuotaObservedEvent quota when string.Equals(quota.Status, "rejected", StringComparison.OrdinalIgnoreCase):
-                    _state = SessionState.AsleepIdle;
-                    _sleepReason = "quota";
-                    _wakeAtUtc = quota.ResetsAtUtc;
-                    _lastDetail = quota.LimitingWindow is not null
-                        ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
-                        : "Quota rejected";
+                    ApplyQuotaRejectedEvent(quota);
                     break;
                 case AgentProcessEvent proc:
                     ApplyProcessEvent(proc);
                     break;
                 case InteractionRequestedEvent requested:
-                    EnsurePendingInteractions()[requested.InteractionId] = new PendingInteraction(
-                        requested.InteractionId,
-                        requested.Kind,
-                        requested.Title,
-                        requested.PayloadJson,
-                        requested.Options,
-                        _updatedAtUtc);
+                    ApplyInteractionRequestedEvent(requested);
                     break;
                 case InteractionResolvedEvent resolved:
-                    if (_pendingInteractions is not null)
-                    {
-                        _pendingInteractions.Remove(resolved.InteractionId);
-                    }
-                    else if (_initial.PendingInteractions.ContainsKey(resolved.InteractionId))
-                    {
-                        EnsurePendingInteractions().Remove(resolved.InteractionId);
-                    }
-
+                    ApplyInteractionResolvedEvent(resolved);
                     break;
                 case SendAdmittedEvent admitted when !string.IsNullOrEmpty(admitted.SendKey):
                     AddSendKey(admitted.SendKey);
@@ -974,6 +1005,52 @@ public static class SessionFold
                 case UnknownAgentEvent:
                     _unknownEventCount++;
                     break;
+            }
+        }
+
+        private void ApplyStateChangedEvent(SessionStateChangedEvent stateChanged)
+        {
+            _state = stateChanged.State;
+            _lastDetail = stateChanged.Detail ?? _lastDetail;
+            _sleepReason = stateChanged.SleepReason;
+            _wakeAtUtc = stateChanged.WakeAtUtc;
+            if (stateChanged.State is SessionState.AsleepIdle or SessionState.Closed)
+            {
+                _activeBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty;
+            }
+        }
+
+        private void ApplyQuotaRejectedEvent(QuotaObservedEvent quota)
+        {
+            _state = SessionState.AsleepIdle;
+            _sleepReason = "quota";
+            _wakeAtUtc = quota.ResetsAtUtc;
+            _activeBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty;
+            _lastDetail = quota.LimitingWindow is not null
+                ? string.Concat("Quota rejected (", quota.LimitingWindow, ")")
+                : "Quota rejected";
+        }
+
+        private void ApplyInteractionRequestedEvent(InteractionRequestedEvent requested)
+        {
+            EnsurePendingInteractions()[requested.InteractionId] = new PendingInteraction(
+                requested.InteractionId,
+                requested.Kind,
+                requested.Title,
+                requested.PayloadJson,
+                requested.Options,
+                _updatedAtUtc);
+        }
+
+        private void ApplyInteractionResolvedEvent(InteractionResolvedEvent resolved)
+        {
+            if (_pendingInteractions is not null)
+            {
+                _pendingInteractions.Remove(resolved.InteractionId);
+            }
+            else if (_initial.PendingInteractions.ContainsKey(resolved.InteractionId))
+            {
+                EnsurePendingInteractions().Remove(resolved.InteractionId);
             }
         }
 
@@ -1000,7 +1077,20 @@ public static class SessionFold
                 _wakeAtUtc,
                 pendingCount > 0,
                 turn);
-            _completedTurns++;
+            if (_state == SessionState.AsleepIdle)
+            {
+                _activeBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty;
+            }
+
+            if (turn.Origin == TurnOrigin.Autonomous)
+            {
+                _completedAutonomousTurns++;
+            }
+            else
+            {
+                _completedTurns++;
+            }
+
             _lastDetail = turn.StopReason ?? _lastDetail;
         }
 
@@ -1045,6 +1135,7 @@ public static class SessionFold
             else if (string.Equals(proc.Phase, "exited", StringComparison.OrdinalIgnoreCase))
             {
                 _activeProcess = null;
+                _activeBackgroundTasks = FrozenDictionary<string, BackgroundTaskInfo>.Empty;
                 _consecutiveProcessFailures = ComputeExitFailures(_consecutiveProcessFailures, proc.ExitReason);
                 _lastDetail = FormatProcessExitedDetail(proc.ExitReason);
             }

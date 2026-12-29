@@ -1,7 +1,9 @@
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Artifacts;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
+using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Resilience;
 using AgentSdk.Capabilities.Agents;
 using AgentSdk.Capabilities.Materialization;
@@ -81,4 +83,7 @@ public sealed class DirectAgentClientOptions
 
     /// <summary>Gets or sets optional providers supplying per-session named custom MCP servers at session creation.</summary>
     public IReadOnlyList<ISessionMcpServerProvider> CustomMcpServerProviders { get; init; } = [];
+
+    /// <summary>Gets or sets an optional callback invoked for each volatile live-only event emitted by any managed session.</summary>
+    public Action<SessionId, AgentEvent>? OnVolatileEvent { get; init; }
 }

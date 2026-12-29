@@ -124,6 +124,30 @@ public sealed partial class Milestone0GoldenFixtureTests
         await Assert.That(claude["gitStatusClean"]?.GetValue<bool>()).IsTrue();
     }
 
+    [Test]
+    public async Task Claude_Resumed_Budget_And_Cost_State_Fixture_Is_Scrubbed()
+    {
+        string raw = await ReadFixtureAsync("claude-resumed-budget-and-cost-state.golden.json").ConfigureAwait(false);
+        AssertScrubbed(raw);
+        await Assert.That(raw.Contains("/private/tmp/claude-501", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(raw.Contains("credential_expires_at", StringComparison.Ordinal)).IsFalse();
+
+        JsonObject doc = JsonNode.Parse(raw)!.AsObject();
+        await Assert.That(doc["processes"]!.AsArray().Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task Claude_Background_Tasks_And_Autonomous_Turns_Fixture_Is_Scrubbed()
+    {
+        string raw = await ReadFixtureAsync("claude-background-tasks-and-autonomous-turns.golden.json").ConfigureAwait(false);
+        AssertScrubbed(raw);
+        await Assert.That(raw.Contains("/private/tmp/claude-501", StringComparison.Ordinal)).IsFalse();
+        await Assert.That(raw.Contains("credential_expires_at", StringComparison.Ordinal)).IsFalse();
+
+        JsonObject doc = JsonNode.Parse(raw)!.AsObject();
+        await Assert.That(doc["frames"]!.AsArray().Count).IsGreaterThan(0);
+    }
+
     private static async Task<string> ReadFixtureAsync(string fileName)
     {
         string path = Path.Combine(AppContext.BaseDirectory, "Fixtures", fileName);

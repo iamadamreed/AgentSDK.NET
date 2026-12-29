@@ -290,4 +290,141 @@ public sealed class SessionFoldTests
             EstimatedCostUsd = 0.50m, IsTurnTotal = true,
         },
     ];
+
+    [Test]
+    public async Task BackgroundTasks_Replace_And_Clear_On_Terminal_Or_Sleep_Transitions()
+    {
+        SessionSnapshot initial = new()
+        {
+            SessionId = TestSessionId,
+            Provider = AgentProviderId.Claude,
+            State = SessionState.WarmIdle,
+            JournalEpoch = "j1",
+            UpdatedAtUtc = BaseTime,
+        };
+
+        BackgroundTaskInfo taskA = new() { TaskId = "bg-a", Status = BackgroundTaskStatus.Running, Description = "Task A" };
+        BackgroundTaskInfo taskB = new() { TaskId = "bg-b", Status = BackgroundTaskStatus.Running, Description = "Task B" };
+
+        AgentEvent[] replaceEvents =
+        [
+            new BackgroundTasksChangedEvent
+            {
+                SessionId = TestSessionId, Sequence = 1, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "bg-1", ActiveTasks = [taskA, taskB],
+            },
+            new BackgroundTasksChangedEvent
+            {
+                SessionId = TestSessionId, Sequence = 2, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "bg-2", ActiveTasks = [taskB],
+            },
+        ];
+
+        SessionSnapshot afterReplaceApply = replaceEvents.Aggregate(initial, SessionFold.Apply);
+        SessionSnapshot afterReplaceReplay = SessionFold.Replay(initial, replaceEvents);
+
+        await Assert.That(afterReplaceApply.ActiveBackgroundTasks.Count).IsEqualTo(1);
+        await Assert.That(afterReplaceApply.ActiveBackgroundTasks.ContainsKey("bg-a")).IsFalse();
+        await Assert.That(afterReplaceApply.ActiveBackgroundTasks.ContainsKey("bg-b")).IsTrue();
+        await Assert.That(afterReplaceReplay.ActiveBackgroundTasks.Count).IsEqualTo(1);
+        await Assert.That(afterReplaceReplay.ActiveBackgroundTasks.ContainsKey("bg-b")).IsTrue();
+
+        AgentEvent[] clearingEvents = BuildClearingEvents();
+
+        foreach (AgentEvent clr in clearingEvents)
+        {
+            SessionSnapshot byApply = SessionFold.Apply(afterReplaceApply, clr);
+            SessionSnapshot byReplay = SessionFold.Replay(afterReplaceApply, [clr]);
+            await Assert.That(byApply.ActiveBackgroundTasks.Count).IsEqualTo(0);
+            await Assert.That(byReplay.ActiveBackgroundTasks.Count).IsEqualTo(0);
+        }
+    }
+
+    private static AgentEvent[] BuildClearingEvents() =>
+    [
+        new SessionStateChangedEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "clr-idle", State = SessionState.AsleepIdle, SleepReason = "idle",
+        },
+        new SessionStateChangedEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "clr-closed", State = SessionState.Closed,
+        },
+        new QuotaObservedEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "clr-quota", Provider = AgentProviderId.Claude, AccountId = new AccountId("acct-1"), Status = "rejected",
+        },
+        new AgentProcessEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "clr-exit", Phase = "exited", ExitReason = ProcessExitReason.Normal, ExitCode = 0,
+        },
+        new TurnEvent
+        {
+            SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+            EventId = "clr-turn-quota", TurnId = "t-q", IsCompleted = true, Outcome = TurnOutcome.QuotaLimit,
+        },
+    ];
+
+    [Test]
+    public async Task Autonomous_Turns_Increment_CompletedAutonomousTurns_Only_While_Accumulating_Cost_And_Tokens()
+    {
+        SessionSnapshot initial = new()
+        {
+            SessionId = TestSessionId,
+            Provider = AgentProviderId.Claude,
+            State = SessionState.WarmIdle,
+            JournalEpoch = "j1",
+            UpdatedAtUtc = BaseTime,
+        };
+
+        AgentEvent[] events =
+        [
+            new TurnEvent
+            {
+                SessionId = TestSessionId, Sequence = 1, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "u-start", TurnId = "t-user", IsCompleted = false, Origin = TurnOrigin.User,
+            },
+            new UsageObservedEvent
+            {
+                SessionId = TestSessionId, Sequence = 2, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "u-usage", TurnId = "t-user", Model = "m", InputTokens = 100, OutputTokens = 20, EstimatedCostUsd = 0.15m,
+            },
+            new TurnEvent
+            {
+                SessionId = TestSessionId, Sequence = 3, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "u-end", TurnId = "t-user", IsCompleted = true, Outcome = TurnOutcome.Success, Origin = TurnOrigin.User,
+            },
+            new TurnEvent
+            {
+                SessionId = TestSessionId, Sequence = 4, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "a-start", TurnId = "t-auto", IsCompleted = false, Origin = TurnOrigin.Autonomous,
+            },
+            new UsageObservedEvent
+            {
+                SessionId = TestSessionId, Sequence = 5, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "a-usage", TurnId = "t-auto", Model = "m", InputTokens = 250, OutputTokens = 50, EstimatedCostUsd = 0.35m,
+            },
+            new TurnEvent
+            {
+                SessionId = TestSessionId, Sequence = 6, JournalEpoch = "j1", AgentEpoch = 1,
+                EventId = "a-end", TurnId = "t-auto", IsCompleted = true, Outcome = TurnOutcome.Success, Origin = TurnOrigin.Autonomous,
+            },
+        ];
+
+        SessionSnapshot applied = events.Aggregate(initial, SessionFold.Apply);
+        SessionSnapshot replayed = SessionFold.Replay(initial, events);
+
+        foreach (SessionSnapshot snap in new[] { applied, replayed })
+        {
+            await Assert.That(snap.CompletedTurns).IsEqualTo(1);
+            await Assert.That(snap.CompletedAutonomousTurns).IsEqualTo(1);
+            await Assert.That(snap.TotalInputTokens).IsEqualTo(350UL);
+            await Assert.That(snap.TotalOutputTokens).IsEqualTo(70UL);
+            await Assert.That(snap.TotalSpentUsd).IsEqualTo(0.50m);
+        }
+    }
 }

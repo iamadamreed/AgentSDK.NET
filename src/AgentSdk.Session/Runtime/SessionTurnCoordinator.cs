@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Channels;
@@ -37,6 +38,12 @@ internal sealed class SessionTurnCoordinator(
 
     public ActiveTurnState? ActiveTurn { get; private set; }
 
+    public ActiveTurnState? ActiveAutonomousTurn { get; private set; }
+
+    public PendingUserSend? PendingSend { get; private set; }
+
+    public bool HasAnyActiveTurn => ActiveTurn is not null || ActiveAutonomousTurn is not null;
+
     public TurnOutcome? LastTurnOutcome { get; set; }
 
     public void ResetCumulativeProcessCost()
@@ -73,6 +80,100 @@ internal sealed class SessionTurnCoordinator(
         };
         ActiveTurn = turnState;
         return turnState;
+    }
+
+    public ActiveTurnState StartAutonomousTurn(string turnId, string? agentSlug)
+    {
+        Activity? activity = StartTurnActivity(agentSlug);
+        ActiveTurnState turnState = new(
+            turnId,
+            sendKey: turnId,
+            completion: null,
+            streamSink: null,
+            activity,
+            checkCacheMissOnResume: false,
+            timeProvider.GetTimestamp(),
+            timeProvider.GetUtcNow(),
+            new StringBuilder())
+        {
+            Origin = TurnOrigin.Autonomous,
+        };
+        ActiveAutonomousTurn = turnState;
+        return turnState;
+    }
+
+    public void DetachAutonomousTurn(ActiveTurnState turn)
+    {
+        if (ReferenceEquals(ActiveAutonomousTurn, turn))
+        {
+            ActiveAutonomousTurn = null;
+        }
+
+        turn.Activity?.Dispose();
+    }
+
+    public ActiveTurnState? FindActiveTurn(string? turnId)
+    {
+        if (string.IsNullOrEmpty(turnId))
+        {
+            return null;
+        }
+
+        if (ActiveTurn is { } user && string.Equals(user.TurnId, turnId, StringComparison.Ordinal))
+        {
+            return user;
+        }
+
+        if (ActiveAutonomousTurn is { } auto && string.Equals(auto.TurnId, turnId, StringComparison.Ordinal))
+        {
+            return auto;
+        }
+
+        return null;
+    }
+
+    public void ParkUserSend(PendingUserSend send)
+    {
+        PendingSend = send;
+    }
+
+    public bool TryTakePendingUserSend([NotNullWhen(true)] out PendingUserSend? send)
+    {
+        if (PendingSend is { } pending)
+        {
+            PendingSend = null;
+            send = pending;
+            return true;
+        }
+
+        send = null;
+        return false;
+    }
+
+    public bool TryCancelPendingUserSend(TaskCompletionSource<TurnResult> targetCompletion)
+    {
+        if (PendingSend is not { } pending || !ReferenceEquals(pending.Completion, targetCompletion))
+        {
+            return false;
+        }
+
+        PendingSend = null;
+        OperationCanceledException cancelEx = new("Turn cancelled by caller.");
+        pending.StreamSink?.TryComplete(cancelEx);
+        pending.Completion.TrySetException(cancelEx);
+        return true;
+    }
+
+    public void FailPendingUserSend(Exception ex)
+    {
+        if (PendingSend is not { } pending)
+        {
+            return;
+        }
+
+        PendingSend = null;
+        pending.StreamSink?.TryComplete(ex);
+        pending.Completion.TrySetException(ex);
     }
 
     public void CompleteActiveTurn(ActiveTurnState turn, TurnResult result, Exception? exception)
@@ -171,6 +272,7 @@ internal sealed class SessionTurnCoordinator(
             DurationApiMs = completedEvent?.DurationApiMs,
             Model = completedEvent?.Model ?? turn.LastModel,
             Diagnostics = completedEvent?.Diagnostics,
+            Origin = turn.Origin,
         };
     }
 
@@ -271,7 +373,7 @@ internal sealed class SessionTurnCoordinator(
     {
         RecordTokenMetrics(usage);
 
-        ActiveTurnState? turn = ActiveTurn;
+        ActiveTurnState? turn = ActiveTurn ?? ActiveAutonomousTurn;
         if (turn is null)
         {
             return false;
@@ -300,7 +402,8 @@ internal sealed class SessionTurnCoordinator(
             turn.Activity.SetTag(AgentSdkDiagnostics.CacheWriteTokensTag, usage.CacheWrite5mTokens + usage.CacheWrite1hTokens);
         }
 
-        if (turn.CheckCacheMissOnResume
+        if (turn.Origin == TurnOrigin.User
+            && turn.CheckCacheMissOnResume
             && !turn.CacheMissWarningEmitted
             && usage.IsTurnTotal
             && usage.CacheReadRatio == 0.0)
@@ -511,6 +614,8 @@ internal sealed class SessionTurnCoordinator(
         public bool OutputLimitExceeded { get; set; }
         public bool EmittedOutput { get; set; }
         public bool HasAttemptedAccountFailover { get; set; }
+        public bool BackgroundTaskCompletedDuringTurn { get; set; }
+        public TurnOrigin Origin { get; init; } = TurnOrigin.User;
         public IReadOnlySet<AccountId>? ExcludedAccounts => _excludedAccounts;
         public PromptInput? LastPrompt { get; init; }
         public SendOptions? LastSendOptions { get; init; }
@@ -521,4 +626,12 @@ internal sealed class SessionTurnCoordinator(
             _excludedAccounts.Add(accountId);
         }
     }
+
+    internal sealed record PendingUserSend(
+        PromptInput Prompt,
+        SendOptions Options,
+        string SendKey,
+        TaskCompletionSource<TurnResult> Completion,
+        ChannelWriter<AgentEvent>? StreamSink,
+        CancellationToken CancellationToken);
 }

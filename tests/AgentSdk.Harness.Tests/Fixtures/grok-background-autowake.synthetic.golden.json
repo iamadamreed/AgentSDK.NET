@@ -1,0 +1,177 @@
+{
+  "description": "Synthetic scrubbed Grok ACP background task and auto-wake notification sequence.",
+  "vendorSessionId": "grok-parent-synth",
+  "frames": [
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/task_backgrounded",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "task_snapshot": {
+          "task_id": "bash-1",
+          "status": "running",
+          "command": "dotnet build --no-restore",
+          "tool_use_id": "call-bash-1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "task_backgrounded",
+          "task_snapshot": {
+            "task_id": "mon-1",
+            "status": "running",
+            "monitor_description": "watch CI status",
+            "tool_use_id": "call-mon-1"
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "subagent_spawned",
+          "subagent_id": "sub-1",
+          "description": "investigate flaky test",
+          "tool_use_id": "call-sub-1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "subagent_progress",
+          "subagent_id": "sub-1",
+          "message": "scanning logs"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "background_tasks",
+          "truncated": true,
+          "tasks": [
+            {
+              "task_id": "bash-1",
+              "status": "running",
+              "command": "dotnet build --no-restore"
+            },
+            {
+              "task_id": "bash-done",
+              "status": "completed",
+              "command": "echo done"
+            },
+            {
+              "task_id": "bash-fail",
+              "status": "failed",
+              "command": "false"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "grok-child-foreign",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "should be ignored"
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-child-foreign",
+        "update": {
+          "sessionUpdate": "subagent_spawned",
+          "subagent_id": "foreign-sub"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "session/update",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "agent_message_chunk",
+          "content": {
+            "type": "text",
+            "text": "Background build succeeded."
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "turn_completed",
+          "prompt_id": "task-completed-101",
+          "stop_reason": "end_turn",
+          "elapsed_ms": 345,
+          "usage": {
+            "inputTokens": 42,
+            "outputTokens": 12,
+            "numTurns": 2,
+            "apiDurationMs": 210
+          }
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session/prompt_complete",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "promptId": "task-completed-101",
+        "stopReason": "end_turn"
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/session_notification",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "update": {
+          "sessionUpdate": "subagent_finished",
+          "subagent_id": "sub-1"
+        }
+      }
+    },
+    {
+      "jsonrpc": "2.0",
+      "method": "_x.ai/task_completed",
+      "params": {
+        "sessionId": "grok-parent-synth",
+        "task_snapshot": {
+          "task_id": "bash-1",
+          "status": "completed"
+        }
+      }
+    }
+  ]
+}

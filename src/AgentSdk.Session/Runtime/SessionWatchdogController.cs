@@ -22,6 +22,8 @@ internal sealed class SessionWatchdogController(
         TurnTimeout = 1,
         MaxProcessUptime = 2,
         MaxSessionLifetime = 3,
+        BackgroundTaskHoldTimeout = 4,
+        AutonomousTurnGraceExpired = 5,
     }
 
     private static readonly TimeSpan KillGracePeriod = TimeSpan.FromSeconds(5);
@@ -39,9 +41,20 @@ internal sealed class SessionWatchdogController(
     private ITimer? _turnTimeoutTimer;
     private ITimer? _processUptimeTimer;
     private ITimer? _sessionLifetimeTimer;
+    private ITimer? _backgroundTaskHoldTimer;
+    private DateTimeOffset? _backgroundHoldStartedAtUtc;
+    private ulong _backgroundTaskHoldEpoch;
+    private string? _backgroundTaskHoldToken;
+    private ITimer? _autonomousTurnGraceTimer;
+    private ulong _autonomousTurnGraceEpoch;
+    private string? _autonomousTurnGraceToken;
     private bool _sessionLifetimeDeferred;
     private bool _stallCheckDeferred;
     private bool _turnTimeoutDeferred;
+
+    public bool IsBackgroundTaskHoldArmed => _backgroundTaskHoldTimer is not null;
+
+    public bool IsInAutonomousTurnGraceWindow => _autonomousTurnGraceTimer is not null;
 
     public void ArmIdleTimer(bool closed, bool hasProcess)
     {
@@ -203,11 +216,140 @@ internal sealed class SessionWatchdogController(
         Interlocked.Exchange(ref _processUptimeTimer, null)?.Dispose();
     }
 
+    public bool TryArmBackgroundTaskHoldTimer(
+        ulong epoch,
+        bool closed,
+        bool hasProcess,
+        out bool alreadyExpired,
+        DateTimeOffset? holdOriginUtc = null)
+    {
+        alreadyExpired = false;
+        if (options.BackgroundTaskHoldTimeout <= TimeSpan.Zero
+            || options.BackgroundTaskHoldTimeout == Timeout.InfiniteTimeSpan
+            || closed
+            || !hasProcess)
+        {
+            return false;
+        }
+
+        if (_backgroundTaskHoldTimer is not null && _backgroundTaskHoldEpoch == epoch)
+        {
+            return true;
+        }
+
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        if (_backgroundHoldStartedAtUtc is not { } started)
+        {
+            started = holdOriginUtc is { } origin && origin <= now ? origin : now;
+            _backgroundHoldStartedAtUtc = started;
+        }
+
+        TimeSpan remaining = options.BackgroundTaskHoldTimeout - (now - started);
+        if (remaining <= TimeSpan.Zero)
+        {
+            DisposeBackgroundTaskHoldTimer(resetDeadline: true);
+            alreadyExpired = true;
+            return false;
+        }
+
+        DisposeBackgroundTaskHoldTimer(resetDeadline: false);
+        string token = Guid.NewGuid().ToString("N");
+        _backgroundTaskHoldEpoch = epoch;
+        _backgroundTaskHoldToken = token;
+        _backgroundTaskHoldTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            timeProvider,
+            WatchdogTimerCallback,
+            state: new WatchdogTimerState(this, epoch, WatchdogReason.BackgroundTaskHoldTimeout, token),
+            remaining,
+            Timeout.InfiniteTimeSpan);
+        return true;
+    }
+
+    public void PauseBackgroundTaskHoldTimer()
+    {
+        DisposeBackgroundTaskHoldTimer(resetDeadline: false);
+    }
+
+    public void DisposeBackgroundTaskHoldTimer(bool resetDeadline = true)
+    {
+        _backgroundTaskHoldEpoch = 0;
+        _backgroundTaskHoldToken = null;
+        if (resetDeadline)
+        {
+            _backgroundHoldStartedAtUtc = null;
+        }
+
+        Interlocked.Exchange(ref _backgroundTaskHoldTimer, null)?.Dispose();
+    }
+
+    public bool TryConsumeHoldTimer(ulong epoch, string? token)
+    {
+        if (epoch != _backgroundTaskHoldEpoch
+            || string.IsNullOrEmpty(token)
+            || !string.Equals(token, _backgroundTaskHoldToken, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        DisposeBackgroundTaskHoldTimer(resetDeadline: true);
+        return true;
+    }
+
+    public bool ArmAutonomousTurnGraceTimer(ulong epoch, bool closed, bool hasProcess)
+    {
+        DisposeAutonomousTurnGraceTimer();
+        if (options.AutonomousTurnGraceWindow <= TimeSpan.Zero
+            || options.AutonomousTurnGraceWindow == Timeout.InfiniteTimeSpan
+            || closed
+            || !hasProcess)
+        {
+            return false;
+        }
+
+        string token = Guid.NewGuid().ToString("N");
+        _autonomousTurnGraceEpoch = epoch;
+        _autonomousTurnGraceToken = token;
+        _autonomousTurnGraceTimer = BackgroundTaskRunner.CreateDetachedTimer(
+            timeProvider,
+            WatchdogTimerCallback,
+            state: new WatchdogTimerState(this, epoch, WatchdogReason.AutonomousTurnGraceExpired, token),
+            options.AutonomousTurnGraceWindow,
+            Timeout.InfiniteTimeSpan);
+        return true;
+    }
+
+    public void DisposeAutonomousTurnGraceTimer()
+    {
+        _autonomousTurnGraceEpoch = 0;
+        _autonomousTurnGraceToken = null;
+        Interlocked.Exchange(ref _autonomousTurnGraceTimer, null)?.Dispose();
+    }
+
+    public bool TryConsumeGraceTimer(ulong epoch, string? token)
+    {
+        if (epoch != _autonomousTurnGraceEpoch
+            || string.IsNullOrEmpty(token)
+            || !string.Equals(token, _autonomousTurnGraceToken, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        DisposeAutonomousTurnGraceTimer();
+        return true;
+    }
+
+    public void DisposeBackgroundTaskTimers()
+    {
+        DisposeBackgroundTaskHoldTimer(resetDeadline: true);
+        DisposeAutonomousTurnGraceTimer();
+    }
+
     public void DisposeAllTimers()
     {
         DisposeIdleTimer();
         DisposeTurnWatchdogs();
         DisposeProcessUptimeTimer();
+        DisposeBackgroundTaskTimers();
         Interlocked.Exchange(ref _sessionLifetimeTimer, null)?.Dispose();
     }
 

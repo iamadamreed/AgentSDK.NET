@@ -73,6 +73,8 @@ AgentSdk.Session.DirectAgentClientOptions.McpServer.get -> AgentSdk.Mcp.WorkerMc
 AgentSdk.Session.DirectAgentClientOptions.McpServer.init -> void
 AgentSdk.Session.DirectAgentClientOptions.OAuthRefreshCoordinator.get -> AgentSdk.Abstractions.Accounts.IOAuthRefreshCoordinator?
 AgentSdk.Session.DirectAgentClientOptions.OAuthRefreshCoordinator.init -> void
+AgentSdk.Session.DirectAgentClientOptions.OnVolatileEvent.get -> System.Action<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Events.AgentEvent!>?
+AgentSdk.Session.DirectAgentClientOptions.OnVolatileEvent.init -> void
 AgentSdk.Session.DirectAgentClientOptions.ProcessHost.get -> AgentSdk.Abstractions.Hosting.IProcessHost?
 AgentSdk.Session.DirectAgentClientOptions.ProcessHost.init -> void
 AgentSdk.Session.DirectAgentClientOptions.Registry.get -> AgentSdk.Session.Storage.ISessionRegistry?
@@ -127,6 +129,10 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedBuiltInTools.get -> System
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedBuiltInTools.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.get -> System.Collections.Generic.IReadOnlyList<string!>!
 AgentSdk.Session.Runtime.SessionRuntimeOptions.AllowedTools.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AutonomousTurnGraceWindow.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.AutonomousTurnGraceWindow.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.BackgroundTaskHoldTimeout.get -> System.TimeSpan
+AgentSdk.Session.Runtime.SessionRuntimeOptions.BackgroundTaskHoldTimeout.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.get -> AgentSdk.Abstractions.Harness.MaterializedBundle?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.Bundle.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.CheckpointStore.get -> AgentSdk.Abstractions.Hosting.ISessionCheckpointStore?
@@ -192,6 +198,8 @@ AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.get -> System.Func<Agent
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnClosed.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.get -> System.Func<AgentSdk.Session.Runtime.SessionRuntime!, System.Threading.Tasks.Task!>?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OnForked.init -> void
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnVolatileEvent.get -> System.Action<AgentSdk.Abstractions.Identifiers.SessionId, AgentSdk.Abstractions.Events.AgentEvent!>?
+AgentSdk.Session.Runtime.SessionRuntimeOptions.OnVolatileEvent.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.get -> string?
 AgentSdk.Session.Runtime.SessionRuntimeOptions.OutputJsonSchema.init -> void
 AgentSdk.Session.Runtime.SessionRuntimeOptions.PermissionEvaluationTimeout.get -> System.TimeSpan

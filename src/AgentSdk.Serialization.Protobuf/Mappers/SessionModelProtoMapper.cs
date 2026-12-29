@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Frozen;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Serialization.Protobuf.Generated.Session.V1;
@@ -42,15 +43,23 @@ internal static class SessionModelProtoMapper
             VendorSessionId = proto.HasVendorSessionId ? proto.VendorSessionId : null,
             ActiveTurnId = proto.HasActiveTurnId ? proto.ActiveTurnId : null,
             CompletedTurns = proto.CompletedTurns,
+            CompletedAutonomousTurns = proto.CompletedAutonomousTurns,
             TotalInputTokens = proto.TotalInputTokens,
             TotalOutputTokens = proto.TotalOutputTokens,
             TotalCacheReadTokens = proto.TotalCacheReadTokens,
             TotalCacheWriteTokens = proto.TotalCacheWriteTokens,
+            TotalCacheWrite5mTokens = proto.TotalCacheWrite5MTokens,
+            TotalCacheWrite1hTokens = proto.TotalCacheWrite1HTokens,
             TotalSpentUsd = ProtoPrimitives.ParseRequiredDecimalOrDefault(proto.TotalSpentUsd, nameof(SessionSnapshot.TotalSpentUsd)),
+            LastCumulativeProcessCostUsd = proto.HasLastCumulativeProcessCostUsd
+                ? ProtoPrimitives.ParseRequiredDecimal(proto.LastCumulativeProcessCostUsd, nameof(SessionSnapshot.LastCumulativeProcessCostUsd))
+                : null,
+            UnknownEventCount = proto.UnknownEventCount,
             LastCacheReadRatio = proto.LastCacheReadRatio,
             SleepReason = proto.HasSleepReason ? proto.SleepReason : null,
             WakeAtUtc = ProtoPrimitives.FromOptionalTimestamp(proto.WakeAtUtc),
             PendingInteractions = FromPendingInteractionsMap(proto.PendingInteractions),
+            ActiveBackgroundTasks = FromActiveBackgroundTasksMap(proto.ActiveBackgroundTasks),
             AdmittedSendKeys = FromAdmittedSendKeys(proto.AdmittedSendKeys),
             LastDetail = proto.HasLastDetail ? proto.LastDetail : null,
             UpdatedAtUtc = ProtoPrimitives.FromTimestamp(proto.UpdatedAtUtc),
@@ -170,6 +179,7 @@ internal static class SessionModelProtoMapper
             DurationApiMs = proto.HasDurationApiMs ? proto.DurationApiMs : null,
             Diagnostics = proto.Diagnostics is null ? null : ProtoPrimitives.FromTurnDiagnosticsProto(proto.Diagnostics),
             Model = proto.HasModel ? proto.Model : null,
+            Origin = ProtoPrimitives.FromTurnOriginProto(proto.Origin),
         };
     }
 
@@ -278,6 +288,11 @@ internal static class SessionModelProtoMapper
             proto.PendingInteractions.Add(entry.Key, ToPendingInteractionProto(entry.Value));
         }
 
+        foreach (KeyValuePair<string, BackgroundTaskInfo> entry in value.ActiveBackgroundTasks)
+        {
+            proto.ActiveBackgroundTasks.Add(entry.Key, ProtoPrimitives.ToBackgroundTaskInfoProto(entry.Value));
+        }
+
         proto.AdmittedSendKeys.AddRange(value.AdmittedSendKeys);
         return proto;
     }
@@ -330,6 +345,7 @@ internal static class SessionModelProtoMapper
             ResponseText = value.ResponseText,
             DurationMs = value.DurationMs,
             Usage = ToTurnUsageProto(value.Usage),
+            Origin = ProtoPrimitives.ToTurnOriginProto(value.Origin),
         };
 
         if (value.StructuredOutputJson is not null)
@@ -409,11 +425,15 @@ internal static class SessionModelProtoMapper
             WorkerEpoch = value.WorkerEpoch,
             AgentEpoch = value.AgentEpoch,
             CompletedTurns = value.CompletedTurns,
+            CompletedAutonomousTurns = value.CompletedAutonomousTurns,
             TotalInputTokens = value.TotalInputTokens,
             TotalOutputTokens = value.TotalOutputTokens,
             TotalCacheReadTokens = value.TotalCacheReadTokens,
             TotalCacheWriteTokens = value.TotalCacheWriteTokens,
+            TotalCacheWrite5MTokens = value.TotalCacheWrite5mTokens,
+            TotalCacheWrite1HTokens = value.TotalCacheWrite1hTokens,
             TotalSpentUsd = ProtoPrimitives.FormatDecimal(value.TotalSpentUsd),
+            UnknownEventCount = value.UnknownEventCount,
             LastCacheReadRatio = value.LastCacheReadRatio,
             UpdatedAtUtc = ProtoPrimitives.ToTimestamp(value.UpdatedAtUtc),
             Depth = value.Depth,
@@ -472,6 +492,28 @@ internal static class SessionModelProtoMapper
         {
             proto.ActiveProcess = ProtoPrimitives.ToProcessIdentityProto(activeProcess);
         }
+
+        if (value.LastCumulativeProcessCostUsd is { } lastCost)
+        {
+            proto.LastCumulativeProcessCostUsd = ProtoPrimitives.FormatDecimal(lastCost);
+        }
+    }
+
+    private static IReadOnlyDictionary<string, BackgroundTaskInfo> FromActiveBackgroundTasksMap(
+        MapField<string, BackgroundTaskInfoProto> source)
+    {
+        if (source.Count == 0)
+        {
+            return FrozenDictionary<string, BackgroundTaskInfo>.Empty;
+        }
+
+        Dictionary<string, BackgroundTaskInfo> result = new(source.Count, StringComparer.Ordinal);
+        foreach (KeyValuePair<string, BackgroundTaskInfoProto> entry in source)
+        {
+            result.Add(entry.Key, ProtoPrimitives.FromBackgroundTaskInfoProto(entry.Value));
+        }
+
+        return result;
     }
 
     private static IReadOnlyDictionary<string, PendingInteraction> FromPendingInteractionsMap(

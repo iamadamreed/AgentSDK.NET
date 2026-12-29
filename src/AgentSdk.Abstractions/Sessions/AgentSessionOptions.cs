@@ -81,6 +81,12 @@ public sealed record AgentSessionOptions
     /// <summary>Gets a value indicating whether in-harness background tasks are disabled for deterministic turns.</summary>
     public bool DisableBackgroundTasks { get; init; } = true;
 
+    /// <summary>Gets an optional maximum idle hold duration while in-harness background tasks remain active.</summary>
+    public TimeSpan? BackgroundTaskHoldTimeout { get; init; }
+
+    /// <summary>Gets an optional post-completion grace window waiting for an autonomous follow-up turn after background tasks reach zero.</summary>
+    public TimeSpan? AutonomousTurnGraceWindow { get; init; }
+
     /// <summary>Gets optional provider-keyed settings JSON payloads staged only when the matching provider is active.</summary>
     public IReadOnlyDictionary<AgentProviderId, string>? ProviderOptionsJson { get; init; }
 

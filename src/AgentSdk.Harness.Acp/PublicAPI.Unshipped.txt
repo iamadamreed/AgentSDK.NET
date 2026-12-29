@@ -1,12 +1,17 @@
 #nullable enable
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.AcpHarnessConnectionBase(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec, AgentSdk.Hosting.Processes.Rpc.JsonRpcConnection! rpc, AgentSdk.Abstractions.Harness.IRuntimePermissionCallback! permissionCallback, AgentSdk.Abstractions.Harness.AgentCapabilities! staticCapabilities, System.TimeProvider? timeProvider = null) -> void
+AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ActiveTurnId.get -> string?
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.AgentVersion.get -> string?
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.CancelTurnAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.CloseAsync(System.Threading.CancellationToken ct = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+AgentSdk.Harness.Acp.AcpHarnessConnectionBase.CompleteAutonomousTurn(ulong lineNumber, System.DateTimeOffset readAtUtc, System.Collections.Generic.IList<AgentSdk.Abstractions.Events.AgentEvent!>! events, string? stopReason = null, System.Text.Json.JsonElement usageContainer = default(System.Text.Json.JsonElement), long? elapsedMs = null, string? errorMessage = null, string? errorKind = null) -> void
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.Dispose() -> void
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HandshakeTimeout.get -> System.TimeSpan
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HandshakeTimeout.init -> void
+AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HasActiveAutonomousTurn.get -> bool
+AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HasActiveUserPrompt.get -> bool
+AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HasOpenedSession.get -> bool
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.IsQuiet.get -> bool
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.MaxTurnOutputBytes.get -> int
 AgentSdk.Harness.Acp.AcpHarnessConnectionBase.MaxTurnOutputBytes.init -> void
@@ -30,10 +35,13 @@ virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ExtractOpenedSessionId(Sys
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ExtractToolCallName(System.Text.Json.JsonElement toolCall) -> string?
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ForkRpcMethod.get -> string!
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.GetInitialSessionConfigOptions(AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> System.Collections.Generic.IReadOnlyList<System.Collections.Generic.KeyValuePair<string!, string!>>!
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.HasActiveBackgroundWork.get -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.MapCanonicalToolKind(string! rawToolName) -> AgentSdk.Abstractions.Harness.CanonicalToolKind
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.NegotiateCapabilities(System.Text.Json.JsonElement initializeResult) -> AgentSdk.Abstractions.Harness.AgentCapabilities!
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.OnConnectionClosed() -> void
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.RequiresPostForkSessionLoad.get -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.ResolveUsageElement(System.Text.Json.JsonElement container) -> System.Text.Json.JsonElement
+virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.SupportsAutonomousTurnBoundaries.get -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.TryExtractProviderEvents(string! method, System.Text.Json.JsonElement parameters, ulong sourceLine, System.DateTimeOffset readAtUtc, System.Collections.Generic.IList<AgentSdk.Abstractions.Events.AgentEvent!>! events) -> bool
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteForkSessionParams(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void
 virtual AgentSdk.Harness.Acp.AcpHarnessConnectionBase.WriteSessionOpenMeta(System.Text.Json.Utf8JsonWriter! writer, AgentSdk.Abstractions.Harness.HarnessStartSpec! spec) -> void

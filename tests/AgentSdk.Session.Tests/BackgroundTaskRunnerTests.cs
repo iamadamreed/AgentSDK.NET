@@ -176,6 +176,120 @@ public sealed class BackgroundTaskRunnerTests
     }
 
     [Test]
+    public async Task WatchdogController_HoldTimer_Uses_Monotonic_Deadline_Across_Repeat_And_Pause()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        List<(ulong Epoch, SessionWatchdogController.WatchdogReason Reason, string? Token)> fired = [];
+        SessionRuntimeOptions options = CreateDummyRuntimeOptions(
+            idleSleepTimeout: TimeSpan.FromMinutes(1),
+            turnStallTimeout: TimeSpan.FromMinutes(2),
+            maxProcessUptime: null,
+            maxSessionLifetime: null) with
+        {
+            BackgroundTaskHoldTimeout = TimeSpan.FromSeconds(10),
+            AutonomousTurnGraceWindow = TimeSpan.FromSeconds(3),
+            TimeProvider = time,
+        };
+
+        SessionWatchdogController controller = new(
+            options,
+            AgentProviderId.Claude,
+            time,
+            onIdleFired: static () => { },
+            onWatchdogExpired: (epoch, reason, token) => fired.Add((epoch, reason, token)));
+
+        try
+        {
+            bool armed1 = controller.TryArmBackgroundTaskHoldTimer(epoch: 1, closed: false, hasProcess: true, out bool expired1);
+            await Assert.That(armed1).IsTrue();
+            await Assert.That(expired1).IsFalse();
+            await Assert.That(controller.IsBackgroundTaskHoldArmed).IsTrue();
+
+            time.Advance(TimeSpan.FromSeconds(4));
+            bool armedRepeat = controller.TryArmBackgroundTaskHoldTimer(epoch: 1, closed: false, hasProcess: true, out bool expiredRepeat);
+            await Assert.That(armedRepeat).IsTrue();
+            await Assert.That(expiredRepeat).IsFalse();
+
+            controller.PauseBackgroundTaskHoldTimer();
+            await Assert.That(controller.IsBackgroundTaskHoldArmed).IsFalse();
+
+            time.Advance(TimeSpan.FromSeconds(3)); // 7s elapsed total
+            bool rearmed = controller.TryArmBackgroundTaskHoldTimer(epoch: 1, closed: false, hasProcess: true, out bool expiredRearm);
+            await Assert.That(rearmed).IsTrue();
+            await Assert.That(expiredRearm).IsFalse();
+
+            time.Advance(TimeSpan.FromSeconds(2)); // 9s elapsed total
+            await Assert.That(fired.Count).IsEqualTo(0);
+
+            time.Advance(TimeSpan.FromSeconds(1)); // 10s elapsed total -> should fire!
+            await Assert.That(fired.Count).IsEqualTo(1);
+            await Assert.That(fired[0].Reason).IsEqualTo(SessionWatchdogController.WatchdogReason.BackgroundTaskHoldTimeout);
+            await Assert.That(controller.TryConsumeHoldTimer(epoch: 1, token: "wrong-token")).IsFalse();
+            await Assert.That(controller.TryConsumeHoldTimer(epoch: 1, token: fired[0].Token)).IsTrue();
+            await Assert.That(controller.TryConsumeHoldTimer(epoch: 1, token: fired[0].Token)).IsFalse();
+            await VerifyGraceTimerCycleAsync(controller, time, fired).ConfigureAwait(false);
+        }
+        finally
+        {
+            controller.DisposeBackgroundTaskTimers();
+            controller.DisposeAllTimers();
+        }
+    }
+
+    private static async Task VerifyGraceTimerCycleAsync(
+        SessionWatchdogController controller,
+        FakeTimeProvider time,
+        List<(ulong Epoch, SessionWatchdogController.WatchdogReason Reason, string? Token)> fired)
+    {
+        bool graceArmed = controller.ArmAutonomousTurnGraceTimer(epoch: 1, closed: false, hasProcess: true);
+        await Assert.That(graceArmed).IsTrue();
+        await Assert.That(controller.IsInAutonomousTurnGraceWindow).IsTrue();
+
+        time.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That(fired.Count).IsEqualTo(2);
+        await Assert.That(fired[1].Reason).IsEqualTo(SessionWatchdogController.WatchdogReason.AutonomousTurnGraceExpired);
+        await Assert.That(controller.TryConsumeGraceTimer(epoch: 1, token: fired[1].Token)).IsTrue();
+        await Assert.That(controller.IsInAutonomousTurnGraceWindow).IsFalse();
+    }
+
+    [Test]
+    public async Task WatchdogController_HoldTimer_Reports_AlreadyExpired_When_Paused_Past_Deadline()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        SessionRuntimeOptions options = CreateDummyRuntimeOptions(
+            idleSleepTimeout: null,
+            turnStallTimeout: TimeSpan.FromMinutes(2),
+            maxProcessUptime: null,
+            maxSessionLifetime: null) with
+        {
+            BackgroundTaskHoldTimeout = TimeSpan.FromSeconds(5),
+            TimeProvider = time,
+        };
+
+        SessionWatchdogController controller = new(
+            options,
+            AgentProviderId.Claude,
+            time,
+            onIdleFired: static () => { },
+            onWatchdogExpired: static (_, _, _) => { });
+
+        try
+        {
+            _ = controller.TryArmBackgroundTaskHoldTimer(epoch: 1, closed: false, hasProcess: true, out bool _);
+            controller.PauseBackgroundTaskHoldTimer();
+            time.Advance(TimeSpan.FromSeconds(6));
+
+            bool rearmed = controller.TryArmBackgroundTaskHoldTimer(epoch: 1, closed: false, hasProcess: true, out bool alreadyExpired);
+            await Assert.That(rearmed).IsFalse();
+            await Assert.That(alreadyExpired).IsTrue();
+        }
+        finally
+        {
+            controller.DisposeAllTimers();
+        }
+    }
+
+    [Test]
     public async Task SessionRuntime_ActorLoop_And_IdleWatchdog_Do_Not_Capture_Caller_AsyncLocal()
     {
         string tempRoot = CreateTempDirectory();

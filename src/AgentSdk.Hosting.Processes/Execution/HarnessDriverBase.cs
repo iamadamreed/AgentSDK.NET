@@ -73,6 +73,8 @@ public abstract class HarnessDriverBase : IHarnessDriver
         "PATH",
         "HOME",
         "TMPDIR",
+        "TEMP",
+        "TMP",
         "XDG_CONFIG_HOME",
         "XDG_DATA_HOME",
         "XDG_STATE_HOME",
@@ -96,7 +98,8 @@ public abstract class HarnessDriverBase : IHarnessDriver
             ValidateRootedDirectory(dir, nameof(spec.AdditionalPathDirectories));
         }
 
-        Dictionary<string, string> env = new(StringComparer.Ordinal)
+        StringComparer keyComparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        Dictionary<string, string> env = new(keyComparer)
         {
             ["HOME"] = Path.Combine(spec.ConfigDirectory, "home"),
             ["TMPDIR"] = spec.TempDirectory,
@@ -108,10 +111,27 @@ public abstract class HarnessDriverBase : IHarnessDriver
             ["LANG"] = "en_US.UTF-8",
         };
 
+        if (OperatingSystem.IsWindows())
+        {
+            env["TEMP"] = spec.TempDirectory;
+            env["TMP"] = spec.TempDirectory;
+        }
+
+        OverlayEnvironmentVariables(env, spec);
+        return env;
+    }
+
+    private static void OverlayEnvironmentVariables(Dictionary<string, string> env, HarnessStartSpec spec)
+    {
         if (spec.Bundle?.ExtraEnvironment is { Count: > 0 } bundleExtra)
         {
             foreach (KeyValuePair<string, string> kvp in bundleExtra)
             {
+                if (string.IsNullOrWhiteSpace(kvp.Key) || s_reservedIsolationEnvKeys.Contains(kvp.Key))
+                {
+                    continue;
+                }
+
                 env[kvp.Key] = kvp.Value;
             }
         }
@@ -120,6 +140,11 @@ public abstract class HarnessDriverBase : IHarnessDriver
         {
             foreach (KeyValuePair<string, string> kvp in specExtra)
             {
+                if (string.IsNullOrWhiteSpace(kvp.Key))
+                {
+                    throw new ArgumentException("ExtraEnvironment cannot contain empty or whitespace variable names.", nameof(spec));
+                }
+
                 if (s_reservedIsolationEnvKeys.Contains(kvp.Key))
                 {
                     throw new ArgumentException(
@@ -130,8 +155,6 @@ public abstract class HarnessDriverBase : IHarnessDriver
                 env[kvp.Key] = kvp.Value;
             }
         }
-
-        return env;
     }
 
     /// <summary>
@@ -168,10 +191,16 @@ public abstract class HarnessDriverBase : IHarnessDriver
     {
         if (executablePathOverride is not null)
         {
+            bool isExplicitPath = Path.IsPathRooted(executablePathOverride)
+                || executablePathOverride.Contains(Path.DirectorySeparatorChar)
+                || executablePathOverride.Contains(Path.AltDirectorySeparatorChar);
+            bool matchesDefault = !isExplicitPath
+                && string.Equals(executablePathOverride, defaultExecutableName, StringComparison.OrdinalIgnoreCase);
+
             return ExecutableResolver.Resolve(
                 ProviderId,
                 executablePathOverride,
-                candidatePaths: null,
+                candidatePaths: matchesDefault ? candidatePaths : null,
                 searchPath: hostSearchPath);
         }
 

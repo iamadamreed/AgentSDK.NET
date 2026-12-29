@@ -147,6 +147,14 @@ public sealed class WorkerMcpServer : IMcpStatusProvider, IAsyncDisposable
     /// </summary>
     public McpGateway Gateway => _gateway;
 
+    internal bool HasArtifactStore => _artifactStore is not null;
+
+    internal bool HasCollaborationHandler => _collaborationHandler is not null;
+
+    internal bool HasSubagentHandler => _subagentHandler is not null;
+
+    internal bool HasHumanGateHandler => _humanGateHandler is not null;
+
     /// <inheritdoc />
     public McpStatusSnapshot GetStatus()
     {

@@ -121,6 +121,7 @@ internal static class SessionEventProtoMapper
             15 => FromInteractionResolved(in header, InteractionResolvedPayloadProto.Parser.ParseFrom(slice.Payload)),
             18 => FromQuotaObserved(in header, QuotaObservedPayloadProto.Parser.ParseFrom(slice.Payload)),
             22 => FromUnknownEvent(in header, UnknownEventPayloadProto.Parser.ParseFrom(slice.Payload)),
+            23 => FromBackgroundTasksChanged(in header, BackgroundTasksChangedPayloadProto.Parser.ParseFrom(slice.Payload)),
             0 => FromUnrecognizedEnvelope(
                 in header,
                 slice.FirstUnknownFieldNumber > 0 ? slice.FirstUnknownFieldNumber : null,
@@ -158,9 +159,10 @@ internal static class SessionEventProtoMapper
             AgentEventEnvelopeProto.PayloadOneofCase.Notice => FromNotice(in fallbackHeader, envelope.Notice),
             AgentEventEnvelopeProto.PayloadOneofCase.FlowControl => FromFlowControl(in fallbackHeader, envelope.FlowControl),
             AgentEventEnvelopeProto.PayloadOneofCase.UnknownEvent => FromUnknownEvent(in fallbackHeader, envelope.UnknownEvent),
+            AgentEventEnvelopeProto.PayloadOneofCase.BackgroundTasksChanged => FromBackgroundTasksChanged(in fallbackHeader, envelope.BackgroundTasksChanged),
             _ => FromUnrecognizedEnvelope(
                 in fallbackHeader,
-                ProtoPrimitives.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 22),
+                ProtoPrimitives.FindFirstUnknownFieldNumber(payload, maxKnownFieldNumber: 23),
                 envelope.PayloadCase,
                 payload),
         };
@@ -241,7 +243,7 @@ internal static class SessionEventProtoMapper
                 slice.HasPubTs = true;
                 return ProtoPrimitives.TryReadTimestampField(payload, ref offset, ref slice.PubTicks, ref slice.PubOffset);
             case 9 when wireType == 2: return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.EventId);
-            case >= 10 and <= 22 when wireType == 2:
+            case >= 10 and <= 23 when wireType == 2:
                 slice.PayloadFieldNumber = fieldNumber;
                 return ProtoPrimitives.TryReadLengthDelimited(payload, ref offset, out slice.Payload);
             default:
@@ -250,7 +252,7 @@ internal static class SessionEventProtoMapper
                     return false;
                 }
 
-                if (fieldNumber > 22 && slice.FirstUnknownFieldNumber == 0)
+                if (fieldNumber > 23 && slice.FirstUnknownFieldNumber == 0)
                 {
                     slice.FirstUnknownFieldNumber = fieldNumber;
                 }
@@ -371,6 +373,7 @@ internal static class SessionEventProtoMapper
             DurationApiMs = s.HasDurationApiMs ? s.DurationApiMs : null,
             Diagnostics = diagnostics,
             Model = s.HasModel ? ProtoPrimitives.DecodeString(s.Model) : null,
+            Origin = ProtoPrimitives.FromTurnOriginProto((TurnOriginProto)s.OriginRaw),
         };
         return true;
     }
@@ -399,6 +402,7 @@ internal static class SessionEventProtoMapper
         public bool HasDiagnostics;
         public ReadOnlySpan<byte> Model;
         public bool HasModel;
+        public int OriginRaw;
     }
 
     private static bool TryReadTurnField(ReadOnlySpan<byte> sub, ref int offset, ulong tag, ref TurnSlice s)
@@ -421,6 +425,7 @@ internal static class SessionEventProtoMapper
             case 0x60: s.HasDurationApiMs = true; return ProtoPrimitives.TryReadInt64(sub, ref offset, out s.DurationApiMs);
             case 0xA2: s.HasDiagnostics = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Diagnostics); // field 20 (tag bytes 0xA2, 0x01)
             case 0xAA: s.HasModel = true; return ProtoPrimitives.TryReadLengthDelimited(sub, ref offset, out s.Model); // field 21 (tag bytes 0xAA, 0x01)
+            case 0xB0: return ProtoPrimitives.TryReadInt32(sub, ref offset, out s.OriginRaw); // field 22 (tag bytes 0xB0, 0x01)
             default: return ProtoPrimitives.TrySkipField(sub, ref offset, (int)(tag & 0x7));
         }
     }
@@ -1020,6 +1025,9 @@ internal static class SessionEventProtoMapper
             case UnknownAgentEvent unknown:
                 envelope.UnknownEvent = ToUnknownEventProto(unknown);
                 break;
+            case BackgroundTasksChangedEvent backgroundTasks:
+                envelope.BackgroundTasksChanged = ToBackgroundTasksChangedProto(backgroundTasks);
+                break;
             default:
                 throw new NotSupportedException($"Unsupported AgentEvent type '{value.GetType().FullName}'.");
         }
@@ -1076,6 +1084,7 @@ internal static class SessionEventProtoMapper
             IsCompleted = value.IsCompleted,
             Outcome = ProtoPrimitives.ToTurnOutcomeProto(value.Outcome),
             DurationMs = value.DurationMs,
+            Origin = ProtoPrimitives.ToTurnOriginProto(value.Origin),
         };
 
         if (value.PromptKey is not null) proto.PromptKey = value.PromptKey;
@@ -1335,6 +1344,17 @@ internal static class SessionEventProtoMapper
         return proto;
     }
 
+    private static BackgroundTasksChangedPayloadProto ToBackgroundTasksChangedProto(BackgroundTasksChangedEvent value)
+    {
+        BackgroundTasksChangedPayloadProto proto = new();
+        for (int i = 0; i < value.ActiveTasks.Count; i++)
+        {
+            proto.ActiveTasks.Add(ProtoPrimitives.ToBackgroundTaskInfoProto(value.ActiveTasks[i]));
+        }
+
+        return proto;
+    }
+
     private static SessionStateChangedEvent FromStateChanged(in EventHeader h, SessionStateChangedPayloadProto payload) =>
         new()
         {
@@ -1378,6 +1398,7 @@ internal static class SessionEventProtoMapper
             DurationApiMs = payload.HasDurationApiMs ? payload.DurationApiMs : null,
             Diagnostics = payload.Diagnostics is null ? null : ProtoPrimitives.FromTurnDiagnosticsProto(payload.Diagnostics),
             Model = payload.HasModel ? payload.Model : null,
+            Origin = ProtoPrimitives.FromTurnOriginProto(payload.Origin),
         };
 
     private static TranscriptItemEvent FromTranscriptItem(in EventHeader h, TranscriptItemPayloadProto payload) =>
@@ -1598,6 +1619,34 @@ internal static class SessionEventProtoMapper
             EventId = string.IsNullOrWhiteSpace(h.EventId) ? "unknown" : h.EventId,
             RawDiscriminator = payload.RawDiscriminator,
             RawPayloadJson = payload.HasRawPayloadJson ? payload.RawPayloadJson : null,
+        };
+    }
+
+    private static BackgroundTasksChangedEvent FromBackgroundTasksChanged(
+        in EventHeader h,
+        BackgroundTasksChangedPayloadProto payload)
+    {
+        BackgroundTaskInfo[] tasks = payload.ActiveTasks.Count == 0
+            ? []
+            : new BackgroundTaskInfo[payload.ActiveTasks.Count];
+
+        for (int i = 0; i < payload.ActiveTasks.Count; i++)
+        {
+            tasks[i] = ProtoPrimitives.FromBackgroundTaskInfoProto(payload.ActiveTasks[i]);
+        }
+
+        return new BackgroundTasksChangedEvent
+        {
+            SessionId = h.SessionId,
+            Sequence = h.Sequence,
+            JournalEpoch = h.JournalEpoch,
+            WorkerEpoch = h.WorkerEpoch,
+            AgentEpoch = h.AgentEpoch,
+            SourceLine = h.SourceLine,
+            SourceTimestampUtc = h.SourceTimestampUtc,
+            PublishedAtUtc = h.PublishedAtUtc,
+            EventId = h.EventId,
+            ActiveTasks = tasks,
         };
     }
 

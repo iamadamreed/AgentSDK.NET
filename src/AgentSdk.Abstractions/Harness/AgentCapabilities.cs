@@ -31,4 +31,7 @@ public sealed record AgentCapabilities(
 
     /// <summary>Gets a value indicating whether a fallback model (<see cref="HarnessStartSpec.FallbackModel"/>) is supported.</summary>
     public bool SupportsFallbackModel { get; init; }
+
+    /// <summary>Gets a value indicating whether the harness reports native background tasks and autonomous follow-up turns.</summary>
+    public bool SupportsBackgroundTasks { get; init; }
 }

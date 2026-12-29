@@ -69,6 +69,7 @@ public sealed class SessionRuntime : IAgentSession
     private ulong _eventCounter;
     private int _disposed;
     private bool _closed;
+    private bool _processingProcessExit;
 
     /// <summary>
     /// Initializes a new instance of <see cref="SessionRuntime"/> and starts its single-writer actor loop.
@@ -497,8 +498,10 @@ public sealed class SessionRuntime : IAgentSession
         finally
         {
             _watchdogs.DisposeAllTimers();
+            DetachAutonomousTurnIfActive();
             await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
             _turns.FailActiveTurn(new OperationCanceledException("Session runtime was disposed."));
+            _turns.FailPendingUserSend(new OperationCanceledException("Session runtime was disposed."));
         }
     }
 
@@ -571,42 +574,148 @@ public sealed class SessionRuntime : IAgentSession
                 ? Guid.NewGuid().ToString("N")
                 : cmd.Options.IdempotencyKey;
 
-            if (_turns.TryGetCachedTurnResult(sendKey, out TurnResult? cached) && cached is not null)
+            if (TryCompleteDuplicateSend(cmd, sendKey))
             {
-                cmd.StreamSink?.TryComplete();
-                cmd.Completion.TrySetResult(cached);
                 return;
             }
 
-            SessionSnapshot snap = CurrentSnapshot;
-            if (snap.AdmittedSendKeys.Contains(sendKey))
+            ValidateCanAdmitNewUserSend(CurrentSnapshot);
+
+            if (_turns.ActiveAutonomousTurn is not null || _watchdogs.IsInAutonomousTurnGraceWindow)
             {
-                cmd.StreamSink?.TryComplete();
-                cmd.Completion.TrySetResult(CreateDedupedTurnResult(sendKey, snap));
+                _turns.ParkUserSend(new SessionTurnCoordinator.PendingUserSend(
+                    cmd.Prompt,
+                    cmd.Options,
+                    sendKey,
+                    cmd.Completion,
+                    cmd.StreamSink,
+                    cmd.CancellationToken));
                 return;
             }
 
-            EnforceBudgets(snap);
-
-            await EnsureProcessAsync(requestedMode: null, cmd.CancellationToken).ConfigureAwait(false);
-            cmd.CancellationToken.ThrowIfCancellationRequested();
-
-            await BeginPromptTurnAsync(
-                cmd.Prompt,
-                sendKey,
-                verb: "prompt",
-                cmd.Options.SenderId,
-                cmd.Options.HopCount,
-                cmd.Options.Timeout,
-                cmd.Options,
-                cmd.Completion,
-                cmd.StreamSink,
-                cmd.CancellationToken).ConfigureAwait(false);
+            await DispatchUserSendAsync(cmd.Prompt, sendKey, cmd.Options, cmd.Completion, cmd.StreamSink, cmd.CancellationToken)
+                .ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             cmd.StreamSink?.TryComplete(ex);
             cmd.Completion.TrySetException(ex);
+        }
+    }
+
+    private bool TryCompleteDuplicateSend(SendCommand cmd, string sendKey)
+    {
+        if (_turns.TryGetCachedTurnResult(sendKey, out TurnResult? cached) && cached is not null)
+        {
+            cmd.StreamSink?.TryComplete();
+            cmd.Completion.TrySetResult(cached);
+            return true;
+        }
+
+        SessionSnapshot snap = CurrentSnapshot;
+        if (snap.AdmittedSendKeys.Contains(sendKey))
+        {
+            cmd.StreamSink?.TryComplete();
+            cmd.Completion.TrySetResult(CreateDedupedTurnResult(sendKey, snap));
+            return true;
+        }
+
+        return false;
+    }
+
+    private void ValidateCanAdmitNewUserSend(SessionSnapshot snap)
+    {
+        if (_turns.ActiveTurn is { } active)
+        {
+            throw new InvalidOperationException($"Session '{Id}' already has an active turn '{active.TurnId}'.");
+        }
+
+        if (_turns.PendingSend is not null)
+        {
+            throw new InvalidOperationException($"Session '{Id}' already has a pending user turn waiting to start.");
+        }
+
+        EnforceBudgets(snap);
+    }
+
+    private async Task DispatchUserSendAsync(
+        PromptInput prompt,
+        string sendKey,
+        SendOptions options,
+        TaskCompletionSource<TurnResult> completion,
+        ChannelWriter<AgentEvent>? streamSink,
+        CancellationToken ct)
+    {
+        await EnsureProcessAsync(requestedMode: null, ct).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+
+        await BeginPromptTurnAsync(
+            prompt,
+            sendKey,
+            verb: "prompt",
+            options.SenderId,
+            options.HopCount,
+            options.Timeout,
+            options,
+            completion,
+            streamSink,
+            ct).ConfigureAwait(false);
+    }
+
+    private async Task<bool> DrainPendingUserSendIfReadyAsync()
+    {
+        if (_closed
+            || _disposeCts.IsCancellationRequested
+            || _turns.ActiveTurn is not null
+            || _turns.ActiveAutonomousTurn is not null
+            || _watchdogs.IsInAutonomousTurnGraceWindow
+            || !_turns.TryTakePendingUserSend(out SessionTurnCoordinator.PendingUserSend? pending))
+        {
+            return false;
+        }
+
+        try
+        {
+            pending.CancellationToken.ThrowIfCancellationRequested();
+
+            if (_turns.TryGetCachedTurnResult(pending.SendKey, out TurnResult? cached) && cached is not null)
+            {
+                pending.StreamSink?.TryComplete();
+                pending.Completion.TrySetResult(cached);
+                return false;
+            }
+
+            SessionSnapshot snap = CurrentSnapshot;
+            if (snap.AdmittedSendKeys.Contains(pending.SendKey))
+            {
+                pending.StreamSink?.TryComplete();
+                pending.Completion.TrySetResult(CreateDedupedTurnResult(pending.SendKey, snap));
+                return false;
+            }
+
+            EnforceBudgets(snap);
+
+            await EnsureProcessAsync(requestedMode: null, pending.CancellationToken).ConfigureAwait(false);
+            pending.CancellationToken.ThrowIfCancellationRequested();
+
+            await BeginPromptTurnAsync(
+                pending.Prompt,
+                pending.SendKey,
+                verb: "prompt",
+                pending.Options.SenderId,
+                pending.Options.HopCount,
+                pending.Options.Timeout,
+                pending.Options,
+                pending.Completion,
+                pending.StreamSink,
+                pending.CancellationToken).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            pending.StreamSink?.TryComplete(ex);
+            pending.Completion.TrySetException(ex);
+            return false;
         }
     }
 
@@ -647,6 +756,8 @@ public sealed class SessionRuntime : IAgentSession
         CancellationToken ct)
     {
         _watchdogs.DisposeIdleTimer();
+        _watchdogs.DisposeAutonomousTurnGraceTimer();
+        _watchdogs.PauseBackgroundTaskHoldTimer();
 
         if (_turns.ActiveTurn is { } active)
         {
@@ -798,11 +909,28 @@ public sealed class SessionRuntime : IAgentSession
             return;
         }
 
+        if (rawEvent is TurnEvent { IsCompleted: true, Origin: TurnOrigin.User, PromptKey: not null } mismatchedTurn
+            && _turns.ActiveTurn is { } activeUser
+            && !string.Equals(mismatchedTurn.PromptKey, activeUser.SendKey, StringComparison.Ordinal))
+        {
+            await EmitNoticeAsync(
+                "warning",
+                "turn.prompt_key_mismatch",
+                $"Ignored completed turn '{mismatchedTurn.TurnId}' with mismatched PromptKey.")
+                .ConfigureAwait(false);
+            return;
+        }
+
+        int previousBgTaskCount = CurrentSnapshot.ActiveBackgroundTasks.Count;
         AgentEvent eventToPersist = rawEvent is UsageObservedEvent rawUsage
             ? _turns.NormalizeUsageEvent(rawUsage)
             : rawEvent;
         AgentEvent stored = await AppendDurableAsync(eventToPersist, _disposeCts.Token).ConfigureAwait(false);
+        await HandlePersistedHarnessEventAsync(stored, previousBgTaskCount).ConfigureAwait(false);
+    }
 
+    private async Task HandlePersistedHarnessEventAsync(AgentEvent stored, int previousBgTaskCount)
+    {
         switch (stored)
         {
             case TranscriptItemEvent item when _turns.ActiveTurn is { } turn:
@@ -839,9 +967,76 @@ public sealed class SessionRuntime : IAgentSession
 
                 break;
 
+            case BackgroundTasksChangedEvent bg:
+                await HandleBackgroundTasksChangedAsync(previousBgTaskCount, bg).ConfigureAwait(false);
+                break;
+
+            case TurnEvent turn when !turn.IsCompleted && turn.Origin == TurnOrigin.Autonomous:
+                HandleAutonomousTurnStarted(turn);
+                break;
+
             case TurnEvent turn when turn.IsCompleted:
                 await HandleTurnCompletedAsync(turn).ConfigureAwait(false);
                 break;
+        }
+    }
+
+    private async Task HandleBackgroundTasksChangedAsync(int previousCount, BackgroundTasksChangedEvent evt)
+    {
+        if (_processingProcessExit || _closed)
+        {
+            return;
+        }
+
+        int newCount = evt.ActiveTasks.Count;
+        if (newCount > 0)
+        {
+            _watchdogs.DisposeIdleTimer();
+            _watchdogs.DisposeAutonomousTurnGraceTimer();
+            if (!_turns.HasAnyActiveTurn && _supervisor.HasActiveProcess)
+            {
+                DateTimeOffset? holdOriginUtc = evt.PublishedAtUtc == default ? null : evt.PublishedAtUtc;
+                await ArmHoldOrExpireAsync(holdOriginUtc).ConfigureAwait(false);
+            }
+
+            return;
+        }
+
+        if (previousCount <= 0)
+        {
+            return;
+        }
+
+        _watchdogs.DisposeBackgroundTaskHoldTimer(resetDeadline: true);
+        if (_turns.ActiveTurn is { } activeUser)
+        {
+            activeUser.BackgroundTaskCompletedDuringTurn = true;
+        }
+        else if (_turns.ActiveAutonomousTurn is { } activeAuto)
+        {
+            activeAuto.BackgroundTaskCompletedDuringTurn = true;
+        }
+        else if (_supervisor.HasActiveProcess && !IsWaitingForHuman())
+        {
+            await ArmGraceOrCompleteIdleAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task ArmHoldOrExpireAsync(DateTimeOffset? holdOriginUtc = null)
+    {
+        if (!_watchdogs.TryArmBackgroundTaskHoldTimer(_agentEpoch, _closed, _supervisor.HasActiveProcess, out bool alreadyExpired, holdOriginUtc)
+            && alreadyExpired)
+        {
+            await HandleBackgroundTaskHoldTimeoutAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task ArmGraceOrCompleteIdleAsync()
+    {
+        _watchdogs.DisposeIdleTimer();
+        if (!_watchdogs.ArmAutonomousTurnGraceTimer(_agentEpoch, _closed, _supervisor.HasActiveProcess))
+        {
+            await CompletePostGraceIdleTransitionAsync().ConfigureAwait(false);
         }
     }
 
@@ -919,6 +1114,7 @@ public sealed class SessionRuntime : IAgentSession
             return;
         }
 
+        DetachAutonomousTurnIfActive();
         TurnResult? quotaResult = null;
         if (turn is not null)
         {
@@ -927,6 +1123,7 @@ public sealed class SessionRuntime : IAgentSession
             _turns.DetachActiveTurnAndCompleteStream(turn, quotaResult, exception: null);
         }
 
+        _watchdogs.DisposeBackgroundTaskTimers();
         try
         {
             await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
@@ -946,6 +1143,28 @@ public sealed class SessionRuntime : IAgentSession
                 SessionTurnCoordinator.SignalTurnCompletion(turn, quotaResult, exception: null);
             }
         }
+
+        await HandlePendingSendAfterQuotaRejectedAsync(quota).ConfigureAwait(false);
+    }
+
+    private async Task HandlePendingSendAfterQuotaRejectedAsync(QuotaObservedEvent quota)
+    {
+        if (_turns.PendingSend is null)
+        {
+            return;
+        }
+
+        if (_options.AllowPreOutputAccountFailover && _options.AccountPool is not null && !_closed && !_disposeCts.IsCancellationRequested)
+        {
+            _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
+            return;
+        }
+
+        AccountId accountId = _supervisor.ActiveAccountId ?? quota.AccountId;
+        string message = quota.LimitingWindow is not null
+            ? $"Quota rejected ({quota.LimitingWindow}) for provider '{Provider.Value}'."
+            : $"Quota rejected for provider '{Provider.Value}'.";
+        _turns.FailPendingUserSend(new QuotaExceededException(Provider, accountId, quota.LimitingWindow, quota.ResetsAtUtc, message));
     }
 
     private async Task<bool> TryPreOutputAccountFailoverAsync(SessionTurnCoordinator.ActiveTurnState turn)
@@ -1003,10 +1222,50 @@ public sealed class SessionRuntime : IAgentSession
         return true;
     }
 
+    private void HandleAutonomousTurnStarted(TurnEvent turnEvent)
+    {
+        if (_processingProcessExit || _closed || _turns.ActiveAutonomousTurn is not null)
+        {
+            return;
+        }
+
+        _watchdogs.DisposeIdleTimer();
+        _watchdogs.DisposeAutonomousTurnGraceTimer();
+        _watchdogs.PauseBackgroundTaskHoldTimer();
+        _ = _turns.StartAutonomousTurn(turnEvent.TurnId, CurrentSnapshot.AgentSlug);
+        _watchdogs.ArmTurnWatchdogs(_agentEpoch, turnEvent.TurnId, _options.DefaultTurnTimeout);
+    }
+
+    private void DetachAutonomousTurnIfActive()
+    {
+        if (_turns.ActiveAutonomousTurn is { } autoTurn)
+        {
+            _watchdogs.DisposeTurnWatchdogs();
+            _turns.DetachAutonomousTurn(autoTurn);
+        }
+    }
+
     private async Task HandleTurnCompletedAsync(TurnEvent turnEvent)
     {
+        if (_processingProcessExit)
+        {
+            return;
+        }
+
+        if (turnEvent.Origin == TurnOrigin.Autonomous)
+        {
+            await HandleAutonomousTurnCompletedAsync(turnEvent).ConfigureAwait(false);
+            return;
+        }
+
         SessionTurnCoordinator.ActiveTurnState? turn = _turns.ActiveTurn;
         if (turn is null)
+        {
+            return;
+        }
+
+        if (turnEvent.PromptKey is not null
+            && !string.Equals(turnEvent.PromptKey, turn.SendKey, StringComparison.Ordinal))
         {
             return;
         }
@@ -1019,15 +1278,7 @@ public sealed class SessionRuntime : IAgentSession
             await EmitCacheMissNoticeAsync().ConfigureAwait(false);
         }
 
-        TurnOutcome outcome = turn.YieldRequested ? TurnOutcome.Yielded : turnEvent.Outcome;
-        if (outcome == TurnOutcome.Success
-            && _options.MaxCostPerTurnUsd is { } perTurnCap
-            && turn.EstimatedCostUsd is { } turnCost
-            && turnCost >= perTurnCap)
-        {
-            outcome = TurnOutcome.BudgetExceeded;
-        }
-
+        TurnOutcome outcome = ResolveCompletedOutcome(turn, turnEvent.Outcome, turn.YieldRequested);
         _turns.LastTurnOutcome = outcome;
         _turns.RecordTurnOperationDuration(turn, outcome);
 
@@ -1038,56 +1289,91 @@ public sealed class SessionRuntime : IAgentSession
             CurrentSnapshot.PendingInteractions,
             turnEvent.DurationMs,
             turnEvent);
-        Exception? failure = null;
-
         _watchdogs.DisposeTurnWatchdogs();
-        _turns.DetachActiveTurnAndCompleteStream(turn, result, failure);
+        _turns.DetachActiveTurnAndCompleteStream(turn, result, exception: null);
         try
         {
-            await TransitionAfterTurnAsync(outcome, turnEvent.QuotaResetAtUtc).ConfigureAwait(false);
+            await TransitionAfterTurnAsync(outcome, turnEvent.QuotaResetAtUtc, turn.BackgroundTaskCompletedDuringTurn)
+                .ConfigureAwait(false);
         }
         finally
         {
-            SessionTurnCoordinator.SignalTurnCompletion(turn, result, failure);
+            SessionTurnCoordinator.SignalTurnCompletion(turn, result, exception: null);
         }
     }
 
-    private async Task TransitionAfterTurnAsync(TurnOutcome outcome, DateTimeOffset? quotaResetAtUtc)
+    private TurnOutcome ResolveCompletedOutcome(
+        SessionTurnCoordinator.ActiveTurnState turn,
+        TurnOutcome rawOutcome,
+        bool yieldRequested)
     {
-        if (outcome == TurnOutcome.Yielded)
+        TurnOutcome outcome = yieldRequested ? TurnOutcome.Yielded : rawOutcome;
+        if (outcome == TurnOutcome.Success
+            && _options.MaxCostPerTurnUsd is { } perTurnCap
+            && turn.EstimatedCostUsd is { } turnCost
+            && turnCost >= perTurnCap)
         {
-            // Tear down child process immediately so parked sessions consume 0 MB of harness RAM.
-            await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
-            await AppendStateEventAsync(
-                SessionState.AsleepIdle,
-                sleepReason: "yield",
-                detail: "Turn yielded waiting for external resolution.").ConfigureAwait(false);
+            return TurnOutcome.BudgetExceeded;
+        }
+
+        return outcome;
+    }
+
+    private bool IsSessionBudgetExhausted() =>
+        _options.MaxCostUsd is { } maxCost && CurrentSnapshot.TotalSpentUsd >= maxCost;
+
+    private async Task HandleAutonomousTurnCompletedAsync(TurnEvent turnEvent)
+    {
+        SessionTurnCoordinator.ActiveTurnState? turn = _turns.ActiveAutonomousTurn;
+        if (turn is null)
+        {
             return;
         }
 
-        if (outcome == TurnOutcome.QuotaLimit)
+        TurnOutcome outcome = ResolveCompletedOutcome(turn, turnEvent.Outcome, yieldRequested: false);
+        _turns.LastTurnOutcome = outcome;
+        _turns.RecordTurnOperationDuration(turn, outcome);
+        _watchdogs.DisposeTurnWatchdogs();
+        _turns.DetachAutonomousTurn(turn);
+
+        await TransitionAfterAutonomousTurnAsync(outcome, turnEvent.QuotaResetAtUtc, turn.BackgroundTaskCompletedDuringTurn)
+            .ConfigureAwait(false);
+    }
+
+    private async Task TransitionAfterAutonomousTurnAsync(
+        TurnOutcome outcome,
+        DateTimeOffset? quotaResetAtUtc,
+        bool backgroundTaskCompletedDuringTurn)
+    {
+        if (await TryRecycleAfterTurnAsync(outcome, quotaResetAtUtc, backgroundTaskCompletedDuringTurn, isAutonomous: true)
+            .ConfigureAwait(false))
         {
-            await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
-            await AppendStateEventAsync(
-                SessionState.AsleepIdle,
-                sleepReason: "quota",
-                wakeAtUtc: quotaResetAtUtc ?? CurrentSnapshot.WakeAtUtc).ConfigureAwait(false);
+            _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
             return;
         }
 
-        if (_supervisor.RecycleProcessAfterTurn)
+        if (IsWaitingForHuman())
         {
-            _supervisor.RecycleProcessAfterTurn = false;
-            await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
-            if (IsWaitingForHuman())
-            {
-                return;
-            }
+            return;
+        }
 
-            await AppendStateEventAsync(
-                SessionState.AsleepIdle,
-                sleepReason: "max_process_uptime",
-                detail: "Child process recycled after reaching maximum uptime.").ConfigureAwait(false);
+        if (await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false))
+        {
+            return;
+        }
+
+        await AppendStateEventAsync(SessionState.WarmIdle, ct: _disposeCts.Token).ConfigureAwait(false);
+        await ArmPostTurnBackgroundTimersAsync(backgroundTaskCompletedDuringTurn).ConfigureAwait(false);
+    }
+
+    private async Task TransitionAfterTurnAsync(
+        TurnOutcome outcome,
+        DateTimeOffset? quotaResetAtUtc,
+        bool backgroundTaskCompletedDuringTurn)
+    {
+        if (await TryRecycleAfterTurnAsync(outcome, quotaResetAtUtc, backgroundTaskCompletedDuringTurn, isAutonomous: false)
+            .ConfigureAwait(false))
+        {
             return;
         }
 
@@ -1097,6 +1383,88 @@ public sealed class SessionRuntime : IAgentSession
         }
 
         await AppendStateEventAsync(SessionState.WarmIdle, ct: _disposeCts.Token).ConfigureAwait(false);
+        await ArmPostTurnBackgroundTimersAsync(backgroundTaskCompletedDuringTurn).ConfigureAwait(false);
+    }
+
+    private async Task<bool> TryRecycleAfterTurnAsync(
+        TurnOutcome outcome,
+        DateTimeOffset? quotaResetAtUtc,
+        bool backgroundTaskCompletedDuringTurn,
+        bool isAutonomous)
+    {
+        if (outcome is TurnOutcome.Yielded or TurnOutcome.QuotaLimit)
+        {
+            await RecycleForYieldOrQuotaAsync(outcome, quotaResetAtUtc).ConfigureAwait(false);
+            return true;
+        }
+
+        if (outcome == TurnOutcome.BudgetExceeded || IsSessionBudgetExhausted())
+        {
+            string detail = isAutonomous
+                ? "Child process recycled after autonomous turn reached budget limit."
+                : "Child process recycled after reaching budget limit.";
+            await RecycleAndSleepAsync("budget_exceeded", detail).ConfigureAwait(false);
+            return true;
+        }
+
+        if (!_supervisor.RecycleProcessAfterTurn
+            || CurrentSnapshot.ActiveBackgroundTasks.Count > 0
+            || backgroundTaskCompletedDuringTurn)
+        {
+            return false;
+        }
+
+        await RecycleAndSleepAsync(
+            "max_process_uptime",
+            "Child process recycled after reaching maximum uptime.").ConfigureAwait(false);
+        return true;
+    }
+
+    private async Task RecycleForYieldOrQuotaAsync(TurnOutcome outcome, DateTimeOffset? quotaResetAtUtc)
+    {
+        _watchdogs.DisposeBackgroundTaskTimers();
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        if (outcome == TurnOutcome.Yielded)
+        {
+            await AppendStateEventAsync(
+                SessionState.AsleepIdle,
+                sleepReason: "yield",
+                detail: "Turn yielded waiting for external resolution.").ConfigureAwait(false);
+            return;
+        }
+
+        await AppendStateEventAsync(
+            SessionState.AsleepIdle,
+            sleepReason: "quota",
+            wakeAtUtc: quotaResetAtUtc ?? CurrentSnapshot.WakeAtUtc).ConfigureAwait(false);
+    }
+
+    private async Task RecycleAndSleepAsync(string sleepReason, string detail)
+    {
+        _supervisor.RecycleProcessAfterTurn = false;
+        _watchdogs.DisposeBackgroundTaskTimers();
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        if (!IsWaitingForHuman())
+        {
+            await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: sleepReason, detail: detail)
+                .ConfigureAwait(false);
+        }
+    }
+
+    private async Task ArmPostTurnBackgroundTimersAsync(bool backgroundTaskCompletedDuringTurn)
+    {
+        if (CurrentSnapshot.ActiveBackgroundTasks.Count > 0)
+        {
+            await ArmHoldOrExpireAsync().ConfigureAwait(false);
+            return;
+        }
+
+        if (backgroundTaskCompletedDuringTurn)
+        {
+            await ArmGraceOrCompleteIdleAsync().ConfigureAwait(false);
+            return;
+        }
+
         _watchdogs.ArmIdleTimer(_closed, _supervisor.ProcessHandle is not null);
     }
 
@@ -1149,16 +1517,40 @@ public sealed class SessionRuntime : IAgentSession
 
         IHarnessConnection? conn = _supervisor.Connection;
         await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
+        await EmitConnectionExitEventsAsync(conn, cmd.ExitInfo).ConfigureAwait(false);
 
-        if (conn is not null)
+        DetachAutonomousTurnIfActive();
+        await CompleteExitedTurnAndSleepAsync(cmd.ExitInfo).ConfigureAwait(false);
+
+        if (!_closed && !_disposeCts.IsCancellationRequested)
         {
-            IReadOnlyList<AgentEvent> exitEvents = conn.OnProcessExit(cmd.ExitInfo);
-            foreach (AgentEvent evt in exitEvents)
+            _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
+        }
+    }
+
+    private async Task EmitConnectionExitEventsAsync(IHarnessConnection? conn, ProcessExitInfo exitInfo)
+    {
+        if (conn is null)
+        {
+            return;
+        }
+
+        _processingProcessExit = true;
+        try
+        {
+            foreach (AgentEvent evt in conn.OnProcessExit(exitInfo))
             {
                 await ProcessHarnessEventAsync(evt).ConfigureAwait(false);
             }
         }
+        finally
+        {
+            _processingProcessExit = false;
+        }
+    }
 
+    private async Task CompleteExitedTurnAndSleepAsync(ProcessExitInfo exitInfo)
+    {
         SessionTurnCoordinator.ActiveTurnState? detachedTurn = _turns.ActiveTurn;
         TurnResult? detachedResult = null;
         if (detachedTurn is not null)
@@ -1173,9 +1565,9 @@ public sealed class SessionRuntime : IAgentSession
         {
             if (!_closed && CurrentSnapshot.State != SessionState.AsleepIdle && !IsWaitingForHuman())
             {
-                string? redactedDetail = string.IsNullOrEmpty(cmd.ExitInfo.StderrTail)
+                string? redactedDetail = string.IsNullOrEmpty(exitInfo.StderrTail)
                     ? null
-                    : SecretRedactor.Redact(cmd.ExitInfo.StderrTail);
+                    : SecretRedactor.Redact(exitInfo.StderrTail);
                 await AppendStateEventAsync(SessionState.AsleepIdle, sleepReason: "exit", detail: redactedDetail)
                     .ConfigureAwait(false);
             }
@@ -1209,6 +1601,11 @@ public sealed class SessionRuntime : IAgentSession
 
     private async Task HandleCancelTurnAsync(CancelTurnCommand cmd)
     {
+        if (_turns.TryCancelPendingUserSend(cmd.TargetCompletion))
+        {
+            return;
+        }
+
         if (_turns.ActiveTurn is not { } active || !ReferenceEquals(active.Completion, cmd.TargetCompletion))
         {
             cmd.TargetCompletion.TrySetException(new OperationCanceledException("Turn cancelled by caller."));
@@ -1414,6 +1811,14 @@ public sealed class SessionRuntime : IAgentSession
         }
     }
 
+    private bool ShouldDeferIdleSleep() =>
+        _turns.ActiveTurn is not null
+        || _turns.ActiveAutonomousTurn is not null
+        || CurrentSnapshot.ActiveBackgroundTasks.Count > 0
+        || _watchdogs.IsInAutonomousTurnGraceWindow
+        || _turns.PendingSend is not null
+        || IsWaitingForHuman();
+
     private async Task HandleSleepAsync(SleepCommand cmd)
     {
         try
@@ -1424,16 +1829,23 @@ public sealed class SessionRuntime : IAgentSession
                 return;
             }
 
-            if (string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && (_turns.ActiveTurn is not null || IsWaitingForHuman()))
+            if (string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && ShouldDeferIdleSleep())
             {
                 cmd.Completion.TrySetResult();
                 return;
             }
 
-            if (!string.Equals(cmd.Reason, "idle", StringComparison.Ordinal) && _turns.ActiveTurn is not null)
+            if (!string.Equals(cmd.Reason, "idle", StringComparison.Ordinal))
             {
-                _watchdogs.DisposeTurnWatchdogs();
-                _turns.FailActiveTurn(new OperationCanceledException("Session slept during an active turn."));
+                _watchdogs.DisposeBackgroundTaskTimers();
+                DetachAutonomousTurnIfActive();
+                if (_turns.ActiveTurn is not null)
+                {
+                    _watchdogs.DisposeTurnWatchdogs();
+                    _turns.FailActiveTurn(new OperationCanceledException("Session slept during an active turn."));
+                }
+
+                _turns.FailPendingUserSend(new OperationCanceledException("Session slept before pending turn started."));
             }
 
             _watchdogs.DisposeIdleTimer();
@@ -1471,7 +1883,11 @@ public sealed class SessionRuntime : IAgentSession
             _closed = true;
             _watchdogs.DisposeIdleTimer();
             _watchdogs.DisposeTurnWatchdogs();
-            _turns.FailActiveTurn(new OperationCanceledException(string.Concat("Session closed: ", cmd.Reason.ToString())));
+            _watchdogs.DisposeBackgroundTaskTimers();
+            DetachAutonomousTurnIfActive();
+            string closedMessage = string.Concat("Session closed: ", cmd.Reason.ToString());
+            _turns.FailActiveTurn(new OperationCanceledException(closedMessage));
+            _turns.FailPendingUserSend(new OperationCanceledException(closedMessage));
             await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
 
             await AppendStateEventAsync(
@@ -1532,46 +1948,9 @@ public sealed class SessionRuntime : IAgentSession
         CancellationToken ct)
     {
         (StartMode mode, string vendorSessionId, ulong epoch) = PrepareLaunchParameters(snap, requestedMode);
-        AccountAuthMaterial? accountAuth;
-        try
-        {
-            accountAuth = await _supervisor.AcquireAccountAndAuthAsync(
-                snap,
-                mode,
-                _turns.ActiveTurn?.ExcludedAccounts,
-                ct).ConfigureAwait(false);
-        }
-        catch
-        {
-            _supervisor.RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
-            _supervisor.ReleaseAccountLease();
-            _supervisor.ReleaseAdmissionSlot();
-            throw;
-        }
-
-        Directory.CreateDirectory(_options.ConfigDirectory);
-        Directory.CreateDirectory(_options.TempDirectory);
-        await SessionCheckpointArchiver.TryImportForResumeAsync(
-            _options.CheckpointStore,
-            Id,
-            Provider,
-            mode,
-            vendorSessionId,
-            _options.ConfigDirectory,
-            _options.WorkingDirectory,
-            ct).ConfigureAwait(false);
-
-        await AppendStateEventAsync(SessionState.Starting, ct: _disposeCts.Token).ConfigureAwait(false);
-
-        HarnessStartSpec spec = _supervisor.BuildHarnessStartSpec(
-            snap,
-            mode,
-            vendorSessionId,
-            _sourceVendorSessionId,
-            epoch,
-            accountAuth);
-        _supervisor.RecordLaunchAuthState(spec, accountAuth);
-        AgentLaunchPlan plan = _options.Driver.PlanLaunch(spec);
+        AccountAuthMaterial? accountAuth = await AcquireLaunchAuthOrReleaseAsync(snap, mode, ct).ConfigureAwait(false);
+        (HarnessStartSpec spec, AgentLaunchPlan plan) = await PrepareLaunchPlanOrReleaseAsync(
+            snap, mode, vendorSessionId, epoch, accountAuth, ct).ConfigureAwait(false);
 
         (IProcessHandle handle, IHarnessConnection connection) = await _supervisor
             .LaunchAndOpenAsync(spec, plan, epoch, _watchdogs.RecordWatchdogKill, ct)
@@ -1587,6 +1966,72 @@ public sealed class SessionRuntime : IAgentSession
         _watchdogs.ArmProcessUptimeTimer(epoch);
         await AppendStateEventAsync(SessionState.WarmIdle, ct: _disposeCts.Token).ConfigureAwait(false);
         _watchdogs.ArmIdleTimer(_closed, hasProcess: true);
+    }
+
+    private async Task<AccountAuthMaterial?> AcquireLaunchAuthOrReleaseAsync(
+        SessionSnapshot snap,
+        StartMode mode,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await _supervisor.AcquireAccountAndAuthAsync(
+                snap,
+                mode,
+                _turns.ActiveTurn?.ExcludedAccounts,
+                ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            _supervisor.RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: false);
+            _supervisor.ReleaseAccountLease();
+            _supervisor.ReleaseAdmissionSlot();
+            throw;
+        }
+    }
+
+    private async Task<(HarnessStartSpec Spec, AgentLaunchPlan Plan)> PrepareLaunchPlanOrReleaseAsync(
+        SessionSnapshot snap,
+        StartMode mode,
+        string vendorSessionId,
+        ulong epoch,
+        AccountAuthMaterial? accountAuth,
+        CancellationToken ct)
+    {
+        try
+        {
+            Directory.CreateDirectory(_options.ConfigDirectory);
+            Directory.CreateDirectory(_options.TempDirectory);
+            await SessionCheckpointArchiver.TryImportForResumeAsync(
+                _options.CheckpointStore,
+                Id,
+                Provider,
+                mode,
+                vendorSessionId,
+                _options.ConfigDirectory,
+                _options.WorkingDirectory,
+                ct).ConfigureAwait(false);
+
+            await AppendStateEventAsync(SessionState.Starting, ct: _disposeCts.Token).ConfigureAwait(false);
+
+            HarnessStartSpec spec = _supervisor.BuildHarnessStartSpec(
+                snap,
+                mode,
+                vendorSessionId,
+                _sourceVendorSessionId,
+                epoch,
+                accountAuth);
+            _supervisor.RecordLaunchAuthState(spec, accountAuth);
+            return (spec, _options.Driver.PlanLaunch(spec));
+        }
+        catch (Exception ex)
+        {
+            bool callerCanceled = ex is OperationCanceledException && ct.IsCancellationRequested;
+            _supervisor.RecordCircuitOutcome(succeeded: false, isFastCrash: false, countsAsFailure: !callerCanceled);
+            _supervisor.ReleaseAccountLease();
+            _supervisor.ReleaseAdmissionSlot();
+            throw;
+        }
     }
 
     private (StartMode Mode, string VendorSessionId, ulong Epoch) PrepareLaunchParameters(
@@ -1744,6 +2189,7 @@ public sealed class SessionRuntime : IAgentSession
     private async Task CloseProcessAsync(bool emitExitEvent)
     {
         _watchdogs.DisposeProcessUptimeTimer();
+        _watchdogs.DisposeBackgroundTaskTimers();
         _inFlightInboundId = 0;
 
         (_, int? exitedProcessId) = await _supervisor.DetachAndCloseAsync().ConfigureAwait(false);
@@ -1871,6 +2317,7 @@ public sealed class SessionRuntime : IAgentSession
     private void PublishVolatile(AgentEvent volatileEvent)
     {
         _inMemoryStore?.PublishLive(volatileEvent);
+        _options.OnVolatileEvent?.Invoke(Id, volatileEvent);
         if (_turns.ActiveTurn?.StreamSink is { } sink && !sink.TryWrite(volatileEvent))
         {
             string kind = volatileEvent is FlowControlEvent fc ? fc.Kind : "content_delta";
@@ -1895,8 +2342,7 @@ public sealed class SessionRuntime : IAgentSession
                 break;
 
             case SessionWatchdogController.WatchdogReason.TurnTimeout when cmd.AgentEpoch == _agentEpoch
-                && _turns.ActiveTurn is { } timedOutTurn
-                && string.Equals(timedOutTurn.TurnId, cmd.TurnId, StringComparison.Ordinal):
+                && _turns.FindActiveTurn(cmd.TurnId) is { } timedOutTurn:
                 await HandleTurnTimeoutAsync(timedOutTurn).ConfigureAwait(false);
                 break;
 
@@ -1907,6 +2353,97 @@ public sealed class SessionRuntime : IAgentSession
             case SessionWatchdogController.WatchdogReason.MaxSessionLifetime:
                 await HandleMaxSessionLifetimeAsync().ConfigureAwait(false);
                 break;
+
+            case SessionWatchdogController.WatchdogReason.BackgroundTaskHoldTimeout when cmd.AgentEpoch == _agentEpoch
+                && _watchdogs.TryConsumeHoldTimer(cmd.AgentEpoch, cmd.TurnId):
+                await HandleBackgroundTaskHoldTimeoutAsync().ConfigureAwait(false);
+                break;
+
+            case SessionWatchdogController.WatchdogReason.AutonomousTurnGraceExpired when cmd.AgentEpoch == _agentEpoch
+                && _watchdogs.TryConsumeGraceTimer(cmd.AgentEpoch, cmd.TurnId):
+                await CompletePostGraceIdleTransitionAsync().ConfigureAwait(false);
+                break;
+        }
+    }
+
+    private async Task HandleBackgroundTaskHoldTimeoutAsync()
+    {
+        if (_closed || !_supervisor.HasActiveProcess || _turns.HasAnyActiveTurn)
+        {
+            return;
+        }
+
+        _watchdogs.RecordWatchdogKill("background_task_hold_timeout");
+        await EmitNoticeAsync(
+            "warning",
+            "watchdog.background_task_hold_timeout",
+            $"Background tasks did not complete within {_options.BackgroundTaskHoldTimeout}; sleeping session.")
+            .ConfigureAwait(false);
+
+        if (_supervisor.Connection is { } conn)
+        {
+            try
+            {
+                await conn.CancelTurnAsync(_disposeCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is OperationCanceledException or IOException or InvalidOperationException or ObjectDisposedException or TimeoutException)
+            {
+            }
+        }
+
+        _watchdogs.DisposeIdleTimer();
+        _watchdogs.DisposeBackgroundTaskTimers();
+        await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+        await SessionCheckpointArchiver.ExportOnSleepAsync(
+            _options.CheckpointStore,
+            Id,
+            Provider,
+            _agentEpoch,
+            CurrentSnapshot.VendorSessionId,
+            _options.ConfigDirectory,
+            _options.WorkingDirectory,
+            _timeProvider,
+            _disposeCts.Token).ConfigureAwait(false);
+
+        await AppendStateEventAsync(
+            SessionState.AsleepIdle,
+            sleepReason: "background_task_hold_timeout",
+            detail: "Background task hold timeout expired.").ConfigureAwait(false);
+        _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
+    }
+
+    private async Task CompletePostGraceIdleTransitionAsync()
+    {
+        if (_closed || !_supervisor.HasActiveProcess || _turns.HasAnyActiveTurn || CurrentSnapshot.ActiveBackgroundTasks.Count > 0)
+        {
+            return;
+        }
+
+        if (_supervisor.RecycleProcessAfterTurn)
+        {
+            _supervisor.RecycleProcessAfterTurn = false;
+            _watchdogs.DisposeBackgroundTaskTimers();
+            await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
+            if (!IsWaitingForHuman())
+            {
+                await AppendStateEventAsync(
+                    SessionState.AsleepIdle,
+                    sleepReason: "max_process_uptime",
+                    detail: "Child process recycled after reaching maximum uptime.").ConfigureAwait(false);
+            }
+
+            _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
+            return;
+        }
+
+        if (await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false))
+        {
+            return;
+        }
+
+        if (!IsWaitingForHuman())
+        {
+            _watchdogs.ArmIdleTimer(_closed, _supervisor.HasActiveProcess);
         }
     }
 
@@ -1925,7 +2462,9 @@ public sealed class SessionRuntime : IAgentSession
     private async Task HandleMaxProcessUptimeAsync()
     {
         _watchdogs.RecordWatchdogKill("max_process_uptime");
-        if (_turns.ActiveTurn is not null)
+        if (_turns.HasAnyActiveTurn
+            || CurrentSnapshot.ActiveBackgroundTasks.Count > 0
+            || _watchdogs.IsInAutonomousTurnGraceWindow)
         {
             _supervisor.RecycleProcessAfterTurn = true;
             return;
@@ -1950,7 +2489,9 @@ public sealed class SessionRuntime : IAgentSession
         _watchdogs.RecordWatchdogKill("max_session_lifetime");
         _closed = true;
         _watchdogs.DisposeAllTimers();
+        DetachAutonomousTurnIfActive();
         _turns.FailActiveTurn(new TimeoutException("Session reached maximum lifetime."));
+        _turns.FailPendingUserSend(new TimeoutException("Session reached maximum lifetime."));
         await CloseProcessAsync(emitExitEvent: true).ConfigureAwait(false);
         await AppendStateEventAsync(SessionState.Closed, sleepReason: null, detail: "max_session_lifetime").ConfigureAwait(false);
     }
@@ -1976,9 +2517,7 @@ public sealed class SessionRuntime : IAgentSession
 
     private async Task HandleTurnStallCheckAsync(WatchdogExpiredCommand cmd)
     {
-        if (cmd.AgentEpoch != _agentEpoch
-            || _turns.ActiveTurn is not { } turn
-            || !string.Equals(turn.TurnId, cmd.TurnId, StringComparison.Ordinal))
+        if (cmd.AgentEpoch != _agentEpoch || _turns.FindActiveTurn(cmd.TurnId) is not { } turn)
         {
             return;
         }
@@ -2028,6 +2567,14 @@ public sealed class SessionRuntime : IAgentSession
             .ConfigureAwait(false);
         await CloseProcessAsync(emitExitEvent: false).ConfigureAwait(false);
 
+        if (_turns.ActiveAutonomousTurn is { } detachedAuto)
+        {
+            _turns.LastTurnOutcome = TurnOutcome.Error;
+            _turns.RecordTurnOperationDuration(detachedAuto, TurnOutcome.Error);
+            _watchdogs.DisposeTurnWatchdogs();
+            _turns.DetachAutonomousTurn(detachedAuto);
+        }
+
         SessionTurnCoordinator.ActiveTurnState? detachedTurn = _turns.ActiveTurn;
         TurnResult? detachedResult = null;
         TimeoutException? timeoutEx = null;
@@ -2057,6 +2604,11 @@ public sealed class SessionRuntime : IAgentSession
             {
                 SessionTurnCoordinator.SignalTurnCompletion(detachedTurn, detachedResult, timeoutEx);
             }
+        }
+
+        if (!_closed && !_disposeCts.IsCancellationRequested)
+        {
+            _ = await DrainPendingUserSendIfReadyAsync().ConfigureAwait(false);
         }
     }
 

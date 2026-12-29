@@ -292,6 +292,71 @@ internal static class ProtoPrimitives
         return ContentDeltaKind.Text;
     }
 
+    // Wire enum values 0..1 match AgentSdk.Abstractions.Events.TurnOrigin identically.
+    internal static TurnOriginProto ToTurnOriginProto(TurnOrigin value) =>
+        (uint)value <= (uint)TurnOrigin.Autonomous
+            ? (TurnOriginProto)value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported TurnOrigin value.");
+
+    internal static TurnOrigin FromTurnOriginProto(TurnOriginProto value)
+    {
+        if ((uint)value <= (uint)TurnOriginProto.Autonomous)
+        {
+            return (TurnOrigin)value;
+        }
+
+        RecordUnknownEvent($"enum:TurnOriginProto:{(int)value}");
+        return TurnOrigin.User;
+    }
+
+    // Wire enum values 0..4 match AgentSdk.Abstractions.Events.BackgroundTaskStatus identically.
+    internal static BackgroundTaskStatusProto ToBackgroundTaskStatusProto(BackgroundTaskStatus value) =>
+        (uint)value <= (uint)BackgroundTaskStatus.Stopped
+            ? (BackgroundTaskStatusProto)value
+            : throw new ArgumentOutOfRangeException(nameof(value), value, "Unsupported BackgroundTaskStatus value.");
+
+    internal static BackgroundTaskStatus FromBackgroundTaskStatusProto(BackgroundTaskStatusProto value)
+    {
+        if ((uint)value <= (uint)BackgroundTaskStatusProto.Stopped)
+        {
+            return (BackgroundTaskStatus)value;
+        }
+
+        RecordUnknownEvent($"enum:BackgroundTaskStatusProto:{(int)value}");
+        return BackgroundTaskStatus.Unspecified;
+    }
+
+    internal static BackgroundTaskInfoProto ToBackgroundTaskInfoProto(BackgroundTaskInfo value)
+    {
+        BackgroundTaskInfoProto proto = new()
+        {
+            TaskId = value.TaskId,
+            Status = ToBackgroundTaskStatusProto(value.Status),
+        };
+
+        if (value.Kind is not null) proto.Kind = value.Kind;
+        if (value.Description is not null) proto.Description = value.Description;
+        if (value.ToolUseId is not null) proto.ToolUseId = value.ToolUseId;
+        if (value.StartedAtUtc is { } startedAtUtc) proto.StartedAtUtc = ToTimestamp(startedAtUtc);
+        if (value.CompletedAtUtc is { } completedAtUtc) proto.CompletedAtUtc = ToTimestamp(completedAtUtc);
+        if (value.Summary is not null) proto.Summary = value.Summary;
+
+        return proto;
+    }
+
+    internal static BackgroundTaskInfo FromBackgroundTaskInfoProto(BackgroundTaskInfoProto proto) =>
+        new()
+        {
+            TaskId = proto.TaskId,
+            Status = FromBackgroundTaskStatusProto(proto.Status),
+            Kind = proto.HasKind ? proto.Kind : null,
+            Description = proto.HasDescription ? proto.Description : null,
+            ToolUseId = proto.HasToolUseId ? proto.ToolUseId : null,
+            StartedAtUtc = FromOptionalTimestamp(proto.StartedAtUtc),
+            CompletedAtUtc = FromOptionalTimestamp(proto.CompletedAtUtc),
+            Summary = proto.HasSummary ? proto.Summary : null,
+        };
+
     // Wire enum values 0..10 match AgentSdk.Abstractions.Hosting.ProcessExitReason identically.
     internal static ProcessExitReasonProto ToProcessExitReasonProto(ProcessExitReason value) =>
         (uint)value <= (uint)ProcessExitReason.OutputLimitExceeded
@@ -817,7 +882,8 @@ internal static class ProtoPrimitives
             + ComputeOptionalInt32FieldSize(1, value.NumTurns)
             + ComputeOptionalInt64FieldSize(1, value.DurationApiMs)
             + (s.HasDiagnostics ? 2 + CodedOutputStream.ComputeLengthSize(s.DiagnosticsBodySize) + s.DiagnosticsBodySize : 0)
-            + ComputeOptionalStringFieldSize(2, value.Model, s.ModelBytes);
+            + ComputeOptionalStringFieldSize(2, value.Model, s.ModelBytes)
+            + ComputeVarintFieldSize(2, (ulong)ToTurnOriginProto(value.Origin));
     }
 
     internal static void WriteEventHeader(Span<byte> destination, ref int offset, AgentEvent value, in EventHeaderSizes sizes)
@@ -879,6 +945,7 @@ internal static class ProtoPrimitives
         WriteOptionalInt64Field(destination, ref offset, 0x60, value.DurationApiMs);
         WriteTurnDiagnosticsField(destination, ref offset, value.Diagnostics, sizes.DiagnosticsBodySize);
         WriteOptionalStringFieldSized(destination, ref offset, 0xAA, 0x01, value.Model, sizes.ModelBytes);
+        WriteUInt64Field(destination, ref offset, 0xB0, 0x01, (ulong)ToTurnOriginProto(value.Origin));
     }
 
     private static void WriteTurnDiagnosticsField(

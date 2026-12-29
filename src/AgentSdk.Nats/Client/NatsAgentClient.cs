@@ -229,6 +229,7 @@ public sealed class NatsAgentClient : IAgentClient
             "GOVERNANCE_VIOLATION" => new GovernanceViolationException(error.Message),
             "CAPABILITY_NOT_SUPPORTED" => new AgentSdkException(AgentErrorCode.CapabilityNotSupported, isTransient: false, error.Message),
             "QUOTA_EXCEEDED" or "QUOTA" => new AgentSdkException(AgentErrorCode.QuotaExceeded, isTransient: true, error.Message),
+            "STARTUP_FAILED" => new AgentStartupException(error.Message),
             _ => new AgentSdkException(AgentErrorCode.Unknown, isTransient: false, $"{error.Code}: {error.Message}"),
         };
     }
@@ -261,6 +262,8 @@ public sealed class NatsAgentClient : IAgentClient
         AdditionalPathDirectories = options.AdditionalPathDirectories.Count > 0 ? options.AdditionalPathDirectories : null,
         ExtraEnvironment = options.ExtraEnvironment.Count > 0 ? options.ExtraEnvironment : null,
         DisableBackgroundTasks = options.DisableBackgroundTasks,
+        BackgroundTaskHoldTimeout = options.BackgroundTaskHoldTimeout,
+        AutonomousTurnGraceWindow = options.AutonomousTurnGraceWindow,
         ProviderOptionsJson = options.ProviderOptionsJson is { Count: > 0 } ? options.ProviderOptionsJson : null,
     };
 

@@ -1,8 +1,10 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text;
+using System.Threading.Channels;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
+using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
@@ -48,6 +50,15 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     private readonly ConcurrentDictionary<string, string> _providerCircuitKeys = new(StringComparer.Ordinal);
     private readonly List<SubscriptionPump> _globalPumps = [];
     private readonly Lock _lifecycleGate = new();
+    private readonly Channel<VolatileEventDispatch> _volatileChannel = Channel.CreateBounded<VolatileEventDispatch>(
+        new BoundedChannelOptions(2048)
+        {
+            SingleReader = true,
+            SingleWriter = false,
+            FullMode = BoundedChannelFullMode.DropOldest,
+        });
+    private readonly CancellationTokenSource _volatileCts = new();
+    private readonly Task _volatilePumpTask;
 
     private CancellationTokenSource? _cts;
     private int _activeTurnCount;
@@ -122,11 +133,13 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             AccountPool = accountPool,
             DefaultCustomMcpServers = [.. workerOptions.DefaultCustomMcpServers],
             CustomMcpServerProviders = [.. workerOptions.CustomMcpServerProviders, .. (customMcpServerProviders ?? [])],
+            OnVolatileEvent = EnqueueVolatileEvent,
         });
+        _volatilePumpTask = PumpVolatileEventsAsync();
     }
 
-    /// <summary>Gets the number of turns currently executing on this worker (excluding yielded or sleeping sessions).</summary>
-    public int ActiveTurnCount => Volatile.Read(ref _activeTurnCount);
+    /// <summary>Gets the number of turns currently executing on this worker (including active background tasks and autonomous turns, excluding yielded or sleeping sessions).</summary>
+    public int ActiveTurnCount => Volatile.Read(ref _activeTurnCount) + CountActiveBackgroundOrAutonomousSessions();
 
     /// <summary>Gets the number of sessions currently owned by this worker.</summary>
     public int OwnedSessionCount => _ownedSessions.Count;
@@ -225,6 +238,20 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         }
 
         cts?.Dispose();
+        _volatileChannel.Writer.TryComplete();
+        await _volatileCts.CancelAsync().ConfigureAwait(false);
+        try
+        {
+#pragma warning disable VSTHRD003 // Awaiting our own volatile event dispatch loop during disposal.
+            await _volatilePumpTask.ConfigureAwait(false);
+#pragma warning restore VSTHRD003
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal shutdown.
+        }
+
+        _volatileCts.Dispose();
         await _directClient.DisposeAsync().ConfigureAwait(false);
         _ = _workerRegistry;
     }
@@ -280,7 +307,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         IAgentSession session = await _directClient.CreateSessionAsync(sessionOptions, ct).ConfigureAwait(false);
         activity?.SetTag(AgentSdkDiagnostics.ConversationIdTag, session.Id.Value);
 
-        await RegisterOwnedSessionAsync(session, ct).ConfigureAwait(false);
+        await RegisterOwnedSessionAsync(session, request.ClientId, ct).ConfigureAwait(false);
         return new NatsSessionCreateResponse(
             Snapshot: session.CurrentSnapshot,
             OwnerWorkerId: _workerOptions.WorkerId.Value,
@@ -328,11 +355,13 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             AdditionalPathDirectories = request.AdditionalPathDirectories ?? [],
             ExtraEnvironment = request.ExtraEnvironment ?? new Dictionary<string, string>(StringComparer.Ordinal),
             DisableBackgroundTasks = request.DisableBackgroundTasks,
+            BackgroundTaskHoldTimeout = request.BackgroundTaskHoldTimeout,
+            AutonomousTurnGraceWindow = request.AutonomousTurnGraceWindow,
             ProviderOptionsJson = request.ProviderOptionsJson,
         };
     }
 
-    private async Task RegisterOwnedSessionAsync(IAgentSession session, CancellationToken ct)
+    private async Task RegisterOwnedSessionAsync(IAgentSession session, string? initialClientId, CancellationToken ct)
     {
         CancellationToken pumpCt = GetLifetimeToken();
         string wildcardSubject = $"{_subjects.SubjectPrefix}.session.{SubjectRegistry.SanitizeToken(session.Id.Value)}.*";
@@ -343,7 +372,8 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             pumpCt,
             ct).ConfigureAwait(false);
 
-        OwnedSessionEntry entry = new(pump);
+        OwnedSessionEntry entry = new(session, pump);
+        entry.RegisterClient(initialClientId);
         if (!_ownedSessions.TryAdd(session.Id.Value, entry))
         {
             await entry.DisposeSubscriptionsAsync().ConfigureAwait(false);
@@ -419,11 +449,30 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             return SendError(InvalidRequestCode, "Session send payload was empty.");
         }
 
-        if (!TryAcquireTurnSlot())
+        if (!TryAcquireTurnSlot(session.Id.Value))
         {
             return SendError(HostOverloadedCode, $"Worker reached MaxConcurrency ({_workerOptions.MaxConcurrency}).");
         }
 
+        _ownedSessions.TryGetValue(session.Id.Value, out OwnedSessionEntry? entry);
+        entry?.BeginSend();
+        try
+        {
+            return await ExecuteAdmittedSendAsync(session, entry, raw, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            entry?.EndSend();
+            Interlocked.Decrement(ref _activeTurnCount);
+        }
+    }
+
+    private async Task<NatsSessionSendResponse> ExecuteAdmittedSendAsync(
+        IAgentSession session,
+        OwnedSessionEntry? entry,
+        byte[] raw,
+        CancellationToken ct)
+    {
         bool admissionHeld = false;
         try
         {
@@ -441,6 +490,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             }
 
             NatsSessionSendRequest request = _serializer.Deserialize<NatsSessionSendRequest>(raw);
+            entry?.RegisterClient(request.ClientId);
             TurnResult result = await ExecuteTurnAsync(session, request, ct).ConfigureAwait(false);
             return new NatsSessionSendResponse(result, Error: null)
             {
@@ -453,12 +503,10 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             {
                 _admissionController?.ReleaseProcessSlot();
             }
-
-            Interlocked.Decrement(ref _activeTurnCount);
         }
     }
 
-    private async Task<TurnResult> ExecuteTurnAsync(
+    private static async Task<TurnResult> ExecuteTurnAsync(
         IAgentSession session,
         NatsSessionSendRequest request,
         CancellationToken ct)
@@ -476,30 +524,86 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             return await session.SendAsync(prompt, sendOptions, ct).ConfigureAwait(false);
         }
 
-        return await ExecuteStreamingTurnAsync(session, prompt, sendOptions, request.ClientId, ct)
+        return await ExecuteStreamingTurnAsync(session, prompt, sendOptions, ct)
             .ConfigureAwait(false);
     }
 
-    private async Task<TurnResult> ExecuteStreamingTurnAsync(
+    private static async Task<TurnResult> ExecuteStreamingTurnAsync(
         IAgentSession session,
         PromptInput prompt,
         SendOptions sendOptions,
-        string clientId,
         CancellationToken ct)
     {
         TurnResultAccumulator accumulator = new(session.Id, sendOptions.IdempotencyKey ?? string.Empty);
-        string liveSubject = _subjects.ClientLiveSubject(clientId);
 
         await foreach (AgentEvent evt in session.StreamTurnAsync(prompt, sendOptions, ct).ConfigureAwait(false))
         {
             accumulator.Observe(evt);
-            if (evt is ContentDeltaEvent or FlowControlEvent)
-            {
-                await PublishLiveEventAsync(liveSubject, session.Id, evt, ct).ConfigureAwait(false);
-            }
         }
 
         return accumulator.Build(session.CurrentSnapshot);
+    }
+
+    internal void EnqueueVolatileEvent(SessionId sessionId, AgentEvent evt)
+    {
+        if (evt is not (ContentDeltaEvent or FlowControlEvent))
+        {
+            return;
+        }
+
+        if (!_ownedSessions.TryGetValue(sessionId.Value, out OwnedSessionEntry? entry) || !entry.HasClients)
+        {
+            return;
+        }
+
+        _volatileChannel.Writer.TryWrite(new VolatileEventDispatch(entry, sessionId, evt));
+    }
+
+    private async Task PumpVolatileEventsAsync()
+    {
+        CancellationToken ct = _volatileCts.Token;
+        try
+        {
+            await foreach (VolatileEventDispatch dispatch in _volatileChannel.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            {
+                foreach (string clientId in dispatch.Entry.ClientIds)
+                {
+                    await TryPublishLiveEventAsync(
+                        _subjects.ClientLiveSubject(clientId),
+                        dispatch.SessionId,
+                        dispatch.Event,
+                        ct).ConfigureAwait(false);
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Normal shutdown.
+        }
+    }
+
+    private async Task TryPublishLiveEventAsync(
+        string liveSubject,
+        SessionId sessionId,
+        AgentEvent evt,
+        CancellationToken ct)
+    {
+        try
+        {
+            await PublishLiveEventAsync(liveSubject, sessionId, evt, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Normal shutdown.
+        }
+        catch (NatsException)
+        {
+            // Best-effort volatile live streaming must not tear down the pump.
+        }
+        catch (ObjectDisposedException)
+        {
+            // Connection disposed during teardown.
+        }
     }
 
     private async Task PublishLiveEventAsync(
@@ -638,7 +742,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         };
 
         IAgentSession child = await session.ForkAsync(options, ct).ConfigureAwait(false);
-        await RegisterOwnedSessionAsync(child, ct).ConfigureAwait(false);
+        await RegisterOwnedSessionAsync(child, initialClientId: null, ct).ConfigureAwait(false);
         return new NatsSessionControlResponse(true, child.CurrentSnapshot, Error: null);
     }
 
@@ -717,12 +821,38 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             .ConfigureAwait(false);
     }
 
-    private bool TryAcquireTurnSlot()
+    internal int CountActiveBackgroundOrAutonomousSessions(string? excludeSessionId = null)
+    {
+        int count = 0;
+        foreach (KeyValuePair<string, OwnedSessionEntry> pair in _ownedSessions)
+        {
+            if (excludeSessionId is not null && string.Equals(pair.Key, excludeSessionId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (pair.Value.HasInFlightSend)
+            {
+                continue;
+            }
+
+            SessionSnapshot snapshot = pair.Value.Session.CurrentSnapshot;
+            if (snapshot.ActiveBackgroundTasks.Count > 0 || snapshot.State == SessionState.RunningTurn)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    internal bool TryAcquireTurnSlot(string? targetSessionId = null)
     {
         while (true)
         {
             int current = Volatile.Read(ref _activeTurnCount);
-            if (current >= _workerOptions.MaxConcurrency)
+            int backgroundOrAutonomous = CountActiveBackgroundOrAutonomousSessions(targetSessionId);
+            if (current + backgroundOrAutonomous >= _workerOptions.MaxConcurrency)
             {
                 return false;
             }
@@ -732,6 +862,13 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
                 return true;
             }
         }
+    }
+
+    internal void TrackOwnedSessionForTesting(IAgentSession session, string? initialClientId = null)
+    {
+        OwnedSessionEntry entry = new(session, pump: null);
+        entry.RegisterClient(initialClientId);
+        _ownedSessions[session.Id.Value] = entry;
     }
 
     private bool IsProviderCircuitOpen(string providerId)
@@ -762,9 +899,16 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
     private static NatsSessionControlResponse ControlError(string code, string message) =>
         new(Ok: false, Snapshot: null, Error: new NatsRpcError(code, message));
 
-    private static NatsRpcError MapException(Exception ex) => ex switch
+    internal static NatsRpcError MapException(Exception ex) => ex switch
     {
+        AgentStartupException => new NatsRpcError("STARTUP_FAILED", ex.Message),
+        SessionNotFoundException => new NatsRpcError(NotFoundCode, ex.Message),
         KeyNotFoundException => new NatsRpcError(NotFoundCode, ex.Message),
+        SessionConflictException => new NatsRpcError("SESSION_CONFLICT", ex.Message),
+        CapabilityNotSupportedException => new NatsRpcError("CAPABILITY_NOT_SUPPORTED", ex.Message),
+        PermissionDeniedException => new NatsRpcError("PERMISSION_DENIED", ex.Message),
+        GovernanceViolationException => new NatsRpcError("GOVERNANCE_VIOLATION", ex.Message),
+        QuotaExceededException => new NatsRpcError("QUOTA_EXCEEDED", ex.Message),
         ArgumentException => new NatsRpcError(InvalidRequestCode, ex.Message),
         _ => new NatsRpcError(InternalErrorCode, ex.Message),
     };
@@ -787,11 +931,39 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         }
     }
 
-    private sealed class OwnedSessionEntry(SubscriptionPump pump)
+    private readonly record struct VolatileEventDispatch(OwnedSessionEntry Entry, SessionId SessionId, AgentEvent Event);
+
+    private sealed class OwnedSessionEntry(IAgentSession session, SubscriptionPump? pump)
     {
+        private readonly ConcurrentDictionary<string, byte> _clientIds = new(StringComparer.Ordinal);
+        private int _inFlightSend;
+
+        public IAgentSession Session { get; } = session;
+
+        public bool HasClients => !_clientIds.IsEmpty;
+
+        public ICollection<string> ClientIds => _clientIds.Keys;
+
+        public bool HasInFlightSend => Volatile.Read(ref _inFlightSend) > 0;
+
+        public void RegisterClient(string? clientId)
+        {
+            if (!string.IsNullOrWhiteSpace(clientId))
+            {
+                _clientIds.TryAdd(clientId, 0);
+            }
+        }
+
+        public void BeginSend() => Interlocked.Increment(ref _inFlightSend);
+
+        public void EndSend() => Interlocked.Decrement(ref _inFlightSend);
+
         public async Task DisposeSubscriptionsAsync()
         {
-            await pump.DisposeAsync().ConfigureAwait(false);
+            if (pump is not null)
+            {
+                await pump.DisposeAsync().ConfigureAwait(false);
+            }
         }
     }
 
@@ -813,6 +985,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
         private long? _durationApiMs;
         private string? _model;
         private TurnDiagnostics? _diagnostics;
+        private TurnOrigin _origin = TurnOrigin.User;
 
         public void Observe(AgentEvent evt)
         {
@@ -820,6 +993,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             {
                 case TurnEvent turn:
                     _turnId = turn.TurnId;
+                    _origin = turn.Origin;
                     if (!string.IsNullOrEmpty(turn.PromptKey))
                     {
                         _sendKey = turn.PromptKey;
@@ -902,6 +1076,7 @@ public sealed class WorkerSessionRpcServer : IAsyncDisposable
             DurationApiMs = _durationApiMs,
             Model = _model,
             Diagnostics = _diagnostics,
+            Origin = _origin,
         };
 
         private static void AppendText(ref string? first, ref StringBuilder? builder, string text)

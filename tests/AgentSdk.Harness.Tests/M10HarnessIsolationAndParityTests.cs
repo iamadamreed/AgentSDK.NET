@@ -189,7 +189,7 @@ public sealed class M10HarnessIsolationAndParityTests
         await Assert.That(disabledPlan.Credentials[0].FallbackValueEnvVar).IsEqualTo("ANTHROPIC_API_KEY");
 
         string? disallowedValue = GetFlagValue(disabledPlan.Arguments, "--disallowedTools");
-        await Assert.That(disallowedValue).IsEqualTo("Bash,CronCreate,CronDelete,CronList,Monitor,PushNotification,ScheduleWakeup");
+        await Assert.That(disallowedValue).IsEqualTo("Bash,CronCreate,CronDelete,CronList,Monitor,PushNotification,RemoteTrigger,ScheduleWakeup");
 
         AccountAuthMaterial envApiKey = fdApiKey with { PreferFileDescriptor = false };
         AgentLaunchPlan envKeyPlan = driver.PlanLaunch(env.CreateSpec(StartMode.New, auth: envApiKey, disableBackgroundTasks: false, disallowedTools: ["Bash"]));

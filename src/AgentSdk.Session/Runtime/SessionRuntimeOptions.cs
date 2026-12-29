@@ -1,4 +1,5 @@
 using AgentSdk.Abstractions.Accounts;
+using AgentSdk.Abstractions.Events;
 using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
@@ -84,6 +85,12 @@ public sealed record SessionRuntimeOptions
 
     /// <summary>Gets a value indicating whether in-harness background tasks are disabled.</summary>
     public bool DisableBackgroundTasks { get; init; } = true;
+
+    /// <summary>Gets the maximum idle hold duration while in-harness background tasks remain active.</summary>
+    public TimeSpan BackgroundTaskHoldTimeout { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Gets the post-completion grace window waiting for an autonomous follow-up turn after background tasks reach zero.</summary>
+    public TimeSpan AutonomousTurnGraceWindow { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Gets the compiled allowed tool names passed to the harness driver.</summary>
     public IReadOnlyList<string> AllowedTools { get; init; } = [];
@@ -190,4 +197,7 @@ public sealed record SessionRuntimeOptions
 
     /// <summary>Gets an optional callback invoked when this runtime closes or disposes to clean up external bindings.</summary>
     public Func<SessionId, Task>? OnClosed { get; init; }
+
+    /// <summary>Gets an optional callback invoked for each volatile live-only event emitted by this runtime.</summary>
+    public Action<SessionId, AgentEvent>? OnVolatileEvent { get; init; }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Threading.Channels;
 using AgentSdk.Abstractions.Accounts;
 using AgentSdk.Abstractions.Diagnostics;
@@ -6,6 +7,7 @@ using AgentSdk.Abstractions.Harness;
 using AgentSdk.Abstractions.Hosting;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Resilience;
+using AgentSdk.Abstractions.Security;
 using AgentSdk.Abstractions.Sessions;
 
 namespace AgentSdk.Session.Runtime;
@@ -248,11 +250,20 @@ internal sealed class SessionProcessSupervisor(
             ProviderOptionsJson = options.ProviderOptionsJson,
         };
 
-    private static decimal? ComputeMaxBudgetUsd(SessionRuntimeOptions options, SessionSnapshot snap)
+    internal static decimal? ComputeMaxBudgetUsd(SessionRuntimeOptions options, SessionSnapshot snap)
     {
-        decimal? lifetimeRemaining = options.MaxCostUsd is { } maxCost
-            ? (snap.TotalSpentUsd > 0m && maxCost > snap.TotalSpentUsd ? maxCost - snap.TotalSpentUsd : maxCost)
-            : null;
+        decimal? lifetimeRemaining = null;
+        if (options.MaxCostUsd is { } maxCost)
+        {
+            decimal remaining = maxCost - snap.TotalSpentUsd;
+            if (remaining <= 0m)
+            {
+                throw new BudgetExceededException(snap.TotalSpentUsd, maxCost);
+            }
+
+            lifetimeRemaining = remaining;
+        }
+
         return (options.MaxCostPerTurnUsd, lifetimeRemaining) switch
         {
             ({ } perTurn, { } remaining) => Math.Min(perTurn, remaining),
@@ -279,7 +290,7 @@ internal sealed class SessionProcessSupervisor(
                 handshakeCt).ConfigureAwait(false);
             IProcessHandle launchedHandle = handle;
             handle = null; // Ownership transferred to OpenHarnessConnectionOrDisposeAsync.
-            IHarnessConnection connection = await OpenHarnessConnectionOrDisposeAsync(spec, launchedHandle, handshakeCt)
+            IHarnessConnection connection = await OpenHarnessConnectionOrDisposeAsync(spec, launchedHandle, plan.ExecutablePath, handshakeCt)
                 .ConfigureAwait(false);
             _connection = connection;
             _processStartedAtUtc = timeProvider.GetUtcNow();
@@ -504,9 +515,12 @@ internal sealed class SessionProcessSupervisor(
             $"No eligible account available for provider '{provider.Value}'.");
     }
 
+    private static readonly TimeSpan StartupExitHarvestTimeout = TimeSpan.FromMilliseconds(250);
+
     private async Task<IHarnessConnection> OpenHarnessConnectionOrDisposeAsync(
         HarnessStartSpec spec,
         IProcessHandle handle,
+        string executablePath,
         CancellationToken ct)
     {
         try
@@ -519,11 +533,46 @@ internal sealed class SessionProcessSupervisor(
             _processHandle = handle;
             return connection;
         }
+        catch (Exception ex) when (ex is IOException or ObjectDisposedException or ChannelClosedException)
+        {
+            ProcessExitInfo? exitInfo = await TryHarvestEarlyExitAsync(handle).ConfigureAwait(false);
+            await handle.DisposeAsync().ConfigureAwait(false);
+            throw new AgentStartupException(FormatHandshakeStartupError(executablePath, exitInfo, ex), ex);
+        }
         catch
         {
             await handle.DisposeAsync().ConfigureAwait(false);
             throw;
         }
+    }
+
+    private static async Task<ProcessExitInfo?> TryHarvestEarlyExitAsync(IProcessHandle handle)
+    {
+        using CancellationTokenSource harvestCts = new(StartupExitHarvestTimeout);
+        try
+        {
+            return await handle.WaitForExitAsync(harvestCts.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or ChannelClosedException or IOException)
+        {
+            return null;
+        }
+    }
+
+    private static string FormatHandshakeStartupError(string executablePath, ProcessExitInfo? exitInfo, Exception cause)
+    {
+        if (exitInfo is null)
+        {
+            return $"Harness process '{executablePath}' failed during startup handshake: {cause.Message}";
+        }
+
+        string exitCode = exitInfo.ExitCode?.ToString(CultureInfo.InvariantCulture) ?? "unknown";
+        string redactedStderr = string.IsNullOrWhiteSpace(exitInfo.StderrTail)
+            ? string.Empty
+            : SecretRedactor.Redact(exitInfo.StderrTail);
+        return string.IsNullOrEmpty(redactedStderr)
+            ? $"Harness process '{executablePath}' failed during startup handshake (exit code {exitCode}, reason {exitInfo.Reason})."
+            : $"Harness process '{executablePath}' failed during startup handshake (exit code {exitCode}, reason {exitInfo.Reason}). Stderr: {redactedStderr}";
     }
 
     private async Task<IProcessHandle?> ProbeReattachHandleAsync(

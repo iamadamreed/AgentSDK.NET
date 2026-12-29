@@ -39,6 +39,7 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
         SupportsConcurrentOAuthAccounts = true,
         SupportsMcpImageResults = true,
         SupportsFallbackModel = false,
+        SupportsBackgroundTasks = false,
     };
 
     private const string ForceFileTokenStorageEnvVar = "AGY_CLI_FORCE_FILE_TOKEN_STORAGE";
@@ -356,6 +357,11 @@ public sealed class AntigravityHarnessDriver : AcpHarnessDriverBase, IHarnessDri
 
     private static string[] BuildCandidatePaths(string? hostHome)
     {
+        if (string.IsNullOrWhiteSpace(hostHome))
+        {
+            hostHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+
         List<string> candidates = [];
         if (!string.IsNullOrWhiteSpace(hostHome))
         {

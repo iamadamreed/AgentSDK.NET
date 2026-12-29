@@ -49,7 +49,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
     ];
 
-    // Confirmed present in live claude 2.1.357 init.tools; denied when DisableBackgroundTasks is true.
+    // Confirmed present in live claude 2.1.358 init.tools; denied when DisableBackgroundTasks is true.
     private static readonly string[] s_backgroundTaskTools =
     [
         "CronCreate",
@@ -57,6 +57,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
         "CronList",
         "Monitor",
         "PushNotification",
+        "RemoteTrigger",
         "ScheduleWakeup",
     ];
 
@@ -75,6 +76,7 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
     {
         SupportsMcpImageResults = true,
         SupportsFallbackModel = true,
+        SupportsBackgroundTasks = true,
     };
 
     private readonly ClaudeHarnessDriverOptions _options;
@@ -426,6 +428,11 @@ public sealed class ClaudeHarnessDriver : HarnessDriverBase, IHarnessDriver
 
     private static string[] BuildCandidatePaths(string? hostHome)
     {
+        if (string.IsNullOrWhiteSpace(hostHome))
+        {
+            hostHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+
         List<string> candidates = [];
         if (!string.IsNullOrWhiteSpace(hostHome))
         {

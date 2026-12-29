@@ -287,6 +287,7 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
                 7 => span.SequenceEqual("unknown"u8),
                 10 => span.SequenceEqual("agent_proc"u8),
                 13 => span.SequenceEqual("send_admitted"u8),
+                16 => span.SequenceEqual("background_tasks"u8),
                 20 => span.SequenceEqual("interaction_resolved"u8),
                 21 => span.SequenceEqual("interaction_requested"u8),
                 _ => false,
@@ -305,7 +306,8 @@ internal sealed class NatsLenientAgentEventSerializer : IAgentSerializer
             || reader.ValueTextEquals("agent_proc"u8)
             || reader.ValueTextEquals("notice"u8)
             || reader.ValueTextEquals("flow"u8)
-            || reader.ValueTextEquals("unknown"u8);
+            || reader.ValueTextEquals("unknown"u8)
+            || reader.ValueTextEquals("background_tasks"u8);
     }
 
     private enum EnvelopeField : byte

@@ -19,6 +19,7 @@ namespace AgentSdk.Abstractions.Events;
 [JsonDerivedType(typeof(AgentProcessEvent), "agent_proc")]
 [JsonDerivedType(typeof(NoticeEvent), "notice")]
 [JsonDerivedType(typeof(FlowControlEvent), "flow")]
+[JsonDerivedType(typeof(BackgroundTasksChangedEvent), "background_tasks")]
 [JsonDerivedType(typeof(UnknownAgentEvent), "unknown")]
 public abstract record AgentEvent
 {

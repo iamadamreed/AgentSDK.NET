@@ -46,19 +46,26 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     private readonly TimeProvider _timeProvider;
     private readonly string _journalEpoch;
     private readonly Dictionary<int, ulong> _blockByteOffsets = [];
+    private readonly List<BackgroundTaskInfo> _activeBackgroundTasks = [];
 
     private ulong _lastLineNumber;
     private ulong _turnCounter;
+    private ulong _autoTurnCounter;
     private ulong _controlRequestCounter;
     private string _vendorSessionId;
     private string _activeTurnId = "turn-0";
+    private string? _autonomousTurnId;
     private (int BlockIndex, string ItemId) _cachedBlockItem = (-1, string.Empty);
     private string? _activePromptKey;
     private string? _currentModel;
     private DateTimeOffset? _lastQuotaResetAtUtc;
     private decimal _lastCumulativeCostUsd;
     private long _lastCumulativeDurationApiMs;
+    private bool _initEmitted;
+    private bool _hasDurationApiBaseline;
     private bool _inTurn;
+    private bool _isAutonomousTurnActive;
+    private bool _sawBackgroundTaskActivity;
     private bool _yieldDetected;
 
     /// <summary>
@@ -100,7 +107,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     public string VendorSessionId => _vendorSessionId;
 
     /// <inheritdoc />
-    public bool IsQuiet => !_inTurn;
+    public bool IsQuiet => !_inTurn && !_isAutonomousTurnActive && _activeBackgroundTasks.Count == 0;
 
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<AgentEvent>> OnLineAsync(
@@ -121,7 +128,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return ValueTask.FromResult<IReadOnlyList<AgentEvent>>([]);
         }
 
-        if (TryParseStreamEventFast(line.Span, lineNumber, readAtUtc, out IReadOnlyList<AgentEvent>? fastEvents))
+        if (!(_sawBackgroundTaskActivity && _activePromptKey is null && !_isAutonomousTurnActive)
+            && TryParseStreamEventFast(line.Span, lineNumber, readAtUtc, out IReadOnlyList<AgentEvent>? fastEvents))
         {
             return ValueTask.FromResult(fastEvents);
         }
@@ -173,6 +181,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return frameType switch
             {
                 "system" => HandleSystemFrame(root, lineNumber, readAtUtc),
+                "command_lifecycle" => HandleCommandLifecycleFrame(root, lineNumber, readAtUtc),
                 "stream_event" => HandleStreamEvent(root, lineNumber, readAtUtc),
                 "assistant" => HandleAssistantFrame(root, lineNumber, readAtUtc),
                 "user" => HandleUserFrame(root, lineNumber, readAtUtc),
@@ -733,7 +742,12 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
         DateTimeOffset now = _timeProvider.GetUtcNow();
         bool wasInTurn = _inTurn;
+        bool wasAutonomousTurn = _isAutonomousTurnActive;
+        string? autonomousTurnId = _autonomousTurnId;
         _inTurn = false;
+        _isAutonomousTurnActive = false;
+        _autonomousTurnId = null;
+        _activeBackgroundTasks.Clear();
         _yieldDetected = false;
         _blockByteOffsets.Clear();
         _cachedBlockItem = (-1, string.Empty);
@@ -757,29 +771,56 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             },
         ];
 
+        if (wasAutonomousTurn)
+        {
+            events.Add(CreateExitTurnEvent(
+                autonomousTurnId ?? NextAutonomousTurnId(),
+                TurnOrigin.Autonomous,
+                promptKey: null,
+                exitInfo.Reason,
+                now,
+                events.Count));
+        }
+
         if (wasInTurn)
         {
-            events.Add(new TurnEvent
-            {
-                SessionId = _spec.SessionId,
-                Sequence = 0,
-                JournalEpoch = _journalEpoch,
-                AgentEpoch = _spec.AgentEpoch,
-                SourceLine = _lastLineNumber,
-                SourceTimestampUtc = now,
-                PublishedAtUtc = now,
-                EventId = FormatExitEventId(1),
-                TurnId = _activeTurnId,
-                IsCompleted = true,
-                PromptKey = _activePromptKey,
-                Outcome = TurnOutcome.ProcessExit,
-                StopReason = exitInfo.Reason.ToString(),
-            });
+            events.Add(CreateExitTurnEvent(
+                _activeTurnId,
+                TurnOrigin.User,
+                _activePromptKey,
+                exitInfo.Reason,
+                now,
+                events.Count));
             _activePromptKey = null;
         }
 
         return events;
     }
+
+    private TurnEvent CreateExitTurnEvent(
+        string turnId,
+        TurnOrigin origin,
+        string? promptKey,
+        ProcessExitReason reason,
+        DateTimeOffset now,
+        int eventIndex) =>
+        new()
+        {
+            SessionId = _spec.SessionId,
+            Sequence = 0,
+            JournalEpoch = _journalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = _lastLineNumber,
+            SourceTimestampUtc = now,
+            PublishedAtUtc = now,
+            EventId = FormatExitEventId(eventIndex),
+            TurnId = turnId,
+            IsCompleted = true,
+            Origin = origin,
+            PromptKey = promptKey,
+            Outcome = TurnOutcome.ProcessExit,
+            StopReason = reason.ToString(),
+        };
 
     /// <inheritdoc />
     public ValueTask SendPromptAsync(PromptInput prompt, string sendKey, CancellationToken ct = default)
@@ -797,16 +838,17 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         _blockByteOffsets.Clear();
 
         return WriteJsonLineAsync(
-            prompt,
+            (prompt, sendKey),
             static (writer, state) =>
             {
                 writer.WriteStartObject();
                 writer.WriteString("type"u8, "user"u8);
+                writer.WriteString("uuid"u8, state.sendKey);
                 writer.WritePropertyName("message"u8);
                 writer.WriteStartObject();
                 writer.WriteString("role"u8, "user"u8);
                 writer.WritePropertyName("content"u8);
-                WritePromptContent(writer, state);
+                WritePromptContent(writer, state.prompt);
                 writer.WriteEndObject();
                 writer.WriteEndObject();
             },
@@ -839,6 +881,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
     public ValueTask CloseAsync(CancellationToken ct = default)
     {
         _inTurn = false;
+        _isAutonomousTurnActive = false;
+        _autonomousTurnId = null;
+        _activeBackgroundTasks.Clear();
         _yieldDetected = false;
         _blockByteOffsets.Clear();
         _cachedBlockItem = (-1, string.Empty);
@@ -863,9 +908,55 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             ct);
     }
 
+    private IReadOnlyList<AgentEvent> HandleCommandLifecycleFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
+    {
+        string? state = GetOptionalString(root, "state"u8);
+        if (!string.Equals(state, "cancelled", StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        string? commandUuid = GetOptionalString(root, "command_uuid"u8);
+        return
+        [
+            new NoticeEvent
+            {
+                SessionId = _spec.SessionId,
+                Sequence = 0,
+                JournalEpoch = _journalEpoch,
+                AgentEpoch = _spec.AgentEpoch,
+                SourceLine = lineNumber,
+                SourceTimestampUtc = readAtUtc,
+                PublishedAtUtc = readAtUtc,
+                EventId = FormatEventId(lineNumber, 0),
+                Level = "info",
+                Code = "claude.command_cancelled",
+                Message = string.IsNullOrWhiteSpace(commandUuid)
+                    ? "Claude command cancelled."
+                    : $"Claude command cancelled: {commandUuid}",
+                DataJson = root.GetRawText(),
+            },
+        ];
+    }
+
     private IReadOnlyList<AgentEvent> HandleSystemFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
         string? subtype = GetOptionalString(root, "subtype"u8);
+        if (string.Equals(subtype, "background_tasks_changed", StringComparison.Ordinal))
+        {
+            return HandleBackgroundTasksChangedFrame(root, lineNumber, readAtUtc);
+        }
+
+        if (subtype is "task_started" or "task_progress" or "task_updated" or "task_notification")
+        {
+            if (GetOptionalBool(root, "is_backgrounded"u8) == true)
+            {
+                _sawBackgroundTaskActivity = true;
+            }
+
+            return [CreateSystemNoticeEvent(root, subtype, lineNumber, readAtUtc)];
+        }
+
         if (subtype is "hook_started" or "hook_progress" or "hook_response" or "model_refusal_fallback" or "model_refusal_no_fallback")
         {
             return [CreateSystemNoticeEvent(root, subtype, lineNumber, readAtUtc)];
@@ -876,6 +967,65 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
+        return HandleSystemInitFrame(root, lineNumber, readAtUtc);
+    }
+
+    private IReadOnlyList<AgentEvent> HandleBackgroundTasksChangedFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
+    {
+        List<BackgroundTaskInfo> snapshot = [];
+        if (root.TryGetProperty("tasks"u8, out JsonElement tasksElement) && tasksElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement task in tasksElement.EnumerateArray())
+            {
+                if (task.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                string? taskId = GetOptionalString(task, "task_id"u8);
+                if (string.IsNullOrWhiteSpace(taskId))
+                {
+                    continue;
+                }
+
+                snapshot.Add(new BackgroundTaskInfo
+                {
+                    TaskId = taskId,
+                    Status = BackgroundTaskStatus.Running,
+                    Kind = GetOptionalString(task, "task_type"u8),
+                    Description = GetOptionalString(task, "description"u8),
+                    ToolUseId = GetOptionalString(task, "tool_use_id"u8),
+                    StartedAtUtc = GetOptionalUnixMsTimestampUtc(task, "start_time"u8),
+                });
+            }
+        }
+
+        _activeBackgroundTasks.Clear();
+        _activeBackgroundTasks.AddRange(snapshot);
+        if (snapshot.Count > 0)
+        {
+            _sawBackgroundTaskActivity = true;
+        }
+
+        return
+        [
+            new BackgroundTasksChangedEvent
+            {
+                SessionId = _spec.SessionId,
+                Sequence = 0,
+                JournalEpoch = _journalEpoch,
+                AgentEpoch = _spec.AgentEpoch,
+                SourceLine = lineNumber,
+                SourceTimestampUtc = readAtUtc,
+                PublishedAtUtc = readAtUtc,
+                EventId = FormatEventId(lineNumber, 0),
+                ActiveTasks = snapshot,
+            },
+        ];
+    }
+
+    private IReadOnlyList<AgentEvent> HandleSystemInitFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
+    {
         string? sessionId = GetOptionalString(root, "session_id"u8);
         if (!string.IsNullOrWhiteSpace(sessionId))
         {
@@ -888,29 +1038,47 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             _currentModel = model;
         }
 
-        string? agentVersion = GetOptionalString(root, "claude_code_version"u8);
+        if (!_initEmitted)
+        {
+            _initEmitted = true;
+            return
+            [
+                new AgentProcessEvent
+                {
+                    SessionId = _spec.SessionId,
+                    Sequence = 0,
+                    JournalEpoch = _journalEpoch,
+                    AgentEpoch = _spec.AgentEpoch,
+                    SourceLine = lineNumber,
+                    SourceTimestampUtc = readAtUtc,
+                    PublishedAtUtc = readAtUtc,
+                    EventId = FormatEventId(lineNumber, 0),
+                    Phase = "ready",
+                    VendorSessionId = _vendorSessionId,
+                    AgentVersion = GetOptionalString(root, "claude_code_version"u8),
+                },
+            ];
+        }
 
-        return
-        [
-            new AgentProcessEvent
-            {
-                SessionId = _spec.SessionId,
-                Sequence = 0,
-                JournalEpoch = _journalEpoch,
-                AgentEpoch = _spec.AgentEpoch,
-                SourceLine = lineNumber,
-                SourceTimestampUtc = readAtUtc,
-                PublishedAtUtc = readAtUtc,
-                EventId = FormatEventId(lineNumber, 0),
-                Phase = "ready",
-                VendorSessionId = _vendorSessionId,
-                AgentVersion = agentVersion,
-            },
-        ];
+        if (_activePromptKey is null && !HasNonEmptyStringArray(root, "user_message_uuids"u8) && !_isAutonomousTurnActive)
+        {
+            return [StartAutonomousTurn(lineNumber, readAtUtc)];
+        }
+
+        return [];
     }
 
-    private NoticeEvent CreateSystemNoticeEvent(JsonElement root, string subtype, ulong lineNumber, DateTimeOffset readAtUtc) =>
-        new()
+    private string NextAutonomousTurnId() =>
+        string.Create(CultureInfo.InvariantCulture, $"auto-turn-{++_autoTurnCounter}");
+
+    private TurnEvent StartAutonomousTurn(ulong lineNumber, DateTimeOffset readAtUtc)
+    {
+        _autonomousTurnId = NextAutonomousTurnId();
+        _isAutonomousTurnActive = true;
+        _blockByteOffsets.Clear();
+        _cachedBlockItem = (-1, string.Empty);
+
+        return new TurnEvent
         {
             SessionId = _spec.SessionId,
             Sequence = 0,
@@ -920,13 +1088,44 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = readAtUtc,
             EventId = FormatEventId(lineNumber, 0),
-            Level = subtype.StartsWith("model_refusal", StringComparison.Ordinal) ? "warning" : "info",
+            TurnId = _autonomousTurnId,
+            IsCompleted = false,
+            PromptKey = null,
+            Origin = TurnOrigin.Autonomous,
+        };
+    }
+
+    private bool ShouldStartAutonomousTurnLazily(JsonElement root) =>
+        _sawBackgroundTaskActivity
+        && _activePromptKey is null
+        && !_isAutonomousTurnActive
+        && string.IsNullOrEmpty(GetOptionalString(root, "user_message_uuid"u8));
+
+    private NoticeEvent CreateSystemNoticeEvent(JsonElement root, string subtype, ulong lineNumber, DateTimeOffset readAtUtc)
+    {
+        string level = subtype.StartsWith("model_refusal", StringComparison.Ordinal) ? "warning" : "info";
+        string message = subtype.StartsWith("model_refusal", StringComparison.Ordinal)
+            ? $"Claude refusal event: {subtype}"
+            : subtype.StartsWith("task_", StringComparison.Ordinal)
+                ? $"Claude task event: {subtype}"
+                : $"Claude hook event: {subtype}";
+
+        return new NoticeEvent
+        {
+            SessionId = _spec.SessionId,
+            Sequence = 0,
+            JournalEpoch = _journalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = readAtUtc,
+            EventId = FormatEventId(lineNumber, 0),
+            Level = level,
             Code = $"claude.{subtype}",
-            Message = subtype.StartsWith("model_refusal", StringComparison.Ordinal)
-                ? $"Claude refusal event: {subtype}"
-                : $"Claude hook event: {subtype}",
+            Message = message,
             DataJson = root.GetRawText(),
         };
+    }
 
     private IReadOnlyList<AgentEvent> HandleStreamEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
@@ -935,66 +1134,84 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
+        TurnEvent? lazyTurnStart = ShouldStartAutonomousTurnLazily(root)
+            ? StartAutonomousTurn(lineNumber, readAtUtc)
+            : null;
+        int eventIndex = lazyTurnStart is not null ? 1 : 0;
+
         string? eventType = GetOptionalString(eventElement, "type"u8);
         int blockIndex = GetOptionalInt32(eventElement, "index"u8) ?? 0;
         string? parentToolUseId = GetOptionalString(root, "parent_tool_use_id"u8);
 
-        if (string.Equals(eventType, "content_block_start", StringComparison.Ordinal))
+        AgentEvent? payload = string.Equals(eventType, "content_block_start", StringComparison.Ordinal)
+            ? HandleContentBlockStart(eventElement, blockIndex, parentToolUseId, lineNumber, readAtUtc, eventIndex)
+            : BuildContentBlockDeltaEvent(eventElement, blockIndex, parentToolUseId, lineNumber, readAtUtc, eventIndex);
+
+        if (lazyTurnStart is not null)
         {
-            return HandleContentBlockStart(eventElement, blockIndex, parentToolUseId, lineNumber, readAtUtc);
+            return payload is not null ? [lazyTurnStart, payload] : [lazyTurnStart];
         }
 
+        return payload is not null ? [payload] : [];
+    }
+
+    private ContentDeltaEvent? BuildContentBlockDeltaEvent(
+        JsonElement eventElement,
+        int blockIndex,
+        string? parentToolUseId,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        int eventIndex)
+    {
+        string? eventType = GetOptionalString(eventElement, "type"u8);
         if (!string.Equals(eventType, "content_block_delta", StringComparison.Ordinal)
             || !eventElement.TryGetProperty("delta"u8, out JsonElement deltaElement)
             || deltaElement.ValueKind != JsonValueKind.Object)
         {
-            return [];
+            return null;
         }
 
         (string? deltaText, ContentDeltaKind contentDeltaKind) = ExtractDelta(deltaElement);
         if (string.IsNullOrEmpty(deltaText))
         {
-            return [];
+            return null;
         }
 
         ref ulong offsetRef = ref CollectionsMarshal.GetValueRefOrAddDefault(_blockByteOffsets, blockIndex, out _);
         ulong byteOffset = offsetRef;
         offsetRef = byteOffset + (ulong)Encoding.UTF8.GetByteCount(deltaText);
 
-        string itemId = GetBlockItemId(blockIndex);
-        return
-        [
-            new ContentDeltaEvent
-            {
-                SessionId = _spec.SessionId,
-                Sequence = 0,
-                JournalEpoch = _journalEpoch,
-                AgentEpoch = _spec.AgentEpoch,
-                SourceLine = lineNumber,
-                SourceTimestampUtc = readAtUtc,
-                PublishedAtUtc = readAtUtc,
-                EventId = FormatEventId(lineNumber, 0),
-                ItemId = itemId,
-                ByteOffset = byteOffset,
-                DeltaText = deltaText,
-                Kind = contentDeltaKind,
-                ParentToolUseId = parentToolUseId,
-            },
-        ];
+        return new ContentDeltaEvent
+        {
+            SessionId = _spec.SessionId,
+            Sequence = 0,
+            JournalEpoch = _journalEpoch,
+            AgentEpoch = _spec.AgentEpoch,
+            SourceLine = lineNumber,
+            SourceTimestampUtc = readAtUtc,
+            PublishedAtUtc = readAtUtc,
+            EventId = FormatEventId(lineNumber, eventIndex),
+            ItemId = GetBlockItemId(blockIndex),
+            ByteOffset = byteOffset,
+            DeltaText = deltaText,
+            Kind = contentDeltaKind,
+            ParentToolUseId = parentToolUseId,
+        };
     }
 
-    private IReadOnlyList<AgentEvent> HandleContentBlockStart(
+    private TranscriptItemEvent? HandleContentBlockStart(
         JsonElement eventElement,
         int blockIndex,
         string? parentToolUseId,
         ulong lineNumber,
-        DateTimeOffset readAtUtc)
+        DateTimeOffset readAtUtc,
+        int eventIndex)
     {
         _blockByteOffsets[blockIndex] = 0;
         if (!eventElement.TryGetProperty("content_block"u8, out JsonElement contentBlock)
             || contentBlock.ValueKind != JsonValueKind.Object)
         {
-            return [];
+            return null;
         }
 
         string? rawBlockType = GetOptionalString(contentBlock, "type"u8);
@@ -1006,7 +1223,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             _ => ContentBlockKind.Other,
         };
 
-        TranscriptItemEvent? startItem = CreateContentBlockStartEvent(
+        return CreateContentBlockStartEvent(
             blockIndex,
             blockKind,
             rawBlockType,
@@ -1014,8 +1231,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             GetOptionalString(contentBlock, "name"u8),
             parentToolUseId,
             lineNumber,
-            readAtUtc);
-        return startItem is not null ? [startItem] : [];
+            readAtUtc,
+            eventIndex);
     }
 
     private TranscriptItemEvent? CreateContentBlockStartEvent(
@@ -1026,7 +1243,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         string? toolName,
         string? parentToolUseId,
         ulong lineNumber,
-        DateTimeOffset readAtUtc)
+        DateTimeOffset readAtUtc,
+        int eventIndex = 0)
     {
         (string kind, string itemId, string? callId, string? name)? fields = blockKind switch
         {
@@ -1059,7 +1277,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             SourceLine = lineNumber,
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = readAtUtc,
-            EventId = FormatEventId(lineNumber, 0),
+            EventId = FormatEventId(lineNumber, eventIndex),
             ItemId = f.itemId,
             Kind = f.kind,
             IsCompleted = false,
@@ -1077,7 +1295,8 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return _cachedBlockItem.ItemId;
         }
 
-        string itemId = string.Create(CultureInfo.InvariantCulture, $"{_activeTurnId}:block:{blockIndex}");
+        string turnId = _isAutonomousTurnActive && _autonomousTurnId is not null ? _autonomousTurnId : _activeTurnId;
+        string itemId = string.Create(CultureInfo.InvariantCulture, $"{turnId}:block:{blockIndex}");
         _cachedBlockItem = (blockIndex, itemId);
         return itemId;
     }
@@ -1113,11 +1332,20 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             return [];
         }
 
-        _inTurn = true;
+        List<AgentEvent> events = [];
+        if (ShouldStartAutonomousTurnLazily(root))
+        {
+            events.Add(StartAutonomousTurn(lineNumber, readAtUtc));
+        }
+
+        if (!_isAutonomousTurnActive)
+        {
+            _inTurn = true;
+        }
+
         string messageId = GetOptionalString(message, "id"u8)
             ?? string.Create(CultureInfo.InvariantCulture, $"assistant:{lineNumber}");
 
-        List<AgentEvent> events = [];
         int blockIdx = 0;
         foreach (JsonElement block in content.EnumerateArray())
         {
@@ -1465,19 +1693,66 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
 
     private IReadOnlyList<AgentEvent> HandleResultFrame(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
     {
-        UsageObservedEvent usageEvent = BuildUsageEvent(root, lineNumber, readAtUtc);
+        string? subtype = GetOptionalString(root, "subtype"u8);
+        bool hasOrigin = root.TryGetProperty("origin"u8, out JsonElement originElement)
+            && originElement.ValueKind == JsonValueKind.Object;
+        string? userMessageUuid = GetOptionalString(root, "user_message_uuid"u8);
+        bool isAutonomous = hasOrigin
+            || (_isAutonomousTurnActive
+                && (string.IsNullOrEmpty(userMessageUuid)
+                    || !string.Equals(userMessageUuid, _activePromptKey, StringComparison.Ordinal)))
+            || (_activePromptKey is not null
+                && !string.IsNullOrEmpty(userMessageUuid)
+                && !string.Equals(userMessageUuid, _activePromptKey, StringComparison.Ordinal));
 
-        TurnOutcome outcome = DetermineTurnOutcome(root);
+        string turnId = isAutonomous
+            ? (_autonomousTurnId ?? NextAutonomousTurnId())
+            : _activeTurnId;
+        TurnOrigin origin = isAutonomous ? TurnOrigin.Autonomous : TurnOrigin.User;
+        string? promptKey = isAutonomous ? null : _activePromptKey;
+
+        UsageObservedEvent usageEvent = BuildUsageEvent(root, lineNumber, readAtUtc, turnId);
+        TurnEvent turnEvent = BuildResultTurnEvent(root, lineNumber, readAtUtc, turnId, origin, promptKey, usageEvent, subtype);
+
+        if (isAutonomous)
+        {
+            _isAutonomousTurnActive = false;
+            _autonomousTurnId = null;
+        }
+        else
+        {
+            _inTurn = false;
+            _yieldDetected = false;
+            _activePromptKey = null;
+            _lastQuotaResetAtUtc = null;
+        }
+
+        _blockByteOffsets.Clear();
+        _cachedBlockItem = (-1, string.Empty);
+
+        return [usageEvent, turnEvent];
+    }
+
+    private TurnEvent BuildResultTurnEvent(
+        JsonElement root,
+        ulong lineNumber,
+        DateTimeOffset readAtUtc,
+        string turnId,
+        TurnOrigin origin,
+        string? promptKey,
+        UsageObservedEvent usageEvent,
+        string? subtype)
+    {
+        TurnOutcome outcome = DetermineTurnOutcome(root, checkYield: origin == TurnOrigin.User);
         long durationMs = GetOptionalInt64(root, "duration_ms"u8) ?? 0;
         string? stopReason = GetOptionalString(root, "stop_reason"u8);
         string? structuredOutputJson = root.TryGetProperty("structured_output"u8, out JsonElement structuredOutput)
             && structuredOutput.ValueKind != JsonValueKind.Null
             ? structuredOutput.GetRawText()
             : null;
-
         DateTimeOffset? quotaReset = outcome == TurnOutcome.QuotaLimit ? _lastQuotaResetAtUtc : null;
 
-        TurnEvent turnEvent = new()
+        return new TurnEvent
         {
             SessionId = _spec.SessionId,
             Sequence = 0,
@@ -1487,9 +1762,10 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = readAtUtc,
             EventId = FormatEventId(lineNumber, 1),
-            TurnId = _activeTurnId,
+            TurnId = turnId,
             IsCompleted = true,
-            PromptKey = _activePromptKey,
+            Origin = origin,
+            PromptKey = promptKey,
             Outcome = outcome,
             StopReason = stopReason,
             DurationMs = durationMs,
@@ -1500,18 +1776,9 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
                 ? usageEvent.Model
                 : null,
             NumTurns = GetOptionalInt32(root, "num_turns"u8),
-            DurationApiMs = NormalizeCumulativeDurationApiMs(GetOptionalInt64(root, "duration_api_ms"u8)),
+            DurationApiMs = NormalizeCumulativeDurationApiMs(GetOptionalInt64(root, "duration_api_ms"u8), subtype),
             Diagnostics = BuildTurnDiagnostics(root),
         };
-
-        _inTurn = false;
-        _yieldDetected = false;
-        _activePromptKey = null;
-        _lastQuotaResetAtUtc = null;
-        _blockByteOffsets.Clear();
-        _cachedBlockItem = (-1, string.Empty);
-
-        return [usageEvent, turnEvent];
     }
 
     private static TurnDiagnostics? BuildTurnDiagnostics(JsonElement root)
@@ -1568,13 +1835,33 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         };
     }
 
-    private UsageObservedEvent BuildUsageEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc)
+    private UsageObservedEvent BuildUsageEvent(JsonElement root, ulong lineNumber, DateTimeOffset readAtUtc, string turnId)
     {
-        (ulong inputTokens, ulong outputTokens, ulong cacheReadTokens, ulong cacheWrite5mTokens, ulong cacheWrite1hTokens) =
-            ClaudeUsageExtractor.ExtractUsageTokens(root);
-        (string model, ulong contextWindowTokens) =
-            ClaudeUsageExtractor.ExtractModelUsage(root, _currentModel ?? _spec.Model ?? "unknown");
-        decimal? estimatedCostUsd = NormalizeCumulativeCostUsd(ClaudeUsageExtractor.GetOptionalDecimal(root, "total_cost_usd"u8));
+        string fallbackModel = _currentModel ?? _spec.Model ?? "unknown";
+        decimal? normalizedCumulativeCost = NormalizeCumulativeCostUsd(ClaudeUsageExtractor.GetOptionalDecimal(root, "total_cost_usd"u8));
+
+        ulong inputTokens, outputTokens, cacheReadTokens, cacheWrite5mTokens, cacheWrite1hTokens, contextWindowTokens;
+        decimal? estimatedCostUsd;
+        string model;
+
+        if (ClaudeUsageExtractor.TryExtractUsageSinceLastResult(root, fallbackModel, out var delta))
+        {
+            inputTokens = delta.Input;
+            outputTokens = delta.Output;
+            cacheReadTokens = delta.CacheRead;
+            cacheWrite5mTokens = delta.CacheWrite5m;
+            cacheWrite1hTokens = delta.CacheWrite1h;
+            estimatedCostUsd = delta.CostUsd;
+            model = delta.Model;
+            contextWindowTokens = delta.ContextWindowTokens;
+        }
+        else
+        {
+            (inputTokens, outputTokens, cacheReadTokens, cacheWrite5mTokens, cacheWrite1hTokens) =
+                ClaudeUsageExtractor.ExtractUsageTokens(root);
+            (model, contextWindowTokens) = ClaudeUsageExtractor.ExtractModelUsage(root, fallbackModel);
+            estimatedCostUsd = normalizedCumulativeCost;
+        }
 
         return new UsageObservedEvent
         {
@@ -1586,7 +1873,7 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             SourceTimestampUtc = readAtUtc,
             PublishedAtUtc = readAtUtc,
             EventId = FormatEventId(lineNumber, 0),
-            TurnId = _activeTurnId,
+            TurnId = turnId,
             Model = model,
             InputTokens = inputTokens,
             OutputTokens = outputTokens,
@@ -1615,12 +1902,15 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         return delta > 0m ? delta : 0m;
     }
 
-    private long? NormalizeCumulativeDurationApiMs(long? reported)
+    private long? NormalizeCumulativeDurationApiMs(long? reported, string? subtype)
     {
         if (reported is not { } value)
         {
             return null;
         }
+
+        bool isFirstResumeResult = !_hasDurationApiBaseline && _spec.Mode == StartMode.Resume;
+        _hasDurationApiBaseline = true;
 
         long delta = value - _lastCumulativeDurationApiMs;
         if (value > _lastCumulativeDurationApiMs)
@@ -1628,12 +1918,17 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
             _lastCumulativeDurationApiMs = value;
         }
 
+        if (isFirstResumeResult || string.Equals(subtype, "error_max_budget_usd", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
         return delta > 0 ? delta : 0;
     }
 
-    private TurnOutcome DetermineTurnOutcome(JsonElement root)
+    private TurnOutcome DetermineTurnOutcome(JsonElement root, bool checkYield)
     {
-        if (_yieldDetected)
+        if (checkYield && _yieldDetected)
         {
             return TurnOutcome.Yielded;
         }
@@ -1853,6 +2148,43 @@ public sealed class ClaudeHarnessConnection : IHarnessConnection
         && prop.TryGetDouble(out double value)
             ? value
             : null;
+
+    private static bool HasNonEmptyStringArray(JsonElement obj, ReadOnlySpan<byte> propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out JsonElement prop) || prop.ValueKind != JsonValueKind.Array)
+        {
+            return false;
+        }
+
+        foreach (JsonElement item in prop.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static DateTimeOffset? GetOptionalUnixMsTimestampUtc(JsonElement obj, ReadOnlySpan<byte> propertyName)
+    {
+        if (!obj.TryGetProperty(propertyName, out JsonElement prop)
+            || prop.ValueKind != JsonValueKind.Number
+            || !prop.TryGetInt64(out long unixMs))
+        {
+            return null;
+        }
+
+        try
+        {
+            return DateTimeOffset.FromUnixTimeMilliseconds(unixMs);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
 
     private static DateTimeOffset? GetOptionalTimestampUtc(JsonElement obj, ReadOnlySpan<byte> propertyName)
     {

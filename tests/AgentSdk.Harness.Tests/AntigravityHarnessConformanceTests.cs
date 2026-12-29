@@ -486,6 +486,7 @@ public sealed class AntigravityHarnessConformanceTests : HarnessConformanceSuite
 
         await Assert.That(driver.StaticCapabilities.SupportsMcpImageResults).IsTrue();
         await Assert.That(driver.StaticCapabilities.SupportsFallbackModel).IsFalse();
+        await Assert.That(driver.StaticCapabilities.SupportsBackgroundTasks).IsFalse();
     }
 
     [Test]

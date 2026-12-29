@@ -30,6 +30,11 @@ namespace AgentSdk.Harness.Grok;
 /// at most 5 images per tool result, MIME type <c>png</c>, <c>jpeg</c>, <c>gif</c>, <c>webp</c>, <c>bmp</c>,
 /// or <c>tiff</c>, a non-error tool result, and a vision-capable model such as <c>grok-4.7</c>.
 /// </para>
+/// <para>
+/// When <see cref="HarnessStartSpec.DisableBackgroundTasks"/> is <see langword="true"/>, the driver sets
+/// <c>GROK_AUTO_WAKE=false</c> (unless already specified). Note that bash and monitor completions still fall
+/// back to Grok's <c>InjectNotification</c> path, surfacing synthetic <c>notifications-*</c> prompts.
+/// </para>
 /// </remarks>
 public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 {
@@ -57,6 +62,7 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
     {
         SupportsMcpImageResults = true,
         SupportsFallbackModel = false,
+        SupportsBackgroundTasks = true,
     };
 
     private readonly string? _executablePathOverride;
@@ -167,6 +173,11 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
         };
 
         ScrubEnvironmentVariables(environment, s_authEnvVars);
+
+        if (spec.DisableBackgroundTasks && !environment.ContainsKey("GROK_AUTO_WAKE"))
+        {
+            environment["GROK_AUTO_WAKE"] = "false";
+        }
 
         Dictionary<string, ReadOnlyMemory<byte>> preLaunchFiles = new(StringComparer.Ordinal);
         List<CredentialBinding> credentials = [];
@@ -300,6 +311,11 @@ public sealed class GrokHarnessDriver : AcpHarnessDriverBase, IHarnessDriver
 
     private static string[] BuildCandidatePaths(string? hostHome)
     {
+        if (string.IsNullOrWhiteSpace(hostHome))
+        {
+            hostHome = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        }
+
         List<string> candidates = [];
         if (!string.IsNullOrWhiteSpace(hostHome))
         {

@@ -66,6 +66,8 @@ public sealed class DirectAgentClient : IAgentClient
     private readonly ISessionJournal _journal;
     private readonly ISessionRegistry _registry;
     private readonly IArtifactStore _artifactStore;
+    private readonly bool _hasExplicitArtifactStore;
+    private readonly Action<SessionId, AgentEvent>? _onVolatileEvent;
     private readonly IToolPolicyCompiler _toolPolicyCompiler;
     private readonly TimeProvider _timeProvider;
     private readonly string _sessionStateRoot;
@@ -102,7 +104,9 @@ public sealed class DirectAgentClient : IAgentClient
         _bundleMaterializer = options.BundleMaterializer ?? new BundleMaterializer(_toolPolicyCompiler);
         _mcpServer = options.McpServer;
         _processHost = options.ProcessHost ?? new LocalProcessHost(_timeProvider);
+        _hasExplicitArtifactStore = options.ArtifactStore is not null;
         _artifactStore = options.ArtifactStore ?? new InMemoryArtifactStore(_timeProvider);
+        _onVolatileEvent = options.OnVolatileEvent;
         _sessionStateRoot = string.IsNullOrWhiteSpace(options.SessionStateRootDirectory)
             ? Path.Combine(Path.GetTempPath(), "agentsdk-sessions")
             : Path.GetFullPath(options.SessionStateRootDirectory);
@@ -264,7 +268,44 @@ public sealed class DirectAgentClient : IAgentClient
             _toolPolicyCompiler,
             initialSnapshot.Provider);
 
-        SessionRuntime runtime = new(new SessionRuntimeOptions
+        SessionRuntime runtime = new(BuildSessionRuntimeOptions(
+            initialSnapshot,
+            driver,
+            permissionPolicy,
+            workingDir,
+            configDir,
+            tempDir,
+            systemPrompt,
+            StartMode.New,
+            model,
+            effort,
+            options.AccountId,
+            package,
+            options,
+            materialized,
+            mcpConfigs));
+
+        _sessions[initialSnapshot.SessionId.Value] = runtime;
+        _sessionOptionsById[initialSnapshot.SessionId.Value] = options;
+        return runtime;
+    }
+
+    private SessionRuntimeOptions BuildSessionRuntimeOptions(
+        SessionSnapshot initialSnapshot,
+        IHarnessDriver driver,
+        IPermissionPolicy permissionPolicy,
+        string workingDir,
+        string configDir,
+        string tempDir,
+        string systemPrompt,
+        StartMode initialStartMode,
+        string? model,
+        ReasoningEffort? effort,
+        AccountId? accountId,
+        AgentPackage package,
+        AgentSessionOptions options,
+        BundleMaterializationResult materialized,
+        List<McpServerConfig> mcpConfigs) => new()
         {
             InitialSnapshot = initialSnapshot,
             Driver = driver,
@@ -276,10 +317,10 @@ public sealed class DirectAgentClient : IAgentClient
             ConfigDirectory = configDir,
             TempDirectory = tempDir,
             SystemPromptSnapshot = systemPrompt,
-            InitialStartMode = StartMode.New,
+            InitialStartMode = initialStartMode,
             Model = model,
             Effort = effort,
-            AccountId = options.AccountId,
+            AccountId = accountId,
             AccountCredentialStore = _accountCredentialStore,
             OAuthRefreshCoordinator = _oauthRefreshCoordinator,
             AccountPool = _accountPool,
@@ -287,6 +328,8 @@ public sealed class DirectAgentClient : IAgentClient
             AllowPreOutputAccountFailover = options.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
             Bundle = materialized.Bundle,
             DisableBackgroundTasks = options.DisableBackgroundTasks,
+            BackgroundTaskHoldTimeout = options.BackgroundTaskHoldTimeout ?? TimeSpan.FromMinutes(15),
+            AutonomousTurnGraceWindow = options.AutonomousTurnGraceWindow ?? TimeSpan.FromSeconds(2),
             AllowedTools = materialized.ToolPolicy.AllowedTools,
             DisallowedTools = materialized.ToolPolicy.DisallowedTools,
             AllowedBuiltInTools = materialized.ToolPolicy.AllowedBuiltInTools,
@@ -308,12 +351,8 @@ public sealed class DirectAgentClient : IAgentClient
             SessionStateRootDirectory = _sessionStateRoot,
             OnForked = RegisterForkedRuntimeAsync,
             OnClosed = CleanupSessionBindingsAsync,
-        });
-
-        _sessions[initialSnapshot.SessionId.Value] = runtime;
-        _sessionOptionsById[initialSnapshot.SessionId.Value] = options;
-        return runtime;
-    }
+            OnVolatileEvent = _onVolatileEvent,
+        };
 
     /// <inheritdoc />
     public async Task<IAgentSession> AttachSessionAsync(
@@ -438,55 +477,28 @@ public sealed class DirectAgentClient : IAgentClient
                 ? _defaultWorkingDirectory
                 : effectiveOptions.WorkingDirectory);
 
-        return new SessionRuntime(new SessionRuntimeOptions
-        {
-            InitialSnapshot = replayed,
-            Driver = driver,
-            ProcessHost = _processHost,
-            Journal = _journal,
-            Registry = _registry,
-            PermissionPolicy = new CompiledToolPermissionPolicy(
-                effectivePolicy,
-                workingDir,
-                _toolPolicyCompiler,
-                replayed.Provider),
-            WorkingDirectory = workingDir,
-            ConfigDirectory = configDir,
-            TempDirectory = tempDir,
-            SystemPromptSnapshot = effectiveOptions.SystemPromptOverride ?? effectivePackage.SystemPrompt,
-            InitialStartMode = string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
-            Model = ResolveModel(effectiveOptions, effectivePackage, replayed.Provider),
-            Effort = effectiveOptions.EffortOverride ?? effectivePackage.Model.Effort,
-            AccountId = effectiveOptions.AccountId ?? replayed.AccountId,
-            AccountCredentialStore = _accountCredentialStore,
-            OAuthRefreshCoordinator = _oauthRefreshCoordinator,
-            AccountPool = _accountPool,
-            AllowAccountSwitchOnResume = effectiveOptions.AllowAccountSwitchOnResume || _allowAccountSwitchOnResume,
-            AllowPreOutputAccountFailover = effectiveOptions.AllowPreOutputAccountFailover || _allowPreOutputAccountFailover,
-            Bundle = materialized.Bundle,
-            DisableBackgroundTasks = effectiveOptions.DisableBackgroundTasks,
-            AllowedTools = materialized.ToolPolicy.AllowedTools,
-            DisallowedTools = materialized.ToolPolicy.DisallowedTools,
-            AllowedBuiltInTools = materialized.ToolPolicy.AllowedBuiltInTools,
-            DisableBuiltInTools = effectiveOptions.DisableBuiltInTools || materialized.ToolPolicy.DisableBuiltInTools,
-            McpServers = mcpConfigs,
-            OutputJsonSchema = effectiveOptions.OutputJsonSchema ?? effectivePackage.OutputJsonSchema,
-            IdleSleepTimeout = effectiveOptions.IdleSleepTimeout ?? _defaultIdleSleepTimeout,
-            MaxTurns = effectiveOptions.MaxTurns ?? effectivePackage.Budgets.MaxTurns,
-            MaxCostUsd = effectiveOptions.MaxCostUsd ?? effectivePackage.Budgets.MaxCostUsd,
-            MaxCostPerTurnUsd = effectiveOptions.MaxCostPerTurnUsd,
-            FallbackModel = effectiveOptions.FallbackModel,
-            MaxStepsPerTurn = effectiveOptions.MaxStepsPerTurn,
-            AdditionalPathDirectories = effectiveOptions.AdditionalPathDirectories,
-            ExtraEnvironment = effectiveOptions.ExtraEnvironment,
-            ProviderOptionsJson = ResolveProviderOptionsJson(effectiveOptions, replayed.Provider),
-            TimeProvider = _timeProvider,
-            CrashLoopBreaker = _crashLoopBreaker,
-            AdmissionController = _admissionController,
-            SessionStateRootDirectory = _sessionStateRoot,
-            OnForked = RegisterForkedRuntimeAsync,
-            OnClosed = CleanupSessionBindingsAsync,
-        });
+        CompiledToolPermissionPolicy permissionPolicy = new(
+            effectivePolicy,
+            workingDir,
+            _toolPolicyCompiler,
+            replayed.Provider);
+
+        return new SessionRuntime(BuildSessionRuntimeOptions(
+            replayed,
+            driver,
+            permissionPolicy,
+            workingDir,
+            configDir,
+            tempDir,
+            effectiveOptions.SystemPromptOverride ?? effectivePackage.SystemPrompt,
+            string.IsNullOrEmpty(replayed.VendorSessionId) ? StartMode.New : StartMode.Resume,
+            ResolveModel(effectiveOptions, effectivePackage, replayed.Provider),
+            effectiveOptions.EffortOverride ?? effectivePackage.Model.Effort,
+            effectiveOptions.AccountId ?? replayed.AccountId,
+            effectivePackage,
+            effectiveOptions,
+            materialized,
+            mcpConfigs));
     }
 
     /// <inheritdoc />
@@ -771,10 +783,10 @@ public sealed class DirectAgentClient : IAgentClient
             AgentSlug = package.Slug,
             GrantedToolPacks = toolPacks,
             CustomServers = customServers,
-            ArtifactStore = _artifactStore,
-            CollaborationHandler = _collaborationHandler,
-            HumanGateHandler = _yieldHandler,
-            SubagentHandler = _yieldHandler,
+            ArtifactStore = _hasExplicitArtifactStore ? _artifactStore : (_mcpServer.HasArtifactStore ? null : _artifactStore),
+            CollaborationHandler = _mcpServer.HasCollaborationHandler ? null : _collaborationHandler,
+            HumanGateHandler = _mcpServer.HasHumanGateHandler ? null : _yieldHandler,
+            SubagentHandler = _mcpServer.HasSubagentHandler ? null : _yieldHandler,
             UpstreamServers = upstreams,
         });
 
