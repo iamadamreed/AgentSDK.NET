@@ -78,7 +78,13 @@ public sealed record AgentCapabilities(
     bool SupportsReasoningEffort,
     bool SupportsHttpMcp,
     bool SupportsStdioMcp,
-    bool SupportsWarmMultiTurn);
+    bool SupportsWarmMultiTurn)
+{
+    public bool SupportsConcurrentOAuthAccounts { get; init; } = true;
+    public bool SupportsMcpImageResults { get; init; } = true;
+    public bool SupportsFallbackModel { get; init; }
+    public bool SupportsBackgroundTasks { get; init; }
+}
 
 public sealed record MaterializedBundle(
     string RootDirectory,
@@ -605,3 +611,14 @@ public sealed record FlowControlEvent : AgentEvent
 - **SHA-256 CLI Pin Store, Model Catalog & Offline Presets (`M12.1`, `#73`):** `Sha256CliPinStore`, `CliModelCatalogValidator`, and `OfflineToolchainEnvironment` verify pinned executable digests outside auto-updater directories, reject unknown or deprecated model identifiers pre-launch, and apply cross-ecosystem telemetry/offline opt-outs. See [09-testing-and-verification.md](09-testing-and-verification.md) for the pin-bump re-probe workflow.
 - **In-Loop Hook Shim & Egress Credential-Swap Proxy (`M12.3`, `#75`):** `UnixSocketToolHookShim` enforces bounded `PreToolUse` / `PostToolUse` / `PostToolBatch` file-integrity and callback checks over an `AF_UNIX` socket; `ClaudeHookConfigBuilder` generates opt-in `--settings` stanzas; and `EgressCredentialSwapProxy` keeps real API keys and OAuth tokens strictly inside the host proxy process while scrubbing response leaks.
 - **Attach Bundle Re-Materialization (`M12.4`, `#76`):** `DirectAgentClient.AttachSessionAsync` automatically re-materializes missing per-session config directories from registered capabilities before resuming or waking a session.
+
+### 3.4 Cross-Harness Background Tasks, Autonomous Turns & Startup/Cost Hardening (`v0.1.0-preview.3`)
+
+- **Ring 0 Contracts (`AgentSdk.Abstractions`):** Added `TurnOrigin` (`User = 0`, `Autonomous = 1`), `BackgroundTaskStatus`, `BackgroundTaskInfo`, `BackgroundTasksChangedEvent` (full replace-snapshot semantics), `TurnEvent.Origin` / `TurnResult.Origin`, `SessionSnapshot.{ActiveBackgroundTasks, CompletedAutonomousTurns}`, `AgentCapabilities.SupportsBackgroundTasks` (`true` on Claude and Grok, `false` on Antigravity), and `AgentSessionOptions.{BackgroundTaskHoldTimeout, AutonomousTurnGraceWindow}`.
+- **Session Runtime (`AgentSdk.Session`):**
+  - Folds `BackgroundTasksChangedEvent` snapshots deterministically into `SessionSnapshot.ActiveBackgroundTasks`.
+  - Counts **user turns only** toward `CompletedTurns` / `MaxTurns` while accruing both `User` and `Autonomous` turn spend into `TotalSpentUsd`.
+  - Parks and drains incoming user `SendAsync` calls behind in-flight autonomous follow-up turns and the `AutonomousTurnGraceWindow`, while allowing immediate sends when background tasks run outside an autonomous turn or grace window.
+  - Defers idle sleep and `MaxProcessUptime` recycling while background tasks or grace windows are active (monotonic hold timer + generation-token grace timer), enforces autonomous budget caps, exposes `OnVolatileEvent`, and releases leases on launch-plan failure.
+- **Harnesses & Wire Sync:** Claude handles `command_lifecycle`, repeated `system/init`, `background_tasks_changed`, autonomous follow-up turns, and prompt UUIDs; ACP/Grok adds autonomous-turn lifecycle hooks (`_x.ai/*` background tasks, subagents, auto-wake turns, defaulting `GROK_AUTO_WAKE=false` when `DisableBackgroundTasks` is true and unset). Synced across `session.proto` (fields 22–24, 31–36), `NatsJsonContext`, `NatsLenientAgentEventSerializer`, `NatsSessionCreateRequest`, `NatsAgentClient` (`STARTUP_FAILED` → `AgentStartupException`), and `WorkerSessionRpcServer` (bounded live-delta forwarding and background slot tracking).
+- **Startup & Cost Accounting Fixes:** Preserves candidate lookup paths for unrooted default CLI names, fails fast on explicit missing paths, prefers real Unix executables over `$HOME`-referencing shell shims, hardens Windows `PATHEXT`/`TEMP`, harvests early process exit codes and redacted stderr into `AgentStartupException`, un-shadows `WorkerMcpServer` server-level handlers in `DirectAgentClient`, consumes Claude `model_usage_since_last_result` (eliminating resume cost double-counting and recovering zeroed usage on `error_max_budget_usd`), baselines `duration_api_ms` on first resumed result, and throws `BudgetExceededException` when lifetime budget is exhausted.

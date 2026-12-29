@@ -6,6 +6,7 @@ using AgentSdk.Mcp;
 using AgentSdk.Nats.DependencyInjection;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Mcp;
+using AgentSdk.Nats.Orchestration;
 using AgentSdk.Nats.Registries;
 using AgentSdk.Nats.Security;
 using AgentSdk.Nats.Serialization;
@@ -284,6 +285,62 @@ internal static class NatsSmokeScenarios
         if (rtUser?.User?.Pub?.Allow is null || rtUser.User.Pub.Allow.Count != 1)
         {
             throw new InvalidOperationException("AuthCalloutUserClaims AOT round-trip failed.");
+        }
+    }
+
+    public static void VerifyPreview4NatsAotSmoke(DateTimeOffset timestamp)
+    {
+        SubjectRegistry subjects = new("aot-pref");
+        string strictSubject = subjects.WorkQueueStrictHostSubject(new WorkerId("mac-01"), WorkPriorityLane.P1InFlightAndWarmForks);
+        if (!strictSubject.EndsWith(".p1_strict", StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Unexpected strict-host subject: {strictSubject}");
+        }
+
+        NatsRunStepOwnershipRecord ownership = new()
+        {
+            RunId = "aot-run",
+            NodeId = "sign",
+            SessionId = "aot-s1",
+            OwnerWorkerId = "mac-01",
+            WorkerEpoch = 2,
+            UpdatedAtUtc = timestamp,
+        };
+        NatsRunStepOwnershipRecord? rtOwnership = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(ownership, NatsJsonContext.Default.NatsRunStepOwnershipRecord),
+            NatsJsonContext.Default.NatsRunStepOwnershipRecord);
+        if (rtOwnership is null || rtOwnership.OwnerWorkerId is not "mac-01" || rtOwnership.WorkerEpoch != 2)
+        {
+            throw new InvalidOperationException("NatsRunStepOwnershipRecord JSON round-trip failed.");
+        }
+
+        WorkItem strictItem = new()
+        {
+            Id = "aot-strict-1",
+            IdempotencyKey = "aot-strict-idem-1",
+            RootRunId = new RunId("aot-run"),
+            Lane = WorkPriorityLane.P1InFlightAndWarmForks,
+            RoutingMode = RoutingMode.StrictHost,
+            PreferredWorkerId = new WorkerId("mac-01"),
+            PayloadType = "fx.evaluate_gate",
+            PayloadJson = "{}",
+        };
+        NatsWorkItemEnvelope env = new(strictItem, strictSubject, IsHostAffinity: true, OriginalPreferredWorkerId: "mac-01", timestamp);
+        NatsWorkItemEnvelope? rtEnv = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(env, NatsJsonContext.Default.NatsWorkItemEnvelope),
+            NatsJsonContext.Default.NatsWorkItemEnvelope);
+        if (rtEnv?.Item.RoutingMode != RoutingMode.StrictHost || rtEnv.Item.PreferredWorkerId?.Value is not "mac-01")
+        {
+            throw new InvalidOperationException("StrictHost NatsWorkItemEnvelope JSON round-trip failed.");
+        }
+
+        NatsRunCoordinatorOptions opts = new()
+        {
+            WorkItemEnricher = static (item, _, _) => ValueTask.FromResult(item),
+        };
+        if (opts.WorkItemEnricher is null)
+        {
+            throw new InvalidOperationException("NatsRunCoordinatorOptions.WorkItemEnricher was null.");
         }
     }
 }

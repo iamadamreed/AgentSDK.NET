@@ -26,6 +26,8 @@ await OssAndProtobufSmokeScenarios.VerifyM8OssAdoptionsAsync().ConfigureAwait(fa
 OssAndProtobufSmokeScenarios.VerifyM9ProtobufAotSmoke(baseTime);
 await NatsSmokeScenarios.VerifyM11NatsMcpAndMicroAotSmokeAsync().ConfigureAwait(false);
 NatsSmokeScenarios.VerifyM12AotSmoke(baseTime);
+CoreSmokeScenarios.VerifyPreview3And4CoreAotSmoke(sessionId, baseTime);
+NatsSmokeScenarios.VerifyPreview4NatsAotSmoke(baseTime);
 
 await ExtensionsAndHarnessSmokeScenarios.VerifyExtensionsAiAndDiAotSmokeAsync(sessionId, baseTime).ConfigureAwait(false);
 ExtensionsAndHarnessSmokeScenarios.VerifyWorkerAndHarnessDriversAotSmoke(sessionId);

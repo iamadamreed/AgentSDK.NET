@@ -106,6 +106,7 @@ internal static class OssAndProtobufSmokeScenarios
         VerifyM9ProtobufSnapshot(timestamp);
         VerifyM9EffectEnvelope(timestamp);
         VerifyM9EffectResult(timestamp);
+        VerifyM9BackgroundTaskAndStrictHostProtobuf(timestamp);
     }
 
     private static void VerifyM9TurnEvent(DateTimeOffset timestamp)
@@ -301,6 +302,43 @@ internal static class OssAndProtobufSmokeScenarios
             || rtRes.Findings[0].Line != 12)
         {
             throw new InvalidOperationException("Protobuf EffectWireResult round-trip failed.");
+        }
+    }
+
+    private static void VerifyM9BackgroundTaskAndStrictHostProtobuf(DateTimeOffset timestamp)
+    {
+        ProtobufAgentSerializer serializer = ProtobufAgentSerializer.Default;
+        AgentEvent bgEvent = new BackgroundTasksChangedEvent
+        {
+            SessionId = new SessionId("aot-m9-bg"),
+            Sequence = 1,
+            JournalEpoch = "j1",
+            SourceTimestampUtc = timestamp,
+            PublishedAtUtc = timestamp,
+            EventId = "evt-m9-bg",
+            ActiveTasks = [new BackgroundTaskInfo { TaskId = "bg-m9", Status = BackgroundTaskStatus.Running, Kind = "shell" }],
+        };
+        AgentEvent rtBg = serializer.Deserialize<AgentEvent>(serializer.Serialize(bgEvent).Span);
+        if (rtBg is not BackgroundTasksChangedEvent parsedBg || parsedBg.ActiveTasks.Count != 1)
+        {
+            throw new InvalidOperationException("Protobuf BackgroundTasksChangedEvent round-trip failed.");
+        }
+
+        EffectWireEnvelope strictEnv = new()
+        {
+            EffectId = "fx-m9-strict",
+            IdempotencyKey = "idem-m9-strict",
+            RootRunId = new RunId("run-m9"),
+            PriorityLane = 1,
+            RoutingMode = 3,
+            PreferredWorkerId = new WorkerId("mac-studio-01"),
+            Kind = EffectWireKind.EvaluateGate,
+            EvaluateGate = new EvaluateGateWireEffect("sign-ios", "sign"),
+        };
+        EffectWireEnvelope rtStrict = serializer.Deserialize<EffectWireEnvelope>(serializer.Serialize(strictEnv).Span);
+        if (rtStrict.RoutingMode != 3 || rtStrict.PreferredWorkerId?.Value is not "mac-studio-01")
+        {
+            throw new InvalidOperationException("Protobuf StrictHost EffectWireEnvelope round-trip failed.");
         }
     }
 }

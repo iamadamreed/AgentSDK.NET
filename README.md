@@ -109,6 +109,23 @@ services.AddAgentNats(o =>
 
 Each machine that runs agents hosts `AgentSdk.Worker`. The [worker host sample](samples/AgentSdk.Worker.Host) is a starting point you can copy.
 
+**Optional known-node targeting:** Behavior Trees never need to know which machine owns which step. By default, workers pull effects matching their capabilities and `<P>_META` step ownership tracks `(runId, nodeId) -> (sessionId, ownerWorkerId, workerEpoch)` so resumes, forks, and cancels route back to the owning worker automatically. When a step *does* belong on a specific machine, opt in per leaf (`NodePlacementSpec` + `RoutingMode.StrictHost`):
+
+```csharp
+Bt.Sequence(
+    Bt.Agent("planner", id: "plan"),                                // any capable worker
+    Bt.Agent("builder", id: "build", placement: new()
+    {
+        RequiredHostCapabilities = ["gpu", "docker"],               // capability-routed
+    }),
+    Bt.Gate("sign-ios", id: "sign", placement: new()
+    {
+        TargetWorkerId = new WorkerId("mac-studio-01"),
+        StrictTarget = true,                                        // disjoint strict subject, zero failover
+    })
+);
+```
+
 ## How it works
 
 ![Sessions go from warm to sleep at 0 MB RAM, then resume or fork. Work goes through plan, build, stage gates, cross-model review and ship, with failures returning to build](docs/assets/lifecycle-and-factory.svg)
@@ -127,6 +144,7 @@ A *harness* is the agent CLI that the SDK drives.
 | **Sleep, resume, fork, cancel** | ✅ | ✅ | ✅ |
 | **Shared agents, skills, and MCP** | ✅ | ✅ | ✅ |
 | **Isolated config per session** | ✅ | ✅ | ✅ |
+| **Background tasks & autonomous turns** | ✅ | — | ✅ |
 | **Several OAuth accounts at once** | ✅ | One at a time\* | ✅ |
 
 <sub>\* `agy 1.6.3` supports file-isolated OAuth per session via `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and per-account `HOME` token files (`SupportsConcurrentOAuthAccounts = true`). This cell stays "One at a time" until an opt-in live probe verifies two distinct Google identities and refresh isolation side by side.</sub>
@@ -150,11 +168,11 @@ Install only what you need. Dependencies point inward, and the core never depend
 | | `AgentSdk.Capabilities` | Portable agents, skills, MCP specs, tool policies, status probes & cache-safe tail context |
 | | `AgentSdk.Mcp` | Built-in loopback MCP server (7 tool packs incl. `diagnostics`), multimodal `ImageContentBlock` tool results, `ISessionMcpServerProvider` (`/mcp-custom/{token}/{serverName}`), `[GeneratedMcpToolPack]` generator, zero-transcoding `SseParser`, dictionary dispatch fast path & zero-DOM RPC scanner |
 | | `AgentSdk.StageGates` | Build/test, diff-ratchet, lockfile admission, schema, cross-model review, human-approval, `UndoWindow` & triage gates |
-| | `AgentSdk.BehaviorTree` | Deterministic Behavior Tree composite workflows, zero-alloc `readonly record struct` results/cursors, taint/gate verifier, and bundled Roslyn source generator (`0 B` generated fold) |
-| | `AgentSdk.WorkQueue` | Priority queues, typed `WorkItemPayloadSerializer` (`ReadOnlySpan<byte>`), zero-alloc `GovernanceAuthToken.TryVerify`, budgets, and subagent limits |
+| | `AgentSdk.BehaviorTree` | Deterministic Behavior Tree composite workflows, optional `NodePlacementSpec` (`AGBT012`), zero-alloc `readonly record struct` results/cursors, taint/gate verifier, and bundled Roslyn source generator (`0 B` generated fold) |
+| | `AgentSdk.WorkQueue` | Priority queues, `RoutingMode.StrictHost`, typed `WorkItemPayloadSerializer` (`ReadOnlySpan<byte>`), zero-alloc `GovernanceAuthToken.TryVerify`, budgets, and subagent limits |
 | **2 · Add-ons** | `AgentSdk.Extensions.DependencyInjection` | `AddAgentSdk()` and `AddHarnessDriver()` |
 | | `AgentSdk.Extensions.AI` | `IChatClient` adapter |
-| | `AgentSdk.Nats` | Distributed sessions (`<P>_EVENTS`), `AgentNatsSerializer<T>` direct buffer-writer codec, `CanUseSerializeHandler` `NatsJsonContext`, KV/Object Store, queues, ADR-51 schedules, immutable `pbver` versions, Auth Callout & edge leaves |
+| | `AgentSdk.Nats` | Distributed sessions (`<P>_EVENTS`), strict-host subjects & `<P>_META` step ownership, `AgentNatsSerializer<T>` direct buffer-writer codec, `CanUseSerializeHandler` `NatsJsonContext`, KV/Object Store, queues, ADR-51 schedules, immutable `pbver` versions, Auth Callout & edge leaves |
 | | `AgentSdk.Worker` | Worker daemon for fleet machines |
 | | `AgentSdk.Serialization.Protobuf` | Zero-reflection Protobuf v3 wire interop with single-pass span encoding/decoding for hot events |
 | | `AgentSdk.Testing` | Fakes, in-memory harness, and fault injection |
@@ -180,12 +198,13 @@ Install only what you need. Dependencies point inward, and the core never depend
 | [08 · Integration patterns](docs/08-integration-patterns-and-roadmap.md) | Three reference designs and the roadmap |
 | [09 · Developer tooling](docs/09-dev-tooling-skills-and-best-practices.md) | Build, test, and packaging conventions |
 | [09b · Testing & pin-bump workflow](docs/09-testing-and-verification.md) | SHA-256 CLI pin-bump re-probe checklist & offline toolchain presets |
-| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed), `1,590` passing tests (`1,612` total), `18` packages + `3` bundled Roslyn generators & benchmarks |
+| [10 · Implementation tracker](docs/10-implementation-tracker.md) | Milestone status (M0–M12 closed), `1,724` passing tests (`1,746` total), `18` packages + `3` bundled Roslyn generators & benchmarks |
 | [ADR 0001](docs/adr/0001-upstream-oss-sdk-readiness-and-keep-vs-adopt.md) | Why we adopted or skipped upstream SDKs |
 | [ADR 0002](docs/adr/0002-behavior-tree-composites-and-source-generation.md) | Why we replaced raw statecharts with Behavior Tree composites and source generation |
 | [ADR 0003](docs/adr/0003-public-api-design-and-agnostic-parity-guardrails.md) | Public API design, agnostic parity rubric, Ring-placement tree & automated anti-drift guardrails |
 | [Templates](templates/README.md) | [Chat gateway](templates/chat-gateway-mcp-bridge/README.md) and [issue-to-PR factory](templates/issue-to-pr-factory/README.md) |
 | [Observability](deploy/observability/README.md) | OpenTelemetry, Prometheus alerts, and Grafana dashboard |
+| [Changelog](CHANGELOG.md) | Curated release summaries and highlights for every preview and stable release |
 | [Engineering rules](CLAUDE.md) | Standing rules for contributors and coding agents |
 
 </details>

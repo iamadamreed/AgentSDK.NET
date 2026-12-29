@@ -280,6 +280,98 @@ internal static class CoreSmokeScenarios
         }
     }
 
+    public static void VerifyPreview3And4CoreAotSmoke(SessionId sessionId, DateTimeOffset timestamp)
+    {
+        VerifyBackgroundTasksAndAutonomousTurnAot(sessionId, timestamp);
+        VerifyNodePlacementAndCancelPayloadAot();
+    }
+
+    private static void VerifyBackgroundTasksAndAutonomousTurnAot(SessionId sessionId, DateTimeOffset timestamp)
+    {
+        AgentEvent bgEvent = new BackgroundTasksChangedEvent
+        {
+            SessionId = sessionId,
+            Sequence = 1,
+            JournalEpoch = "j1",
+            SourceTimestampUtc = timestamp,
+            PublishedAtUtc = timestamp,
+            EventId = "evt-aot-bg",
+            ActiveTasks = [new BackgroundTaskInfo { TaskId = "bg-1", Status = BackgroundTaskStatus.Running, Description = "build" }],
+        };
+        AgentEvent? rtBg = JsonSerializer.Deserialize(
+            JsonSerializer.Serialize(bgEvent, AgentSdkJsonContext.Default.AgentEvent),
+            AgentSdkJsonContext.Default.AgentEvent);
+        if (rtBg is not BackgroundTasksChangedEvent parsedBg || parsedBg.ActiveTasks.Count != 1)
+        {
+            throw new InvalidOperationException("BackgroundTasksChangedEvent JSON round-trip failed.");
+        }
+
+        AgentEvent autoTurn = new TurnEvent
+        {
+            SessionId = sessionId,
+            Sequence = 2,
+            JournalEpoch = "j1",
+            SourceTimestampUtc = timestamp.AddSeconds(1),
+            PublishedAtUtc = timestamp.AddSeconds(1),
+            EventId = "evt-aot-auto",
+            TurnId = "auto-1",
+            IsCompleted = true,
+            Origin = TurnOrigin.Autonomous,
+            Outcome = TurnOutcome.Success,
+        };
+        SessionSnapshot folded = SessionFold.Replay(
+            new SessionSnapshot { SessionId = sessionId, Provider = AgentProviderId.Claude, State = SessionState.WarmIdle, UpdatedAtUtc = timestamp },
+            [parsedBg, autoTurn]);
+        if (folded.ActiveBackgroundTasks.Count != 1 || folded.CompletedAutonomousTurns != 1 || folded.CompletedTurns != 0)
+        {
+            throw new InvalidOperationException(
+                $"SessionFold mismatch: bg={folded.ActiveBackgroundTasks.Count}, auto={folded.CompletedAutonomousTurns}, user={folded.CompletedTurns}, state={folded.State}, seq={folded.LastSequence}.");
+        }
+    }
+
+    private static void VerifyNodePlacementAndCancelPayloadAot()
+    {
+        BehaviorTreeDefinition flow = Bt.Tree(
+            "aot-placement",
+            Bt.Sequence(
+                id: "root",
+                children:
+                [
+                    Bt.Agent("builder", id: "build", doneCue: "b.ok", placement: new NodePlacementSpec
+                    {
+                        TargetWorkerId = new WorkerId("mac-studio-01"),
+                        StrictTarget = true,
+                        RequiredHostCapabilities = ["xcode"],
+                    }),
+                    Bt.Gate("sign", id: "sign", passCue: "s.ok", placement: new NodePlacementSpec
+                    {
+                        TargetWorkerId = new WorkerId("mac-studio-01"),
+                        StrictTarget = true,
+                    }),
+                ]));
+        if (!BehaviorTreeValidator.Validate(flow).IsValid)
+        {
+            throw new InvalidOperationException("Placement flow failed BehaviorTreeValidator.");
+        }
+
+        BehaviorTreeDefinition rtFlow = BehaviorJsonSerializer.DeserializeDefinition(BehaviorJsonSerializer.Serialize(flow));
+        BehaviorTreeEngine engine = new();
+        (BehaviorState s0, IReadOnlyList<BehaviorEffect> startFx) = engine.Start(rtFlow);
+        BehaviorStepResult<BehaviorState> s1 = engine.Step(rtFlow, s0, new BehaviorInput("b.ok"));
+        if (startFx.OfType<SpawnAgentEffect>().FirstOrDefault()?.Placement?.StrictTarget != true
+            || s1.Effects.OfType<EvaluateGateEffect>().FirstOrDefault()?.Placement?.TargetWorkerId?.Value is not "mac-studio-01")
+        {
+            throw new InvalidOperationException("NodePlacementSpec did not propagate through BehaviorJsonSerializer/BehaviorTreeEngine.");
+        }
+
+        CancelAgentWorkPayload cancel = new("aot-run", 3, 1, "build", "cancelled", SessionId: "aot-s1", OwnerWorkerId: "mac-studio-01");
+        CancelAgentWorkPayload rtCancel = WorkItemPayloadSerializer.DeserializeCancelAgent(WorkItemPayloadSerializer.Serialize(cancel));
+        if (rtCancel.SessionId is not "aot-s1" || rtCancel.OwnerWorkerId is not "mac-studio-01")
+        {
+            throw new InvalidOperationException("CancelAgentWorkPayload ownership metadata round-trip failed.");
+        }
+    }
+
     private static string FormatToUtf8<T>(T value)
         where T : IUtf8SpanFormattable
     {

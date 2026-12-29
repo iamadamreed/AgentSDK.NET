@@ -18,3 +18,4 @@
 - [ ] `AgentSdk.Architecture.Tests` passes (including `ProjectGraphTests`, `ArchitectureBoundaryTests`, and `PublicContractGuardrailTests`)
 - [ ] `dotnet format whitespace AgentSDK.slnx --verify-no-changes --no-restore` passes
 - [ ] `./scripts/verify-oss-hygiene.sh` and `python3 eng/scripts/verify-skills-lock.py` pass (zero internal, personal, or workstation path references; all markdown links valid)
+- [ ] User-facing changes added under `## [Unreleased]` in `CHANGELOG.md` (and curated dated section ready before tagging a release)

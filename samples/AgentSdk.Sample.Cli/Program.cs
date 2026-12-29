@@ -2,8 +2,9 @@
 //   1. Core DI registration via AddAgentSdk(...) with sample agents and skills.
 //   2. Registering all three concrete harness drivers (Claude, Antigravity, Grok).
 //   3. Validating the built-in Issue-to-PR Behavior Tree flow with BehaviorTreeValidator.
-//   4. Probing local toolchains (dotnet >=10.0.0, git) via WorkerToolchainProbe.
-//   5. Materializing isolated scratch bundles for each provider in a temporary directory
+//   4. Demonstrating optional step-level NodePlacementSpec (default, capability-routed, strict pin).
+//   5. Probing local toolchains (dotnet >=10.0.0, git) via WorkerToolchainProbe.
+//   6. Materializing isolated scratch bundles for each provider in a temporary directory
 //      and removing the scratch directory on exit (without touching user config directories).
 //
 // This sample does not spawn live agent sessions or require API keys or a NATS server.
@@ -86,7 +87,10 @@ if (blueprintLines.Length > 8)
         $"  ... ({blueprintLines.Length - 8} more lines)"));
 }
 
-// 4. Probe local toolchains required by the sample agent definition.
+// 4. Demonstrate optional step-level node placement (zero host coupling until opted in).
+DemonstrateOptionalNodePlacement();
+
+// 5. Probe local toolchains required by the sample agent definition.
 WorkerToolchainProbe toolchainProbe = serviceProvider.GetRequiredService<WorkerToolchainProbe>();
 ToolchainSpec[] requiredToolchains =
 [
@@ -267,4 +271,53 @@ static SkillPackage CreateBitwardenSkill()
             ["references/usage.md"] = referenceBytes,
         },
     };
+}
+
+static void DemonstrateOptionalNodePlacement()
+{
+    BehaviorTreeDefinition placementDemo = Bt.Tree(
+        "optional-placement-demo",
+        Bt.Sequence(
+            id: "root",
+            children:
+            [
+                Bt.Agent("planner", id: "plan", doneCue: "plan.ok"),
+                Bt.Agent(
+                    "builder",
+                    id: "build",
+                    doneCue: "build.ok",
+                    placement: new NodePlacementSpec
+                    {
+                        RequiredHostCapabilities = ["gpu", "docker"],
+                    }),
+                Bt.Gate(
+                    "sign-ios",
+                    id: "sign",
+                    passCue: "sign.ok",
+                    placement: new NodePlacementSpec
+                    {
+                        TargetWorkerId = new WorkerId("mac-studio-01"),
+                        StrictTarget = true,
+                    }),
+            ]));
+
+    BehaviorValidationReport report = BehaviorTreeValidator.Validate(placementDemo);
+    if (!report.IsValid)
+    {
+        throw new InvalidOperationException($"Placement demo flow failed validation ({report.Problems.Count} problem(s)).");
+    }
+
+    BehaviorTreeEngine engine = new();
+    (BehaviorState s0, IReadOnlyList<BehaviorEffect> planFx) = engine.Start(placementDemo);
+    BehaviorStepResult<BehaviorState> s1 = engine.Step(placementDemo, s0, new BehaviorInput("plan.ok"));
+    BehaviorStepResult<BehaviorState> s2 = engine.Step(placementDemo, s1.NextState, new BehaviorInput("build.ok"));
+
+    SpawnAgentEffect? planSpawn = planFx.OfType<SpawnAgentEffect>().FirstOrDefault();
+    SpawnAgentEffect? buildSpawn = s1.Effects.OfType<SpawnAgentEffect>().FirstOrDefault();
+    EvaluateGateEffect? signGate = s2.Effects.OfType<EvaluateGateEffect>().FirstOrDefault();
+
+    Console.WriteLine("Optional node placement demo:");
+    Console.WriteLine($"  - {planSpawn?.NodeId}: placement={(planSpawn?.Placement is null ? "none (any capable worker)" : "configured")}");
+    Console.WriteLine($"  - {buildSpawn?.NodeId}: requiredCaps=[{string.Join(", ", buildSpawn?.Placement?.RequiredHostCapabilities ?? [])}]");
+    Console.WriteLine($"  - {signGate?.NodeId}: target={signGate?.Placement?.TargetWorkerId?.Value}, strict={signGate?.Placement?.StrictTarget}");
 }

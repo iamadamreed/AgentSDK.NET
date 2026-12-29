@@ -83,6 +83,22 @@ jobs:
             ./scripts/verify-packages.sh artifacts/package/release
           fi
 
+      - name: Extract and validate release notes
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            python3 scripts/extract-release-notes.py "${GITHUB_REF_NAME}" --output artifacts/release-notes.md
+          else
+            python3 scripts/extract-release-notes.py --check
+          fi
+
+      - name: Upload release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: artifacts/release-notes.md
+          if-no-files-found: error
+
       - name: Upload release packages
         uses: actions/upload-artifact@v7
         with:
@@ -157,6 +173,12 @@ jobs:
           name: release-packages
           path: release-packages
 
+      - name: Download release notes
+        uses: actions/download-artifact@v8
+        with:
+          name: release-notes
+          path: release-notes
+
       - name: Create GitHub Release with package artifacts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -172,5 +194,5 @@ jobs:
             release-packages/*.snupkg \
             --repo "${{ github.repository }}" \
             --title "${GITHUB_REF_NAME}" \
-            --generate-notes \
+            --notes-file release-notes/release-notes.md \
             ${PRERELEASE_FLAG}

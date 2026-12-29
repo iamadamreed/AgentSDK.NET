@@ -1,6 +1,6 @@
 # 06 · Orchestration, Stage Gates, Subagents & Work Queues
 
-These four primitives form the spine of the distributed software factory. All four are **100% NATS-free** in Ring 1 (verified in-memory in milliseconds) and scale across arbitrary hosts when `AgentSdk.Nats` (**M5, `#18`–`#21`**) is plugged in.
+These four primitives form the spine of the distributed software factory. All four are **100% NATS-free** in Ring 1 (verified in-memory in milliseconds) and scale across arbitrary hosts when `AgentSdk.Nats` (**M7 / M11 / M12**) is plugged in.
 
 For canonical `AgentPackage`, `SkillPackage`, and `ToolchainSpec` definitions used by subagents and work-queue placement, see [04-universal-agents-skills-mcp-and-tooling.md](04-universal-agents-skills-mcp-and-tooling.md). For the MCP tools agents call to interact with these primitives, see [05-worker-mcp-collaboration-bus.md](05-worker-mcp-collaboration-bus.md).
 
@@ -143,6 +143,9 @@ flowchart TD
    - Both dynamic `BehaviorTreeEngine` flows and compile-time `[GeneratedBehaviorTree]` struct flows implement `IRunReducer<TState, TInput>` (carrying `FlowId`, `FlowVersion`, and canonical SHA-256 `FlowHash` to fail closed on replay drift).
    - `[GeneratedBehaviorTree]` struct flows lower supported guard expressions to inline C# (with conditional `ulong PresentArtifacts` bitmask tracking and `StepStruct(in GeneratedState, BehaviorInput)`).
    - In distributed fleets, `NatsRunCoordinator<TState, TInput>` folds `<P>_RUN_IN` via OCC (`ExpectedLastSubjectSequence` + optional `run.snap.<runId>` checkpoint in `<P>_META`), emitting effects with deterministic `IdempotencyKey = fx-{runId}-{seq}-{i}` executed by the built-in `AgentWorkItemExecutor` (`TypedWorkItemHandlers` backed by source-generated `WorkItemPayloadSerializer` / `WorkQueueJsonContext`, zero `JsonDocument.Parse`) covering `fx.spawn_agent`, `fx.cancel_agent`, `fx.evaluate_gate`, `fx.park_for_human`/`escalate`/`complete_run`, `subagent.spawn`/`fork`, and `session.wake_inbox`/`resolve_interaction`.
+8. **Optional Step-Level Node Placement (`NodePlacementSpec`, `v0.1.0-preview.4`):**
+   - `AgentNode` and `GateNode` (`Bt.Agent` / `Bt.Gate`) accept an optional `NodePlacementSpec` (`TargetWorkerId`, `StrictTarget`, `PlacementTags`, `RequiredHostCapabilities`), propagated onto `SpawnAgentEffect` and `EvaluateGateEffect` in both the dynamic runtime (`CompiledBehaviorProgram` / `BehaviorTreeEngine`) and `[GeneratedBehaviorTree]`.
+   - `BehaviorTreeValidator` and the Roslyn source generator enforce rule **`AGBT012`** (validating `TargetWorkerId` and rejecting `StrictTarget = true` without a target worker).
 
 ---
 
@@ -207,12 +210,15 @@ public interface IStageGate
 
 Designed to execute the exact same `WorkItem` contract over `InMemoryWorkQueue` (implemented in `src/AgentSdk.WorkQueue/`) or JetStream `WorkQueue` (`AgentSdk.Nats`, implemented in **M7/M11**).
 
-### 4.1 Two-Tier Routing: Affinity vs. Capability Pool
+### 4.1 Three-Tier Routing: Strict Pin vs. Host Affinity vs. Capability Pool
 
 | Routing Tier | Subject / Queue Pattern | Used For | Failover Behavior |
 |---|---|---|---|
-| **Host-Affinity Queue** | `fx.host.<workerId>.<lane>` | `Resume`, `Verify`-after-`Implement`, same-host `Fork` (where local git clone + warm vendor cache live) | If target worker's KV heartbeat expires, dispatcher restores checkpoint from `IArtifactStore` (for Antigravity `agy 1.6.3`, the single SQLite file `conversations/<sessionId>.db` verified in `P-04`) and re-routes to matching pool queue. |
-| **Capability-Pool Queue** | `fx.pool.<profile>.<os>.<harness>.<lane>` | New tasks, fresh subagents, cross-model reviews | Any healthy worker matching `PlacementTags`, **`RequiredToolchains`**, **`RequiredHostCapabilities`** (e.g., `bw-daemon-socket`), free concurrency slots, and un-throttled `AccountId` pulls the item. |
+| **Strict-Host Queue** (`RoutingMode.StrictHost = 3`) | `fx.host.<workerId>.<lane>_strict` (per-worker durable `fx_strict_<workerId>_<lane>`) | Steps pinned with `NodePlacementSpec.StrictTarget = true` (e.g., macOS code-signing, hardware-bound tools) | **Zero failover** even after heartbeat expiry. Disjoint single-token suffix keeps pinned items isolated from `fx_workers_<lane>` so offline workers never burn `MaxDeliver` retries. |
+| **Host-Affinity Queue** (`RoutingMode.HostAffinity`) | `fx.host.<workerId>.<lane>` | `Resume`, `Verify`-after-`Implement`, same-host `Fork` (where local git clone + warm vendor cache live) | If target worker's KV heartbeat expires, dispatcher restores checkpoint from `IArtifactStore` (for Antigravity `agy 1.6.3`, the single SQLite file `conversations/<sessionId>.db` verified in `P-04`) and re-routes to matching pool queue. |
+| **Capability-Pool Queue** (`RoutingMode.CapabilityPool`) | `fx.pool.<profile>.<os>.<harness>.<lane>` | New tasks, fresh subagents, cross-model reviews | Any healthy worker matching `PlacementTags`, **`RequiredToolchains`**, **`RequiredHostCapabilities`** (e.g., `bw-daemon-socket`), free concurrency slots, and un-throttled `AccountId` pulls the item. |
+
+`CancelAgentWorkPayload` also carries optional `SessionId` and `OwnerWorkerId` metadata populated from `<P>_META` step ownership so cancellation effects target the owning host cleanly.
 
 ### 4.2 Priority, Anti-Deadlock & `<5m` Fork Cache Lanes
 - **`p0` (Interactive):** Live human chats, interrupts, human-gate resumes — never starved behind batch factory runs.

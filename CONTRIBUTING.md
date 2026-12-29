@@ -58,7 +58,14 @@ Releases use **`MinVer`** SemVer tags:
 - Pre-release: `v0.1.0-alpha.1`, `v0.1.0-beta.1`, `v0.1.0-rc.1`
 - Stable release: `v0.1.0`, `v1.0.0`
 
-Pushing a `v*` tag triggers [`.github/workflows/publish.yml`](.github/workflows/publish.yml) to verify, pack all 18 packages (`18 .nupkg` + `18 .snupkg`), attest build provenance, publish `.nupkg` artifacts to **GitHub Packages** (`https://nuget.pkg.github.com/iamadamreed/index.json`), and create a GitHub Release with both `.nupkg` and `.snupkg` attached.
+**Mandatory release notes:** Before pushing any `v*` tag, add a curated, OSS-pure dated section (`## [X.Y.Z] - YYYY-MM-DD`) with an opening summary paragraph, categorized bullet highlights, and a bottom compare link to [`CHANGELOG.md`](CHANGELOG.md). Preview and validate it with:
+
+```bash
+python3 scripts/extract-release-notes.py vX.Y.Z
+python3 scripts/extract-release-notes.py --check
+```
+
+Pushing a `v*` tag triggers [`.github/workflows/publish.yml`](.github/workflows/publish.yml) to verify, pack all 18 packages (`18 .nupkg` + `18 .snupkg`), extract and validate the release notes from `CHANGELOG.md` (failing closed if missing or incomplete), attest build provenance, publish `.nupkg` artifacts to **GitHub Packages** (`https://nuget.pkg.github.com/iamadamreed/index.json`), and create a GitHub Release with both `.nupkg` and `.snupkg` attached using those curated notes.
 
 ## Pull Requests
 

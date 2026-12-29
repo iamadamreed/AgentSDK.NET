@@ -107,7 +107,7 @@ for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
 
 # Check relative markdown links in root docs, docs/*.md, docs/adr/*.md, templates/**/README.md, and deploy/**/README.md
 link_targets: list[Path] = []
-for name in ("README.md", "CLAUDE.md", "CONTRIBUTING.md"):
+for name in ("README.md", "CLAUDE.md", "CONTRIBUTING.md", "CHANGELOG.md"):
     p = root / name
     if p.is_file():
         link_targets.append(p)
@@ -169,3 +169,5 @@ if command -v gitleaks >/dev/null 2>&1; then
 else
   echo "gitleaks not found on PATH; skipping gitleaks directory scan."
 fi
+
+python3 "$REPO_ROOT/scripts/extract-release-notes.py" --check
