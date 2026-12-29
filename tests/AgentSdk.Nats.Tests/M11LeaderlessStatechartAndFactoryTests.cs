@@ -3,6 +3,8 @@ using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.BehaviorTree;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Tools;
 using AgentSdk.Mcp;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Orchestration;
@@ -12,6 +14,7 @@ using AgentSdk.Nats.Serialization;
 using AgentSdk.Worker.Execution;
 using AgentSdk.WorkQueue;
 using AgentSdk.WorkQueue.Governance;
+using AgentSdk.WorkQueue.Payloads;
 using Microsoft.Extensions.Time.Testing;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
@@ -519,6 +522,196 @@ public sealed class M11LeaderlessStatechartAndFactoryTests
         (BehaviorState finalState, _, _) = await coordinator.FoldAsync(runId, def).ConfigureAwait(false);
         await Assert.That(finalState.IsCompleted).IsTrue();
     }
+
+    [Test]
+    public async Task StepOwnership_Supports_Crud_EpochFencing_NewSessionRetry_And_Clear()
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        NatsConnection conn = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+        await using (conn.ConfigureAwait(false))
+        {
+            (_, SubjectRegistry subjects, NatsFabricProvisioner provisioner) = NatsBrokerFixture.CreateIsolatedFabric(conn);
+            await provisioner.ProvisionAsync().ConfigureAwait(false);
+
+            FakeTimeProvider clock = new(BaseTime);
+            NatsBehaviorTreeRunCoordinator coord = new(provisioner, subjects, NatsSerializerFactory.CreateDefault(), timeProvider: clock);
+            RunId runId = new($"run-own-{Guid.NewGuid():N}"[..16]);
+
+            await Assert.That(await coord.TryGetStepOwnershipAsync(runId, "coder-leaf").ConfigureAwait(false)).IsNull();
+
+            bool recorded = await coord.RecordStepOwnershipAsync(runId, "coder-leaf", new SessionId("sid-1"), new WorkerId("w-1"), workerEpoch: 3).ConfigureAwait(false);
+            await Assert.That(recorded).IsTrue();
+
+            bool fenced = await coord.RecordStepOwnershipAsync(runId, "coder-leaf", new SessionId("sid-1"), new WorkerId("w-stale"), workerEpoch: 2).ConfigureAwait(false);
+            await Assert.That(fenced).IsFalse();
+
+            NatsRunStepOwnershipRecord? afterFence = await coord.TryGetStepOwnershipAsync(runId, "coder-leaf").ConfigureAwait(false);
+            await Assert.That(afterFence).IsNotNull();
+            await Assert.That(afterFence!.OwnerWorkerId).IsEqualTo("w-1");
+            await Assert.That(afterFence.WorkerEpoch).IsEqualTo(3UL);
+
+            // New session in a BT retry loop overwrites even at epoch 0/1.
+            bool retryOverwrote = await coord.RecordStepOwnershipAsync(runId, "coder-leaf", new SessionId("sid-2"), new WorkerId("w-2"), workerEpoch: 0).ConfigureAwait(false);
+            await Assert.That(retryOverwrote).IsTrue();
+
+            await coord.ClearStepOwnershipAsync(runId, "coder-leaf").ConfigureAwait(false);
+            await Assert.That(await coord.TryGetStepOwnershipAsync(runId, "coder-leaf").ConfigureAwait(false)).IsNull();
+
+            bool reRecorded = await coord.RecordStepOwnershipAsync(runId, "coder-leaf", new SessionId("sid-3"), new WorkerId("w-3"), workerEpoch: 1).ConfigureAwait(false);
+            await Assert.That(reRecorded).IsTrue();
+            NatsRunStepOwnershipRecord? finalRec = await coord.TryGetStepOwnershipAsync(runId, "coder-leaf").ConfigureAwait(false);
+            await Assert.That(finalRec!.SessionId).IsEqualTo("sid-3");
+            await Assert.That(finalRec.OwnerWorkerId).IsEqualTo("w-3");
+        }
+    }
+
+    [Test]
+    public async Task StepAndAppendAsync_Enriches_Package_Placement_WarmAffinity_Gate_Cancel_And_Enricher()
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        NatsConnection conn = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+        await using (conn.ConfigureAwait(false))
+        {
+            (_, SubjectRegistry subjects, NatsFabricProvisioner provisioner) = NatsBrokerFixture.CreateIsolatedFabric(conn);
+            await provisioner.ProvisionAsync().ConfigureAwait(false);
+
+            FakeTimeProvider clock = new(BaseTime);
+            InMemoryCapabilityRegistry caps = new();
+            caps.RegisterAgent(BuildTestAgentPackage());
+
+            List<string> enricherSeen = [];
+            NatsRunCoordinatorOptions coordOptions = new()
+            {
+                CapabilityRegistry = caps,
+                WarmAffinityCacheWindow = TimeSpan.FromMinutes(7),
+                WorkItemEnricher = (item, effect, _) =>
+                {
+                    enricherSeen.Add($"{effect.GetType().Name}:{item.PayloadType}");
+                    return ValueTask.FromResult(effect is EvaluateGateEffect
+                        ? item with { MaxDeliver = 9 }
+                        : item);
+                },
+            };
+
+            NatsBehaviorTreeRunCoordinator coord = new(
+                provisioner,
+                subjects,
+                NatsSerializerFactory.CreateDefault(),
+                timeProvider: clock,
+                options: coordOptions);
+
+            await VerifyEnrichmentLayersAsync(coord, clock, enricherSeen).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task VerifyEnrichmentLayersAsync(
+        NatsBehaviorTreeRunCoordinator coord,
+        FakeTimeProvider clock,
+        List<string> enricherSeen)
+    {
+        RunId runId = new($"run-enr-{Guid.NewGuid():N}"[..16]);
+        await coord.RecordStepOwnershipAsync(runId, "ResumeLeaf", new SessionId("sid-res"), new WorkerId("w-owner"), workerEpoch: 2).ConfigureAwait(false);
+        await coord.RecordStepOwnershipAsync(runId, "CancelLeaf", new SessionId("sid-can"), new WorkerId("w-can"), workerEpoch: 4).ConfigureAwait(false);
+
+        BehaviorTreeDefinition def = BuildEnrichmentTestDefinition();
+        var step1 = await coord.StepAndAppendAsync(runId, def, new BehaviorInput("GO_RESUME")).ConfigureAwait(false);
+        WorkItem resumeItem = step1.EffectWorkItems.Single();
+        await Assert.That(resumeItem.Lane).IsEqualTo(WorkPriorityLane.P1InFlightAndWarmForks);
+        await Assert.That(resumeItem.RoutingMode).IsEqualTo(RoutingMode.HostAffinity);
+        await Assert.That(resumeItem.PreferredWorkerId).IsEqualTo(new WorkerId("w-owner"));
+        await Assert.That(resumeItem.CacheWarmUntilUtc).IsEqualTo(clock.GetUtcNow().AddMinutes(7));
+        await Assert.That(resumeItem.PlacementTags).IsEquivalentTo(["pkg-tag", "shared", "node-tag"]);
+        await Assert.That(resumeItem.RequiredHostCapabilities).IsEquivalentTo(["docker"]);
+        await Assert.That(resumeItem.RequiredToolchains).IsEquivalentTo([new ToolchainSpec("dotnet", ">=10.0.0")]);
+        await Assert.That(resumeItem.RequiredProvider).IsEqualTo(AgentProviderId.Claude);
+        await Assert.That(resumeItem.FallbackProviders).IsEquivalentTo([AgentProviderId.Grok]);
+
+        var step2 = await coord.StepAndAppendAsync(runId, def, new BehaviorInput("GO_GATE")).ConfigureAwait(false);
+        WorkItem gateItem = step2.EffectWorkItems.Single();
+        await Assert.That(gateItem.PayloadType).IsEqualTo(AgentWorkItemExecutor.EvaluateGatePayloadType);
+        await Assert.That(gateItem.RoutingMode).IsEqualTo(RoutingMode.StrictHost);
+        await Assert.That(gateItem.PreferredWorkerId).IsEqualTo(new WorkerId("w-gate"));
+        await Assert.That(gateItem.PlacementTags).IsEquivalentTo(["ci"]);
+        await Assert.That(gateItem.RequiredHostCapabilities).IsEquivalentTo(["nvme"]);
+        await Assert.That(gateItem.MaxDeliver).IsEqualTo(9);
+
+        var enterRace = await coord.StepAndAppendAsync(runId, def, new BehaviorInput("GATE_OK")).ConfigureAwait(false);
+        await Assert.That(enterRace.WasRejected).IsFalse();
+
+        var step3 = await coord.StepAndAppendAsync(runId, def, new BehaviorInput("WIN_OTHER")).ConfigureAwait(false);
+        await Assert.That(step3.WasRejected).IsFalse();
+        WorkItem cancelItem = step3.EffectWorkItems.Single(static i => string.Equals(i.PayloadType, AgentWorkItemExecutor.CancelAgentPayloadType, StringComparison.Ordinal));
+        await Assert.That(cancelItem.RoutingMode).IsEqualTo(RoutingMode.HostAffinity);
+        await Assert.That(cancelItem.PreferredWorkerId).IsEqualTo(new WorkerId("w-can"));
+        CancelAgentWorkPayload cancelPayload = WorkItemPayloadSerializer.DeserializeCancelAgent(cancelItem.PayloadJson);
+        await Assert.That(cancelPayload.SessionId).IsEqualTo("sid-can");
+        await Assert.That(cancelPayload.OwnerWorkerId).IsEqualTo("w-can");
+
+        await Assert.That(enricherSeen).Contains("SpawnAgentEffect:fx.spawn_agent");
+        await Assert.That(enricherSeen).Contains("EvaluateGateEffect:fx.evaluate_gate");
+        await Assert.That(enricherSeen).Contains("CancelAgentEffect:fx.cancel_agent");
+    }
+
+    private static AgentPackage BuildTestAgentPackage() => new()
+    {
+        Slug = "coder",
+        Version = "1.0.0",
+        DisplayName = "Coder",
+        Description = "Coding agent",
+        SystemPrompt = "Write clean code.",
+        Model = new ModelIntent(
+            ModelTier.BalancedCoding,
+            PreferredProvider: AgentProviderId.Claude,
+            FallbackOrder: [AgentProviderId.Grok]),
+        Tools = new ToolPolicySpec(),
+        PlacementTags = ["pkg-tag", "shared"],
+        RequiredToolchains = [new ToolchainSpec("dotnet", ">=10.0.0")],
+    };
+
+    private static BehaviorTreeDefinition BuildEnrichmentTestDefinition() => Bt.Tree(
+        "enrichment-test",
+        Bt.Select(
+            id: "root",
+            children:
+            [
+                Bt.Sequence(
+                    id: "main",
+                    children:
+                    [
+                        Bt.Agent("starter", id: "Start", doneCue: "GO_RESUME", failCue: "FAIL"),
+                        Bt.Agent(
+                            "coder",
+                            id: "ResumeLeaf",
+                            sessionMode: "resume",
+                            doneCue: "GO_GATE",
+                            failCue: "FAIL",
+                            placement: new NodePlacementSpec
+                            {
+                                PlacementTags = ["shared", "node-tag"],
+                                RequiredHostCapabilities = ["docker"],
+                            }),
+                        Bt.Gate(
+                            "ci_gate",
+                            id: "GateLeaf",
+                            passCue: "GATE_OK",
+                            failCue: "FAIL",
+                            placement: new NodePlacementSpec
+                            {
+                                TargetWorkerId = new WorkerId("w-gate"),
+                                StrictTarget = true,
+                                PlacementTags = ["ci"],
+                                RequiredHostCapabilities = ["nvme"],
+                            }),
+                        Bt.Parallel(
+                            join: ParallelJoinMode.Any,
+                            id: "Race",
+                            children:
+                            [
+                                Bt.Agent("coder", id: "CancelLeaf", doneCue: "WIN_CANCEL", failCue: "FAIL"),
+                                Bt.Agent("coder", id: "OtherLeaf", doneCue: "WIN_OTHER", failCue: "FAIL"),
+                            ]),
+                    ]),
+            ]));
 
     private static BehaviorTreeDefinition BuildLinearFactoryDefinition() => Bt.Tree(
         "factory-issue-flow",

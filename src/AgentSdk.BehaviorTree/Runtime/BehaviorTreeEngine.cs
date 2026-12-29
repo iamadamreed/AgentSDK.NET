@@ -905,7 +905,7 @@ public sealed class BehaviorTreeEngine : IBehaviorTreeEngine
         else
         {
             ctx.AddActiveLeaf(new ActiveLeafCursor(displayId, scopePath, IsAgentLeaf: true, MutatesWorkspace: agent.MutatesWorkspace), null);
-            ctx.AddEffect(new SpawnAgentEffect(agent.AgentSlug, displayId, agent.PromptTemplate, agent.SessionMode));
+            ctx.AddEffect(new SpawnAgentEffect(agent.AgentSlug, displayId, agent.PromptTemplate, agent.SessionMode, agent.Placement));
         }
 
         return NodeOutcome.Running;
@@ -926,7 +926,7 @@ public sealed class BehaviorTreeEngine : IBehaviorTreeEngine
         else
         {
             ctx.AddActiveLeaf(new ActiveLeafCursor(displayId, scopePath, IsAgentLeaf: false, MutatesWorkspace: false), null);
-            ctx.AddEffect(new EvaluateGateEffect(gate.GateName, displayId));
+            ctx.AddEffect(new EvaluateGateEffect(gate.GateName, displayId, gate.Placement));
         }
 
         return NodeOutcome.Running;

@@ -416,8 +416,8 @@ internal sealed class CompiledBehaviorProgram
 
     private static BehaviorEffect[] CreateEnterEffects(BehaviorNode node, string displayId) => node switch
     {
-        AgentNode agent => [new SpawnAgentEffect(agent.AgentSlug, displayId, agent.PromptTemplate, agent.SessionMode)],
-        GateNode gate => [new EvaluateGateEffect(gate.GateName, displayId)],
+        AgentNode agent => [new SpawnAgentEffect(agent.AgentSlug, displayId, agent.PromptTemplate, agent.SessionMode, agent.Placement)],
+        GateNode gate => [new EvaluateGateEffect(gate.GateName, displayId, gate.Placement)],
         AwaitNode aw when aw.GateName is not null => [new EvaluateGateEffect(aw.GateName, displayId)],
         AwaitNode aw => [new ParkForHumanEffect(aw.Reason ?? "Awaiting input.", displayId)],
         _ => [],

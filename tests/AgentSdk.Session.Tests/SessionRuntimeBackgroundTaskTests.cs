@@ -330,13 +330,13 @@ public sealed class SessionRuntimeBackgroundTaskTests
                 await WaitUntilAsync(() => runtime.CurrentSnapshot.ActiveBackgroundTasks.Count == 1).ConfigureAwait(false);
 
                 time.Advance(TimeSpan.FromSeconds(6)); // past MaxProcessUptime
-                await Task.Delay(40).ConfigureAwait(false);
+                await runtime.WarmAsync().ConfigureAwait(false);
                 await Assert.That(runtime.CurrentSnapshot.State).IsEqualTo(SessionState.WarmIdle);
 
                 handle.EnqueueStdoutLine("bg:");
                 await WaitUntilAsync(() => runtime.CurrentSnapshot.ActiveBackgroundTasks.Count == 0).ConfigureAwait(false);
 
-                await Task.Delay(40).ConfigureAwait(false);
+                await runtime.WarmAsync().ConfigureAwait(false);
                 await Assert.That(runtime.CurrentSnapshot.State).IsEqualTo(SessionState.WarmIdle);
 
                 time.Advance(TimeSpan.FromSeconds(2)); // grace expires -> deferred uptime recycle executes

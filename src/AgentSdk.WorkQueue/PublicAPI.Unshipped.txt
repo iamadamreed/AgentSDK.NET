@@ -199,6 +199,7 @@ AgentSdk.WorkQueue.ReadOnlySetAccountIdJsonConverter.ReadOnlySetAccountIdJsonCon
 AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.CapabilityPool = 2 -> AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.RoutingMode.HostAffinity = 1 -> AgentSdk.WorkQueue.RoutingMode
+AgentSdk.WorkQueue.RoutingMode.StrictHost = 3 -> AgentSdk.WorkQueue.RoutingMode
 AgentSdk.WorkQueue.WorkItem
 AgentSdk.WorkQueue.WorkItem.<Clone>$() -> AgentSdk.WorkQueue.WorkItem!
 AgentSdk.WorkQueue.WorkItem.AckWait.get -> System.TimeSpan
@@ -372,19 +373,23 @@ static AgentSdk.WorkQueue.WorkerCapabilityAdvertisement.operator ==(AgentSdk.Wor
 static readonly AgentSdk.WorkQueue.Governance.GovernanceAuthToken.DefaultAuthorizedIssuers -> System.Collections.Generic.IReadOnlySet<string!>!
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.<Clone>$() -> AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload!
-AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.CancelAgentWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! NodeId, string! Reason) -> void
-AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! NodeId, out string! Reason) -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.CancelAgentWorkPayload(string! RunId, ulong Sequence, int EffectIndex, string! NodeId, string! Reason, string? SessionId = null, string? OwnerWorkerId = null) -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Deconstruct(out string! RunId, out ulong Sequence, out int EffectIndex, out string! NodeId, out string! Reason, out string? SessionId, out string? OwnerWorkerId) -> void
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.EffectIndex.get -> int
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.EffectIndex.init -> void
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Equals(AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload? other) -> bool
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.NodeId.get -> string!
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.NodeId.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.OwnerWorkerId.get -> string?
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.OwnerWorkerId.init -> void
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Reason.get -> string!
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Reason.init -> void
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.RunId.get -> string!
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.RunId.init -> void
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Sequence.get -> ulong
 AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Sequence.init -> void
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.SessionId.get -> string?
+AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.SessionId.init -> void
 override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.Equals(object? obj) -> bool
 override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.GetHashCode() -> int
 override AgentSdk.WorkQueue.Payloads.CancelAgentWorkPayload.ToString() -> string!

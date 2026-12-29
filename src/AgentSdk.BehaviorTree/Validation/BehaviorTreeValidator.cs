@@ -3,7 +3,7 @@ namespace AgentSdk.BehaviorTree;
 /// <summary>
 /// Whole-tree static verifier enforcing structural soundness, termination bounds,
 /// compositional workspace-mutation taint, gate dominance, parallel isolation, guard syntax,
-/// and single-tick step budget bounds (<c>AGBT001</c>–<c>AGBT010</c>).
+/// and single-tick step budget bounds (<c>AGBT001</c>–<c>AGBT010</c>, <c>AGBT012</c>).
 /// </summary>
 public static class BehaviorTreeValidator
 {
@@ -257,6 +257,7 @@ public static class BehaviorTreeValidator
             ctx.Add("AGBT006", address, "AgentNode AgentSlug must not be empty.");
         }
 
+        ValidatePlacement(agent.Placement, address, ctx);
         CheckDeclaredCount(agent.SpendOnFail, address, declaredCounts, ctx);
         ValidateOptionalTarget(agent.OnFail, address, ctx);
     }
@@ -272,8 +273,38 @@ public static class BehaviorTreeValidator
             ctx.Add("AGBT006", address, "GateNode GateName must not be empty.");
         }
 
+        ValidatePlacement(gate.Placement, address, ctx);
         CheckDeclaredCount(gate.SpendOnFail, address, declaredCounts, ctx);
         ValidateOptionalTarget(gate.OnFail, address, ctx);
+    }
+
+    private static void ValidatePlacement(NodePlacementSpec? placement, string address, ValidationContext ctx)
+    {
+        if (placement is null)
+        {
+            return;
+        }
+
+        if (placement.StrictTarget && placement.TargetWorkerId is null)
+        {
+            ctx.Add("AGBT012", $"{address}/placement", "StrictTarget requires TargetWorkerId to be specified.");
+        }
+
+        for (int i = 0; i < placement.PlacementTags.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(placement.PlacementTags[i]))
+            {
+                ctx.Add("AGBT012", $"{address}/placement/placementTags/{i}", "PlacementTags entries must not be empty or whitespace.");
+            }
+        }
+
+        for (int i = 0; i < placement.RequiredHostCapabilities.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(placement.RequiredHostCapabilities[i]))
+            {
+                ctx.Add("AGBT012", $"{address}/placement/requiredHostCapabilities/{i}", "RequiredHostCapabilities entries must not be empty or whitespace.");
+            }
+        }
     }
 
     private static void ValidateAwaitNode(

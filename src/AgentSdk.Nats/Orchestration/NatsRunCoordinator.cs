@@ -35,6 +35,7 @@ public sealed class NatsRunCoordinator<TState, TInput>
     private readonly IWorkQueue? _workQueue;
     private readonly TimeProvider _timeProvider;
     private readonly int _snapshotEveryNEvents;
+    private readonly NatsRunCoordinatorOptions? _options;
 
     /// <summary>
     /// Initializes a new instance of <see cref="NatsRunCoordinator{TState, TInput}"/>.
@@ -48,6 +49,7 @@ public sealed class NatsRunCoordinator<TState, TInput>
     /// <param name="snapshotEveryNEvents">
     /// Optional automatic checkpoint cadence measured in replayed inputs since the last snapshot (<c>0</c> disables auto-snapshotting).
     /// </param>
+    /// <param name="options">Optional enrichment and warm-affinity settings applied when building effect work items.</param>
     public NatsRunCoordinator(
         NatsFabricProvisioner provisioner,
         SubjectRegistry subjects,
@@ -55,7 +57,8 @@ public sealed class NatsRunCoordinator<TState, TInput>
         IRunReducer<TState, TInput> reducer,
         IWorkQueue? workQueue = null,
         TimeProvider? timeProvider = null,
-        int snapshotEveryNEvents = 0)
+        int snapshotEveryNEvents = 0,
+        NatsRunCoordinatorOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(provisioner);
         ArgumentNullException.ThrowIfNull(subjects);
@@ -70,6 +73,7 @@ public sealed class NatsRunCoordinator<TState, TInput>
         _workQueue = workQueue;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _snapshotEveryNEvents = snapshotEveryNEvents;
+        _options = options;
     }
 
     /// <summary>
@@ -216,7 +220,18 @@ public sealed class NatsRunCoordinator<TState, TInput>
                 continue;
             }
 
-            IReadOnlyList<WorkItem> effectItems = BuildEffectWorkItems(runId, seq, result.Effects);
+            IReadOnlyList<WorkItem> effectItems = await NatsRunStorage
+                .BuildAndEnrichEffectWorkItemsAsync(
+                    _provisioner,
+                    _subjects,
+                    _serializer,
+                    _timeProvider,
+                    _options,
+                    runId,
+                    seq,
+                    result.Effects,
+                    ct)
+                .ConfigureAwait(false);
             await EnqueueEffectsAsync(effectItems, ct).ConfigureAwait(false);
 
             if (_snapshotEveryNEvents > 0 && replayed + 1 >= _snapshotEveryNEvents)
@@ -283,6 +298,61 @@ public sealed class NatsRunCoordinator<TState, TInput>
             stateJson,
             ct);
     }
+
+    /// <summary>
+    /// Records active session ownership for <paramref name="nodeId"/> within <paramref name="runId"/>
+    /// in <c>&lt;P&gt;_META</c>, fencing stale writes only when targeting the same session with a lower epoch.
+    /// </summary>
+    /// <param name="runId">Root run identifier.</param>
+    /// <param name="nodeId">Behavior Tree node identifier.</param>
+    /// <param name="sessionId">Session identifier currently bound to the node.</param>
+    /// <param name="ownerWorkerId">Worker identifier owning the session.</param>
+    /// <param name="workerEpoch">Monotonic worker epoch for the session.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><see langword="true"/> if recorded; <see langword="false"/> if fenced by a newer epoch on the same session.</returns>
+    public Task<bool> RecordStepOwnershipAsync(
+        RunId runId,
+        string nodeId,
+        SessionId sessionId,
+        WorkerId ownerWorkerId,
+        ulong workerEpoch = 0,
+        CancellationToken ct = default) =>
+        NatsRunStorage.RecordStepOwnershipAsync(
+            _provisioner,
+            _subjects,
+            _serializer,
+            _timeProvider,
+            runId,
+            nodeId,
+            sessionId,
+            ownerWorkerId,
+            workerEpoch,
+            ct);
+
+    /// <summary>
+    /// Loads the recorded session ownership for <paramref name="nodeId"/> within <paramref name="runId"/>, if present.
+    /// </summary>
+    /// <param name="runId">Root run identifier.</param>
+    /// <param name="nodeId">Behavior Tree node identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The ownership record, or <see langword="null"/> when absent.</returns>
+    public Task<NatsRunStepOwnershipRecord?> TryGetStepOwnershipAsync(
+        RunId runId,
+        string nodeId,
+        CancellationToken ct = default) =>
+        NatsRunStorage.TryGetStepOwnershipAsync(_provisioner, _subjects, _serializer, runId, nodeId, ct);
+
+    /// <summary>
+    /// Clears any recorded session ownership for <paramref name="nodeId"/> within <paramref name="runId"/>.
+    /// </summary>
+    /// <param name="runId">Root run identifier.</param>
+    /// <param name="nodeId">Behavior Tree node identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task ClearStepOwnershipAsync(
+        RunId runId,
+        string nodeId,
+        CancellationToken ct = default) =>
+        NatsRunStorage.ClearStepOwnershipAsync(_provisioner, _subjects, runId, nodeId, ct);
 
     /// <summary>
     /// Maps pure emitted <see cref="BehaviorEffect"/> descriptors into deterministic <see cref="WorkItem"/> instances

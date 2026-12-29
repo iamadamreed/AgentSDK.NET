@@ -125,8 +125,8 @@ public static class BehaviorTreeDiffer
         FallbackNode fb => $"fallback(children={fb.Children.Count},otherwise={fb.Otherwise?.ToTokenString()})",
         SequenceNode seq => $"sequence(children={seq.Children.Count},onFail={seq.OnFail?.ToTokenString()})",
         ParallelNode par => $"parallel(join={par.Join},quorum={par.Quorum},children={par.Children.Count},spendOnFail={par.SpendOnFail},onFail={par.OnFail?.ToTokenString()})",
-        AgentNode a => $"agent(slug={a.AgentSlug},mode={a.SessionMode},mutates={a.MutatesWorkspace},done={a.DoneCue},fail={a.FailCue},req={JoinOrEmpty(a.RequiresGates)},spend={a.SpendOnFail},onFail={a.OnFail?.ToTokenString()})",
-        GateNode g => $"gate(name={g.GateName},pass={g.PassCue},fail={g.FailCue},mark={g.MarkGateOnPass},clearFail={g.ClearGatesOnFail},req={JoinOrEmpty(g.RequiresGates)},spend={g.SpendOnFail},onFail={g.OnFail?.ToTokenString()})",
+        AgentNode a => $"agent(slug={a.AgentSlug},mode={a.SessionMode},mutates={a.MutatesWorkspace},done={a.DoneCue},fail={a.FailCue},req={JoinOrEmpty(a.RequiresGates)},spend={a.SpendOnFail},onFail={a.OnFail?.ToTokenString()}{FormatPlacement(a.Placement)})",
+        GateNode g => $"gate(name={g.GateName},pass={g.PassCue},fail={g.FailCue},mark={g.MarkGateOnPass},clearFail={g.ClearGatesOnFail},req={JoinOrEmpty(g.RequiresGates)},spend={g.SpendOnFail},onFail={g.OnFail?.ToTokenString()}{FormatPlacement(g.Placement)})",
         AwaitNode w => $"await(gate={w.GateName},branches={w.Branches.Count},req={JoinOrEmpty(w.RequiresGates)},otherwise={w.Otherwise?.ToTokenString()})",
         RuleNode r => $"rule(when={string.Join('|', r.When.Values)},guard={r.Guard},byOwner={r.ByOwner},once={r.Once},spends={JoinOrEmpty(r.Spends)},then={r.Then.ToTokenString()})",
         UseNode u => $"use(target={u.Target})",
@@ -136,4 +136,9 @@ public static class BehaviorTreeDiffer
 
     private static string JoinOrEmpty(IReadOnlyList<string>? items) =>
         items is null || items.Count == 0 ? string.Empty : string.Join(',', items);
+
+    private static string FormatPlacement(NodePlacementSpec? placement) =>
+        placement is null
+            ? string.Empty
+            : $",placement=worker={placement.TargetWorkerId}|strict={placement.StrictTarget}|tags={JoinOrEmpty(placement.PlacementTags)}|caps={JoinOrEmpty(placement.RequiredHostCapabilities)}";
 }

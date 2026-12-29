@@ -211,6 +211,7 @@ internal static class SimpleFlowJsonParser
                     FailCue = obj.ContainsKey("failCue") ? OptionalString(obj, "failCue", context) : "work.fail",
                     SpendOnFail = OptionalString(obj, "spendOnFail", context),
                     OnFail = OptionalNextTarget(obj, "onFail", context),
+                    Placement = OptionalPlacement(obj, "placement", context),
                 };
 
             case "gate":
@@ -228,6 +229,7 @@ internal static class SimpleFlowJsonParser
                     ClearGatesOnFail = OptionalBool(obj, "clearGatesOnFail", context) ?? false,
                     SpendOnFail = OptionalString(obj, "spendOnFail", context),
                     OnFail = OptionalNextTarget(obj, "onFail", context),
+                    Placement = OptionalPlacement(obj, "placement", context),
                 };
 
             case "await":
@@ -674,6 +676,29 @@ internal static class SimpleFlowJsonParser
         throw new FormatException($"Invalid ParallelJoinMode value in {context}.");
     }
 
+    private static NodePlacementSpec? OptionalPlacement(
+        Dictionary<string, JsonValue> obj,
+        string prop,
+        string context)
+    {
+        if (!obj.TryGetValue(prop, out JsonValue? val) || val.Kind == JsonKind.Null)
+        {
+            return null;
+        }
+
+        string placementCtx = $"{context}.{prop}";
+        Dictionary<string, JsonValue> placementObj = ExpectObject(val, placementCtx);
+        RejectUnknownProperties(placementObj, "NodePlacementSpec", s_placementProps);
+
+        return new NodePlacementSpec
+        {
+            TargetWorkerId = OptionalString(placementObj, "targetWorkerId", placementCtx),
+            StrictTarget = OptionalBool(placementObj, "strictTarget", placementCtx) ?? false,
+            PlacementTags = OptionalStringList(placementObj, "placementTags", placementCtx) ?? [],
+            RequiredHostCapabilities = OptionalStringList(placementObj, "requiredHostCapabilities", placementCtx) ?? [],
+        };
+    }
+
     // ---- Canonical JSON writer for deterministic SHA-256 hashing ----
 
     private static void WriteDefinitionCanonical(StringBuilder sb, BehaviorTreeDefinition def)
@@ -771,6 +796,7 @@ internal static class SimpleFlowJsonParser
                 WriteOptionalStringProp(sb, "failCue", agent.FailCue);
                 WriteOptionalStringProp(sb, "spendOnFail", agent.SpendOnFail);
                 WriteOptionalStringProp(sb, "onFail", agent.OnFail?.ToTokenString());
+                WriteOptionalPlacementProp(sb, agent.Placement);
                 break;
 
             case GateNode gate:
@@ -786,6 +812,7 @@ internal static class SimpleFlowJsonParser
                 sb.Append(gate.ClearGatesOnFail ? "true" : "false");
                 WriteOptionalStringProp(sb, "spendOnFail", gate.SpendOnFail);
                 WriteOptionalStringProp(sb, "onFail", gate.OnFail?.ToTokenString());
+                WriteOptionalPlacementProp(sb, gate.Placement);
                 break;
 
             case AwaitNode awaitNode:
@@ -995,6 +1022,34 @@ internal static class SimpleFlowJsonParser
         sb.Append(']');
     }
 
+    private static void WriteOptionalPlacementProp(StringBuilder sb, NodePlacementSpec? placement)
+    {
+        if (placement is null)
+        {
+            return;
+        }
+
+        sb.Append(",\"placement\":{");
+        bool wroteProp = false;
+        if (placement.TargetWorkerId is not null)
+        {
+            sb.Append("\"targetWorkerId\":");
+            WriteJsonString(sb, placement.TargetWorkerId);
+            wroteProp = true;
+        }
+
+        if (wroteProp)
+        {
+            sb.Append(',');
+        }
+
+        sb.Append("\"strictTarget\":");
+        sb.Append(placement.StrictTarget ? "true" : "false");
+        WriteOptionalStringListProp(sb, "placementTags", placement.PlacementTags);
+        WriteOptionalStringListProp(sb, "requiredHostCapabilities", placement.RequiredHostCapabilities);
+        sb.Append('}');
+    }
+
     internal static void WriteJsonString(StringBuilder sb, string value)
     {
         sb.Append('"');
@@ -1070,14 +1125,19 @@ internal static class SimpleFlowJsonParser
         "kind", "id", "doc", "counts",
         "agentSlug", "sessionMode", "promptTemplate", "mutatesWorkspace",
         "producesArtifacts", "requiresGates", "doneCue", "failCue",
-        "spendOnFail", "onFail",
+        "spendOnFail", "onFail", "placement",
     };
 
     private static readonly HashSet<string> s_gateProps = new(StringComparer.Ordinal)
     {
         "kind", "id", "doc", "counts",
         "gateName", "requiresGates", "passCue", "failCue",
-        "markGateOnPass", "clearGatesOnFail", "spendOnFail", "onFail",
+        "markGateOnPass", "clearGatesOnFail", "spendOnFail", "onFail", "placement",
+    };
+
+    private static readonly HashSet<string> s_placementProps = new(StringComparer.Ordinal)
+    {
+        "targetWorkerId", "strictTarget", "placementTags", "requiredHostCapabilities",
     };
 
     private static readonly HashSet<string> s_awaitProps = new(StringComparer.Ordinal)

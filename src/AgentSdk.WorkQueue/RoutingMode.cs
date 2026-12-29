@@ -16,4 +16,10 @@ public enum RoutingMode
     /// host capabilities, provider requirements, and available concurrency slots.
     /// </summary>
     CapabilityPool = 2,
+
+    /// <summary>
+    /// Pins work strictly to <see cref="WorkItem.PreferredWorkerId"/> with zero failover,
+    /// even when the preferred worker's heartbeat expires.
+    /// </summary>
+    StrictHost = 3,
 }

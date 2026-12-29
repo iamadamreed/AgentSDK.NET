@@ -25,6 +25,8 @@ AgentSdk.BehaviorTree.AgentNode.MutatesWorkspace.get -> bool
 AgentSdk.BehaviorTree.AgentNode.MutatesWorkspace.init -> void
 AgentSdk.BehaviorTree.AgentNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
 AgentSdk.BehaviorTree.AgentNode.OnFail.init -> void
+AgentSdk.BehaviorTree.AgentNode.Placement.get -> AgentSdk.BehaviorTree.NodePlacementSpec?
+AgentSdk.BehaviorTree.AgentNode.Placement.init -> void
 AgentSdk.BehaviorTree.AgentNode.ProducesArtifacts.get -> System.Collections.Generic.IReadOnlyList<string!>?
 AgentSdk.BehaviorTree.AgentNode.ProducesArtifacts.init -> void
 AgentSdk.BehaviorTree.AgentNode.PromptTemplate.get -> string?
@@ -369,13 +371,15 @@ AgentSdk.BehaviorTree.EscalateEffect.NodeId.init -> void
 AgentSdk.BehaviorTree.EscalateEffect.Reason.get -> string!
 AgentSdk.BehaviorTree.EscalateEffect.Reason.init -> void
 AgentSdk.BehaviorTree.EvaluateGateEffect
-AgentSdk.BehaviorTree.EvaluateGateEffect.Deconstruct(out string! GateName, out string! NodeId) -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.Deconstruct(out string! GateName, out string! NodeId, out AgentSdk.BehaviorTree.NodePlacementSpec? Placement) -> void
 AgentSdk.BehaviorTree.EvaluateGateEffect.Equals(AgentSdk.BehaviorTree.EvaluateGateEffect? other) -> bool
-AgentSdk.BehaviorTree.EvaluateGateEffect.EvaluateGateEffect(string! GateName, string! NodeId) -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.EvaluateGateEffect(string! GateName, string! NodeId, AgentSdk.BehaviorTree.NodePlacementSpec? Placement = null) -> void
 AgentSdk.BehaviorTree.EvaluateGateEffect.GateName.get -> string!
 AgentSdk.BehaviorTree.EvaluateGateEffect.GateName.init -> void
 AgentSdk.BehaviorTree.EvaluateGateEffect.NodeId.get -> string!
 AgentSdk.BehaviorTree.EvaluateGateEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.EvaluateGateEffect.Placement.get -> AgentSdk.BehaviorTree.NodePlacementSpec?
+AgentSdk.BehaviorTree.EvaluateGateEffect.Placement.init -> void
 AgentSdk.BehaviorTree.FallbackNode
 AgentSdk.BehaviorTree.FallbackNode.Children.get -> System.Collections.Generic.IReadOnlyList<AgentSdk.BehaviorTree.BehaviorChild>!
 AgentSdk.BehaviorTree.FallbackNode.Children.init -> void
@@ -407,6 +411,8 @@ AgentSdk.BehaviorTree.GateNode.OnFail.get -> AgentSdk.BehaviorTree.NextTarget?
 AgentSdk.BehaviorTree.GateNode.OnFail.init -> void
 AgentSdk.BehaviorTree.GateNode.PassCue.get -> string!
 AgentSdk.BehaviorTree.GateNode.PassCue.init -> void
+AgentSdk.BehaviorTree.GateNode.Placement.get -> AgentSdk.BehaviorTree.NodePlacementSpec?
+AgentSdk.BehaviorTree.GateNode.Placement.init -> void
 AgentSdk.BehaviorTree.GateNode.RequiresGates.get -> System.Collections.Generic.IReadOnlyList<string!>?
 AgentSdk.BehaviorTree.GateNode.RequiresGates.init -> void
 AgentSdk.BehaviorTree.GateNode.SpendOnFail.get -> string?
@@ -446,6 +452,18 @@ AgentSdk.BehaviorTree.NextTarget.NextTarget(AgentSdk.BehaviorTree.FlowDirective?
 AgentSdk.BehaviorTree.NextTarget.TargetNodeName.get -> string?
 AgentSdk.BehaviorTree.NextTarget.TargetNodeName.init -> void
 AgentSdk.BehaviorTree.NextTarget.ToTokenString() -> string!
+AgentSdk.BehaviorTree.NodePlacementSpec
+AgentSdk.BehaviorTree.NodePlacementSpec.<Clone>$() -> AgentSdk.BehaviorTree.NodePlacementSpec!
+AgentSdk.BehaviorTree.NodePlacementSpec.Equals(AgentSdk.BehaviorTree.NodePlacementSpec? other) -> bool
+AgentSdk.BehaviorTree.NodePlacementSpec.NodePlacementSpec() -> void
+AgentSdk.BehaviorTree.NodePlacementSpec.PlacementTags.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.NodePlacementSpec.PlacementTags.init -> void
+AgentSdk.BehaviorTree.NodePlacementSpec.RequiredHostCapabilities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+AgentSdk.BehaviorTree.NodePlacementSpec.RequiredHostCapabilities.init -> void
+AgentSdk.BehaviorTree.NodePlacementSpec.StrictTarget.get -> bool
+AgentSdk.BehaviorTree.NodePlacementSpec.StrictTarget.init -> void
+AgentSdk.BehaviorTree.NodePlacementSpec.TargetWorkerId.get -> AgentSdk.Abstractions.Identifiers.WorkerId?
+AgentSdk.BehaviorTree.NodePlacementSpec.TargetWorkerId.init -> void
 AgentSdk.BehaviorTree.NodeRef
 AgentSdk.BehaviorTree.NodeRef.Deconstruct(out string! Name) -> void
 AgentSdk.BehaviorTree.NodeRef.Equals(AgentSdk.BehaviorTree.NodeRef other) -> bool
@@ -525,15 +543,17 @@ AgentSdk.BehaviorTree.SoftwareFactoryFlows
 AgentSdk.BehaviorTree.SpawnAgentEffect
 AgentSdk.BehaviorTree.SpawnAgentEffect.AgentSlug.get -> string!
 AgentSdk.BehaviorTree.SpawnAgentEffect.AgentSlug.init -> void
-AgentSdk.BehaviorTree.SpawnAgentEffect.Deconstruct(out string! AgentSlug, out string! NodeId, out string? PromptTemplate, out string! SessionMode) -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.Deconstruct(out string! AgentSlug, out string! NodeId, out string? PromptTemplate, out string! SessionMode, out AgentSdk.BehaviorTree.NodePlacementSpec? Placement) -> void
 AgentSdk.BehaviorTree.SpawnAgentEffect.Equals(AgentSdk.BehaviorTree.SpawnAgentEffect? other) -> bool
 AgentSdk.BehaviorTree.SpawnAgentEffect.NodeId.get -> string!
 AgentSdk.BehaviorTree.SpawnAgentEffect.NodeId.init -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.Placement.get -> AgentSdk.BehaviorTree.NodePlacementSpec?
+AgentSdk.BehaviorTree.SpawnAgentEffect.Placement.init -> void
 AgentSdk.BehaviorTree.SpawnAgentEffect.PromptTemplate.get -> string?
 AgentSdk.BehaviorTree.SpawnAgentEffect.PromptTemplate.init -> void
 AgentSdk.BehaviorTree.SpawnAgentEffect.SessionMode.get -> string!
 AgentSdk.BehaviorTree.SpawnAgentEffect.SessionMode.init -> void
-AgentSdk.BehaviorTree.SpawnAgentEffect.SpawnAgentEffect(string! AgentSlug, string! NodeId, string? PromptTemplate = null, string! SessionMode = "spawn") -> void
+AgentSdk.BehaviorTree.SpawnAgentEffect.SpawnAgentEffect(string! AgentSlug, string! NodeId, string? PromptTemplate = null, string! SessionMode = "spawn", AgentSdk.BehaviorTree.NodePlacementSpec? Placement = null) -> void
 AgentSdk.BehaviorTree.UseNode
 AgentSdk.BehaviorTree.UseNode.Equals(AgentSdk.BehaviorTree.UseNode? other) -> bool
 AgentSdk.BehaviorTree.UseNode.Target.get -> string!
@@ -632,6 +652,9 @@ override AgentSdk.BehaviorTree.GateNode.GetHashCode() -> int
 override AgentSdk.BehaviorTree.GateNode.ToString() -> string!
 override AgentSdk.BehaviorTree.NextTarget.GetHashCode() -> int
 override AgentSdk.BehaviorTree.NextTarget.ToString() -> string!
+override AgentSdk.BehaviorTree.NodePlacementSpec.Equals(object? obj) -> bool
+override AgentSdk.BehaviorTree.NodePlacementSpec.GetHashCode() -> int
+override AgentSdk.BehaviorTree.NodePlacementSpec.ToString() -> string!
 override AgentSdk.BehaviorTree.NodeRef.GetHashCode() -> int
 override AgentSdk.BehaviorTree.NodeRef.ToString() -> string!
 override AgentSdk.BehaviorTree.ParallelNode.<Clone>$() -> AgentSdk.BehaviorTree.ParallelNode!
@@ -736,14 +759,14 @@ static AgentSdk.BehaviorTree.BehaviorTreeTap.Begin(System.Func<AgentSdk.Behavior
 static AgentSdk.BehaviorTree.BehaviorTreeValidator.Validate(AgentSdk.BehaviorTree.BehaviorTreeDefinition! definition) -> AgentSdk.BehaviorTree.BehaviorValidationReport!
 static AgentSdk.BehaviorTree.BehaviorValidationReport.operator !=(AgentSdk.BehaviorTree.BehaviorValidationReport? left, AgentSdk.BehaviorTree.BehaviorValidationReport? right) -> bool
 static AgentSdk.BehaviorTree.BehaviorValidationReport.operator ==(AgentSdk.BehaviorTree.BehaviorValidationReport? left, AgentSdk.BehaviorTree.BehaviorValidationReport? right) -> bool
-static AgentSdk.BehaviorTree.Bt.Agent(string! agentSlug, string? id = null, string! sessionMode = "spawn", string? promptTemplate = null, bool mutatesWorkspace = false, System.Collections.Generic.IReadOnlyList<string!>? producesArtifacts = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! doneCue = "work.ok", string? failCue = "work.fail", string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null) -> AgentSdk.BehaviorTree.AgentNode!
+static AgentSdk.BehaviorTree.Bt.Agent(string! agentSlug, string? id = null, string! sessionMode = "spawn", string? promptTemplate = null, bool mutatesWorkspace = false, System.Collections.Generic.IReadOnlyList<string!>? producesArtifacts = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! doneCue = "work.ok", string? failCue = "work.fail", string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null, AgentSdk.BehaviorTree.NodePlacementSpec? placement = null) -> AgentSdk.BehaviorTree.AgentNode!
 static AgentSdk.BehaviorTree.Bt.Await(string? gateName = null, string? reason = null, string? id = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, AgentSdk.BehaviorTree.NextTarget? otherwise = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, string? doc = null, params AgentSdk.BehaviorTree.RuleNode![]! branches) -> AgentSdk.BehaviorTree.AwaitNode!
 static AgentSdk.BehaviorTree.Bt.Count(int cap, AgentSdk.BehaviorTree.CountScope scope = AgentSdk.BehaviorTree.CountScope.Node, AgentSdk.BehaviorTree.NextTarget? exhausted = null, string? exhaustedReason = null) -> AgentSdk.BehaviorTree.BehaviorCountSpec!
 static AgentSdk.BehaviorTree.Bt.Counts(params System.ReadOnlySpan<(string! Name, AgentSdk.BehaviorTree.BehaviorCountSpec! Spec)> entries) -> System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>!
 static AgentSdk.BehaviorTree.Bt.Directive(AgentSdk.BehaviorTree.NextTarget then, System.Collections.Generic.IReadOnlyList<string!>? spends = null, string? markGatePassed = null, bool clearPassedGates = false, string? reason = null, string? id = null) -> AgentSdk.BehaviorTree.DirectiveNode!
 static AgentSdk.BehaviorTree.Bt.Fallback(params System.ReadOnlySpan<AgentSdk.BehaviorTree.BehaviorChild> children) -> AgentSdk.BehaviorTree.FallbackNode!
 static AgentSdk.BehaviorTree.Bt.Fallback(string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, AgentSdk.BehaviorTree.NextTarget? otherwise = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.FallbackNode!
-static AgentSdk.BehaviorTree.Bt.Gate(string! gateName, string? id = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! passCue = "verify.pass", string! failCue = "verify.fail", bool markGateOnPass = true, bool clearGatesOnFail = false, string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null) -> AgentSdk.BehaviorTree.GateNode!
+static AgentSdk.BehaviorTree.Bt.Gate(string! gateName, string? id = null, System.Collections.Generic.IReadOnlyList<string!>? requiresGates = null, string! passCue = "verify.pass", string! failCue = "verify.fail", bool markGateOnPass = true, bool clearGatesOnFail = false, string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, string? doc = null, AgentSdk.BehaviorTree.NodePlacementSpec? placement = null) -> AgentSdk.BehaviorTree.GateNode!
 static AgentSdk.BehaviorTree.Bt.Parallel(AgentSdk.BehaviorTree.ParallelJoinMode join = AgentSdk.BehaviorTree.ParallelJoinMode.All, int quorum = 0, string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, string? spendOnFail = null, AgentSdk.BehaviorTree.NextTarget? onFail = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.ParallelNode!
 static AgentSdk.BehaviorTree.Bt.Select(params System.ReadOnlySpan<AgentSdk.BehaviorTree.BehaviorChild> children) -> AgentSdk.BehaviorTree.SelectNode!
 static AgentSdk.BehaviorTree.Bt.Select(string? id = null, string? doc = null, System.Collections.Generic.IReadOnlyDictionary<string!, AgentSdk.BehaviorTree.BehaviorCountSpec!>? counts = null, params AgentSdk.BehaviorTree.BehaviorChild[]! children) -> AgentSdk.BehaviorTree.SelectNode!
@@ -781,6 +804,8 @@ static AgentSdk.BehaviorTree.NextTarget.implicit operator AgentSdk.BehaviorTree.
 static AgentSdk.BehaviorTree.NextTarget.implicit operator AgentSdk.BehaviorTree.NextTarget(string! token) -> AgentSdk.BehaviorTree.NextTarget
 static AgentSdk.BehaviorTree.NextTarget.operator !=(AgentSdk.BehaviorTree.NextTarget left, AgentSdk.BehaviorTree.NextTarget right) -> bool
 static AgentSdk.BehaviorTree.NextTarget.operator ==(AgentSdk.BehaviorTree.NextTarget left, AgentSdk.BehaviorTree.NextTarget right) -> bool
+static AgentSdk.BehaviorTree.NodePlacementSpec.operator !=(AgentSdk.BehaviorTree.NodePlacementSpec? left, AgentSdk.BehaviorTree.NodePlacementSpec? right) -> bool
+static AgentSdk.BehaviorTree.NodePlacementSpec.operator ==(AgentSdk.BehaviorTree.NodePlacementSpec? left, AgentSdk.BehaviorTree.NodePlacementSpec? right) -> bool
 static AgentSdk.BehaviorTree.NodeRef.implicit operator AgentSdk.BehaviorTree.NodeRef(string! name) -> AgentSdk.BehaviorTree.NodeRef
 static AgentSdk.BehaviorTree.NodeRef.operator !=(AgentSdk.BehaviorTree.NodeRef left, AgentSdk.BehaviorTree.NodeRef right) -> bool
 static AgentSdk.BehaviorTree.NodeRef.operator ==(AgentSdk.BehaviorTree.NodeRef left, AgentSdk.BehaviorTree.NodeRef right) -> bool

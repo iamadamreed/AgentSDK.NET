@@ -29,7 +29,10 @@ public sealed record WorkItem
     /// <summary>Gets the serialized JSON payload body.</summary>
     public required string PayloadJson { get; init; }
 
-    /// <summary>Gets the preferred worker identifier for host-affinity routing.</summary>
+    /// <summary>
+    /// Gets the preferred worker identifier for <see cref="RoutingMode.HostAffinity"/>
+    /// and <see cref="RoutingMode.StrictHost"/> routing.
+    /// </summary>
     public WorkerId? PreferredWorkerId { get; init; }
 
     /// <summary>Gets the optional preferred account identifier pinned to this work item.</summary>

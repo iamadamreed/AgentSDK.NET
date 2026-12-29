@@ -7,8 +7,10 @@ namespace AgentSdk.BehaviorTree;
 /// <param name="NodeId">Node identifier emitting this effect.</param>
 /// <param name="PromptTemplate">Optional prompt template override.</param>
 /// <param name="SessionMode">Session execution mode (<c>"spawn"</c>, <c>"resume"</c>, or <c>"fork"</c>).</param>
+/// <param name="Placement">Optional distributed placement constraints for routing this agent turn.</param>
 public sealed record SpawnAgentEffect(
     string AgentSlug,
     string NodeId,
     string? PromptTemplate = null,
-    string SessionMode = "spawn") : BehaviorEffect;
+    string SessionMode = "spawn",
+    NodePlacementSpec? Placement = null) : BehaviorEffect;

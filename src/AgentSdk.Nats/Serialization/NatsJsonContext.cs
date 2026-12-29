@@ -90,6 +90,7 @@ namespace AgentSdk.Nats.Serialization;
 [JsonSerializable(typeof(NatsStatusBroadcast))]
 [JsonSerializable(typeof(NatsRunInputEnvelope))]
 [JsonSerializable(typeof(NatsRunSnapshotRecord))]
+[JsonSerializable(typeof(NatsRunStepOwnershipRecord))]
 [JsonSerializable(typeof(NatsHumanGateRecord))]
 [JsonSerializable(typeof(HumanQuestionOption))]
 [JsonSerializable(typeof(GovernanceRunState))]

@@ -174,6 +174,7 @@ internal static class GeneratorBlueprintRenderer
                 }
 
                 AppendRequiredGates(sb, agent.RequiresGates);
+                AppendPlacement(sb, agent.Placement);
                 break;
 
             case GateNode gate:
@@ -181,6 +182,7 @@ internal static class GeneratorBlueprintRenderer
                 sb.Append(gate.GateName);
                 AppendId(sb, gate.Id);
                 AppendRequiredGates(sb, gate.RequiresGates);
+                AppendPlacement(sb, gate.Placement);
                 break;
 
             case AwaitNode awaitNode:
@@ -268,5 +270,60 @@ internal static class GeneratorBlueprintRenderer
             sb.Append(string.Join(", ", gates));
             sb.Append(']');
         }
+    }
+
+    private static void AppendPlacement(StringBuilder sb, NodePlacementSpec? placement)
+    {
+        if (placement is null)
+        {
+            return;
+        }
+
+        bool hasWorker = placement.TargetWorkerId is not null;
+        bool hasTags = placement.PlacementTags.Count > 0;
+        bool hasCaps = placement.RequiredHostCapabilities.Count > 0;
+        if (!hasWorker && !hasTags && !hasCaps)
+        {
+            return;
+        }
+
+        sb.Append(" [placement: ");
+        bool wrote = false;
+        if (placement.TargetWorkerId is { } workerId)
+        {
+            sb.Append("worker=");
+            sb.Append(workerId);
+            if (placement.StrictTarget)
+            {
+                sb.Append(" (strict)");
+            }
+
+            wrote = true;
+        }
+
+        if (hasTags)
+        {
+            if (wrote)
+            {
+                sb.Append("; ");
+            }
+
+            sb.Append("tags=");
+            sb.Append(string.Join(", ", placement.PlacementTags));
+            wrote = true;
+        }
+
+        if (hasCaps)
+        {
+            if (wrote)
+            {
+                sb.Append("; ");
+            }
+
+            sb.Append("caps=");
+            sb.Append(string.Join(", ", placement.RequiredHostCapabilities));
+        }
+
+        sb.Append(']');
     }
 }

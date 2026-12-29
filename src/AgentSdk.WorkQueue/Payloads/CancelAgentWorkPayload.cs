@@ -8,9 +8,13 @@ namespace AgentSdk.WorkQueue.Payloads;
 /// <param name="EffectIndex">Zero-based index of the effect within the transition batch.</param>
 /// <param name="NodeId">Behavior Tree node identifier to cancel.</param>
 /// <param name="Reason">Human-readable cancellation reason.</param>
+/// <param name="SessionId">Optional session identifier associated with the cancelled agent.</param>
+/// <param name="OwnerWorkerId">Optional worker identifier owning the session or effect being cancelled.</param>
 public sealed record CancelAgentWorkPayload(
     string RunId,
     ulong Sequence,
     int EffectIndex,
     string NodeId,
-    string Reason);
+    string Reason,
+    string? SessionId = null,
+    string? OwnerWorkerId = null);

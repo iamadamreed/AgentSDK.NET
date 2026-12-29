@@ -59,6 +59,7 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
     private readonly SemaphoreSlim _consumerGate = new(1, 1);
     private readonly ConcurrentDictionary<string, ActiveLeaseState> _leases = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<WorkPriorityLane, INatsJSConsumer> _laneConsumers = new();
+    private readonly ConcurrentDictionary<(WorkerId WorkerId, WorkPriorityLane Lane), INatsJSConsumer> _strictHostConsumers = new();
     private readonly ConcurrentDictionary<WorkItemMatcher.ProviderAccountKey, DateTimeOffset> _quotaCache = new();
     private readonly Lock _quotaWatchGate = new();
 
@@ -347,8 +348,11 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             {
                 AckOpts nakOpts = new() { NakDelay = nakDelay };
                 await state.Message.NakAsync(nakOpts, cancellationToken: ct).ConfigureAwait(false);
-                INatsJSConsumer laneConsumer = await GetLaneConsumerAsync(state.Lease.Item.Lane, ct).ConfigureAwait(false);
-                await laneConsumer.RefreshAsync(ct).ConfigureAwait(false);
+                INatsJSConsumer consumerToRefresh = state.Lease.Item.RoutingMode == RoutingMode.StrictHost
+                    && state.Lease.Item.PreferredWorkerId is { } strictWorkerId
+                    ? await GetStrictHostConsumerAsync(strictWorkerId, state.Lease.Item.Lane, ct).ConfigureAwait(false)
+                    : await GetLaneConsumerAsync(state.Lease.Item.Lane, ct).ConfigureAwait(false);
+                await consumerToRefresh.RefreshAsync(ct).ConfigureAwait(false);
             }
 
             state.CompleteActivity(succeeded: false, error: reason);
@@ -657,9 +661,11 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         bool hasAdmissionSlot,
         CancellationToken ct)
     {
-        INatsJSConsumer consumer = await GetLaneConsumerAsync(lane, ct).ConfigureAwait(false);
+        INatsJSConsumer strictConsumer = await GetStrictHostConsumerAsync(worker.WorkerId, lane, ct).ConfigureAwait(false);
+        INatsJSConsumer sharedConsumer = await GetLaneConsumerAsync(lane, ct).ConfigureAwait(false);
         List<CandidateMessage> eligible = [];
-        List<INatsJSMsg<byte[]>> toNak = [];
+        List<INatsJSMsg<byte[]>> strictToNak = [];
+        List<INatsJSMsg<byte[]>> sharedToNak = [];
 
         NatsJSFetchOpts fetchOpts = new()
         {
@@ -667,35 +673,22 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             Expires = FetchExpires,
         };
 
-        await foreach (NatsJSMsg<byte[]> msg in consumer
-            .FetchNoWaitAsync(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
-            .ConfigureAwait(false))
-        {
-            await ClassifyFetchedMessageAsync(msg, worker, now, eligible, toNak, ct).ConfigureAwait(false);
-        }
+        await FetchConsumerCandidatesAsync(strictConsumer, fetchOpts, worker, now, isStrictConsumer: true, eligible, strictToNak, ct)
+            .ConfigureAwait(false);
+        await FetchConsumerCandidatesAsync(sharedConsumer, fetchOpts, worker, now, isStrictConsumer: false, eligible, sharedToNak, ct)
+            .ConfigureAwait(false);
 
         int selectedIndex = SelectBestCandidateIndex(eligible, now);
         for (int i = 0; i < eligible.Count; i++)
         {
             if (i != selectedIndex)
             {
-                toNak.Add(eligible[i].Message);
+                (eligible[i].IsStrictConsumer ? strictToNak : sharedToNak).Add(eligible[i].Message);
             }
         }
 
-        if (toNak.Count > 0)
-        {
-            AckOpts nakOpts = new() { NakDelay = TimeSpan.Zero };
-            Task[] nakTasks = new Task[toNak.Count];
-            for (int i = 0; i < toNak.Count; i++)
-            {
-                nakTasks[i] = toNak[i].NakAsync(nakOpts, cancellationToken: ct).AsTask();
-            }
-
-            await Task.WhenAll(nakTasks).ConfigureAwait(false);
-            // Synchronize with the JetStream consumer actor so immediate pulls see NAK'd items.
-            await consumer.RefreshAsync(ct).ConfigureAwait(false);
-        }
+        await NakAndRefreshAsync(strictConsumer, strictToNak, ct).ConfigureAwait(false);
+        await NakAndRefreshAsync(sharedConsumer, sharedToNak, ct).ConfigureAwait(false);
 
         if (selectedIndex < 0)
         {
@@ -712,10 +705,51 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         return CreateActiveLease(selected, worker.WorkerId, now, hasAdmissionSlot);
     }
 
+    private async Task FetchConsumerCandidatesAsync(
+        INatsJSConsumer consumer,
+        NatsJSFetchOpts fetchOpts,
+        WorkerCapabilityAdvertisement worker,
+        DateTimeOffset now,
+        bool isStrictConsumer,
+        List<CandidateMessage> eligible,
+        List<INatsJSMsg<byte[]>> toNak,
+        CancellationToken ct)
+    {
+        await foreach (NatsJSMsg<byte[]> msg in consumer
+            .FetchNoWaitAsync(fetchOpts, NatsRawSerializer<byte[]>.Default, ct)
+            .ConfigureAwait(false))
+        {
+            await ClassifyFetchedMessageAsync(msg, worker, now, isStrictConsumer, eligible, toNak, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task NakAndRefreshAsync(
+        INatsJSConsumer consumer,
+        List<INatsJSMsg<byte[]>> toNak,
+        CancellationToken ct)
+    {
+        if (toNak.Count == 0)
+        {
+            return;
+        }
+
+        AckOpts nakOpts = new() { NakDelay = TimeSpan.Zero };
+        Task[] nakTasks = new Task[toNak.Count];
+        for (int i = 0; i < toNak.Count; i++)
+        {
+            nakTasks[i] = toNak[i].NakAsync(nakOpts, cancellationToken: ct).AsTask();
+        }
+
+        await Task.WhenAll(nakTasks).ConfigureAwait(false);
+        // Synchronize with the JetStream consumer actor so immediate pulls see NAK'd items.
+        await consumer.RefreshAsync(ct).ConfigureAwait(false);
+    }
+
     private async Task ClassifyFetchedMessageAsync(
         NatsJSMsg<byte[]> msg,
         WorkerCapabilityAdvertisement worker,
         DateTimeOffset now,
+        bool isStrictConsumer,
         List<CandidateMessage> eligible,
         List<INatsJSMsg<byte[]>> toNak,
         CancellationToken ct)
@@ -759,7 +793,8 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
             streamSeq,
             nextAttempt,
             matchResult.AssignedProvider,
-            matchResult.WasAffinityFailover));
+            matchResult.WasAffinityFailover,
+            isStrictConsumer));
     }
 
     private async Task<NatsWorkItemEnvelope?> TryDeserializeEnvelopeAsync(NatsJSMsg<byte[]> msg, CancellationToken ct)
@@ -832,6 +867,11 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         DateTimeOffset now,
         CancellationToken ct)
     {
+        if (item.RoutingMode == RoutingMode.StrictHost && item.PreferredWorkerId is { } strictWorkerId)
+        {
+            return (_subjects.WorkQueueStrictHostSubject(strictWorkerId, item.Lane), true, null);
+        }
+
         string providerToken = item.RequiredProvider is { } required
             ? SubjectRegistry.SanitizeToken(required.Value)
             : "any";
@@ -892,6 +932,47 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
                 .CreateOrUpdateConsumerAsync(_subjects.WorkQueueStream, config, ct)
                 .ConfigureAwait(false);
             _laneConsumers[lane] = consumer;
+            return consumer;
+        }
+        finally
+        {
+            _consumerGate.Release();
+        }
+    }
+
+    private async Task<INatsJSConsumer> GetStrictHostConsumerAsync(
+        WorkerId workerId,
+        WorkPriorityLane lane,
+        CancellationToken ct)
+    {
+        (WorkerId, WorkPriorityLane) key = (workerId, lane);
+        if (_strictHostConsumers.TryGetValue(key, out INatsJSConsumer? existing))
+        {
+            return existing;
+        }
+
+        await _consumerGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_strictHostConsumers.TryGetValue(key, out existing))
+            {
+                return existing;
+            }
+
+            string consumerName = $"fx_strict_{SubjectRegistry.SanitizeToken(workerId.Value)}_{SubjectRegistry.LaneToken(lane)}";
+            ConsumerConfig config = new(consumerName)
+            {
+                DurableName = consumerName,
+                FilterSubjects = [_subjects.WorkQueueStrictHostSubject(workerId, lane)],
+                AckPolicy = ConsumerConfigAckPolicy.Explicit,
+                AckWait = _options.DefaultAckWait,
+                MaxDeliver = ServerMaxDeliver,
+            };
+
+            INatsJSConsumer consumer = await _provisioner.JetStream
+                .CreateOrUpdateConsumerAsync(_subjects.WorkQueueStream, config, ct)
+                .ConfigureAwait(false);
+            _strictHostConsumers[key] = consumer;
             return consumer;
         }
         finally
@@ -1090,6 +1171,12 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(item), item.AckWait, "AckWait must be positive.");
         }
+
+        if (item.RoutingMode == RoutingMode.StrictHost
+            && (item.PreferredWorkerId is not { } w || string.IsNullOrWhiteSpace(w.Value)))
+        {
+            throw new ArgumentException("Work item PreferredWorkerId is required when RoutingMode is StrictHost.", nameof(item));
+        }
     }
 
     private static string MemoKey(string idempotencyKey) =>
@@ -1110,5 +1197,6 @@ public sealed class NatsWorkQueue : IWorkQueue, IAsyncDisposable
         ulong StreamSequence,
         int DeliveryAttempt,
         AgentProviderId? AssignedProvider,
-        bool WasAffinityFailover);
+        bool WasAffinityFailover,
+        bool IsStrictConsumer);
 }

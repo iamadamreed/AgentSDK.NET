@@ -146,7 +146,8 @@ public static class Bt
         string? failCue = "work.fail",
         string? spendOnFail = null,
         NextTarget? onFail = null,
-        string? doc = null) => new()
+        string? doc = null,
+        NodePlacementSpec? placement = null) => new()
         {
             Id = id,
             Doc = doc,
@@ -160,6 +161,7 @@ public static class Bt
             FailCue = failCue,
             SpendOnFail = spendOnFail,
             OnFail = onFail,
+            Placement = placement,
         };
 
     /// <summary>Creates a deterministic <see cref="GateNode"/> leaf.</summary>
@@ -173,7 +175,8 @@ public static class Bt
         bool clearGatesOnFail = false,
         string? spendOnFail = null,
         NextTarget? onFail = null,
-        string? doc = null) => new()
+        string? doc = null,
+        NodePlacementSpec? placement = null) => new()
         {
             Id = id,
             Doc = doc,
@@ -185,6 +188,7 @@ public static class Bt
             ClearGatesOnFail = clearGatesOnFail,
             SpendOnFail = spendOnFail,
             OnFail = onFail,
+            Placement = placement,
         };
 
     /// <summary>Creates a parking <see cref="AwaitNode"/> leaf with nested decision rules.</summary>

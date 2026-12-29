@@ -2,6 +2,7 @@ extern alias btgen;
 
 using System.Reflection;
 using System.Text;
+using AgentSdk.Abstractions.Identifiers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -100,6 +101,115 @@ public sealed class BehaviorTreeSourceGeneratorTests
             string.Equals(d.Id, "AGBT000", StringComparison.Ordinal))).IsTrue();
     }
 
+    [Test]
+    public async Task SourceGenerator_Emits_AGBT012_For_Invalid_Placement_And_AGBT000_For_Unknown_Property()
+    {
+        string[] invalidJsons =
+        [
+            """{"id":"bad-worker","root":{"kind":"agent","agentSlug":"coder","placement":{"targetWorkerId":"bad worker!"}}}""",
+            """{"id":"strict-null","root":{"kind":"agent","agentSlug":"coder","placement":{"strictTarget":true}}}""",
+            """{"id":"blank-tag","root":{"kind":"agent","agentSlug":"coder","placement":{"placementTags":[" "]}}}""",
+            """{"id":"blank-cap","root":{"kind":"gate","gateName":"verify","placement":{"requiredHostCapabilities":[""]}}}""",
+        ];
+
+        foreach (string json in invalidJsons)
+        {
+            const string source = """
+                using AgentSdk.BehaviorTree;
+
+                namespace Sample;
+
+                [GeneratedBehaviorTree("bad.flow.json")]
+                public partial class BadPlacementFlow;
+                """;
+            GeneratorDriverRunResult result = RunGenerator(source, [new InMemoryAdditionalText("bad.flow.json", json)]);
+            await Assert.That(result.Diagnostics.Any(static d =>
+                string.Equals(d.Id, "AGBT012", StringComparison.Ordinal)
+                && d.Severity == DiagnosticSeverity.Error)).IsTrue();
+        }
+
+        const string unknownPropJson = """{"id":"unknown-prop","root":{"kind":"agent","agentSlug":"coder","placement":{"bogus":true}}}""";
+        const string unknownSource = """
+            using AgentSdk.BehaviorTree;
+
+            namespace Sample;
+
+            [GeneratedBehaviorTree("unknown.flow.json")]
+            public partial class UnknownPlacementFlow;
+            """;
+        GeneratorDriverRunResult unknownResult = RunGenerator(unknownSource, [new InMemoryAdditionalText("unknown.flow.json", unknownPropJson)]);
+        await Assert.That(unknownResult.Diagnostics.Any(static d =>
+            string.Equals(d.Id, "AGBT000", StringComparison.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    public async Task SourceGenerator_Placement_FlowHash_Matches_Runtime_ComputeHash()
+    {
+        BehaviorTreeDefinition def = Bt.Tree(
+            "placement-hash-flow",
+            Bt.Sequence(
+                id: "root",
+                children:
+                [
+                    Bt.Agent(
+                        "coder",
+                        id: "code",
+                        doneCue: "work.ok",
+                        failCue: "work.fail",
+                        placement: new NodePlacementSpec
+                        {
+                            TargetWorkerId = new WorkerId("worker-alpha_1"),
+                            StrictTarget = true,
+                            PlacementTags = ["gpu", "linux"],
+                            RequiredHostCapabilities = ["cuda"],
+                        }),
+                    Bt.Gate(
+                        "verify",
+                        id: "verify",
+                        passCue: "verify.pass",
+                        failCue: "verify.fail",
+                        placement: new NodePlacementSpec
+                        {
+                            PlacementTags = ["ci"],
+                        }),
+                ]));
+
+        string json = BehaviorJsonSerializer.Serialize(def);
+        const string source = """
+            using AgentSdk.BehaviorTree;
+
+            namespace Sample;
+
+            [GeneratedBehaviorTree("hash.flow.json")]
+            public partial class PlacementHashFlow;
+            """;
+
+        GeneratorDriverRunResult result = RunGenerator(source, [new InMemoryAdditionalText("hash.flow.json", json)]);
+        Diagnostic[] errors = result.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors).IsEmpty();
+
+        string generatedCode = (await result.GeneratedTrees[0].GetTextAsync().ConfigureAwait(false)).ToString();
+        string withoutPlacementJson = BehaviorJsonSerializer.Serialize(Bt.Tree(
+            "placement-hash-flow",
+            Bt.Sequence(id: "root", children: [Bt.Agent("coder", id: "code"), Bt.Gate("verify", id: "verify")])));
+        GeneratorDriverRunResult noPlacementResult = RunGenerator(source, [new InMemoryAdditionalText("hash.flow.json", withoutPlacementJson)]);
+        string noPlacementCode = (await noPlacementResult.GeneratedTrees[0].GetTextAsync().ConfigureAwait(false)).ToString();
+
+        string hashWithPlacement = ExtractFlowHash(generatedCode);
+        string hashWithoutPlacement = ExtractFlowHash(noPlacementCode);
+        await Assert.That(hashWithPlacement.Length).IsEqualTo(64);
+        await Assert.That(hashWithPlacement).IsNotEqualTo(hashWithoutPlacement);
+        await Assert.That(generatedCode).Contains("[placement: worker=worker-alpha_1 (strict); tags=gpu, linux; caps=cuda]", StringComparison.Ordinal);
+    }
+
+    private static string ExtractFlowHash(string src)
+    {
+        const string marker = "public const string FlowHash = \"";
+        int start = src.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
+        int end = src.IndexOf('"', start);
+        return src[start..end];
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string sourceCode,
         IReadOnlyList<AdditionalText>? additionalTexts = null)
@@ -129,6 +239,7 @@ public sealed class BehaviorTreeSourceGeneratorTests
 
         AddAssembly(typeof(object).Assembly, seen, refs);
         AddAssembly(typeof(BehaviorTreeDefinition).Assembly, seen, refs);
+        AddAssembly(typeof(WorkerId).Assembly, seen, refs);
         AddAssembly(typeof(Enumerable).Assembly, seen, refs);
 
         if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)

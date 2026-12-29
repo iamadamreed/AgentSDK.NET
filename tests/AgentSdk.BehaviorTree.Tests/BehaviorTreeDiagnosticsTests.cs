@@ -1,3 +1,4 @@
+using AgentSdk.Abstractions.Identifiers;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -143,4 +144,57 @@ public sealed class BehaviorTreeDiagnosticsTests
             await Assert.That(budgetTap.BudgetExceeded).IsTrue();
         }
     }
+
+    [Test]
+    public async Task Renderer_And_Differ_Handle_NodePlacementSpec_And_Preserve_Output_When_Null()
+    {
+        BehaviorTreeDefinition plain = BuildDiagnosticPlacementFlow(null, null);
+        BehaviorTreeDefinition emptyPlacement = BuildDiagnosticPlacementFlow(new NodePlacementSpec(), new NodePlacementSpec());
+        BehaviorTreeDefinition placed = BuildDiagnosticPlacementFlow(
+            new NodePlacementSpec
+            {
+                TargetWorkerId = new WorkerId("w-1"),
+                StrictTarget = true,
+                PlacementTags = ["gpu", "fast"],
+                RequiredHostCapabilities = ["cuda"],
+            },
+            new NodePlacementSpec { PlacementTags = ["ci"] });
+        BehaviorTreeDefinition nonStrict = BuildDiagnosticPlacementFlow(
+            new NodePlacementSpec
+            {
+                TargetWorkerId = new WorkerId("w-1"),
+                StrictTarget = false,
+                PlacementTags = ["gpu", "fast"],
+                RequiredHostCapabilities = ["cuda"],
+            },
+            new NodePlacementSpec { PlacementTags = ["ci"] });
+
+        string plainRendered = BehaviorTreeRenderer.Render(plain);
+        await Assert.That(plainRendered).DoesNotContain("[placement:", StringComparison.Ordinal);
+        await Assert.That(BehaviorTreeRenderer.Render(emptyPlacement)).IsEqualTo(plainRendered);
+
+        string placedRendered = BehaviorTreeRenderer.Render(placed);
+        await Assert.That(placedRendered).Contains("[placement: worker=w-1 (strict); tags=gpu, fast; caps=cuda]", StringComparison.Ordinal);
+        await Assert.That(placedRendered).Contains("[placement: tags=ci]", StringComparison.Ordinal);
+
+        BehaviorDiffReport addedDiff = BehaviorTreeDiffer.Diff(plain, placed);
+        await Assert.That(addedDiff.HasChanges).IsTrue();
+        await Assert.That(addedDiff.Entries.Any(static e => e.Detail.Contains("placement=", StringComparison.Ordinal))).IsTrue();
+
+        BehaviorDiffReport toggledDiff = BehaviorTreeDiffer.Diff(placed, nonStrict);
+        await Assert.That(toggledDiff.HasChanges).IsTrue();
+        await Assert.That(toggledDiff.Entries.Count).IsEqualTo(1);
+    }
+
+    private static BehaviorTreeDefinition BuildDiagnosticPlacementFlow(
+        NodePlacementSpec? agentPlacement,
+        NodePlacementSpec? gatePlacement) => Bt.Tree(
+            "placement-diag",
+            Bt.Sequence(
+                id: "root",
+                children:
+                [
+                    Bt.Agent("coder", id: "code", placement: agentPlacement),
+                    Bt.Gate("verify", id: "verify", placement: gatePlacement),
+                ]));
 }

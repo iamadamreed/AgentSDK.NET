@@ -9,6 +9,8 @@ using AgentSdk.Abstractions.Errors;
 using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Serialization;
 using AgentSdk.BehaviorTree;
+using AgentSdk.Capabilities.Agents;
+using AgentSdk.Capabilities.Tools;
 using AgentSdk.Nats.Fabric;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Nats.Storage;
@@ -36,6 +38,12 @@ internal static class NatsRunStorage
     public static string SnapshotKey(RunId runId) =>
         $"run.snap.{SubjectRegistry.SanitizeToken(runId.Value)}";
 
+    public static string StepOwnershipKey(RunId runId, string nodeId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        return $"run.step.{SubjectRegistry.SanitizeToken(runId.Value)}.{SubjectRegistry.SanitizeToken(nodeId)}";
+    }
+
     public static string BuildEffectIdempotencyKey(RunId runId, ulong sequence, int index) =>
         string.Create(CultureInfo.InvariantCulture, $"fx-{runId.Value}-{sequence}-{index}");
 
@@ -54,20 +62,142 @@ internal static class NatsRunStorage
         for (int i = 0; i < effects.Count; i++)
         {
             string key = BuildEffectIdempotencyKey(runId, sequence, i);
-            (string payloadType, string payloadJson, WorkPriorityLane lane) = EncodeEffect(runId, sequence, i, effects[i]);
-            items[i] = new WorkItem
-            {
-                Id = key,
-                IdempotencyKey = key,
-                RootRunId = runId,
-                Lane = lane,
-                RoutingMode = RoutingMode.CapabilityPool,
-                PayloadType = payloadType,
-                PayloadJson = payloadJson,
-            };
+            BehaviorEffect effect = effects[i];
+            (string payloadType, string payloadJson, WorkPriorityLane lane) = EncodeEffect(runId, sequence, i, effect);
+            items[i] = ApplyPlacement(
+                new WorkItem
+                {
+                    Id = key,
+                    IdempotencyKey = key,
+                    RootRunId = runId,
+                    Lane = lane,
+                    RoutingMode = RoutingMode.CapabilityPool,
+                    PayloadType = payloadType,
+                    PayloadJson = payloadJson,
+                },
+                GetEffectPlacement(effect));
         }
 
         return items;
+    }
+
+    public static async Task<IReadOnlyList<WorkItem>> BuildAndEnrichEffectWorkItemsAsync(
+        NatsFabricProvisioner provisioner,
+        SubjectRegistry subjects,
+        IAgentSerializer serializer,
+        TimeProvider timeProvider,
+        NatsRunCoordinatorOptions? options,
+        RunId runId,
+        ulong sequence,
+        IReadOnlyList<BehaviorEffect> effects,
+        CancellationToken ct)
+    {
+        IReadOnlyList<WorkItem> baseItems = BuildEffectWorkItems(runId, sequence, effects);
+        if (baseItems.Count == 0)
+        {
+            return baseItems;
+        }
+
+        WorkItem[] enriched = new WorkItem[baseItems.Count];
+        for (int i = 0; i < baseItems.Count; i++)
+        {
+            BehaviorEffect effect = effects[i];
+            WorkItem item = ApplyCapabilityPackageEnrichment(baseItems[i], effect, options?.CapabilityRegistry);
+            item = await ApplyStepOwnershipEnrichmentAsync(
+                provisioner,
+                subjects,
+                serializer,
+                timeProvider,
+                options,
+                runId,
+                sequence,
+                i,
+                item,
+                effect,
+                ct).ConfigureAwait(false);
+            item = await ApplyCustomEnricherAsync(item, effect, options?.WorkItemEnricher, ct).ConfigureAwait(false);
+            enriched[i] = item;
+        }
+
+        return enriched;
+    }
+
+    public static async Task<bool> RecordStepOwnershipAsync(
+        NatsFabricProvisioner provisioner,
+        SubjectRegistry subjects,
+        IAgentSerializer serializer,
+        TimeProvider timeProvider,
+        RunId runId,
+        string nodeId,
+        SessionId sessionId,
+        WorkerId ownerWorkerId,
+        ulong workerEpoch,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sessionId.Value, nameof(sessionId));
+        ArgumentException.ThrowIfNullOrWhiteSpace(ownerWorkerId.Value, nameof(ownerWorkerId));
+
+        INatsKVStore meta = await provisioner.GetKvStoreAsync(subjects.MetaBucket, ct).ConfigureAwait(false);
+        string key = StepOwnershipKey(runId, nodeId);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        (bool saved, _, _) = await NatsKvCasHelper
+            .UpdateCasAsync<NatsRunStepOwnershipRecord>(
+                meta,
+                key,
+                serializer,
+                MaxSnapshotCasAttempts,
+                (existing, _) =>
+                {
+                    if (existing is not null
+                        && string.Equals(existing.SessionId, sessionId.Value, StringComparison.Ordinal)
+                        && workerEpoch < existing.WorkerEpoch)
+                    {
+                        return null;
+                    }
+
+                    return new NatsRunStepOwnershipRecord
+                    {
+                        RunId = runId.Value,
+                        NodeId = nodeId,
+                        SessionId = sessionId.Value,
+                        OwnerWorkerId = ownerWorkerId.Value,
+                        WorkerEpoch = workerEpoch,
+                        UpdatedAtUtc = now,
+                    };
+                },
+                ct)
+            .ConfigureAwait(false);
+        return saved;
+    }
+
+    public static async Task<NatsRunStepOwnershipRecord?> TryGetStepOwnershipAsync(
+        NatsFabricProvisioner provisioner,
+        SubjectRegistry subjects,
+        IAgentSerializer serializer,
+        RunId runId,
+        string nodeId,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        INatsKVStore meta = await provisioner.GetKvStoreAsync(subjects.MetaBucket, ct).ConfigureAwait(false);
+        (NatsRunStepOwnershipRecord? record, _, bool found) = await NatsKvCasHelper
+            .TryReadEntryAsync<NatsRunStepOwnershipRecord>(meta, StepOwnershipKey(runId, nodeId), serializer, ct)
+            .ConfigureAwait(false);
+        return found ? record : null;
+    }
+
+    public static async Task ClearStepOwnershipAsync(
+        NatsFabricProvisioner provisioner,
+        SubjectRegistry subjects,
+        RunId runId,
+        string nodeId,
+        CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(nodeId);
+        INatsKVStore meta = await provisioner.GetKvStoreAsync(subjects.MetaBucket, ct).ConfigureAwait(false);
+        await meta.DeleteAsync(StepOwnershipKey(runId, nodeId), cancellationToken: ct).ConfigureAwait(false);
     }
 
     public static async Task<IReadOnlyList<(ulong Sequence, NatsRunInputEnvelope Envelope)>> ReadInputsAsync(
@@ -422,6 +552,208 @@ internal static class NatsRunStorage
             .TryReadEntryAsync<NatsRunSnapshotRecord>(meta, SnapshotKey(runId), serializer, ct)
             .ConfigureAwait(false);
         return found ? (record, revision) : (null, 0);
+    }
+
+    private static NodePlacementSpec? GetEffectPlacement(BehaviorEffect effect) => effect switch
+    {
+        SpawnAgentEffect spawn => spawn.Placement,
+        EvaluateGateEffect gate => gate.Placement,
+        _ => null,
+    };
+
+    private static WorkItem ApplyPlacement(WorkItem item, NodePlacementSpec? placement)
+    {
+        if (placement is null)
+        {
+            return item;
+        }
+
+        WorkItem updated = item;
+        if (placement.TargetWorkerId is { } target && !string.IsNullOrWhiteSpace(target.Value))
+        {
+            updated = updated with
+            {
+                PreferredWorkerId = target,
+                RoutingMode = placement.StrictTarget ? RoutingMode.StrictHost : RoutingMode.HostAffinity,
+            };
+        }
+
+        if (placement.PlacementTags.Count > 0)
+        {
+            updated = updated with { PlacementTags = [.. placement.PlacementTags] };
+        }
+
+        if (placement.RequiredHostCapabilities.Count > 0)
+        {
+            updated = updated with { RequiredHostCapabilities = [.. placement.RequiredHostCapabilities] };
+        }
+
+        return updated;
+    }
+
+    private static WorkItem ApplyCapabilityPackageEnrichment(
+        WorkItem item,
+        BehaviorEffect effect,
+        ICapabilityRegistry? capabilityRegistry)
+    {
+        if (effect is not SpawnAgentEffect spawn || capabilityRegistry?.GetAgent(spawn.AgentSlug) is not { } pkg)
+        {
+            return item;
+        }
+
+        return item with
+        {
+            PlacementTags = MergeOrdinalStrings(pkg.PlacementTags, item.PlacementTags),
+            RequiredToolchains = MergeToolchains(pkg.RequiredToolchains, item.RequiredToolchains),
+            RequiredProvider = item.RequiredProvider ?? pkg.Model.PreferredProvider,
+            FallbackProviders = item.FallbackProviders.Count > 0
+                ? item.FallbackProviders
+                : (pkg.Model.FallbackOrder is { Count: > 0 } fb ? fb : []),
+        };
+    }
+
+    private static IReadOnlyList<string> MergeOrdinalStrings(
+        IReadOnlyList<string> first,
+        IReadOnlyList<string> second)
+    {
+        if (first.Count == 0)
+        {
+            return second;
+        }
+
+        if (second.Count == 0)
+        {
+            return first;
+        }
+
+        List<string> merged = new(first.Count + second.Count);
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (string value in first)
+        {
+            if (seen.Add(value))
+            {
+                merged.Add(value);
+            }
+        }
+
+        foreach (string value in second)
+        {
+            if (seen.Add(value))
+            {
+                merged.Add(value);
+            }
+        }
+
+        return merged;
+    }
+
+    private static IReadOnlyList<ToolchainSpec> MergeToolchains(
+        IReadOnlyList<ToolchainSpec> first,
+        IReadOnlyList<ToolchainSpec> second)
+    {
+        if (first.Count == 0)
+        {
+            return second;
+        }
+
+        if (second.Count == 0)
+        {
+            return first;
+        }
+
+        List<ToolchainSpec> merged = new(first.Count + second.Count);
+        HashSet<ToolchainSpec> seen = [];
+        foreach (ToolchainSpec spec in first)
+        {
+            if (seen.Add(spec))
+            {
+                merged.Add(spec);
+            }
+        }
+
+        foreach (ToolchainSpec spec in second)
+        {
+            if (seen.Add(spec))
+            {
+                merged.Add(spec);
+            }
+        }
+
+        return merged;
+    }
+
+    private static async Task<WorkItem> ApplyStepOwnershipEnrichmentAsync(
+        NatsFabricProvisioner provisioner,
+        SubjectRegistry subjects,
+        IAgentSerializer serializer,
+        TimeProvider timeProvider,
+        NatsRunCoordinatorOptions? options,
+        RunId runId,
+        ulong sequence,
+        int index,
+        WorkItem item,
+        BehaviorEffect effect,
+        CancellationToken ct)
+    {
+        if (effect is SpawnAgentEffect spawn && IsWarmSessionMode(spawn.SessionMode) && item.PreferredWorkerId is null)
+        {
+            NatsRunStepOwnershipRecord? owner = await TryGetStepOwnershipAsync(
+                provisioner, subjects, serializer, runId, spawn.NodeId, ct).ConfigureAwait(false);
+            if (owner is null || string.IsNullOrWhiteSpace(owner.OwnerWorkerId))
+            {
+                return item;
+            }
+
+            TimeSpan warmWindow = options?.WarmAffinityCacheWindow ?? TimeSpan.FromMinutes(5);
+            return item with
+            {
+                PreferredWorkerId = new WorkerId(owner.OwnerWorkerId),
+                RoutingMode = item.RoutingMode == RoutingMode.StrictHost ? RoutingMode.StrictHost : RoutingMode.HostAffinity,
+                Lane = WorkPriorityLane.P1InFlightAndWarmForks,
+                CacheWarmUntilUtc = item.CacheWarmUntilUtc ?? (warmWindow > TimeSpan.Zero ? timeProvider.GetUtcNow() + warmWindow : null),
+            };
+        }
+
+        if (effect is CancelAgentEffect cancel)
+        {
+            NatsRunStepOwnershipRecord? owner = await TryGetStepOwnershipAsync(
+                provisioner, subjects, serializer, runId, cancel.NodeId, ct).ConfigureAwait(false);
+            if (owner is null)
+            {
+                return item;
+            }
+
+            string payloadJson = WorkItemPayloadSerializer.Serialize(new CancelAgentWorkPayload(
+                runId.Value, sequence, index, cancel.NodeId, cancel.Reason, owner.SessionId, owner.OwnerWorkerId));
+            return item with
+            {
+                RoutingMode = item.RoutingMode == RoutingMode.StrictHost ? RoutingMode.StrictHost : RoutingMode.HostAffinity,
+                PreferredWorkerId = item.PreferredWorkerId
+                    ?? (!string.IsNullOrWhiteSpace(owner.OwnerWorkerId) ? new WorkerId(owner.OwnerWorkerId) : null),
+                PayloadJson = payloadJson,
+            };
+        }
+
+        return item;
+    }
+
+    private static bool IsWarmSessionMode(string? sessionMode) =>
+        string.Equals(sessionMode, "resume", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(sessionMode, "fork", StringComparison.OrdinalIgnoreCase);
+
+    private static async Task<WorkItem> ApplyCustomEnricherAsync(
+        WorkItem item,
+        BehaviorEffect effect,
+        Func<WorkItem, BehaviorEffect, CancellationToken, ValueTask<WorkItem>>? enricher,
+        CancellationToken ct)
+    {
+        if (enricher is null)
+        {
+            return item;
+        }
+
+        return await enricher(item, effect, ct).ConfigureAwait(false)
+            ?? throw new InvalidOperationException("WorkItemEnricher returned null.");
     }
 
     private static (string PayloadType, string PayloadJson, WorkPriorityLane Lane) EncodeEffect(

@@ -550,6 +550,12 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         {
             throw new ArgumentOutOfRangeException(nameof(item), item.AckWait, "AckWait must be positive.");
         }
+
+        if (item.RoutingMode == RoutingMode.StrictHost
+            && (item.PreferredWorkerId is not { } strictWorker || string.IsNullOrWhiteSpace(strictWorker.Value)))
+        {
+            throw new ArgumentException("Work item PreferredWorkerId is required when RoutingMode is StrictHost.", nameof(item));
+        }
     }
 
     private bool TryMatchWorkerLocked(
@@ -562,7 +568,14 @@ public sealed class InMemoryWorkQueue : IWorkQueue, IDisposable
         assignedProvider = null;
         wasAffinityFailover = false;
 
-        if (item.RoutingMode == RoutingMode.HostAffinity && item.PreferredWorkerId is { } preferredWorkerId)
+        if (item.RoutingMode == RoutingMode.StrictHost)
+        {
+            if (item.PreferredWorkerId is not { } strictWorkerId || strictWorkerId != worker.WorkerId)
+            {
+                return false;
+            }
+        }
+        else if (item.RoutingMode == RoutingMode.HostAffinity && item.PreferredWorkerId is { } preferredWorkerId)
         {
             if (preferredWorkerId != worker.WorkerId)
             {

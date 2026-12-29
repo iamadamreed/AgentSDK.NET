@@ -215,6 +215,10 @@ public sealed class SubjectRegistry
     public string WorkQueueHostSubject(WorkerId workerId, WorkPriorityLane lane) =>
         $"{SubjectPrefix}.fx.host.{SanitizeToken(workerId.Value)}.{LaneToken(lane)}";
 
+    /// <summary>Returns a strict no-failover work-queue subject for a specific worker and priority lane.</summary>
+    public string WorkQueueStrictHostSubject(WorkerId workerId, WorkPriorityLane lane) =>
+        $"{SubjectPrefix}.fx.host.{SanitizeToken(workerId.Value)}.{LaneToken(lane)}_strict";
+
     /// <summary>Returns the wildcard work-queue subject matching all lanes for <paramref name="workerId"/>.</summary>
     public string WorkQueueHostWildcard(WorkerId workerId) =>
         $"{SubjectPrefix}.fx.host.{SanitizeToken(workerId.Value)}.*";

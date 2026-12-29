@@ -15,6 +15,7 @@ namespace AgentSdk.BehaviorTree;
 [JsonSerializable(typeof(ParallelNode))]
 [JsonSerializable(typeof(AgentNode))]
 [JsonSerializable(typeof(GateNode))]
+[JsonSerializable(typeof(NodePlacementSpec))]
 [JsonSerializable(typeof(AwaitNode))]
 [JsonSerializable(typeof(RuleNode))]
 [JsonSerializable(typeof(UseNode))]

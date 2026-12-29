@@ -7,6 +7,7 @@ using AgentSdk.Abstractions.Serialization;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Hosting.Processes.Rpc;
 using AgentSdk.Nats.Mcp;
+using AgentSdk.Nats.Orchestration;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.Worker.Execution;
 using AgentSdk.WorkQueue;
@@ -418,6 +419,63 @@ public sealed class WorkItemPayloadAndNatsJsonFastPathTests
         await Assert.That(capturedParams.HasValue).IsTrue();
         await Assert.That(capturedParams!.Value.ValueKind).IsEqualTo(JsonValueKind.Object);
         await Assert.That(capturedParams.Value.EnumerateObject().Count()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task CancelAgentWorkPayload_StrictHost_And_StepOwnershipRecord_RoundTrip_And_Forward_To_Executor()
+    {
+        await Assert.That(NatsJsonContext.Default.Options.Converters.Count).IsEqualTo(0);
+
+        CancelAgentWorkPayload fiveArg = new("run-c", 2, 0, "n-c", "stop");
+        string fiveArgJson = WorkItemPayloadSerializer.Serialize(fiveArg);
+        await Assert.That(fiveArgJson).DoesNotContain("sessionId");
+        await Assert.That(fiveArgJson).DoesNotContain("ownerWorkerId");
+
+        const string legacyJson = """{"runId":"run-leg","sequence":1,"effectIndex":0,"nodeId":"n-leg","reason":"old"}""";
+        CancelAgentWorkPayload legacyRt = WorkItemPayloadSerializer.DeserializeCancelAgent(legacyJson);
+        await Assert.That(legacyRt.SessionId).IsNull();
+        await Assert.That(legacyRt.OwnerWorkerId).IsNull();
+
+        CancelAgentWorkPayload sevenArg = new("run-c", 2, 0, "n-c", "stop", "sid-c", "w-c");
+        CancelAgentWorkPayload sevenArgRt = WorkItemPayloadSerializer.DeserializeCancelAgent(WorkItemPayloadSerializer.Serialize(sevenArg));
+        await Assert.That(sevenArgRt).IsEqualTo(sevenArg);
+
+        string modeJson = JsonSerializer.Serialize(RoutingMode.StrictHost, NatsJsonContext.Default.RoutingMode);
+        await Assert.That(JsonSerializer.Deserialize(modeJson, NatsJsonContext.Default.RoutingMode)).IsEqualTo(RoutingMode.StrictHost);
+
+        NatsRunStepOwnershipRecord ownership = new()
+        {
+            RunId = "run-own",
+            NodeId = "node-1",
+            SessionId = "sid-1",
+            OwnerWorkerId = "worker-1",
+            WorkerEpoch = 7UL,
+            UpdatedAtUtc = new DateTimeOffset(2026, 12, 29, 4, 0, 0, TimeSpan.Zero),
+        };
+        string ownJson = JsonSerializer.Serialize(ownership, NatsJsonContext.Default.NatsRunStepOwnershipRecord);
+        NatsRunStepOwnershipRecord ownRt = JsonSerializer.Deserialize(ownJson, NatsJsonContext.Default.NatsRunStepOwnershipRecord)!;
+        await Assert.That(ownRt).IsEqualTo(ownership);
+
+        CancelAgentWorkPayload? received = null;
+        FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 29, 4, 0, 0, TimeSpan.Zero));
+        AgentWorkItemExecutor executor = new(
+            new TypedWorkItemHandlers
+            {
+                OnCancelAgent = (lease, payload, _) =>
+                {
+                    received = payload;
+                    return Task.FromResult(new WorkResult(lease.Item.Id, lease.Item.IdempotencyKey, Succeeded: true));
+                },
+            },
+            timeProvider: clock);
+
+        WorkResult execResult = await executor
+            .ExecuteAsync(CreateLease("cancel-fwd", new RunId("run-c"), AgentWorkItemExecutor.CancelAgentPayloadType, WorkItemPayloadSerializer.Serialize(sevenArg), clock))
+            .ConfigureAwait(false);
+        await Assert.That(execResult.Succeeded).IsTrue();
+        await Assert.That(received).IsNotNull();
+        await Assert.That(received!.SessionId).IsEqualTo("sid-c");
+        await Assert.That(received.OwnerWorkerId).IsEqualTo("w-c");
     }
 
     private static Task<WorkResult> RecordAsync(List<string> seen, string label, WorkLease lease)

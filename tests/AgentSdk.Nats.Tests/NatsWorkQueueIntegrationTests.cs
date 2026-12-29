@@ -7,6 +7,7 @@ using AgentSdk.Nats.Queue;
 using AgentSdk.Nats.Registries;
 using AgentSdk.Nats.Serialization;
 using AgentSdk.WorkQueue;
+using Microsoft.Extensions.Time.Testing;
 using NATS.Client.Core;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
@@ -418,6 +419,139 @@ public sealed class NatsWorkQueueIntegrationTests
         await Assert.That(lease!.AssignedProvider).IsEqualTo(AgentProviderId.Grok);
         await queue.AckAsync(lease.LeaseId, new WorkResult("quota-item", "quota-k", Succeeded: true)).ConfigureAwait(false);
         await Assert.That(admission.ReleaseCount).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task StrictHost_Rejects_Missing_Worker_Pins_Strictly_Survives_Offline_Polls_And_Enforces_Target_Constraints()
+    {
+        NatsBrokerFixture broker = await NatsBrokerFixture.GetSharedAsync().ConfigureAwait(false);
+        NatsConnection conn = await NatsBrokerFixture.CreateConnectionAsync(broker.Url).ConfigureAwait(false);
+        await using (conn.ConfigureAwait(false))
+        {
+            (NatsFabricOptions options, SubjectRegistry subjects, NatsFabricProvisioner provisioner) = NatsBrokerFixture.CreateIsolatedFabric(conn);
+            await provisioner.ProvisionAsync().ConfigureAwait(false);
+
+            List<DeadLetterAdvisory> advisories = [];
+            FakeTimeProvider clock = new(new DateTimeOffset(2026, 12, 29, 4, 0, 0, TimeSpan.Zero));
+            NatsWorkerRegistry workerRegistry = new(conn, provisioner, subjects, NatsSerializerFactory.CreateDefault(), clock);
+            NatsWorkQueue queue = new(
+                conn,
+                provisioner,
+                subjects,
+                workerRegistry,
+                NatsSerializerFactory.CreateDefault(),
+                timeProvider: clock,
+                onDeadLetter: dlq =>
+                {
+                    lock (advisories)
+                    {
+                        advisories.Add(dlq);
+                    }
+                },
+                options: options);
+            await using (queue.ConfigureAwait(false))
+            {
+                await VerifyStrictHostValidationAndPinningAsync(queue, subjects, clock, advisories).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static async Task VerifyStrictHostValidationAndPinningAsync(
+        NatsWorkQueue queue,
+        SubjectRegistry subjects,
+        FakeTimeProvider clock,
+        List<DeadLetterAdvisory> advisories)
+    {
+        await Assert.That(subjects.WorkQueueStrictHostSubject(new WorkerId("w-target"), WorkPriorityLane.P1InFlightAndWarmForks))
+            .IsEqualTo($"{subjects.SubjectPrefix}.fx.host.w-target.p1_strict");
+
+        await Assert.That(async () => await queue.EnqueueAsync(new WorkItem
+        {
+            Id = "strict-no-worker",
+            IdempotencyKey = "strict-no-worker-k",
+            RootRunId = new RunId("r-strict"),
+            RoutingMode = RoutingMode.StrictHost,
+            PayloadType = "turn",
+            PayloadJson = "{}",
+        }).ConfigureAwait(false)).Throws<ArgumentException>();
+
+        await Assert.That(async () => await queue.EnqueueAsync(new WorkItem
+        {
+            Id = "strict-default-worker",
+            IdempotencyKey = "strict-default-worker-k",
+            RootRunId = new RunId("r-strict"),
+            RoutingMode = RoutingMode.StrictHost,
+            PreferredWorkerId = default(WorkerId),
+            PayloadType = "turn",
+            PayloadJson = "{}",
+        }).ConfigureAwait(false)).Throws<ArgumentException>();
+
+        await VerifyStrictHostOfflineSurvivalAndTargetChecksAsync(queue, clock, advisories).ConfigureAwait(false);
+    }
+
+    private static async Task VerifyStrictHostOfflineSurvivalAndTargetChecksAsync(
+        NatsWorkQueue queue,
+        FakeTimeProvider clock,
+        List<DeadLetterAdvisory> advisories)
+    {
+        DateTimeOffset now = clock.GetUtcNow();
+        WorkerCapabilityAdvertisement targetOffline = CreateWorker("w-target", [AgentProviderId.Claude], now.AddSeconds(-5));
+        WorkerCapabilityAdvertisement otherWorker = CreateWorker("w-other", [AgentProviderId.Claude], now.AddMinutes(30)) with
+        {
+            PlacementTags = ["gpu"],
+            HostCapabilities = ["docker"],
+        };
+        AccountId throttled = new("acct-strict-throttled");
+        await queue.RegisterWorkerAsync(targetOffline).ConfigureAwait(false);
+        await queue.RegisterWorkerAsync(otherWorker).ConfigureAwait(false);
+        await queue.ReportAccountQuotaAsync(AgentProviderId.Claude, throttled, now.AddMinutes(10)).ConfigureAwait(false);
+
+        await queue.EnqueueAsync(new WorkItem
+        {
+            Id = "strict-1",
+            IdempotencyKey = "strict-k1",
+            RootRunId = new RunId("r-strict"),
+            Lane = WorkPriorityLane.P1InFlightAndWarmForks,
+            RoutingMode = RoutingMode.StrictHost,
+            PreferredWorkerId = targetOffline.WorkerId,
+            RequiredProvider = AgentProviderId.Claude,
+            PreferredAccountId = throttled,
+            PlacementTags = ["gpu"],
+            RequiredHostCapabilities = ["docker"],
+            PayloadType = "turn",
+            PayloadJson = "{}",
+            MaxDeliver = 3,
+        }).ConfigureAwait(false);
+
+        for (int poll = 0; poll < 12; poll++)
+        {
+            await Assert.That(await queue.TryDequeueAsync(otherWorker).ConfigureAwait(false)).IsNull();
+        }
+
+        await Assert.That(advisories.Count).IsEqualTo(0);
+        await Assert.That((await queue.GetDeadLettersAsync().ConfigureAwait(false)).Count).IsEqualTo(0);
+
+        // Target online without matching tags/capabilities or with active quota throttle must not dequeue.
+        WorkerCapabilityAdvertisement targetNoTags = CreateWorker("w-target", [AgentProviderId.Claude], now.AddMinutes(30));
+        await queue.RegisterWorkerAsync(targetNoTags).ConfigureAwait(false);
+        await Assert.That(await queue.TryDequeueAsync(targetNoTags).ConfigureAwait(false)).IsNull();
+
+        WorkerCapabilityAdvertisement targetQualified = targetNoTags with
+        {
+            PlacementTags = ["gpu"],
+            HostCapabilities = ["docker"],
+        };
+        await queue.RegisterWorkerAsync(targetQualified).ConfigureAwait(false);
+        await Assert.That(await queue.TryDequeueAsync(targetQualified).ConfigureAwait(false)).IsNull();
+
+        // Advance past quota reset; target should now receive delivery attempt 1 with WasAffinityFailover == false.
+        clock.Advance(TimeSpan.FromMinutes(11));
+        WorkLease? lease = await queue.TryDequeueAsync(targetQualified).ConfigureAwait(false);
+        await Assert.That(lease).IsNotNull();
+        await Assert.That(lease!.WorkerId).IsEqualTo(targetQualified.WorkerId);
+        await Assert.That(lease.WasAffinityFailover).IsFalse();
+        await Assert.That(lease.DeliveryAttempt).IsEqualTo(1);
+        await queue.AckAsync(lease.LeaseId, new WorkResult("strict-1", "strict-k1", Succeeded: true)).ConfigureAwait(false);
     }
 
     private static WorkerCapabilityAdvertisement CreateWorker(string id, IReadOnlyList<AgentProviderId> providers, DateTimeOffset expires) => new()

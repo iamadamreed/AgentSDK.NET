@@ -29,9 +29,16 @@ internal sealed class WorkItemMatcher(
         CancellationToken ct)
     {
         WorkItem item = envelope.Item;
-        bool wasAffinityFailover = envelope.OriginalPreferredWorkerId is not null;
+        bool wasAffinityFailover = item.RoutingMode != RoutingMode.StrictHost && envelope.OriginalPreferredWorkerId is not null;
 
-        if (item.RoutingMode == RoutingMode.HostAffinity && item.PreferredWorkerId is { } preferredWorkerId)
+        if (item.RoutingMode == RoutingMode.StrictHost)
+        {
+            if (item.PreferredWorkerId is not { } strictWorkerId || strictWorkerId != worker.WorkerId)
+            {
+                return WorkMatchResult.NoMatch;
+            }
+        }
+        else if (item.RoutingMode == RoutingMode.HostAffinity && item.PreferredWorkerId is { } preferredWorkerId)
         {
             if (preferredWorkerId != worker.WorkerId)
             {

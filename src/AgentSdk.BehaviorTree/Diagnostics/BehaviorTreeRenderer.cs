@@ -331,6 +331,7 @@ public static class BehaviorTreeRenderer
         }
 
         AppendRequiredGates(sb, agent.RequiresGates);
+        AppendPlacement(sb, agent.Placement);
         if (agent.OnFail is { } onFail)
         {
             sb.Append(" | fail ");
@@ -342,6 +343,7 @@ public static class BehaviorTreeRenderer
     {
         sb.Append("Gate ").Append(gate.GateName);
         AppendRequiredGates(sb, gate.RequiresGates);
+        AppendPlacement(sb, gate.Placement);
         if (gate.SpendOnFail is not null)
         {
             sb.Append(" [spends: ").Append(gate.SpendOnFail).Append(']');
@@ -455,6 +457,73 @@ public static class BehaviorTreeRenderer
             }
 
             sb.Append(']');
+        }
+    }
+
+    private static void AppendPlacement(StringBuilder sb, NodePlacementSpec? placement)
+    {
+        if (placement is null)
+        {
+            return;
+        }
+
+        bool hasWorker = placement.TargetWorkerId is not null;
+        bool hasTags = placement.PlacementTags.Count > 0;
+        bool hasCaps = placement.RequiredHostCapabilities.Count > 0;
+        if (!hasWorker && !hasTags && !hasCaps)
+        {
+            return;
+        }
+
+        sb.Append(" [placement: ");
+        bool wrote = false;
+        if (placement.TargetWorkerId is { } workerId)
+        {
+            sb.Append("worker=").Append(workerId);
+            if (placement.StrictTarget)
+            {
+                sb.Append(" (strict)");
+            }
+
+            wrote = true;
+        }
+
+        if (hasTags)
+        {
+            if (wrote)
+            {
+                sb.Append("; ");
+            }
+
+            sb.Append("tags=");
+            AppendCommaList(sb, placement.PlacementTags);
+            wrote = true;
+        }
+
+        if (hasCaps)
+        {
+            if (wrote)
+            {
+                sb.Append("; ");
+            }
+
+            sb.Append("caps=");
+            AppendCommaList(sb, placement.RequiredHostCapabilities);
+        }
+
+        sb.Append(']');
+    }
+
+    private static void AppendCommaList(StringBuilder sb, IReadOnlyList<string> items)
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append(items[i]);
         }
     }
 }

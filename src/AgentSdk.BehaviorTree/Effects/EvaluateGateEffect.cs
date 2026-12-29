@@ -5,6 +5,8 @@ namespace AgentSdk.BehaviorTree;
 /// </summary>
 /// <param name="GateName">Stage gate name.</param>
 /// <param name="NodeId">Node identifier emitting this effect.</param>
+/// <param name="Placement">Optional distributed placement constraints for routing this gate evaluation.</param>
 public sealed record EvaluateGateEffect(
     string GateName,
-    string NodeId) : BehaviorEffect;
+    string NodeId,
+    NodePlacementSpec? Placement = null) : BehaviorEffect;

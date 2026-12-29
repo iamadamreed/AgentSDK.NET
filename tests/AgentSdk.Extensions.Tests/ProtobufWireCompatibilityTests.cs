@@ -4,6 +4,7 @@ using AgentSdk.Abstractions.Identifiers;
 using AgentSdk.Abstractions.Sessions;
 using AgentSdk.Serialization.Protobuf;
 using AgentSdk.Serialization.Protobuf.Effects;
+using AgentSdk.WorkQueue;
 using Google.Protobuf;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
@@ -171,6 +172,34 @@ public sealed class ProtobufWireCompatibilityTests
             EffectWireEnvelope actual = Serializer.Deserialize<EffectWireEnvelope>(payload.Span);
             await AssertEffectEnvelopeAsync(actual, expected).ConfigureAwait(false);
         }
+    }
+
+    [Test]
+    public async Task EffectWireEnvelope_StrictHost_RoutingMode_And_Node_Targeting_RoundTrip_Losslessly()
+    {
+        EffectWireEnvelope expected = CreateEnvelopeBase("eff-strict-1", EffectWireKind.CustomWork) with
+        {
+            RoutingMode = (int)RoutingMode.StrictHost,
+            PreferredWorkerId = new WorkerId("worker-strict-node-7"),
+            PlacementTags = ["gpu", "region-eu-central"],
+            RequiredHostCapabilities = ["bw-daemon-socket", "sandbox"],
+            CacheWarmUntilUtc = null,
+            CustomWork = new CustomWorkWireEffect("fx.cancel_agent", "{\"nodeId\":\"n-42\",\"reason\":\"timeout\"}"),
+        };
+
+        ReadOnlyMemory<byte> fromMemory = Serializer.Serialize(expected);
+        EffectWireEnvelope decodedFromMemory = Serializer.Deserialize<EffectWireEnvelope>(fromMemory.Span);
+        await AssertEffectEnvelopeAsync(decodedFromMemory, expected).ConfigureAwait(false);
+        await Assert.That(decodedFromMemory.RoutingMode).IsEqualTo(3);
+        await Assert.That(decodedFromMemory.CacheWarmUntilUtc).IsNull();
+
+        System.Buffers.ArrayBufferWriter<byte> bufferWriter = new();
+        Serializer.Serialize(expected, bufferWriter);
+        await Assert.That(bufferWriter.WrittenSpan.SequenceEqual(fromMemory.Span)).IsTrue();
+
+        EffectWireEnvelope decodedFromWriter = Serializer.Deserialize<EffectWireEnvelope>(bufferWriter.WrittenSpan);
+        await AssertEffectEnvelopeAsync(decodedFromWriter, expected).ConfigureAwait(false);
+        await Assert.That(decodedFromWriter.RoutingMode).IsEqualTo(3);
     }
 
     [Test]
@@ -488,7 +517,14 @@ public sealed class ProtobufWireCompatibilityTests
         await Assert.That(actual.RequiredHostCapabilities.SequenceEqual(expected.RequiredHostCapabilities, StringComparer.Ordinal)).IsTrue();
         await Assert.That(actual.MaxDeliver).IsEqualTo(expected.MaxDeliver);
         await Assert.That(actual.AckWaitMs).IsEqualTo(expected.AckWaitMs);
-        await AssertTimestampOffsetAsync(actual.CacheWarmUntilUtc, expected.CacheWarmUntilUtc!.Value).ConfigureAwait(false);
+        if (expected.CacheWarmUntilUtc is { } expectedCacheWarmUntilUtc)
+        {
+            await AssertTimestampOffsetAsync(actual.CacheWarmUntilUtc, expectedCacheWarmUntilUtc).ConfigureAwait(false);
+        }
+        else
+        {
+            await Assert.That(actual.CacheWarmUntilUtc).IsNull();
+        }
         await Assert.That(actual.Kind).IsEqualTo(expected.Kind);
         await Assert.That(actual.SpawnAgent).IsEqualTo(expected.SpawnAgent);
         await Assert.That(actual.EvaluateGate).IsEqualTo(expected.EvaluateGate);

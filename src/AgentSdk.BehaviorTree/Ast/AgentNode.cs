@@ -34,4 +34,7 @@ public sealed record AgentNode : BehaviorNode
 
     /// <summary>Gets an optional target executed on failure.</summary>
     public NextTarget? OnFail { get; init; }
+
+    /// <summary>Gets optional distributed placement constraints propagated on <see cref="SpawnAgentEffect"/>.</summary>
+    public NodePlacementSpec? Placement { get; init; }
 }

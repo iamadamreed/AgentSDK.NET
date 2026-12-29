@@ -3,6 +3,7 @@ extern alias btgen;
 using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
+using AgentSdk.Abstractions.Identifiers;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Text;
@@ -482,6 +483,113 @@ public sealed class BehaviorTreeGuardCodegenTests
         return AssemblyLoadContext.Default.LoadFromStream(pe);
     }
 
+    [Test]
+    public async Task Placement_Codegen_Bitmask_Parallel_And_EngineDelegating_Propagate_Effects()
+    {
+        NodePlacementSpec agentPlacement = new()
+        {
+            TargetWorkerId = new WorkerId("worker-gpu-1"),
+            StrictTarget = true,
+            PlacementTags = ["gpu"],
+            RequiredHostCapabilities = ["cuda"],
+        };
+        NodePlacementSpec gatePlacement = new() { PlacementTags = ["ci"], RequiredHostCapabilities = ["dotnet-10"] };
+
+        await AssertBitmaskPlacementCodegenAsync(agentPlacement, gatePlacement).ConfigureAwait(false);
+        await AssertParallelPlacementCodegenAsync(agentPlacement, gatePlacement).ConfigureAwait(false);
+        await AssertEngineDelegatingPlacementCodegenAsync(agentPlacement).ConfigureAwait(false);
+    }
+
+    private static async Task AssertBitmaskPlacementCodegenAsync(NodePlacementSpec agentPlacement, NodePlacementSpec gatePlacement)
+    {
+        BehaviorTreeDefinition seqDef = Bt.Tree(
+            "placement-seq",
+            Bt.Sequence(
+                id: "root",
+                children:
+                [
+                    Bt.Agent("coder", id: "code", doneCue: "work.ok", failCue: "work.fail", placement: agentPlacement),
+                    Bt.Gate("verify", id: "verify", passCue: "verify.pass", failCue: "verify.fail", placement: gatePlacement),
+                ]));
+
+        string seqCode = GenerateSingleSource(seqDef, "PlacementSeqFlow");
+        await Assert.That(seqCode).DoesNotContain("BehaviorTreeEngine s_engine = new();", StringComparison.Ordinal);
+        await Assert.That(seqCode).Contains("public const string FlowHash = \"", StringComparison.Ordinal);
+
+        Type seqType = CompileGeneratedStrictly(seqDef, "PlacementSeqFlow").GetType("Sample.PlacementSeqFlow")!;
+        object seqStartTuple = seqType.GetMethod("StartStruct", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [0m])!;
+        object seqState = seqStartTuple.GetType().GetField("Item1")!.GetValue(seqStartTuple)!;
+        IReadOnlyList<BehaviorEffect> seqStartFx = (IReadOnlyList<BehaviorEffect>)seqStartTuple.GetType().GetField("Item2")!.GetValue(seqStartTuple)!;
+        await Assert.That(seqStartFx.OfType<SpawnAgentEffect>().Single().Placement!.TargetWorkerId).IsEqualTo(new WorkerId("worker-gpu-1"));
+        await Assert.That(seqStartFx.OfType<SpawnAgentEffect>().Single().Placement!.StrictTarget).IsTrue();
+
+        MethodInfo seqStep = seqType.GetMethod(
+            "StepStruct",
+            BindingFlags.Public | BindingFlags.Static,
+            [seqType.GetNestedType("GeneratedState")!.MakeByRefType(), typeof(BehaviorInput)])!;
+        BehaviorStepResult<BehaviorState> seqStepRes = InvokeStepStructAsGateCheck(seqStep, seqState, new BehaviorInput("work.ok"));
+        EvaluateGateEffect seqGate = seqStepRes.Effects.OfType<EvaluateGateEffect>().Single();
+        await Assert.That(seqGate.Placement!.PlacementTags).IsEquivalentTo(["ci"]);
+        await Assert.That(seqGate.Placement.RequiredHostCapabilities).IsEquivalentTo(["dotnet-10"]);
+    }
+
+    private static async Task AssertParallelPlacementCodegenAsync(NodePlacementSpec agentPlacement, NodePlacementSpec gatePlacement)
+    {
+        BehaviorTreeDefinition parDef = Bt.Tree(
+            "placement-par",
+            Bt.Parallel(
+                join: ParallelJoinMode.All,
+                id: "par",
+                children:
+                [
+                    Bt.Agent("coder", id: "code", doneCue: "work.ok", failCue: "work.fail", placement: agentPlacement),
+                    Bt.Gate("verify", id: "verify", passCue: "verify.pass", failCue: "verify.fail", placement: gatePlacement),
+                ]));
+
+        string parCode = GenerateSingleSource(parDef, "PlacementParFlow");
+        await Assert.That(parCode).Contains("ParallelEnterFx_", StringComparison.Ordinal);
+        Type parType = CompileGeneratedStrictly(parDef, "PlacementParFlow").GetType("Sample.PlacementParFlow")!;
+        object parStartTuple = parType.GetMethod("StartStruct", BindingFlags.Public | BindingFlags.Static)!.Invoke(null, [0m])!;
+        IReadOnlyList<BehaviorEffect> parStartFx = (IReadOnlyList<BehaviorEffect>)parStartTuple.GetType().GetField("Item2")!.GetValue(parStartTuple)!;
+        await Assert.That(parStartFx.OfType<SpawnAgentEffect>().Single().Placement!.TargetWorkerId).IsEqualTo(new WorkerId("worker-gpu-1"));
+        await Assert.That(parStartFx.OfType<EvaluateGateEffect>().Single().Placement!.PlacementTags).IsEquivalentTo(["ci"]);
+    }
+
+    private static async Task AssertEngineDelegatingPlacementCodegenAsync(NodePlacementSpec agentPlacement)
+    {
+        BehaviorTreeDefinition fallbackDef = Bt.Tree(
+            "placement-fallback",
+            Bt.Select(
+                id: "root",
+                children:
+                [
+                    Bt.When("FAST", FlowDirective.Complete, guard: "ctx.var('mode') == 'fast'"),
+                    Bt.Agent("coder", id: "code", doneCue: "work.ok", failCue: "work.fail", placement: agentPlacement),
+                ]));
+
+        string fbCode = GenerateSingleSource(fallbackDef, "PlacementFallbackFlow");
+        await Assert.That(fbCode).Contains("BehaviorTreeEngine s_engine = new();", StringComparison.Ordinal);
+        Type fbType = CompileGeneratedStrictly(fallbackDef, "PlacementFallbackFlow").GetType("Sample.PlacementFallbackFlow")!;
+        object fbInstance = Activator.CreateInstance(fbType)!;
+        Type reducerInterface = typeof(IRunReducer<,>).MakeGenericType(fbType.GetNestedType("GeneratedState")!, typeof(BehaviorInput));
+        object fbStartTuple = reducerInterface.GetMethod("Start")!.Invoke(fbInstance, [0m, null])!;
+        IReadOnlyList<BehaviorEffect> fbStartFx = (IReadOnlyList<BehaviorEffect>)fbStartTuple.GetType().GetField("Item2")!.GetValue(fbStartTuple)!;
+        SpawnAgentEffect fbSpawn = fbStartFx.OfType<SpawnAgentEffect>().Single();
+        await Assert.That(fbSpawn.Placement!.TargetWorkerId).IsEqualTo(new WorkerId("worker-gpu-1"));
+        await Assert.That(fbSpawn.Placement.StrictTarget).IsTrue();
+    }
+
+    private static BehaviorStepResult<BehaviorState> InvokeStepStructAsGateCheck(
+        MethodInfo stepMethod,
+        object genState,
+        BehaviorInput input)
+    {
+        object[] args = [genState, input];
+        object rawResult = stepMethod.Invoke(null, args)!;
+        IReadOnlyList<BehaviorEffect> effects = (IReadOnlyList<BehaviorEffect>)rawResult.GetType().GetProperty("Effects")!.GetValue(rawResult)!;
+        return new BehaviorStepResult<BehaviorState>(new BehaviorState(), effects, [], 0);
+    }
+
     private static GeneratorDriverRunResult RunGenerator(
         string sourceCode,
         IReadOnlyList<AdditionalText>? additionalTexts = null)
@@ -511,6 +619,7 @@ public sealed class BehaviorTreeGuardCodegenTests
 
         AddAssembly(typeof(object).Assembly, seen, refs);
         AddAssembly(typeof(BehaviorTreeDefinition).Assembly, seen, refs);
+        AddAssembly(typeof(WorkerId).Assembly, seen, refs);
         AddAssembly(typeof(Enumerable).Assembly, seen, refs);
 
         if (AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is string tpa)

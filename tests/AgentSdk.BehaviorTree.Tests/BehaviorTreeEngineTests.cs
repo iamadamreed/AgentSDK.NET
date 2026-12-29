@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentSdk.Abstractions.Identifiers;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -427,4 +428,58 @@ public sealed class BehaviorTreeEngineTests
         await Assert.That(doc.RootElement.ValueKind).IsEqualTo(JsonValueKind.Object);
         await Assert.That(schema).Contains("properties", StringComparison.Ordinal);
     }
+
+    [Test]
+    public async Task Placement_Propagates_On_Effects_RoundTrips_Json_And_Updates_Hash()
+    {
+        NodePlacementSpec agentPlacement = new()
+        {
+            TargetWorkerId = new WorkerId("worker-gpu-1"),
+            StrictTarget = true,
+            PlacementTags = ["gpu", "linux"],
+            RequiredHostCapabilities = ["cuda"],
+        };
+        NodePlacementSpec gatePlacement = new() { PlacementTags = ["ci"], RequiredHostCapabilities = ["dotnet-10"] };
+
+        BehaviorTreeDefinition withoutPlacement = BuildPlacementTestFlow(null, null);
+        BehaviorTreeDefinition withPlacement = BuildPlacementTestFlow(agentPlacement, gatePlacement);
+
+        await Assert.That(BehaviorTreeJsonContext.Default.Options.Converters.Count).IsEqualTo(0);
+        await Assert.That(BehaviorJsonSerializer.Serialize(withoutPlacement)).DoesNotContain("\"placement\"", StringComparison.Ordinal);
+
+        string json = BehaviorJsonSerializer.Serialize(withPlacement);
+        BehaviorTreeDefinition roundTripped = BehaviorJsonSerializer.DeserializeDefinition(json);
+        await Assert.That(roundTripped.ComputeHash()).IsEqualTo(withPlacement.ComputeHash());
+        await Assert.That(roundTripped.ComputeHash()).IsNotEqualTo(withoutPlacement.ComputeHash());
+
+        BehaviorTreeEngine engine = new();
+        (BehaviorState startState, IReadOnlyList<BehaviorEffect> startEffects) = engine.Start(roundTripped);
+        SpawnAgentEffect spawnFx = startEffects.OfType<SpawnAgentEffect>().Single();
+        await Assert.That(spawnFx.Placement!.TargetWorkerId).IsEqualTo(new WorkerId("worker-gpu-1"));
+        await Assert.That(spawnFx.Placement.StrictTarget).IsTrue();
+        await Assert.That(spawnFx.Placement.PlacementTags).IsEquivalentTo(["gpu", "linux"]);
+        await Assert.That(spawnFx.Placement.RequiredHostCapabilities).IsEquivalentTo(["cuda"]);
+
+        BehaviorStepResult<BehaviorState> afterCode = engine.Step(roundTripped, startState, new BehaviorInput("work.ok"));
+        EvaluateGateEffect gateFx = afterCode.Effects.OfType<EvaluateGateEffect>().Single();
+        await Assert.That(gateFx.Placement!.TargetWorkerId).IsNull();
+        await Assert.That(gateFx.Placement.StrictTarget).IsFalse();
+        await Assert.That(gateFx.Placement.PlacementTags).IsEquivalentTo(["ci"]);
+        await Assert.That(gateFx.Placement.RequiredHostCapabilities).IsEquivalentTo(["dotnet-10"]);
+
+        string badJson = json.Replace("\"strictTarget\":true", "\"strictTarget\":true,\"unknownPlacementField\":1", StringComparison.Ordinal);
+        await Assert.That(() => BehaviorJsonSerializer.DeserializeDefinition(badJson)).Throws<JsonException>();
+    }
+
+    private static BehaviorTreeDefinition BuildPlacementTestFlow(
+        NodePlacementSpec? agentPlacement,
+        NodePlacementSpec? gatePlacement) => Bt.Tree(
+            "placement-flow",
+            Bt.Sequence(
+                id: "root",
+                children:
+                [
+                    Bt.Agent("coder", id: "code", doneCue: "work.ok", failCue: "work.fail", placement: agentPlacement),
+                    Bt.Gate("verify", id: "verify", passCue: "verify.pass", failCue: "verify.fail", placement: gatePlacement),
+                ]));
 }

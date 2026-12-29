@@ -53,6 +53,7 @@ public sealed class BehaviorTreeSourceGenerator : IIncrementalGenerator
             ("AGBT008", "Behavior Tree parallel mutation race"),
             ("AGBT009", "Behavior Tree invalid guard expression"),
             ("AGBT010", "Behavior Tree step bound exceeded"),
+            ("AGBT012", "Behavior Tree invalid node placement"),
         ];
 
         foreach ((string code, string title) in entries)
@@ -1581,6 +1582,12 @@ public sealed class BehaviorTreeSourceGenerator : IIncrementalGenerator
                 sb.Append(agent.PromptTemplate is null ? "null" : ToCSharpLiteral(agent.PromptTemplate));
                 sb.Append(", ");
                 sb.Append(ToCSharpLiteral(agent.SessionMode));
+                if (agent.Placement is not null)
+                {
+                    sb.Append(", ");
+                    AppendPlacementInitializer(sb, agent.Placement);
+                }
+
                 sb.Append(')');
                 break;
             case GateNode gate:
@@ -1588,6 +1595,12 @@ public sealed class BehaviorTreeSourceGenerator : IIncrementalGenerator
                 sb.Append(ToCSharpLiteral(gate.GateName));
                 sb.Append(", ");
                 sb.Append(ToCSharpLiteral(leafId));
+                if (gate.Placement is not null)
+                {
+                    sb.Append(", ");
+                    AppendPlacementInitializer(sb, gate.Placement);
+                }
+
                 sb.Append(')');
                 break;
             case AwaitNode awaitNode:
@@ -1610,6 +1623,71 @@ public sealed class BehaviorTreeSourceGenerator : IIncrementalGenerator
 
                 break;
         }
+    }
+
+    private static void AppendPlacementInitializer(StringBuilder sb, NodePlacementSpec placement)
+    {
+        sb.Append("new global::AgentSdk.BehaviorTree.NodePlacementSpec { ");
+        bool wrote = false;
+        if (placement.TargetWorkerId is not null)
+        {
+            sb.Append("TargetWorkerId = new global::AgentSdk.Abstractions.Identifiers.WorkerId(");
+            sb.Append(ToCSharpLiteral(placement.TargetWorkerId));
+            sb.Append(')');
+            wrote = true;
+        }
+
+        if (placement.StrictTarget)
+        {
+            if (wrote)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append("StrictTarget = true");
+            wrote = true;
+        }
+
+        if (placement.PlacementTags.Count > 0)
+        {
+            if (wrote)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append("PlacementTags = ");
+            AppendStringArrayLiteral(sb, placement.PlacementTags);
+            wrote = true;
+        }
+
+        if (placement.RequiredHostCapabilities.Count > 0)
+        {
+            if (wrote)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append("RequiredHostCapabilities = ");
+            AppendStringArrayLiteral(sb, placement.RequiredHostCapabilities);
+        }
+
+        sb.Append(" }");
+    }
+
+    private static void AppendStringArrayLiteral(StringBuilder sb, IReadOnlyList<string> values)
+    {
+        sb.Append('[');
+        for (int i = 0; i < values.Count; i++)
+        {
+            if (i > 0)
+            {
+                sb.Append(", ");
+            }
+
+            sb.Append(ToCSharpLiteral(values[i]));
+        }
+
+        sb.Append(']');
     }
 
     private static void EmitStaticEffectArrays(StringBuilder sb, string indent, BehaviorTreeDefinition def, LoweredTree tree)

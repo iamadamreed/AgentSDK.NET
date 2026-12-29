@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using AgentSdk.Abstractions.Identifiers;
 using TUnit.Assertions;
 using TUnit.Assertions.Extensions;
 using TUnit.Core;
@@ -173,6 +174,49 @@ public sealed class BehaviorTreeValidatorTests
         await Assert.That(plan.MutatesWorkspace).IsFalse();
         await Assert.That(code.MutatesWorkspace).IsTrue();
         await Assert.That(release.MutatesWorkspace).IsTrue();
+    }
+
+    [Test]
+    public async Task Validator_Reports_AGBT012_For_Invalid_Node_Placement()
+    {
+        BehaviorTreeDefinition strictWithoutTarget = Bt.Tree(
+            "strict-no-target",
+            Bt.Agent("coder", placement: new NodePlacementSpec { StrictTarget = true }));
+        await AssertHasCodeAsync(strictWithoutTarget, "AGBT012").ConfigureAwait(false);
+
+        BehaviorTreeDefinition blankTag = Bt.Tree(
+            "blank-tag",
+            Bt.Agent("coder", placement: new NodePlacementSpec { PlacementTags = ["gpu", " "] }));
+        await AssertHasCodeAsync(blankTag, "AGBT012").ConfigureAwait(false);
+
+        BehaviorTreeDefinition blankCap = Bt.Tree(
+            "blank-cap",
+            Bt.Gate("verify", placement: new NodePlacementSpec { RequiredHostCapabilities = [string.Empty] }));
+        await AssertHasCodeAsync(blankCap, "AGBT012").ConfigureAwait(false);
+
+        BehaviorTreeDefinition valid = Bt.Tree(
+            "valid-placement",
+            Bt.Sequence(
+                Bt.Agent(
+                    "coder",
+                    id: "code",
+                    placement: new NodePlacementSpec
+                    {
+                        TargetWorkerId = new WorkerId("worker-1"),
+                        StrictTarget = true,
+                        PlacementTags = ["linux"],
+                        RequiredHostCapabilities = ["dotnet-10"],
+                    }),
+                Bt.Gate(
+                    "verify",
+                    id: "verify",
+                    placement: new NodePlacementSpec
+                    {
+                        PlacementTags = ["ci"],
+                    })));
+        BehaviorValidationReport report = BehaviorTreeValidator.Validate(valid);
+        await Assert.That(report.IsValid).IsTrue();
+        await Assert.That(report.Problems.Count).IsEqualTo(0);
     }
 
     private static async Task AssertHasCodeAsync(BehaviorTreeDefinition definition, string expectedCode)

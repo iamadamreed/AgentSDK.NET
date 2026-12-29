@@ -271,6 +271,7 @@ internal static class GeneratorFlowValidator
 
                 ValidateStringListEntries(agent.RequiresGates, $"{path}.requiresGates", problems);
                 ValidateStringListEntries(agent.ProducesArtifacts, $"{path}.producesArtifacts", problems);
+                ValidatePlacement(agent.Placement, $"{path}.placement", problems);
 
                 bool hasAgentBound = CheckSpendDeclared(agent.SpendOnFail, localCounts, $"{path}.spendOnFail", problems);
                 if (agent.OnFail.HasValue)
@@ -303,6 +304,7 @@ internal static class GeneratorFlowValidator
                 }
 
                 ValidateStringListEntries(gate.RequiresGates, $"{path}.requiresGates", problems);
+                ValidatePlacement(gate.Placement, $"{path}.placement", problems);
 
                 bool hasGateBound = CheckSpendDeclared(gate.SpendOnFail, localCounts, $"{path}.spendOnFail", problems);
                 if (gate.OnFail.HasValue)
@@ -467,6 +469,66 @@ internal static class GeneratorFlowValidator
                 problems.Add(new("AGBT001", $"Entry at {path}[{i}] must be non-empty.", $"{path}[{i}]"));
             }
         }
+    }
+
+    private static void ValidatePlacement(NodePlacementSpec? placement, string path, List<FlowProblem> problems)
+    {
+        if (placement is null)
+        {
+            return;
+        }
+
+        if (placement.TargetWorkerId is not null && !IsValidWorkerId(placement.TargetWorkerId))
+        {
+            problems.Add(new(
+                "AGBT012",
+                $"Placement targetWorkerId '{placement.TargetWorkerId}' must be 1..64 ASCII letters, digits, '-' or '_'.",
+                $"{path}.targetWorkerId"));
+        }
+
+        if (placement.StrictTarget && placement.TargetWorkerId is null)
+        {
+            problems.Add(new("AGBT012", "Placement 'strictTarget' requires 'targetWorkerId' to be specified.", path));
+        }
+
+        for (int i = 0; i < placement.PlacementTags.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(placement.PlacementTags[i]))
+            {
+                problems.Add(new("AGBT012", $"Placement tag entry at {path}.placementTags[{i}] must be non-empty.", $"{path}.placementTags[{i}]"));
+            }
+        }
+
+        for (int i = 0; i < placement.RequiredHostCapabilities.Count; i++)
+        {
+            if (string.IsNullOrWhiteSpace(placement.RequiredHostCapabilities[i]))
+            {
+                problems.Add(new("AGBT012", $"Required host capability entry at {path}.requiredHostCapabilities[{i}] must be non-empty.", $"{path}.requiredHostCapabilities[{i}]"));
+            }
+        }
+    }
+
+    private static bool IsValidWorkerId(string value)
+    {
+        if (value.Length is 0 or > 64)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            bool ok = (c is >= '0' and <= '9')
+                || (c is >= 'A' and <= 'Z')
+                || (c is >= 'a' and <= 'z')
+                || c is '-' or '_';
+            if (!ok)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void CheckTargetExists(BehaviorTreeDefinition def, NextTarget target, string path, List<FlowProblem> problems)

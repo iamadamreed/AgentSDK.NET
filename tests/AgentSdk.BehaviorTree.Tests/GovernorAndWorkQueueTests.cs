@@ -153,6 +153,100 @@ public sealed class GovernorAndWorkQueueTests
     }
 
     [Test]
+    public async Task WorkQueue_StrictHost_Rejects_Missing_Or_Default_PreferredWorkerId_On_Enqueue()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        InMemoryWorkQueue queue = new(time);
+
+        WorkItem nullPreferred = new()
+        {
+            Id = "w-strict-null",
+            IdempotencyKey = "idem-strict-null",
+            RootRunId = new RunId("run-strict"),
+            PayloadType = "turn",
+            PayloadJson = "{}",
+            RoutingMode = RoutingMode.StrictHost,
+            PreferredWorkerId = null,
+        };
+
+        WorkItem defaultPreferred = nullPreferred with
+        {
+            Id = "w-strict-default",
+            IdempotencyKey = "idem-strict-default",
+            PreferredWorkerId = default(WorkerId),
+        };
+
+        ArgumentException? nullEx = await Assert.That(async () => await queue.EnqueueAsync(nullPreferred).ConfigureAwait(false))
+            .Throws<ArgumentException>();
+        await Assert.That(nullEx).IsNotNull();
+        await Assert.That(nullEx!.Message).Contains("PreferredWorkerId", StringComparison.Ordinal);
+        await Assert.That(nullEx.ParamName).IsEqualTo("item");
+
+        await Assert.That(async () => await queue.EnqueueAsync(defaultPreferred).ConfigureAwait(false))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task WorkQueue_StrictHost_Never_Fails_Over_And_Enforces_Target_Constraints()
+    {
+        FakeTimeProvider time = new(BaseTime);
+        InMemoryWorkQueue queue = new(time);
+
+        WorkerId targetId = new("worker-strict-target");
+        WorkerCapabilityAdvertisement otherWorker = CreateStrictWorker("worker-strict-other", BaseTime + TimeSpan.FromMinutes(10), ["gpu"], ["bw-daemon-socket"]);
+        await queue.RegisterWorkerAsync(otherWorker).ConfigureAwait(false);
+
+        WorkItem item = new()
+        {
+            Id = "w-strict-1",
+            IdempotencyKey = "idem-strict-1",
+            RootRunId = new RunId("run-strict"),
+            PayloadType = "turn",
+            PayloadJson = "{}",
+            RoutingMode = RoutingMode.StrictHost,
+            PreferredWorkerId = targetId,
+            RequiredProvider = AgentProviderId.Claude,
+            PlacementTags = ["gpu"],
+            RequiredHostCapabilities = ["bw-daemon-socket"],
+        };
+        await queue.EnqueueAsync(item).ConfigureAwait(false);
+
+        // Unregistered target: other matching worker must never receive StrictHost work.
+        await Assert.That(await queue.TryDequeueAsync(otherWorker).ConfigureAwait(false)).IsNull();
+
+        // Register target with an expiring heartbeat; still blocked for otherWorker even after expiry.
+        WorkerCapabilityAdvertisement expiringTarget = CreateStrictWorker(targetId.Value, BaseTime + TimeSpan.FromSeconds(10), ["gpu"], ["bw-daemon-socket"]);
+        await queue.RegisterWorkerAsync(expiringTarget).ConfigureAwait(false);
+
+        time.Advance(TimeSpan.FromSeconds(20));
+        await Assert.That(await queue.TryDequeueAsync(otherWorker).ConfigureAwait(false)).IsNull();
+
+        // Target worker missing required placement tag or host capability must still be rejected.
+        WorkerCapabilityAdvertisement missingTagTarget = CreateStrictWorker(targetId.Value, BaseTime + TimeSpan.FromMinutes(5), [], ["bw-daemon-socket"]);
+        await Assert.That(await queue.TryDequeueAsync(missingTagTarget).ConfigureAwait(false)).IsNull();
+
+        WorkerCapabilityAdvertisement missingCapTarget = CreateStrictWorker(targetId.Value, BaseTime + TimeSpan.FromMinutes(5), ["gpu"], []);
+        await Assert.That(await queue.TryDequeueAsync(missingCapTarget).ConfigureAwait(false)).IsNull();
+
+        // Target refreshes heartbeat with all constraints satisfied: dequeues with WasAffinityFailover == false.
+        WorkerCapabilityAdvertisement healthyTarget = expiringTarget with { HeartbeatExpiresAtUtc = BaseTime + TimeSpan.FromMinutes(5) };
+        WorkLease? lease = await queue.TryDequeueAsync(healthyTarget).ConfigureAwait(false);
+        await Assert.That(lease).IsNotNull();
+        await Assert.That(lease!.WorkerId).IsEqualTo(targetId);
+        await Assert.That(lease.WasAffinityFailover).IsFalse();
+    }
+
+    private static WorkerCapabilityAdvertisement CreateStrictWorker(
+        string workerId,
+        DateTimeOffset expiresAtUtc,
+        IReadOnlyList<string> placementTags,
+        IReadOnlyList<string> hostCapabilities) =>
+        CreateWorker(workerId, expiresAtUtc, [AgentProviderId.Claude], hostCapabilities: hostCapabilities) with
+        {
+            PlacementTags = placementTags,
+        };
+
+    [Test]
     public async Task WorkQueue_CapabilityPool_Routes_Bw_Toolchain_And_Daemon_Socket_Capability()
     {
         FakeTimeProvider time = new(BaseTime);
