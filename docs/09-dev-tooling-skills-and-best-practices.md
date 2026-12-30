@@ -110,7 +110,7 @@ When building and maintaining **AgentSDK.NET** with coding agents (**Claude Code
 
 ### 6.3 2026 OSS GitHub Actions, Pre-Commit & NuGet Publishing
 - **Node 24 runner baseline** (GitHub removed Node 20 runners on September 16, 2026): use **`actions/checkout@v6`** (`fetch-depth: 0` for `MinVer` + Gitleaks), **`actions/setup-dotnet@v6`**, and **`gitleaks/gitleaks-action@v3`**.
-- **CI matrix:** `build-test-pack` across `ubuntu-24.04`, `macos-15-intel`, and `windows-latest` running restore → build (`TreatWarningsAsErrors`) → `TUnit` (`--coverage`) → `ArchitectureTests` → `dotnet pack` (`EnablePackageValidation`), plus `hygiene-and-format` and `native-aot-smoke` (`ubuntu-24.04`).
+- **CI matrix:** `build-test-pack` across `ubuntu-24.04`, `macos-15`, and `windows-latest` running restore → build (`TreatWarningsAsErrors`) → `TUnit` (`--coverage`) → `ArchitectureTests` → `dotnet pack` (`EnablePackageValidation`), plus `hygiene-and-format` and `native-aot-smoke` (`ubuntu-24.04`).
 - **Publishing:** Current releases in [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) push `.nupkg` artifacts to **GitHub Packages** (`https://nuget.pkg.github.com/iamadamreed/index.json`) with build provenance attestations (`actions/attest-build-provenance@v4`) and attach both `.nupkg` and `.snupkg` to the GitHub Release. When also publishing to **NuGet.org**, use Trusted Publishing (OIDC) via **`NuGet/login@v1`** (`permissions: id-token: write`, NuGet profile username, exact repo/workflow/environment policy) — **zero long-lived NuGet API keys** in repository secrets.
 - **Local Pre-Commit (`lefthook` `v2.3+`):**
   - `gitleaks git --pre-commit --staged` *(avoid deprecated `gitleaks protect` / `detect` flags)*

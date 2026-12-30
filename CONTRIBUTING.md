@@ -69,6 +69,6 @@ Pushing a `v*` tag triggers [`.github/workflows/publish.yml`](.github/workflows/
 
 ## Pull Requests
 
-- Use the provided PR checklist and ensure all CI checks pass (`hygiene-and-format`, `build-test-pack` on `ubuntu-24.04` / `macos-15-intel` / `windows-latest`, and `native-aot-smoke`).
+- Use the provided PR checklist and ensure all CI checks pass (`hygiene-and-format`, `build-test-pack` on `ubuntu-24.04` / `macos-15` / `windows-latest`, and `native-aot-smoke`).
 - PRs are automatically labeled by path via [`.github/labeler.yml`](.github/labeler.yml).
 - Keep commits focused and free of unrelated formatting churn.

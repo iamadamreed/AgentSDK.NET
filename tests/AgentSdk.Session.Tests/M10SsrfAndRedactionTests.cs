@@ -221,15 +221,25 @@ public sealed class M10SsrfAndRedactionTests
 
         await using (proxy.ConfigureAwait(false))
         {
-            using CancellationTokenSource cts = new(TimeSpan.FromSeconds(5));
+            using CancellationTokenSource connectCts = new(TimeSpan.FromSeconds(5));
             using Socket socket = new(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
-            await socket.ConnectAsync(IPAddress.Loopback, proxy.Port, cts.Token).ConfigureAwait(false);
+            await socket.ConnectAsync(IPAddress.Loopback, proxy.Port, connectCts.Token).ConfigureAwait(false);
 
             byte[] req = Encoding.ASCII.GetBytes("CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n");
-            await socket.SendAsync(req, SocketFlags.None, cts.Token).ConfigureAwait(false);
+            await socket.SendAsync(req, SocketFlags.None, connectCts.Token).ConfigureAwait(false);
 
             byte[] buffer = new byte[1024];
-            int headerRead = await socket.ReceiveAsync(buffer, SocketFlags.None, cts.Token).ConfigureAwait(false);
+            int headerRead;
+            try
+            {
+                headerRead = await socket.ReceiveAsync(buffer, SocketFlags.None, connectCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                Skip.Test("Upstream TCP connection to example.com:443 timed out; skipping live idle tunnel timeout test.");
+                return;
+            }
+
             string header = Encoding.ASCII.GetString(buffer, 0, headerRead);
             if (header.Contains("502 Bad Gateway", StringComparison.Ordinal))
             {
@@ -239,7 +249,8 @@ public sealed class M10SsrfAndRedactionTests
 
             await Assert.That(header).Contains("200 Connection Established", StringComparison.Ordinal);
 
-            int afterIdle = await socket.ReceiveAsync(buffer, SocketFlags.None, cts.Token).ConfigureAwait(false);
+            using CancellationTokenSource idleCts = new(TimeSpan.FromSeconds(5));
+            int afterIdle = await socket.ReceiveAsync(buffer, SocketFlags.None, idleCts.Token).ConfigureAwait(false);
             await Assert.That(afterIdle).IsEqualTo(0);
         }
     }
