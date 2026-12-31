@@ -138,5 +138,5 @@ All guardrails below run automatically on every PR inside `tests/AgentSdk.Archit
 
 Additional CI gates:
 - **`hygiene-and-format`:** Gitleaks secret scan, `./scripts/verify-oss-hygiene.sh` (including relative markdown link checks across `README.md`, `CLAUDE.md`, `CONTRIBUTING.md`, `docs/*.md`, `docs/adr/*.md`, `templates/**/README.md`, `deploy/**/README.md`), `verify-skills-lock.py`, and `dotnet format whitespace`.
-- **`build-test-pack` (`ubuntu-24.04`, `macos-15`, `windows-latest`):** `TreatWarningsAsErrors=true`, `PublicApiAnalyzers`, `BannedApiAnalyzers`, `EnablePackageValidation=true`, `./scripts/verify-packages.sh`, and full `TUnit` suites.
+- **`build-test-pack` (`ubuntu-24.04`, `macos-15-intel`, `windows-latest`):** `TreatWarningsAsErrors=true`, `PublicApiAnalyzers`, `BannedApiAnalyzers`, `EnablePackageValidation=true`, `./scripts/verify-packages.sh`, and full `TUnit` suites.
 - **`native-aot-smoke`:** Linux `PublishAot=true` build & execution of `samples/AgentSdk.AotSmoke`.
